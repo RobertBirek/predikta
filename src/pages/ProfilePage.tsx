@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/hooks/useProfile';
 import { useUserRole } from '@/hooks/useUserRole';
@@ -11,8 +11,9 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { toast } from 'sonner';
-import { Loader2, Save } from 'lucide-react';
+import { Loader2, Save, Camera, Trash2 } from 'lucide-react';
 
 export default function ProfilePage() {
   const { user } = useAuth();
@@ -22,6 +23,8 @@ export default function ProfilePage() {
 
   const [saving, setSaving] = useState(false);
   const [passwordLoading, setPasswordLoading] = useState(false);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   // Form state
   const [form, setForm] = useState({
@@ -107,7 +110,49 @@ export default function ProfilePage() {
     );
   }
 
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !user) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Dozwolone tylko pliki graficzne');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('Maksymalny rozmiar pliku: 2 MB');
+      return;
+    }
+    setAvatarUploading(true);
+    const ext = file.name.split('.').pop() || 'png';
+    const path = `${user.id}/avatar.${ext}`;
+
+    const { error: uploadError } = await supabase.storage.from('avatars').upload(path, file, {
+      upsert: true,
+      cacheControl: '60',
+    });
+    if (uploadError) {
+      toast.error(`Błąd uploadu: ${uploadError.message}`);
+      setAvatarUploading(false);
+      return;
+    }
+    const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(path);
+    const avatarUrl = `${urlData.publicUrl}?t=${Date.now()}`;
+    await updateProfile({ avatar_url: avatarUrl });
+    setAvatarUploading(false);
+    toast.success('Avatar zaktualizowany');
+    if (avatarInputRef.current) avatarInputRef.current.value = '';
+  };
+
+  const handleAvatarRemove = async () => {
+    if (!user) return;
+    setAvatarUploading(true);
+    await updateProfile({ avatar_url: '' });
+    setAvatarUploading(false);
+    toast.success('Avatar usunięty');
+  };
+
   const updateField = (field: string, value: string) => setForm((f) => ({ ...f, [field]: value }));
+
+  const initials = [profile?.first_name?.[0], profile?.last_name?.[0]].filter(Boolean).join('').toUpperCase() || '?';
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -123,6 +168,53 @@ export default function ProfilePage() {
           <CardDescription>Podstawowe informacje o Twoim koncie</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {/* Avatar */}
+          <div className="flex items-center gap-4">
+            <div className="relative group">
+              <Avatar className="h-20 w-20 text-lg">
+                <AvatarImage src={profile?.avatar_url || undefined} alt="Avatar" />
+                <AvatarFallback>{initials}</AvatarFallback>
+              </Avatar>
+              <button
+                type="button"
+                onClick={() => avatarInputRef.current?.click()}
+                disabled={avatarUploading}
+                className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+              >
+                {avatarUploading ? (
+                  <Loader2 className="h-5 w-5 animate-spin text-white" />
+                ) : (
+                  <Camera className="h-5 w-5 text-white" />
+                )}
+              </button>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleAvatarUpload}
+              />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-foreground">Zdjęcie profilowe</p>
+              <p className="text-xs text-muted-foreground">JPG, PNG lub WebP. Maks. 2 MB.</p>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => avatarInputRef.current?.click()} disabled={avatarUploading}>
+                  <Camera className="mr-1 h-3 w-3" />
+                  Zmień
+                </Button>
+                {profile?.avatar_url && (
+                  <Button type="button" variant="ghost" size="sm" onClick={handleAvatarRemove} disabled={avatarUploading}>
+                    <Trash2 className="mr-1 h-3 w-3" />
+                    Usuń
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <Separator />
+
           <div className="space-y-2">
             <Label>Email</Label>
             <Input value={user?.email || ''} disabled />
