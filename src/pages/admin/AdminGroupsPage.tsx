@@ -355,6 +355,33 @@ export default function AdminGroupsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Confirm delete group */}
+      <AlertDialog open={!!confirmDeleteGroup} onOpenChange={(open) => { if (!open) setConfirmDeleteGroup(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Usunąć grupę?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Czy na pewno chcesz usunąć grupę <span className="font-medium">{confirmDeleteGroup?.name}</span>?
+              {(confirmDeleteGroup?.member_count ?? 0) > 0 && (
+                <> Grupa ma <span className="font-medium">{confirmDeleteGroup?.member_count}</span> członków — zostaną od niej odłączeni.</>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Anuluj</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (confirmDeleteGroup) handleDelete(confirmDeleteGroup.id);
+                setConfirmDeleteGroup(null);
+              }}
+            >
+              Usuń
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
