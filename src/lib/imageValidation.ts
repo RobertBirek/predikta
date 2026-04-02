@@ -9,9 +9,9 @@ export type ImageValidationOptions = {
 
 const DEFAULT_ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml', 'image/gif'];
 
-export type ImageValidationResult =
-  | { valid: true }
-  | { valid: false; error: string };
+export type ImageValidationError = { valid: false; error: string };
+export type ImageValidationOk = { valid: true };
+export type ImageValidationResult = ImageValidationOk | ImageValidationError;
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
