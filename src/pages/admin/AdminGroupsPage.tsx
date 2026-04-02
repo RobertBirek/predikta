@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
@@ -33,6 +34,7 @@ export default function AdminGroupsPage() {
   const [members, setMembers] = useState<GroupMember[]>([]);
   const [membersLoading, setMembersLoading] = useState(false);
   const [removingUserId, setRemovingUserId] = useState<string | null>(null);
+  const [confirmRemoveUser, setConfirmRemoveUser] = useState<GroupMember | null>(null);
 
   const handleRemoveMember = async (userId: string) => {
     if (!membersGroup) return;
@@ -306,7 +308,7 @@ export default function AdminGroupsPage() {
                       size="icon"
                       className="h-7 w-7 shrink-0"
                       disabled={removingUserId === m.user_id}
-                      onClick={() => handleRemoveMember(m.user_id)}
+                      onClick={() => setConfirmRemoveUser(m)}
                     >
                       {removingUserId === m.user_id
                         ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -322,6 +324,36 @@ export default function AdminGroupsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Confirm remove member */}
+      <AlertDialog open={!!confirmRemoveUser} onOpenChange={(open) => { if (!open) setConfirmRemoveUser(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Usunąć użytkownika z grupy?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Czy na pewno chcesz usunąć{' '}
+              <span className="font-medium">
+                {confirmRemoveUser?.first_name || confirmRemoveUser?.last_name
+                  ? `${confirmRemoveUser.first_name} ${confirmRemoveUser.last_name}`.trim()
+                  : 'tego użytkownika'}
+              </span>{' '}
+              z grupy <span className="font-medium">{membersGroup?.name}</span>?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Anuluj</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (confirmRemoveUser) handleRemoveMember(confirmRemoveUser.user_id);
+                setConfirmRemoveUser(null);
+              }}
+            >
+              Usuń
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
