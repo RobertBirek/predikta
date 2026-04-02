@@ -1,0 +1,79 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { supabase } from '@/integrations/supabase/client';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { toast } from 'sonner';
+import { Loader2, Mail } from 'lucide-react';
+import { Separator } from '@/components/ui/separator';
+
+export default function LoginPage() {
+  const navigate = useNavigate();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    setLoading(false);
+    if (error) {
+      toast.error('Błąd logowania', { description: error.message });
+    } else {
+      navigate('/dashboard');
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: `${window.location.origin}/dashboard` },
+    });
+    if (error) toast.error('Błąd logowania Google', { description: error.message });
+  };
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background p-4">
+      <Card className="w-full max-w-md">
+        <CardHeader className="text-center">
+          <CardTitle className="text-2xl">Zaloguj się</CardTitle>
+          <CardDescription>Wprowadź dane logowania</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="email">Email</Label>
+              <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="jan@example.com" />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="password">Hasło</Label>
+              <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required placeholder="••••••••" />
+            </div>
+            <Button type="submit" className="w-full" disabled={loading}>
+              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Zaloguj się
+            </Button>
+          </form>
+
+          <div className="my-4 flex items-center gap-2">
+            <Separator className="flex-1" />
+            <span className="text-xs text-muted-foreground">lub</span>
+            <Separator className="flex-1" />
+          </div>
+
+          <Button variant="outline" className="w-full" onClick={handleGoogleLogin}>
+            <Mail className="mr-2 h-4 w-4" />
+            Zaloguj przez Google
+          </Button>
+        </CardContent>
+        <CardFooter className="flex flex-col gap-2 text-sm text-muted-foreground">
+          <Link to="/register" className="text-primary hover:underline">Nie masz konta? Zarejestruj się</Link>
+          <Link to="/forgot-password" className="text-primary hover:underline">Zapomniałeś hasła?</Link>
+        </CardFooter>
+      </Card>
+    </div>
+  );
+}
