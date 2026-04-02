@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
-import { Loader2, Save } from 'lucide-react';
+import { Loader2, Save, Upload, X } from 'lucide-react';
 
 type BrandingRow = {
   id: string;
@@ -19,6 +19,121 @@ type BrandingRow = {
   favicon_url: string | null;
   custom_css: string | null;
 };
+
+type LogoField = 'logo_square_url' | 'logo_horizontal_url' | 'logo_dark_url' | 'favicon_url';
+
+const LOGO_FIELDS: { field: LogoField; label: string; hint: string }[] = [
+  { field: 'logo_square_url', label: 'Logo kwadratowe (1:1)', hint: 'Zalecany rozmiar: 512×512 px' },
+  { field: 'logo_horizontal_url', label: 'Logo horyzontalne (3:1)', hint: 'Zalecany rozmiar: 600×200 px' },
+  { field: 'logo_dark_url', label: 'Logo ciemny motyw', hint: 'Wersja logo do dark mode' },
+  { field: 'favicon_url', label: 'Favicon', hint: 'Zalecany rozmiar: 32×32 lub 64×64 px' },
+];
+
+function LogoUploadField({
+  field,
+  label,
+  hint,
+  value,
+  onUploaded,
+  onClear,
+  onUrlChange,
+}: {
+  field: LogoField;
+  label: string;
+  hint: string;
+  value: string;
+  onUploaded: (url: string) => void;
+  onClear: () => void;
+  onUrlChange: (url: string) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Dozwolone tylko pliki graficzne');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('Maksymalny rozmiar pliku: 2 MB');
+      return;
+    }
+
+    setUploading(true);
+    const ext = file.name.split('.').pop() || 'png';
+    const path = `${field}-${Date.now()}.${ext}`;
+
+    const { error } = await supabase.storage.from('branding').upload(path, file, {
+      upsert: true,
+      cacheControl: '3600',
+    });
+
+    if (error) {
+      toast.error(`Błąd uploadu: ${error.message}`);
+      setUploading(false);
+      return;
+    }
+
+    const { data: urlData } = supabase.storage.from('branding').getPublicUrl(path);
+    onUploaded(urlData.publicUrl);
+    setUploading(false);
+    if (inputRef.current) inputRef.current.value = '';
+  };
+
+  return (
+    <div className="space-y-2">
+      <Label>{label}</Label>
+      <p className="text-xs text-muted-foreground">{hint}</p>
+
+      {value && (
+        <div className="relative inline-block rounded-md border border-border bg-muted/30 p-2">
+          <img
+            src={value}
+            alt={label}
+            className="max-h-20 max-w-[200px] object-contain"
+            onError={(e) => {
+              (e.target as HTMLImageElement).style.display = 'none';
+            }}
+          />
+          <button
+            type="button"
+            onClick={onClear}
+            className="absolute -right-2 -top-2 rounded-full bg-destructive p-0.5 text-destructive-foreground hover:bg-destructive/80"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      )}
+
+      <div className="flex gap-2">
+        <Input
+          value={value}
+          onChange={(e) => onUrlChange(e.target.value)}
+          placeholder="https://... lub prześlij plik"
+          className="flex-1"
+        />
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handleUpload}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          disabled={uploading}
+          onClick={() => inputRef.current?.click()}
+        >
+          {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export default function BrandingSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -97,13 +212,21 @@ export default function BrandingSettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Logotypy</CardTitle>
-          <CardDescription>URL-e do logotypów (Supabase Storage lub zewnętrzne)</CardDescription>
+          <CardDescription>Prześlij pliki lub wklej URL-e do logotypów</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2"><Label>Logo kwadratowe (1:1)</Label><Input value={branding?.logo_square_url || ''} onChange={(e) => update('logo_square_url', e.target.value)} placeholder="https://..." /></div>
-          <div className="space-y-2"><Label>Logo horyzontalne (3:1)</Label><Input value={branding?.logo_horizontal_url || ''} onChange={(e) => update('logo_horizontal_url', e.target.value)} placeholder="https://..." /></div>
-          <div className="space-y-2"><Label>Logo ciemny motyw</Label><Input value={branding?.logo_dark_url || ''} onChange={(e) => update('logo_dark_url', e.target.value)} placeholder="https://..." /></div>
-          <div className="space-y-2"><Label>Favicon</Label><Input value={branding?.favicon_url || ''} onChange={(e) => update('favicon_url', e.target.value)} placeholder="https://..." /></div>
+        <CardContent className="space-y-6">
+          {LOGO_FIELDS.map(({ field, label, hint }) => (
+            <LogoUploadField
+              key={field}
+              field={field}
+              label={label}
+              hint={hint}
+              value={branding?.[field] || ''}
+              onUploaded={(url) => update(field, url)}
+              onClear={() => update(field, '')}
+              onUrlChange={(url) => update(field, url)}
+            />
+          ))}
         </CardContent>
       </Card>
 
