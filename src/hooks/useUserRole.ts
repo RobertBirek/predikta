@@ -5,17 +5,20 @@ import { useAuth } from '@/contexts/AuthContext';
 type AppRole = 'super_admin' | 'admin' | 'user';
 
 export function useUserRole() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [roles, setRoles] = useState<AppRole[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (authLoading) return; // wait for auth to resolve first
+    
     if (!user) {
       setRoles([]);
       setLoading(false);
       return;
     }
 
+    setLoading(true);
     const fetchRoles = async () => {
       const { data, error } = await supabase
         .from('user_roles')
@@ -29,7 +32,7 @@ export function useUserRole() {
     };
 
     fetchRoles();
-  }, [user]);
+  }, [user, authLoading]);
 
   const isAdmin = roles.includes('admin') || roles.includes('super_admin');
   const isSuperAdmin = roles.includes('super_admin');
