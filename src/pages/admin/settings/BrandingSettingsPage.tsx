@@ -52,6 +52,7 @@ type BrandingRow = {
   border_radius: string | null;
   box_shadow: string | null;
   box_shadow_color: string | null;
+  dark_box_shadow_color: string | null;
 };
 
 type LogoField = "logo_square_url" | "logo_horizontal_url" | "logo_dark_url" | "favicon_url";
@@ -383,53 +384,79 @@ export default function BrandingSettingsPage() {
               <TabsTrigger value="dark" className="gap-1.5"><Moon className="h-3.5 w-3.5" /> Dark</TabsTrigger>
             </TabsList>
 
-            <TabsContent value="light" className="mt-4 space-y-4">
-              <div className="grid grid-cols-3 gap-4">
-                <ColorField label="Primary" field="primary_color" defaultVal={LIGHT_DEFAULTS.primary_color} />
-                <ColorField label="Secondary" field="secondary_color" defaultVal={LIGHT_DEFAULTS.secondary_color} />
-                <ColorField label="Tło (background)" field="background_color" defaultVal={LIGHT_DEFAULTS.background_color} />
+            <TabsContent value="light" className="mt-4 space-y-6">
+              {/* Ogólne */}
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Ogólne</p>
+                <div className="grid grid-cols-3 gap-4">
+                  <ColorField label="Primary" field="primary_color" defaultVal={LIGHT_DEFAULTS.primary_color} />
+                  <ColorField label="Secondary" field="secondary_color" defaultVal={LIGHT_DEFAULTS.secondary_color} />
+                  <ColorField label="Tło (background)" field="background_color" defaultVal={LIGHT_DEFAULTS.background_color} />
+                </div>
+                <div className="grid grid-cols-3 gap-4 mt-4">
+                  <ColorField label="Czcionka (foreground)" field="foreground_color" defaultVal={LIGHT_DEFAULTS.foreground_color} />
+                  <ColorField label="Obramowanie (border)" field="border_color" defaultVal={LIGHT_DEFAULTS.border_color} />
+                  <ColorField label="Opisy" field="sidebar_muted_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_muted_foreground_color} />
+                </div>
               </div>
-              <div className="grid grid-cols-3 gap-4">
-                <ColorField label="Czcionka (foreground)" field="foreground_color" defaultVal={LIGHT_DEFAULTS.foreground_color} />
-                <ColorField label="Obramowanie (border)" field="border_color" defaultVal={LIGHT_DEFAULTS.border_color} />
-                <ColorField label="Menu / sidebar" field="sidebar_color" defaultVal={LIGHT_DEFAULTS.sidebar_color} />
+              {/* Menu / Sidebar */}
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Menu / Sidebar</p>
+                <div className="grid grid-cols-3 gap-4">
+                  <ColorField label="Tło" field="sidebar_color" defaultVal={LIGHT_DEFAULTS.sidebar_color} />
+                  <ColorField label="Tło hover" field="sidebar_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_hover_color} />
+                  <ColorField label="Tło active" field="sidebar_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_active_color} />
+                </div>
+                <div className="grid grid-cols-3 gap-4 mt-4">
+                  <ColorField label="Czcionka" field="sidebar_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_color} />
+                  <ColorField label="Czcionka hover" field="sidebar_foreground_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_hover_color} />
+                  <ColorField label="Czcionka active" field="sidebar_foreground_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_active_color} />
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <ColorField label="Menu hover (tło)" field="sidebar_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_hover_color} />
-                <ColorField label="Menu active (tło)" field="sidebar_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_active_color} />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <ColorField label="Menu czcionka" field="sidebar_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_color} />
-                <ColorField label="Opisy" field="sidebar_muted_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_muted_foreground_color} />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <ColorField label="Menu czcionka hover" field="sidebar_foreground_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_hover_color} />
-                <ColorField label="Menu czcionka active" field="sidebar_foreground_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_active_color} />
+              {/* Cień */}
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Cień</p>
+                <div className="grid grid-cols-3 gap-4">
+                  <ColorField label="Kolor cienia" field="box_shadow_color" defaultVal="#000000" />
+                </div>
               </div>
             </TabsContent>
 
-            <TabsContent value="dark" className="mt-4 space-y-4">
-              <div className="grid grid-cols-3 gap-4">
-                <ColorField label="Primary" field="dark_primary_color" defaultVal={DARK_DEFAULTS.dark_primary_color} />
-                <ColorField label="Secondary" field="dark_secondary_color" defaultVal={DARK_DEFAULTS.dark_secondary_color} />
-                <ColorField label="Tło (background)" field="dark_background_color" defaultVal={DARK_DEFAULTS.dark_background_color} />
+            <TabsContent value="dark" className="mt-4 space-y-6">
+              {/* Ogólne */}
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Ogólne</p>
+                <div className="grid grid-cols-3 gap-4">
+                  <ColorField label="Primary" field="dark_primary_color" defaultVal={DARK_DEFAULTS.dark_primary_color} />
+                  <ColorField label="Secondary" field="dark_secondary_color" defaultVal={DARK_DEFAULTS.dark_secondary_color} />
+                  <ColorField label="Tło (background)" field="dark_background_color" defaultVal={DARK_DEFAULTS.dark_background_color} />
+                </div>
+                <div className="grid grid-cols-3 gap-4 mt-4">
+                  <ColorField label="Czcionka (foreground)" field="dark_foreground_color" defaultVal={DARK_DEFAULTS.dark_foreground_color} />
+                  <ColorField label="Obramowanie (border)" field="dark_border_color" defaultVal={DARK_DEFAULTS.dark_border_color} />
+                  <ColorField label="Opisy" field="dark_sidebar_muted_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_muted_foreground_color} />
+                </div>
               </div>
-              <div className="grid grid-cols-3 gap-4">
-                <ColorField label="Czcionka (foreground)" field="dark_foreground_color" defaultVal={DARK_DEFAULTS.dark_foreground_color} />
-                <ColorField label="Obramowanie (border)" field="dark_border_color" defaultVal={DARK_DEFAULTS.dark_border_color} />
-                <ColorField label="Menu / sidebar" field="dark_sidebar_color" defaultVal={DARK_DEFAULTS.dark_sidebar_color} />
+              {/* Menu / Sidebar */}
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Menu / Sidebar</p>
+                <div className="grid grid-cols-3 gap-4">
+                  <ColorField label="Tło" field="dark_sidebar_color" defaultVal={DARK_DEFAULTS.dark_sidebar_color} />
+                  <ColorField label="Tło hover" field="dark_sidebar_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_hover_color} />
+                  <ColorField label="Tło active" field="dark_sidebar_active_color" defaultVal={DARK_DEFAULTS.dark_sidebar_active_color} />
+                </div>
+                <div className="grid grid-cols-3 gap-4 mt-4">
+                  <ColorField label="Czcionka" field="dark_sidebar_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_color} />
+                  <ColorField label="Czcionka hover" field="dark_sidebar_foreground_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_hover_color} />
+                  <ColorField label="Czcionka active" field="dark_sidebar_foreground_active_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_active_color} />
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <ColorField label="Menu hover (tło)" field="dark_sidebar_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_hover_color} />
-                <ColorField label="Menu active (tło)" field="dark_sidebar_active_color" defaultVal={DARK_DEFAULTS.dark_sidebar_active_color} />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <ColorField label="Menu czcionka" field="dark_sidebar_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_color} />
-                <ColorField label="Opisy" field="dark_sidebar_muted_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_muted_foreground_color} />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <ColorField label="Menu czcionka hover" field="dark_sidebar_foreground_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_hover_color} />
-                <ColorField label="Menu czcionka active" field="dark_sidebar_foreground_active_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_active_color} />
+              {/* Cień */}
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Cień</p>
+                <div className="grid grid-cols-3 gap-4">
+                  <ColorField label="Kolor cienia" field="dark_box_shadow_color" defaultVal="#000000" />
+                </div>
               </div>
             </TabsContent>
           </Tabs>
@@ -544,33 +571,10 @@ export default function BrandingSettingsPage() {
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
-            <div className="space-y-2">
-              <Label className="text-xs font-medium">Kolor cienia</Label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={branding?.box_shadow_color || "#000000"}
-                  onChange={(e) => {
-                    update("box_shadow_color", e.target.value);
-                    // Re-apply current preset with new color
-                    const current = branding?.box_shadow || "none";
-                    if (current !== "none") {
-                      const recolored = current.replace(/rgba?\([^)]+\)/g, hexToRgba(e.target.value, 0.1));
-                      update("box_shadow", recolored);
-                    }
-                  }}
-                  className="h-8 w-8 rounded border cursor-pointer"
-                />
-                <Input
-                  value={branding?.box_shadow_color || "#000000"}
-                  onChange={(e) => update("box_shadow_color", e.target.value)}
-                  className="w-28 text-xs font-mono"
-                />
-              </div>
-            </div>
             <div className="grid grid-cols-3 gap-3">
               {(() => {
-                const sc = branding?.box_shadow_color || "#000000";
+                const isDark = document.documentElement.classList.contains("dark");
+                const sc = (isDark ? branding?.dark_box_shadow_color : branding?.box_shadow_color) || "#000000";
                 const c1 = hexToRgba(sc, 0.05);
                 const c2 = hexToRgba(sc, 0.1);
                 return [

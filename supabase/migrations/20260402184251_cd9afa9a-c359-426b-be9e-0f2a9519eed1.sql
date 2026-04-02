@@ -1,0 +1,1 @@
+ALTER TABLE public.branding_settings ADD COLUMN dark_box_shadow_color text DEFAULT '#000000';
