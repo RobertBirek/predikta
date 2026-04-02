@@ -57,6 +57,10 @@ export default function AdminGroupsPage() {
             valA = (a.description || '').toLowerCase();
             valB = (b.description || '').toLowerCase();
             break;
+          case 'member_count':
+            valA = a.member_count;
+            valB = b.member_count;
+            break;
           case 'created_at':
             valA = a.created_at;
             valB = b.created_at;
