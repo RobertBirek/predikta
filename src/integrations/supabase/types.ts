@@ -378,7 +378,69 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      auth_providers_safe: {
+        Row: {
+          display_order: number | null
+          id: string | null
+          is_enabled: boolean | null
+          provider_name: string | null
+          provider_type: string | null
+        }
+        Insert: {
+          display_order?: number | null
+          id?: string | null
+          is_enabled?: boolean | null
+          provider_name?: string | null
+          provider_type?: string | null
+        }
+        Update: {
+          display_order?: number | null
+          id?: string | null
+          is_enabled?: boolean | null
+          provider_name?: string | null
+          provider_type?: string | null
+        }
+        Relationships: []
+      }
+      smtp_settings_safe: {
+        Row: {
+          created_at: string | null
+          encryption_type: string | null
+          host: string | null
+          id: string | null
+          is_active: boolean | null
+          port: number | null
+          sender_email: string | null
+          sender_name: string | null
+          updated_at: string | null
+          username: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          encryption_type?: string | null
+          host?: string | null
+          id?: string | null
+          is_active?: boolean | null
+          port?: number | null
+          sender_email?: string | null
+          sender_name?: string | null
+          updated_at?: string | null
+          username?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          encryption_type?: string | null
+          host?: string | null
+          id?: string | null
+          is_active?: boolean | null
+          port?: number | null
+          sender_email?: string | null
+          sender_name?: string | null
+          updated_at?: string | null
+          username?: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       check_user_active: { Args: { _user_id: string }; Returns: boolean }
@@ -390,6 +452,20 @@ export type Database = {
         Returns: boolean
       }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
+      update_smtp_settings: {
+        Args: {
+          _encryption_type: string
+          _host: string
+          _id: string
+          _is_active: boolean
+          _password: string
+          _port: number
+          _sender_email: string
+          _sender_name: string
+          _username: string
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       app_role: "super_admin" | "admin" | "user"
