@@ -145,6 +145,7 @@ function applyBrandingColors(data: any, isDark: boolean) {
   }
   if (smuted) {
     applyColorVariable('--sidebar-muted-foreground', smuted);
+    applyColorVariable('--muted-foreground', smuted);
   }
   // Apply border radius
   if (data.border_radius) {
