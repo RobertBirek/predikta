@@ -539,15 +539,44 @@ export default function BrandingSettingsPage() {
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
+            <div className="space-y-2">
+              <Label className="text-xs font-medium">Kolor cienia</Label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={branding?.box_shadow_color || "#000000"}
+                  onChange={(e) => {
+                    update("box_shadow_color", e.target.value);
+                    // Re-apply current preset with new color
+                    const current = branding?.box_shadow || "none";
+                    if (current !== "none") {
+                      const recolored = current.replace(/rgba?\([^)]+\)/g, hexToRgba(e.target.value, 0.1));
+                      update("box_shadow", recolored);
+                    }
+                  }}
+                  className="h-8 w-8 rounded border cursor-pointer"
+                />
+                <Input
+                  value={branding?.box_shadow_color || "#000000"}
+                  onChange={(e) => update("box_shadow_color", e.target.value)}
+                  className="w-28 text-xs font-mono"
+                />
+              </div>
+            </div>
             <div className="grid grid-cols-3 gap-3">
-              {[
-                { label: "Brak", value: "none" },
-                { label: "XS", value: "0 1px 2px 0 rgba(0,0,0,0.05)" },
-                { label: "SM", value: "0 1px 3px 0 rgba(0,0,0,0.1), 0 1px 2px -1px rgba(0,0,0,0.1)" },
-                { label: "MD", value: "0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.1)" },
-                { label: "LG", value: "0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1)" },
-                { label: "XL", value: "0 20px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1)" },
-              ].map((preset) => (
+              {(() => {
+                const sc = branding?.box_shadow_color || "#000000";
+                const c1 = hexToRgba(sc, 0.05);
+                const c2 = hexToRgba(sc, 0.1);
+                return [
+                  { label: "Brak", value: "none" },
+                  { label: "XS", value: `0 1px 2px 0 ${c1}` },
+                  { label: "SM", value: `0 1px 3px 0 ${c2}, 0 1px 2px -1px ${c2}` },
+                  { label: "MD", value: `0 4px 6px -1px ${c2}, 0 2px 4px -2px ${c2}` },
+                  { label: "LG", value: `0 10px 15px -3px ${c2}, 0 4px 6px -4px ${c2}` },
+                  { label: "XL", value: `0 20px 25px -5px ${c2}, 0 8px 10px -6px ${c2}` },
+                ];
+              })().map((preset) => (
                 <button
                   key={preset.label}
                   type="button"
