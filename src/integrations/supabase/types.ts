@@ -87,7 +87,9 @@ export type Database = {
           dark_foreground_color: string | null
           dark_primary_color: string | null
           dark_secondary_color: string | null
+          dark_sidebar_active_color: string | null
           dark_sidebar_color: string | null
+          dark_sidebar_hover_color: string | null
           favicon_url: string | null
           foreground_color: string | null
           id: string
@@ -96,7 +98,9 @@ export type Database = {
           logo_square_url: string | null
           primary_color: string | null
           secondary_color: string | null
+          sidebar_active_color: string | null
           sidebar_color: string | null
+          sidebar_hover_color: string | null
           updated_at: string
         }
         Insert: {
@@ -111,7 +115,9 @@ export type Database = {
           dark_foreground_color?: string | null
           dark_primary_color?: string | null
           dark_secondary_color?: string | null
+          dark_sidebar_active_color?: string | null
           dark_sidebar_color?: string | null
+          dark_sidebar_hover_color?: string | null
           favicon_url?: string | null
           foreground_color?: string | null
           id?: string
@@ -120,7 +126,9 @@ export type Database = {
           logo_square_url?: string | null
           primary_color?: string | null
           secondary_color?: string | null
+          sidebar_active_color?: string | null
           sidebar_color?: string | null
+          sidebar_hover_color?: string | null
           updated_at?: string
         }
         Update: {
@@ -135,7 +143,9 @@ export type Database = {
           dark_foreground_color?: string | null
           dark_primary_color?: string | null
           dark_secondary_color?: string | null
+          dark_sidebar_active_color?: string | null
           dark_sidebar_color?: string | null
+          dark_sidebar_hover_color?: string | null
           favicon_url?: string | null
           foreground_color?: string | null
           id?: string
@@ -144,7 +154,9 @@ export type Database = {
           logo_square_url?: string | null
           primary_color?: string | null
           secondary_color?: string | null
+          sidebar_active_color?: string | null
           sidebar_color?: string | null
+          sidebar_hover_color?: string | null
           updated_at?: string
         }
         Relationships: []
