@@ -16,6 +16,7 @@ type BrandingRow = {
   app_description: string | null;
   primary_color: string | null;
   secondary_color: string | null;
+  background_color: string | null;
   logo_square_url: string | null;
   logo_horizontal_url: string | null;
   logo_dark_url: string | null;
@@ -166,6 +167,7 @@ export default function BrandingSettingsPage() {
       app_description: branding.app_description,
       primary_color: branding.primary_color,
       secondary_color: branding.secondary_color,
+      background_color: branding.background_color,
       logo_square_url: branding.logo_square_url,
       logo_horizontal_url: branding.logo_horizontal_url,
       logo_dark_url: branding.logo_dark_url,
@@ -183,7 +185,7 @@ export default function BrandingSettingsPage() {
   const update = (field: string, value: string) => setBranding(b => b ? { ...b, [field]: value } : b);
 
   // Live apply colors to CSS variables as user picks them
-  const applyLiveColors = useCallback((primary: string | null, secondary: string | null) => {
+  const applyLiveColors = useCallback((primary: string | null, secondary: string | null, bg: string | null) => {
     if (primary) {
       applyColorVariable('--primary', primary);
       const fg = generateForegroundColor(primary);
@@ -198,16 +200,26 @@ export default function BrandingSettingsPage() {
       applyColorVariable('--accent', secondary);
       if (fg) document.documentElement.style.setProperty('--accent-foreground', fg);
     }
+    if (bg) {
+      applyColorVariable('--background', bg);
+      applyColorVariable('--card', bg);
+      const fg = generateForegroundColor(bg);
+      if (fg) {
+        document.documentElement.style.setProperty('--foreground', fg);
+        document.documentElement.style.setProperty('--card-foreground', fg);
+      }
+    }
   }, []);
 
   useEffect(() => {
-    applyLiveColors(branding?.primary_color || null, branding?.secondary_color || null);
-  }, [branding?.primary_color, branding?.secondary_color, applyLiveColors]);
+    applyLiveColors(branding?.primary_color || null, branding?.secondary_color || null, branding?.background_color || null);
+  }, [branding?.primary_color, branding?.secondary_color, branding?.background_color, applyLiveColors]);
 
   if (loading) return <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
 
   const primaryColor = branding?.primary_color || '#1e293b';
   const secondaryColor = branding?.secondary_color || '#64748b';
+  const backgroundColor = branding?.background_color || '#ffffff';
 
   return (
     <div className="space-y-6">
@@ -228,7 +240,7 @@ export default function BrandingSettingsPage() {
           <CardDescription>Kolory główne aplikacji (format HEX) — zmiany widoczne natychmiast</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-3 gap-4">
             <div className="space-y-2">
               <Label>Kolor główny (primary)</Label>
               <div className="flex gap-2 items-center">
@@ -241,6 +253,13 @@ export default function BrandingSettingsPage() {
               <div className="flex gap-2 items-center">
                 <input type="color" value={secondaryColor} onChange={(e) => update('secondary_color', e.target.value)} className="h-10 w-10 rounded border cursor-pointer" />
                 <Input value={branding?.secondary_color || ''} onChange={(e) => update('secondary_color', e.target.value)} className="flex-1" />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Kolor tła (background)</Label>
+              <div className="flex gap-2 items-center">
+                <input type="color" value={backgroundColor} onChange={(e) => update('background_color', e.target.value)} className="h-10 w-10 rounded border cursor-pointer" />
+                <Input value={branding?.background_color || ''} onChange={(e) => update('background_color', e.target.value)} className="flex-1" />
               </div>
             </div>
           </div>
@@ -270,6 +289,10 @@ export default function BrandingSettingsPage() {
               <div className="flex items-center gap-2">
                 <div className="h-6 w-6 rounded" style={{ backgroundColor: secondaryColor }} />
                 <span>Secondary {secondaryColor}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="h-6 w-6 rounded border" style={{ backgroundColor: backgroundColor }} />
+                <span>Background {backgroundColor}</span>
               </div>
             </div>
             <div className="rounded-md border p-3 text-sm">

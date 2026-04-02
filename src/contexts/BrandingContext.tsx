@@ -6,6 +6,7 @@ type BrandingData = {
   appDescription: string;
   primaryColor: string | null;
   secondaryColor: string | null;
+  backgroundColor: string | null;
   logoSquareUrl: string | null;
   logoHorizontalUrl: string | null;
   logoDarkUrl: string | null;
@@ -17,6 +18,7 @@ const defaultBranding: BrandingData = {
   appDescription: '',
   primaryColor: null,
   secondaryColor: null,
+  backgroundColor: null,
   logoSquareUrl: null,
   logoHorizontalUrl: null,
   logoDarkUrl: null,
@@ -91,6 +93,7 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         appDescription: data.app_description || '',
         primaryColor: data.primary_color,
         secondaryColor: data.secondary_color,
+        backgroundColor: data.background_color,
         logoSquareUrl: data.logo_square_url,
         logoHorizontalUrl: data.logo_horizontal_url,
         logoDarkUrl: data.logo_dark_url,
@@ -118,6 +121,17 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         applyColorVariable('--accent', data.secondary_color);
         if (fg) document.documentElement.style.setProperty('--accent-foreground', fg);
+      }
+
+      // Apply background color
+      if (data.background_color) {
+        applyColorVariable('--background', data.background_color);
+        applyColorVariable('--card', data.background_color);
+        const fg = generateForegroundColor(data.background_color);
+        if (fg) {
+          document.documentElement.style.setProperty('--foreground', fg);
+          document.documentElement.style.setProperty('--card-foreground', fg);
+        }
       }
 
       // Apply favicon

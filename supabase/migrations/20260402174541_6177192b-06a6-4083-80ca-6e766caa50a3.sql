@@ -1,0 +1,1 @@
+ALTER TABLE public.branding_settings ADD COLUMN background_color text DEFAULT '#ffffff';
