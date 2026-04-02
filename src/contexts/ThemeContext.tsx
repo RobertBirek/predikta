@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { useBranding } from '@/contexts/BrandingContext';
 
 type Theme = 'light' | 'dark' | 'system';
 
@@ -24,10 +25,20 @@ function getSystemTheme(): 'light' | 'dark' {
 }
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { defaultTheme } = useBranding();
+
   const [theme, setThemeState] = useState<Theme>(() => {
     const stored = localStorage.getItem('theme') as Theme | null;
     return stored || 'system';
   });
+
+  // Apply branding default theme when no user preference is stored
+  useEffect(() => {
+    const stored = localStorage.getItem('theme');
+    if (!stored && defaultTheme && defaultTheme !== 'system') {
+      setThemeState(defaultTheme as Theme);
+    }
+  }, [defaultTheme]);
 
   const resolvedTheme = theme === 'system' ? getSystemTheme() : theme;
 
@@ -41,7 +52,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     if (theme !== 'system') return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const handler = () => setThemeState('system'); // trigger re-render
+    const handler = () => setThemeState('system');
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
   }, [theme]);
