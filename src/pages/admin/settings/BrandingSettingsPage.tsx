@@ -55,6 +55,7 @@ type BrandingRow = {
   box_shadow: string | null;
   box_shadow_color: string | null;
   dark_box_shadow_color: string | null;
+  default_theme: string;
 };
 
 type LogoField = "logo_square_url" | "logo_horizontal_url" | "logo_dark_url" | "logo_dark_square_url" | "favicon_url";
