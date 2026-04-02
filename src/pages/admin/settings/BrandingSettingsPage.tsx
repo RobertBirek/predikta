@@ -5,8 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
-import { Loader2, Save, Upload, X, Eye, RotateCcw } from 'lucide-react';
+import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon } from 'lucide-react';
 import { validateImage, type ImageValidationError } from '@/lib/imageValidation';
 import { applyColorVariable, generateForegroundColor } from '@/contexts/BrandingContext';
 
@@ -17,6 +18,15 @@ type BrandingRow = {
   primary_color: string | null;
   secondary_color: string | null;
   background_color: string | null;
+  foreground_color: string | null;
+  border_color: string | null;
+  sidebar_color: string | null;
+  dark_primary_color: string | null;
+  dark_secondary_color: string | null;
+  dark_background_color: string | null;
+  dark_foreground_color: string | null;
+  dark_border_color: string | null;
+  dark_sidebar_color: string | null;
   logo_square_url: string | null;
   logo_horizontal_url: string | null;
   logo_dark_url: string | null;
@@ -168,6 +178,15 @@ export default function BrandingSettingsPage() {
       primary_color: branding.primary_color,
       secondary_color: branding.secondary_color,
       background_color: branding.background_color,
+      foreground_color: branding.foreground_color,
+      border_color: branding.border_color,
+      sidebar_color: branding.sidebar_color,
+      dark_primary_color: branding.dark_primary_color,
+      dark_secondary_color: branding.dark_secondary_color,
+      dark_background_color: branding.dark_background_color,
+      dark_foreground_color: branding.dark_foreground_color,
+      dark_border_color: branding.dark_border_color,
+      dark_sidebar_color: branding.dark_sidebar_color,
       logo_square_url: branding.logo_square_url,
       logo_horizontal_url: branding.logo_horizontal_url,
       logo_dark_url: branding.logo_dark_url,
