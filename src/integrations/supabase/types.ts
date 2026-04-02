@@ -41,11 +41,45 @@ export type Database = {
         }
         Relationships: []
       }
+      auth_providers: {
+        Row: {
+          config: Json
+          created_at: string
+          display_order: number
+          id: string
+          is_enabled: boolean
+          provider_name: string
+          provider_type: string
+          updated_at: string
+        }
+        Insert: {
+          config?: Json
+          created_at?: string
+          display_order?: number
+          id?: string
+          is_enabled?: boolean
+          provider_name: string
+          provider_type: string
+          updated_at?: string
+        }
+        Update: {
+          config?: Json
+          created_at?: string
+          display_order?: number
+          id?: string
+          is_enabled?: boolean
+          provider_name?: string
+          provider_type?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       branding_settings: {
         Row: {
           app_description: string | null
           app_name: string
           created_at: string
+          custom_css: string | null
           favicon_url: string | null
           id: string
           logo_dark_url: string | null
@@ -59,6 +93,7 @@ export type Database = {
           app_description?: string | null
           app_name?: string
           created_at?: string
+          custom_css?: string | null
           favicon_url?: string | null
           id?: string
           logo_dark_url?: string | null
@@ -72,6 +107,7 @@ export type Database = {
           app_description?: string | null
           app_name?: string
           created_at?: string
+          custom_css?: string | null
           favicon_url?: string | null
           id?: string
           logo_dark_url?: string | null
@@ -79,6 +115,42 @@ export type Database = {
           logo_square_url?: string | null
           primary_color?: string | null
           secondary_color?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      email_templates: {
+        Row: {
+          code: string
+          created_at: string
+          html_body: string
+          id: string
+          is_active: boolean
+          name: string
+          plain_text_body: string
+          subject: string
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          html_body?: string
+          id?: string
+          is_active?: boolean
+          name: string
+          plain_text_body?: string
+          subject?: string
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          html_body?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+          plain_text_body?: string
+          subject?: string
           updated_at?: string
         }
         Relationships: []
@@ -179,6 +251,81 @@ export type Database = {
         }
         Relationships: []
       }
+      registration_settings: {
+        Row: {
+          allow_admin_creation: boolean
+          allow_email_invitation: boolean
+          allow_self_signup: boolean
+          created_at: string
+          default_role: Database["public"]["Enums"]["app_role"]
+          id: string
+          require_email_verification: boolean
+          updated_at: string
+        }
+        Insert: {
+          allow_admin_creation?: boolean
+          allow_email_invitation?: boolean
+          allow_self_signup?: boolean
+          created_at?: string
+          default_role?: Database["public"]["Enums"]["app_role"]
+          id?: string
+          require_email_verification?: boolean
+          updated_at?: string
+        }
+        Update: {
+          allow_admin_creation?: boolean
+          allow_email_invitation?: boolean
+          allow_self_signup?: boolean
+          created_at?: string
+          default_role?: Database["public"]["Enums"]["app_role"]
+          id?: string
+          require_email_verification?: boolean
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      smtp_settings: {
+        Row: {
+          created_at: string
+          encryption_type: string | null
+          host: string | null
+          id: string
+          is_active: boolean
+          password: string | null
+          port: number | null
+          sender_email: string | null
+          sender_name: string | null
+          updated_at: string
+          username: string | null
+        }
+        Insert: {
+          created_at?: string
+          encryption_type?: string | null
+          host?: string | null
+          id?: string
+          is_active?: boolean
+          password?: string | null
+          port?: number | null
+          sender_email?: string | null
+          sender_name?: string | null
+          updated_at?: string
+          username?: string | null
+        }
+        Update: {
+          created_at?: string
+          encryption_type?: string | null
+          host?: string | null
+          id?: string
+          is_active?: boolean
+          password?: string | null
+          port?: number | null
+          sender_email?: string | null
+          sender_name?: string | null
+          updated_at?: string
+          username?: string | null
+        }
+        Relationships: []
+      }
       user_groups: {
         Row: {
           created_at: string
@@ -234,6 +381,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      check_user_active: { Args: { _user_id: string }; Returns: boolean }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
