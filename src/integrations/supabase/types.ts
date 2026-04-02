@@ -78,6 +78,7 @@ export type Database = {
         Row: {
           app_description: string | null
           app_name: string
+          background_color: string | null
           created_at: string
           custom_css: string | null
           favicon_url: string | null
@@ -92,6 +93,7 @@ export type Database = {
         Insert: {
           app_description?: string | null
           app_name?: string
+          background_color?: string | null
           created_at?: string
           custom_css?: string | null
           favicon_url?: string | null
@@ -106,6 +108,7 @@ export type Database = {
         Update: {
           app_description?: string | null
           app_name?: string
+          background_color?: string | null
           created_at?: string
           custom_css?: string | null
           favicon_url?: string | null
