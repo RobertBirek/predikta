@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/collapsible";
 import {
   Users,
+  User,
   Shield,
   FolderOpen,
   Settings,
