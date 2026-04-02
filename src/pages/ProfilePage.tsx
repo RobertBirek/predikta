@@ -23,6 +23,8 @@ export default function ProfilePage() {
 
   const [saving, setSaving] = useState(false);
   const [passwordLoading, setPasswordLoading] = useState(false);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   // Form state
   const [form, setForm] = useState({
