@@ -18,6 +18,7 @@ import { User, LogOut, Shield } from 'lucide-react';
 export default function UserLayout() {
   const { user, signOut } = useAuth();
   const { profile } = useProfile();
+  const { isAdmin } = useUserRole();
   const navigate = useNavigate();
 
   const initials = profile
