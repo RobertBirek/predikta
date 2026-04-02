@@ -16,7 +16,7 @@ function hexToRgba(hex: string, alpha: number): string {
   if (!result) return `rgba(0,0,0,${alpha})`;
   return `rgba(${parseInt(result[1], 16)},${parseInt(result[2], 16)},${parseInt(result[3], 16)},${alpha})`;
 }
-
+type BrandingRow = {
   id: string;
   app_name: string;
   app_description: string | null;
