@@ -273,13 +273,14 @@ export default function AdminUsersPage() {
                 <SortableTableHead label="Email" field="email" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <TableHead>Role</TableHead>
                 <SortableTableHead label="Status" field="status" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
+                <SortableTableHead label="Grupy" field="groups" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <SortableTableHead label="Rejestracja" field="created_at" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <TableHead className="w-12"></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {paginatedUsers.length === 0 ? (
-                <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-8">Brak użytkowników</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Brak użytkowników</TableCell></TableRow>
               ) : paginatedUsers.map((user) => (
                 <TableRow key={user.id}>
                   <TableCell>
