@@ -101,6 +101,7 @@ export type Database = {
           favicon_url: string | null
           foreground_color: string | null
           id: string
+          logo_dark_square_url: string | null
           logo_dark_url: string | null
           logo_horizontal_url: string | null
           logo_square_url: string | null
@@ -141,6 +142,7 @@ export type Database = {
           favicon_url?: string | null
           foreground_color?: string | null
           id?: string
+          logo_dark_square_url?: string | null
           logo_dark_url?: string | null
           logo_horizontal_url?: string | null
           logo_square_url?: string | null
@@ -181,6 +183,7 @@ export type Database = {
           favicon_url?: string | null
           foreground_color?: string | null
           id?: string
+          logo_dark_square_url?: string | null
           logo_dark_url?: string | null
           logo_horizontal_url?: string | null
           logo_square_url?: string | null

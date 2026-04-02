@@ -1,0 +1,1 @@
+ALTER TABLE public.branding_settings ADD COLUMN logo_dark_square_url text DEFAULT '';
