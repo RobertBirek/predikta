@@ -34,6 +34,7 @@ export default function AdminGroupsPage() {
   const [members, setMembers] = useState<GroupMember[]>([]);
   const [membersLoading, setMembersLoading] = useState(false);
   const [removingUserId, setRemovingUserId] = useState<string | null>(null);
+  const [confirmRemoveUser, setConfirmRemoveUser] = useState<GroupMember | null>(null);
 
   const handleRemoveMember = async (userId: string) => {
     if (!membersGroup) return;
