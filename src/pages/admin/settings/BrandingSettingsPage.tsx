@@ -571,33 +571,10 @@ export default function BrandingSettingsPage() {
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
-            <div className="space-y-2">
-              <Label className="text-xs font-medium">Kolor cienia</Label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={branding?.box_shadow_color || "#000000"}
-                  onChange={(e) => {
-                    update("box_shadow_color", e.target.value);
-                    // Re-apply current preset with new color
-                    const current = branding?.box_shadow || "none";
-                    if (current !== "none") {
-                      const recolored = current.replace(/rgba?\([^)]+\)/g, hexToRgba(e.target.value, 0.1));
-                      update("box_shadow", recolored);
-                    }
-                  }}
-                  className="h-8 w-8 rounded border cursor-pointer"
-                />
-                <Input
-                  value={branding?.box_shadow_color || "#000000"}
-                  onChange={(e) => update("box_shadow_color", e.target.value)}
-                  className="w-28 text-xs font-mono"
-                />
-              </div>
-            </div>
             <div className="grid grid-cols-3 gap-3">
               {(() => {
-                const sc = branding?.box_shadow_color || "#000000";
+                const isDark = document.documentElement.classList.contains("dark");
+                const sc = (isDark ? branding?.dark_box_shadow_color : branding?.box_shadow_color) || "#000000";
                 const c1 = hexToRgba(sc, 0.05);
                 const c2 = hexToRgba(sc, 0.1);
                 return [
