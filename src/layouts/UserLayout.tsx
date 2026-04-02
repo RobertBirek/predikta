@@ -12,7 +12,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
-import { User, LogOut } from 'lucide-react';
+import { useUserRole } from '@/hooks/useUserRole';
+import { User, LogOut, Shield } from 'lucide-react';
 
 export default function UserLayout() {
   const { user, signOut } = useAuth();
