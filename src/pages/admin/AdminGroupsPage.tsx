@@ -308,7 +308,7 @@ export default function AdminGroupsPage() {
                       size="icon"
                       className="h-7 w-7 shrink-0"
                       disabled={removingUserId === m.user_id}
-                      onClick={() => handleRemoveMember(m.user_id)}
+                      onClick={() => setConfirmRemoveUser(m)}
                     >
                       {removingUserId === m.user_id
                         ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
