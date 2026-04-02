@@ -29,8 +29,16 @@ type BrandingRow = {
   dark_sidebar_color: string | null;
   sidebar_hover_color: string | null;
   sidebar_active_color: string | null;
+  sidebar_foreground_color: string | null;
+  sidebar_foreground_hover_color: string | null;
+  sidebar_foreground_active_color: string | null;
+  sidebar_muted_foreground_color: string | null;
   dark_sidebar_hover_color: string | null;
   dark_sidebar_active_color: string | null;
+  dark_sidebar_foreground_color: string | null;
+  dark_sidebar_foreground_hover_color: string | null;
+  dark_sidebar_foreground_active_color: string | null;
+  dark_sidebar_muted_foreground_color: string | null;
   logo_square_url: string | null;
   logo_horizontal_url: string | null;
   logo_dark_url: string | null;
@@ -193,8 +201,16 @@ export default function BrandingSettingsPage() {
       dark_sidebar_color: branding.dark_sidebar_color,
       sidebar_hover_color: branding.sidebar_hover_color,
       sidebar_active_color: branding.sidebar_active_color,
+      sidebar_foreground_color: branding.sidebar_foreground_color,
+      sidebar_foreground_hover_color: branding.sidebar_foreground_hover_color,
+      sidebar_foreground_active_color: branding.sidebar_foreground_active_color,
+      sidebar_muted_foreground_color: branding.sidebar_muted_foreground_color,
       dark_sidebar_hover_color: branding.dark_sidebar_hover_color,
       dark_sidebar_active_color: branding.dark_sidebar_active_color,
+      dark_sidebar_foreground_color: branding.dark_sidebar_foreground_color,
+      dark_sidebar_foreground_hover_color: branding.dark_sidebar_foreground_hover_color,
+      dark_sidebar_foreground_active_color: branding.dark_sidebar_foreground_active_color,
+      dark_sidebar_muted_foreground_color: branding.dark_sidebar_muted_foreground_color,
       logo_square_url: branding.logo_square_url,
       logo_horizontal_url: branding.logo_horizontal_url,
       logo_dark_url: branding.logo_dark_url,
@@ -255,6 +271,10 @@ export default function BrandingSettingsPage() {
     }
     const hover = isDark ? branding.dark_sidebar_hover_color : branding.sidebar_hover_color;
     const active = isDark ? branding.dark_sidebar_active_color : branding.sidebar_active_color;
+    const sfg = isDark ? branding.dark_sidebar_foreground_color : branding.sidebar_foreground_color;
+    const sfgHover = isDark ? branding.dark_sidebar_foreground_hover_color : branding.sidebar_foreground_hover_color;
+    const sfgActive = isDark ? branding.dark_sidebar_foreground_active_color : branding.sidebar_foreground_active_color;
+    const smuted = isDark ? branding.dark_sidebar_muted_foreground_color : branding.sidebar_muted_foreground_color;
     if (hover) {
       applyColorVariable('--sidebar-accent', hover);
     }
@@ -262,6 +282,18 @@ export default function BrandingSettingsPage() {
       applyColorVariable('--sidebar-primary', active);
       const afg = generateForegroundColor(active);
       if (afg) document.documentElement.style.setProperty('--sidebar-primary-foreground', afg);
+    }
+    if (sfg) {
+      applyColorVariable('--sidebar-foreground', sfg);
+    }
+    if (sfgHover) {
+      applyColorVariable('--sidebar-accent-foreground', sfgHover);
+    }
+    if (sfgActive) {
+      applyColorVariable('--sidebar-primary-foreground', sfgActive);
+    }
+    if (smuted) {
+      applyColorVariable('--sidebar-muted-foreground', smuted);
     }
   }, [branding]);
 
@@ -275,11 +307,15 @@ export default function BrandingSettingsPage() {
     primary_color: '#1e293b', secondary_color: '#64748b', background_color: '#ffffff',
     foreground_color: '#0a0a0a', border_color: '#e2e8f0', sidebar_color: '#f8fafc',
     sidebar_hover_color: '#f1f5f9', sidebar_active_color: '#e2e8f0',
+    sidebar_foreground_color: '#3f3f46', sidebar_foreground_hover_color: '#0f172a',
+    sidebar_foreground_active_color: '#0f172a', sidebar_muted_foreground_color: '#71717a',
   };
   const DARK_DEFAULTS = {
     dark_primary_color: '#e2e8f0', dark_secondary_color: '#1e293b', dark_background_color: '#0a0a0a',
     dark_foreground_color: '#f8fafc', dark_border_color: '#1e293b', dark_sidebar_color: '#0f172a',
     dark_sidebar_hover_color: '#1e293b', dark_sidebar_active_color: '#334155',
+    dark_sidebar_foreground_color: '#e4e4e7', dark_sidebar_foreground_hover_color: '#f8fafc',
+    dark_sidebar_foreground_active_color: '#f8fafc', dark_sidebar_muted_foreground_color: '#a1a1aa',
   };
 
   const ColorField = ({ label, field, defaultVal }: { label: string; field: string; defaultVal: string }) => (
@@ -342,8 +378,16 @@ export default function BrandingSettingsPage() {
                 <ColorField label="Menu / sidebar" field="sidebar_color" defaultVal={LIGHT_DEFAULTS.sidebar_color} />
               </div>
               <div className="grid grid-cols-2 gap-4">
-                <ColorField label="Menu hover" field="sidebar_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_hover_color} />
-                <ColorField label="Menu active" field="sidebar_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_active_color} />
+                <ColorField label="Menu hover (tło)" field="sidebar_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_hover_color} />
+                <ColorField label="Menu active (tło)" field="sidebar_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_active_color} />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <ColorField label="Menu czcionka" field="sidebar_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_color} />
+                <ColorField label="Menu opis (muted)" field="sidebar_muted_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_muted_foreground_color} />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <ColorField label="Menu czcionka hover" field="sidebar_foreground_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_hover_color} />
+                <ColorField label="Menu czcionka active" field="sidebar_foreground_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_active_color} />
               </div>
             </TabsContent>
 
@@ -359,8 +403,16 @@ export default function BrandingSettingsPage() {
                 <ColorField label="Menu / sidebar" field="dark_sidebar_color" defaultVal={DARK_DEFAULTS.dark_sidebar_color} />
               </div>
               <div className="grid grid-cols-2 gap-4">
-                <ColorField label="Menu hover" field="dark_sidebar_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_hover_color} />
-                <ColorField label="Menu active" field="dark_sidebar_active_color" defaultVal={DARK_DEFAULTS.dark_sidebar_active_color} />
+                <ColorField label="Menu hover (tło)" field="dark_sidebar_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_hover_color} />
+                <ColorField label="Menu active (tło)" field="dark_sidebar_active_color" defaultVal={DARK_DEFAULTS.dark_sidebar_active_color} />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <ColorField label="Menu czcionka" field="dark_sidebar_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_color} />
+                <ColorField label="Menu opis (muted)" field="dark_sidebar_muted_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_muted_foreground_color} />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <ColorField label="Menu czcionka hover" field="dark_sidebar_foreground_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_hover_color} />
+                <ColorField label="Menu czcionka active" field="dark_sidebar_foreground_active_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_active_color} />
               </div>
             </TabsContent>
           </Tabs>
@@ -371,23 +423,52 @@ export default function BrandingSettingsPage() {
               <Eye className="h-4 w-4" />
               Podgląd na żywo
             </div>
-            <div className="flex flex-wrap gap-3 items-center">
-              <Button size="sm">Przycisk primary</Button>
-              <Button size="sm" variant="secondary">Przycisk secondary</Button>
-              <Button size="sm" variant="outline">Przycisk outline</Button>
-              <Button size="sm" variant="destructive">Przycisk destructive</Button>
-            </div>
-            <div className="flex flex-wrap gap-2 items-center">
-              <Badge>Badge primary</Badge>
-              <Badge variant="secondary">Badge secondary</Badge>
-              <Badge variant="outline">Badge outline</Badge>
-            </div>
-            <div className="rounded-md border p-3 text-sm">
-              <p className="font-medium text-foreground">Przykładowa karta</p>
-              <p className="text-muted-foreground mt-1">Tak będą wyglądać elementy interfejsu z wybranymi kolorami.</p>
-              <div className="mt-2 flex gap-2">
-                <Button size="sm" variant="default">Akcja</Button>
-                <Button size="sm" variant="ghost">Anuluj</Button>
+
+            <div className="grid grid-cols-2 gap-4">
+              {/* Sidebar Preview */}
+              <div className="rounded-lg overflow-hidden border" style={{ backgroundColor: 'hsl(var(--sidebar-background))' }}>
+                <div className="p-3 border-b text-xs font-semibold" style={{ color: 'hsl(var(--sidebar-foreground))' }}>Menu</div>
+                <div className="p-2 space-y-1">
+                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ backgroundColor: 'hsl(var(--sidebar-primary))', color: 'hsl(var(--sidebar-primary-foreground))' }}>
+                    <span className="font-medium">Panel</span>
+                    <p className="text-xs mt-0.5 opacity-70">Strona główna</p>
+                  </div>
+                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ backgroundColor: 'hsl(var(--sidebar-accent))', color: 'hsl(var(--sidebar-accent-foreground))' }}>
+                    <span className="font-medium">Użytkownicy</span>
+                    <p className="text-xs mt-0.5" style={{ color: 'hsl(var(--sidebar-muted-foreground))' }}>Zarządzanie kontami</p>
+                  </div>
+                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ color: 'hsl(var(--sidebar-foreground))' }}>
+                    <span>Grupy</span>
+                    <p className="text-xs mt-0.5" style={{ color: 'hsl(var(--sidebar-muted-foreground))' }}>Organizacja użytkowników</p>
+                  </div>
+                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ color: 'hsl(var(--sidebar-foreground))' }}>
+                    <span>Ustawienia</span>
+                    <p className="text-xs mt-0.5" style={{ color: 'hsl(var(--sidebar-muted-foreground))' }}>Konfiguracja systemu</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Buttons & Badges Preview */}
+              <div className="space-y-4">
+                <div className="flex flex-wrap gap-3 items-center">
+                  <Button size="sm">Primary</Button>
+                  <Button size="sm" variant="secondary">Secondary</Button>
+                  <Button size="sm" variant="outline">Outline</Button>
+                  <Button size="sm" variant="destructive">Destructive</Button>
+                </div>
+                <div className="flex flex-wrap gap-2 items-center">
+                  <Badge>Badge primary</Badge>
+                  <Badge variant="secondary">Badge secondary</Badge>
+                  <Badge variant="outline">Badge outline</Badge>
+                </div>
+                <div className="rounded-md border p-3 text-sm">
+                  <p className="font-medium text-foreground">Przykładowa karta</p>
+                  <p className="text-muted-foreground mt-1">Elementy interfejsu z wybranymi kolorami.</p>
+                  <div className="mt-2 flex gap-2">
+                    <Button size="sm" variant="default">Akcja</Button>
+                    <Button size="sm" variant="ghost">Anuluj</Button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>

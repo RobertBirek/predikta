@@ -122,6 +122,10 @@ function applyBrandingColors(data: any, isDark: boolean) {
   }
   const hover = isDark ? data.dark_sidebar_hover_color : data.sidebar_hover_color;
   const active = isDark ? data.dark_sidebar_active_color : data.sidebar_active_color;
+  const sfg = isDark ? data.dark_sidebar_foreground_color : data.sidebar_foreground_color;
+  const sfgHover = isDark ? data.dark_sidebar_foreground_hover_color : data.sidebar_foreground_hover_color;
+  const sfgActive = isDark ? data.dark_sidebar_foreground_active_color : data.sidebar_foreground_active_color;
+  const smuted = isDark ? data.dark_sidebar_muted_foreground_color : data.sidebar_muted_foreground_color;
   if (hover) {
     applyColorVariable('--sidebar-accent', hover);
   }
@@ -129,6 +133,18 @@ function applyBrandingColors(data: any, isDark: boolean) {
     applyColorVariable('--sidebar-primary', active);
     const afg = generateForegroundColor(active);
     if (afg) document.documentElement.style.setProperty('--sidebar-primary-foreground', afg);
+  }
+  if (sfg) {
+    applyColorVariable('--sidebar-foreground', sfg);
+  }
+  if (sfgHover) {
+    applyColorVariable('--sidebar-accent-foreground', sfgHover);
+  }
+  if (sfgActive) {
+    applyColorVariable('--sidebar-primary-foreground', sfgActive);
+  }
+  if (smuted) {
+    applyColorVariable('--sidebar-muted-foreground', smuted);
   }
 }
 

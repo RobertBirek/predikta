@@ -53,6 +53,8 @@ All colors MUST be HSL.
     --sidebar-border: 220 13% 91%;
 
     --sidebar-ring: 217.2 91.2% 59.8%;
+
+    --sidebar-muted-foreground: 240 3.8% 46.1%;
   }
 
   .dark {
@@ -91,6 +93,7 @@ All colors MUST be HSL.
     --sidebar-accent-foreground: 240 4.8% 95.9%;
     --sidebar-border: 240 3.7% 15.9%;
     --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-muted-foreground: 240 5% 64.9%;
   }
 }
 
