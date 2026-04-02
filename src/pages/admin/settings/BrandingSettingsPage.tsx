@@ -1,12 +1,14 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Loader2, Save, Upload, X } from 'lucide-react';
+import { Loader2, Save, Upload, X, Eye } from 'lucide-react';
 import { validateImage, type ImageValidationError } from '@/lib/imageValidation';
+import { applyColorVariable, generateForegroundColor } from '@/contexts/BrandingContext';
 
 type BrandingRow = {
   id: string;
@@ -180,7 +182,32 @@ export default function BrandingSettingsPage() {
 
   const update = (field: string, value: string) => setBranding(b => b ? { ...b, [field]: value } : b);
 
+  // Live apply colors to CSS variables as user picks them
+  const applyLiveColors = useCallback((primary: string | null, secondary: string | null) => {
+    if (primary) {
+      applyColorVariable('--primary', primary);
+      const fg = generateForegroundColor(primary);
+      if (fg) document.documentElement.style.setProperty('--primary-foreground', fg);
+      applyColorVariable('--ring', primary);
+      applyColorVariable('--sidebar-primary', primary);
+    }
+    if (secondary) {
+      applyColorVariable('--secondary', secondary);
+      const fg = generateForegroundColor(secondary);
+      if (fg) document.documentElement.style.setProperty('--secondary-foreground', fg);
+      applyColorVariable('--accent', secondary);
+      if (fg) document.documentElement.style.setProperty('--accent-foreground', fg);
+    }
+  }, []);
+
+  useEffect(() => {
+    applyLiveColors(branding?.primary_color || null, branding?.secondary_color || null);
+  }, [branding?.primary_color, branding?.secondary_color, applyLiveColors]);
+
   if (loading) return <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
+
+  const primaryColor = branding?.primary_color || '#1e293b';
+  const secondaryColor = branding?.secondary_color || '#64748b';
 
   return (
     <div className="space-y-6">
@@ -198,22 +225,59 @@ export default function BrandingSettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Kolory</CardTitle>
-          <CardDescription>Kolory główne aplikacji (format HEX)</CardDescription>
+          <CardDescription>Kolory główne aplikacji (format HEX) — zmiany widoczne natychmiast</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-6">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Kolor główny (primary)</Label>
               <div className="flex gap-2 items-center">
-                <input type="color" value={branding?.primary_color || '#1e293b'} onChange={(e) => update('primary_color', e.target.value)} className="h-10 w-10 rounded border cursor-pointer" />
+                <input type="color" value={primaryColor} onChange={(e) => update('primary_color', e.target.value)} className="h-10 w-10 rounded border cursor-pointer" />
                 <Input value={branding?.primary_color || ''} onChange={(e) => update('primary_color', e.target.value)} className="flex-1" />
               </div>
             </div>
             <div className="space-y-2">
               <Label>Kolor dodatkowy (secondary)</Label>
               <div className="flex gap-2 items-center">
-                <input type="color" value={branding?.secondary_color || '#64748b'} onChange={(e) => update('secondary_color', e.target.value)} className="h-10 w-10 rounded border cursor-pointer" />
+                <input type="color" value={secondaryColor} onChange={(e) => update('secondary_color', e.target.value)} className="h-10 w-10 rounded border cursor-pointer" />
                 <Input value={branding?.secondary_color || ''} onChange={(e) => update('secondary_color', e.target.value)} className="flex-1" />
+              </div>
+            </div>
+          </div>
+
+          {/* Live Preview */}
+          <div className="rounded-lg border border-border p-4 space-y-4">
+            <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+              <Eye className="h-4 w-4" />
+              Podgląd na żywo
+            </div>
+            <div className="flex flex-wrap gap-3 items-center">
+              <Button size="sm">Przycisk primary</Button>
+              <Button size="sm" variant="secondary">Przycisk secondary</Button>
+              <Button size="sm" variant="outline">Przycisk outline</Button>
+              <Button size="sm" variant="destructive">Przycisk destructive</Button>
+            </div>
+            <div className="flex flex-wrap gap-2 items-center">
+              <Badge>Badge primary</Badge>
+              <Badge variant="secondary">Badge secondary</Badge>
+              <Badge variant="outline">Badge outline</Badge>
+            </div>
+            <div className="flex gap-4 items-center text-sm">
+              <div className="flex items-center gap-2">
+                <div className="h-6 w-6 rounded" style={{ backgroundColor: primaryColor }} />
+                <span>Primary {primaryColor}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="h-6 w-6 rounded" style={{ backgroundColor: secondaryColor }} />
+                <span>Secondary {secondaryColor}</span>
+              </div>
+            </div>
+            <div className="rounded-md border p-3 text-sm">
+              <p className="font-medium text-foreground">Przykładowa karta</p>
+              <p className="text-muted-foreground mt-1">Tak będą wyglądać elementy interfejsu z wybranymi kolorami.</p>
+              <div className="mt-2 flex gap-2">
+                <Button size="sm" variant="default">Akcja</Button>
+                <Button size="sm" variant="ghost">Anuluj</Button>
               </div>
             </div>
           </div>

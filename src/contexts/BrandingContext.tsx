@@ -27,7 +27,7 @@ const BrandingContext = createContext<BrandingData>(defaultBranding);
 
 export const useBranding = () => useContext(BrandingContext);
 
-function hexToHSL(hex: string): string | null {
+export function hexToHSL(hex: string): string | null {
   const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
   if (!result) return null;
 
@@ -54,14 +54,14 @@ function hexToHSL(hex: string): string | null {
   return `${Math.round(h * 360)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`;
 }
 
-function applyColorVariable(name: string, hex: string | null) {
+export function applyColorVariable(name: string, hex: string | null) {
   if (!hex) return;
   const hsl = hexToHSL(hex);
   if (!hsl) return;
   document.documentElement.style.setProperty(name, hsl);
 }
 
-function generateForegroundColor(hex: string | null): string | null {
+export function generateForegroundColor(hex: string | null): string | null {
   if (!hex) return null;
   const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
   if (!result) return null;
