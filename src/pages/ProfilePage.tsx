@@ -168,6 +168,53 @@ export default function ProfilePage() {
           <CardDescription>Podstawowe informacje o Twoim koncie</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {/* Avatar */}
+          <div className="flex items-center gap-4">
+            <div className="relative group">
+              <Avatar className="h-20 w-20 text-lg">
+                <AvatarImage src={profile?.avatar_url || undefined} alt="Avatar" />
+                <AvatarFallback>{initials}</AvatarFallback>
+              </Avatar>
+              <button
+                type="button"
+                onClick={() => avatarInputRef.current?.click()}
+                disabled={avatarUploading}
+                className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+              >
+                {avatarUploading ? (
+                  <Loader2 className="h-5 w-5 animate-spin text-white" />
+                ) : (
+                  <Camera className="h-5 w-5 text-white" />
+                )}
+              </button>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleAvatarUpload}
+              />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-foreground">Zdjęcie profilowe</p>
+              <p className="text-xs text-muted-foreground">JPG, PNG lub WebP. Maks. 2 MB.</p>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => avatarInputRef.current?.click()} disabled={avatarUploading}>
+                  <Camera className="mr-1 h-3 w-3" />
+                  Zmień
+                </Button>
+                {profile?.avatar_url && (
+                  <Button type="button" variant="ghost" size="sm" onClick={handleAvatarRemove} disabled={avatarUploading}>
+                    <Trash2 className="mr-1 h-3 w-3" />
+                    Usuń
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <Separator />
+
           <div className="space-y-2">
             <Label>Email</Label>
             <Input value={user?.email || ''} disabled />
