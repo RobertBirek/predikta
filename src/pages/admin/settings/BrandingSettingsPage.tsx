@@ -271,6 +271,10 @@ export default function BrandingSettingsPage() {
       </div>
     </div>
   );
+
+  return (
+    <div className="space-y-6">
+      <Card>
         <CardHeader>
           <CardTitle>Tożsamość aplikacji</CardTitle>
           <CardDescription>Nazwa i opis widoczne w interfejsie</CardDescription>
@@ -292,9 +296,7 @@ export default function BrandingSettingsPage() {
             size="sm"
             className="text-muted-foreground"
             onClick={() => {
-              update('primary_color', '#1e293b');
-              update('secondary_color', '#64748b');
-              update('background_color', '#ffffff');
+              Object.entries({ ...LIGHT_DEFAULTS, ...DARK_DEFAULTS }).forEach(([k, v]) => update(k, v));
               toast.info('Kolory zresetowane do wartości domyślnych');
             }}
           >
@@ -302,29 +304,38 @@ export default function BrandingSettingsPage() {
           </Button>
         </CardHeader>
         <CardContent className="space-y-6">
-          <div className="grid grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label>Kolor główny (primary)</Label>
-              <div className="flex gap-2 items-center">
-                <input type="color" value={primaryColor} onChange={(e) => update('primary_color', e.target.value)} className="h-10 w-10 rounded border cursor-pointer" />
-                <Input value={branding?.primary_color || ''} onChange={(e) => update('primary_color', e.target.value)} className="flex-1" />
+          <Tabs defaultValue="light">
+            <TabsList>
+              <TabsTrigger value="light" className="gap-1.5"><Sun className="h-3.5 w-3.5" /> Light</TabsTrigger>
+              <TabsTrigger value="dark" className="gap-1.5"><Moon className="h-3.5 w-3.5" /> Dark</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="light" className="mt-4 space-y-4">
+              <div className="grid grid-cols-3 gap-4">
+                <ColorField label="Primary" field="primary_color" defaultVal={LIGHT_DEFAULTS.primary_color} />
+                <ColorField label="Secondary" field="secondary_color" defaultVal={LIGHT_DEFAULTS.secondary_color} />
+                <ColorField label="Tło (background)" field="background_color" defaultVal={LIGHT_DEFAULTS.background_color} />
               </div>
-            </div>
-            <div className="space-y-2">
-              <Label>Kolor dodatkowy (secondary)</Label>
-              <div className="flex gap-2 items-center">
-                <input type="color" value={secondaryColor} onChange={(e) => update('secondary_color', e.target.value)} className="h-10 w-10 rounded border cursor-pointer" />
-                <Input value={branding?.secondary_color || ''} onChange={(e) => update('secondary_color', e.target.value)} className="flex-1" />
+              <div className="grid grid-cols-3 gap-4">
+                <ColorField label="Czcionka (foreground)" field="foreground_color" defaultVal={LIGHT_DEFAULTS.foreground_color} />
+                <ColorField label="Obramowanie (border)" field="border_color" defaultVal={LIGHT_DEFAULTS.border_color} />
+                <ColorField label="Menu / sidebar" field="sidebar_color" defaultVal={LIGHT_DEFAULTS.sidebar_color} />
               </div>
-            </div>
-            <div className="space-y-2">
-              <Label>Kolor tła (background)</Label>
-              <div className="flex gap-2 items-center">
-                <input type="color" value={backgroundColor} onChange={(e) => update('background_color', e.target.value)} className="h-10 w-10 rounded border cursor-pointer" />
-                <Input value={branding?.background_color || ''} onChange={(e) => update('background_color', e.target.value)} className="flex-1" />
+            </TabsContent>
+
+            <TabsContent value="dark" className="mt-4 space-y-4">
+              <div className="grid grid-cols-3 gap-4">
+                <ColorField label="Primary" field="dark_primary_color" defaultVal={DARK_DEFAULTS.dark_primary_color} />
+                <ColorField label="Secondary" field="dark_secondary_color" defaultVal={DARK_DEFAULTS.dark_secondary_color} />
+                <ColorField label="Tło (background)" field="dark_background_color" defaultVal={DARK_DEFAULTS.dark_background_color} />
               </div>
-            </div>
-          </div>
+              <div className="grid grid-cols-3 gap-4">
+                <ColorField label="Czcionka (foreground)" field="dark_foreground_color" defaultVal={DARK_DEFAULTS.dark_foreground_color} />
+                <ColorField label="Obramowanie (border)" field="dark_border_color" defaultVal={DARK_DEFAULTS.dark_border_color} />
+                <ColorField label="Menu / sidebar" field="dark_sidebar_color" defaultVal={DARK_DEFAULTS.dark_sidebar_color} />
+              </div>
+            </TabsContent>
+          </Tabs>
 
           {/* Live Preview */}
           <div className="rounded-lg border border-border p-4 space-y-4">
@@ -342,20 +353,6 @@ export default function BrandingSettingsPage() {
               <Badge>Badge primary</Badge>
               <Badge variant="secondary">Badge secondary</Badge>
               <Badge variant="outline">Badge outline</Badge>
-            </div>
-            <div className="flex gap-4 items-center text-sm">
-              <div className="flex items-center gap-2">
-                <div className="h-6 w-6 rounded" style={{ backgroundColor: primaryColor }} />
-                <span>Primary {primaryColor}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="h-6 w-6 rounded" style={{ backgroundColor: secondaryColor }} />
-                <span>Secondary {secondaryColor}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="h-6 w-6 rounded border" style={{ backgroundColor: backgroundColor }} />
-                <span>Background {backgroundColor}</span>
-              </div>
             </div>
             <div className="rounded-md border p-3 text-sm">
               <p className="font-medium text-foreground">Przykładowa karta</p>
@@ -390,6 +387,13 @@ export default function BrandingSettingsPage() {
         </CardContent>
       </Card>
 
+      <Button onClick={handleSave} disabled={saving}>
+        {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+        Zapisz branding
+      </Button>
+    </div>
+  );
+}
       <Button onClick={handleSave} disabled={saving}>
         {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
         Zapisz branding
