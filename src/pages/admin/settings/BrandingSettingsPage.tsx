@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Loader2, Save, Upload, X, Eye } from 'lucide-react';
+import { Loader2, Save, Upload, X, Eye, RotateCcw } from 'lucide-react';
 import { validateImage, type ImageValidationError } from '@/lib/imageValidation';
 import { applyColorVariable, generateForegroundColor } from '@/contexts/BrandingContext';
 
@@ -235,9 +235,24 @@ export default function BrandingSettingsPage() {
       </Card>
 
       <Card>
-        <CardHeader>
-          <CardTitle>Kolory</CardTitle>
-          <CardDescription>Kolory główne aplikacji (format HEX) — zmiany widoczne natychmiast</CardDescription>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div>
+            <CardTitle>Kolory</CardTitle>
+            <CardDescription>Kolory główne aplikacji (format HEX) — zmiany widoczne natychmiast</CardDescription>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground"
+            onClick={() => {
+              update('primary_color', '#1e293b');
+              update('secondary_color', '#64748b');
+              update('background_color', '#ffffff');
+              toast.info('Kolory zresetowane do wartości domyślnych');
+            }}
+          >
+            <RotateCcw className="mr-2 h-3.5 w-3.5" /> Reset
+          </Button>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="grid grid-cols-3 gap-4">
