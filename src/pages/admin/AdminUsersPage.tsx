@@ -36,6 +36,7 @@ export default function AdminUsersPage() {
   const [roleOpen, setRoleOpen] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
+  const [confirmDeleteUser, setConfirmDeleteUser] = useState<AdminUser | null>(null);
 
   // Forms
   const [createForm, setCreateForm] = useState({ email: '', password: '', first_name: '', last_name: '', role: 'user' });
