@@ -81,6 +81,7 @@ export type Database = {
           background_color: string | null
           border_color: string | null
           border_radius: string | null
+          box_shadow: string | null
           created_at: string
           custom_css: string | null
           dark_background_color: string | null
@@ -118,6 +119,7 @@ export type Database = {
           background_color?: string | null
           border_color?: string | null
           border_radius?: string | null
+          box_shadow?: string | null
           created_at?: string
           custom_css?: string | null
           dark_background_color?: string | null
@@ -155,6 +157,7 @@ export type Database = {
           background_color?: string | null
           border_color?: string | null
           border_radius?: string | null
+          box_shadow?: string | null
           created_at?: string
           custom_css?: string | null
           dark_background_color?: string | null
