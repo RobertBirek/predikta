@@ -336,7 +336,7 @@ export default function AdminUsersPage() {
                             <RotateCcw className="mr-2 h-4 w-4" /> Przywróć
                           </DropdownMenuItem>
                         ) : (
-                          <DropdownMenuItem onClick={() => handleSoftDelete(user)} className="text-destructive">
+                          <DropdownMenuItem onClick={() => setConfirmDeleteUser(user)} className="text-destructive">
                             <Trash2 className="mr-2 h-4 w-4" /> Usuń
                           </DropdownMenuItem>
                         )}
