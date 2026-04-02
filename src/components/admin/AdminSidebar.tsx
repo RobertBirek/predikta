@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/collapsible";
 import {
   Users,
+  User,
   Shield,
   FolderOpen,
   Settings,
@@ -97,12 +98,28 @@ function SettingsNavGroup() {
   const collapsed = state === "collapsed";
   const location = useLocation();
   const isSettingsActive = location.pathname.startsWith("/admin/settings");
+  const isProfileActive = location.pathname === "/admin/profile";
 
   return (
     <SidebarGroup>
       <SidebarGroupLabel>Konfiguracja</SidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              asChild
+              isActive={isProfileActive}
+            >
+              <NavLink
+                to="/admin/profile"
+                className="hover:bg-muted/50"
+                activeClassName="bg-muted text-primary font-medium"
+              >
+                <User className="mr-2 h-4 w-4" />
+                {!collapsed && <span>Profil admina</span>}
+              </NavLink>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
           <Collapsible defaultOpen={isSettingsActive} className="group/collapsible">
             <SidebarMenuItem>
               <CollapsibleTrigger asChild>
