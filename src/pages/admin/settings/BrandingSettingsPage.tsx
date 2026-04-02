@@ -171,7 +171,11 @@ export default function BrandingSettingsPage() {
     }).eq('id', branding.id);
     setSaving(false);
     if (error) toast.error(error.message);
-    else toast.success('Branding zapisany');
+    else {
+      toast.success('Branding zapisany');
+      // Reload to re-apply branding colors
+      setTimeout(() => window.location.reload(), 500);
+    }
   };
 
   const update = (field: string, value: string) => setBranding(b => b ? { ...b, [field]: value } : b);
