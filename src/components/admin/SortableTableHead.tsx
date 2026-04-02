@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { TableHead } from '@/components/ui/table';
 import { ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -55,5 +56,3 @@ export function useTableSort(defaultField: string | null = null, defaultDir: Sor
 
   return { sortField, sortDir, handleSort };
 }
-
-import { useState } from 'react';
