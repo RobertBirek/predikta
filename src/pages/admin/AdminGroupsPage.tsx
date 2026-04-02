@@ -148,6 +148,7 @@ export default function AdminGroupsPage() {
                 <TableRow key={g.id}>
                   <TableCell className="font-medium">{g.name}</TableCell>
                   <TableCell className="text-muted-foreground">{g.description}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground">{g.member_count}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">{new Date(g.created_at).toLocaleDateString('pl-PL')}</TableCell>
                   <TableCell>
                     <div className="flex gap-1">
