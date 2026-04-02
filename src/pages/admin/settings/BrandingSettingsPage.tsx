@@ -1,15 +1,15 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { toast } from 'sonner';
-import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon } from 'lucide-react';
-import { validateImage, type ImageValidationError } from '@/lib/imageValidation';
-import { applyColorVariable, generateForegroundColor } from '@/contexts/BrandingContext';
+import { useState, useEffect, useRef, useCallback } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { toast } from "sonner";
+import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon } from "lucide-react";
+import { validateImage, type ImageValidationError } from "@/lib/imageValidation";
+import { applyColorVariable, generateForegroundColor } from "@/contexts/BrandingContext";
 
 type BrandingRow = {
   id: string;
@@ -48,13 +48,13 @@ type BrandingRow = {
   box_shadow: string | null;
 };
 
-type LogoField = 'logo_square_url' | 'logo_horizontal_url' | 'logo_dark_url' | 'favicon_url';
+type LogoField = "logo_square_url" | "logo_horizontal_url" | "logo_dark_url" | "favicon_url";
 
 const LOGO_FIELDS: { field: LogoField; label: string; hint: string }[] = [
-  { field: 'logo_square_url', label: 'Logo kwadratowe (1:1)', hint: 'Zalecany rozmiar: 512×512 px' },
-  { field: 'logo_horizontal_url', label: 'Logo horyzontalne (3:1)', hint: 'Zalecany rozmiar: 600×200 px' },
-  { field: 'logo_dark_url', label: 'Logo ciemny motyw', hint: 'Wersja logo do dark mode' },
-  { field: 'favicon_url', label: 'Favicon', hint: 'Zalecany rozmiar: 32×32 lub 64×64 px' },
+  { field: "logo_square_url", label: "Logo kwadratowe (1:1)", hint: "Zalecany rozmiar: 512×512 px" },
+  { field: "logo_horizontal_url", label: "Logo horyzontalne (3:1)", hint: "Zalecany rozmiar: 600×200 px" },
+  { field: "logo_dark_url", label: "Logo ciemny motyw", hint: "Wersja logo do dark mode" },
+  { field: "favicon_url", label: "Favicon", hint: "Zalecany rozmiar: 32×32 lub 64×64 px" },
 ];
 
 function LogoUploadField({
@@ -81,7 +81,7 @@ function LogoUploadField({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const isFavicon = field === 'favicon_url';
+    const isFavicon = field === "favicon_url";
     const result = await validateImage(file, {
       maxSizeMB: isFavicon ? 1 : 5,
       minWidth: isFavicon ? 16 : 50,
@@ -91,17 +91,17 @@ function LogoUploadField({
     });
     if (!result.valid) {
       toast.error((result as ImageValidationError).error);
-      if (inputRef.current) inputRef.current.value = '';
+      if (inputRef.current) inputRef.current.value = "";
       return;
     }
 
     setUploading(true);
-    const ext = file.name.split('.').pop() || 'png';
+    const ext = file.name.split(".").pop() || "png";
     const path = `${field}-${Date.now()}.${ext}`;
 
-    const { error } = await supabase.storage.from('branding').upload(path, file, {
+    const { error } = await supabase.storage.from("branding").upload(path, file, {
       upsert: true,
-      cacheControl: '3600',
+      cacheControl: "3600",
     });
 
     if (error) {
@@ -110,10 +110,10 @@ function LogoUploadField({
       return;
     }
 
-    const { data: urlData } = supabase.storage.from('branding').getPublicUrl(path);
+    const { data: urlData } = supabase.storage.from("branding").getPublicUrl(path);
     onUploaded(urlData.publicUrl);
     setUploading(false);
-    if (inputRef.current) inputRef.current.value = '';
+    if (inputRef.current) inputRef.current.value = "";
   };
 
   return (
@@ -128,7 +128,7 @@ function LogoUploadField({
             alt={label}
             className="max-h-20 max-w-[200px] object-contain"
             onError={(e) => {
-              (e.target as HTMLImageElement).style.display = 'none';
+              (e.target as HTMLImageElement).style.display = "none";
             }}
           />
           <button
@@ -175,66 +175,37 @@ export default function BrandingSettingsPage() {
   const [branding, setBranding] = useState<BrandingRow | null>(null);
 
   useEffect(() => {
-    const fetch = async () => {
-      const { data } = await supabase.from('branding_settings').select('*').limit(1).single();
+    const fetchData = async () => {
+      const { data } = await supabase.from("branding_settings").select("*").limit(1).single();
       if (data) setBranding(data as unknown as BrandingRow);
       setLoading(false);
     };
-    fetch();
+    fetchData();
   }, []);
 
   const handleSave = async () => {
     if (!branding) return;
     setSaving(true);
-    const { error } = await supabase.from('branding_settings').update({
-      app_name: branding.app_name,
-      app_description: branding.app_description,
-      primary_color: branding.primary_color,
-      secondary_color: branding.secondary_color,
-      background_color: branding.background_color,
-      foreground_color: branding.foreground_color,
-      border_color: branding.border_color,
-      sidebar_color: branding.sidebar_color,
-      dark_primary_color: branding.dark_primary_color,
-      dark_secondary_color: branding.dark_secondary_color,
-      dark_background_color: branding.dark_background_color,
-      dark_foreground_color: branding.dark_foreground_color,
-      dark_border_color: branding.dark_border_color,
-      dark_sidebar_color: branding.dark_sidebar_color,
-      sidebar_hover_color: branding.sidebar_hover_color,
-      sidebar_active_color: branding.sidebar_active_color,
-      sidebar_foreground_color: branding.sidebar_foreground_color,
-      sidebar_foreground_hover_color: branding.sidebar_foreground_hover_color,
-      sidebar_foreground_active_color: branding.sidebar_foreground_active_color,
-      sidebar_muted_foreground_color: branding.sidebar_muted_foreground_color,
-      dark_sidebar_hover_color: branding.dark_sidebar_hover_color,
-      dark_sidebar_active_color: branding.dark_sidebar_active_color,
-      dark_sidebar_foreground_color: branding.dark_sidebar_foreground_color,
-      dark_sidebar_foreground_hover_color: branding.dark_sidebar_foreground_hover_color,
-      dark_sidebar_foreground_active_color: branding.dark_sidebar_foreground_active_color,
-      dark_sidebar_muted_foreground_color: branding.dark_sidebar_muted_foreground_color,
-      logo_square_url: branding.logo_square_url,
-      logo_horizontal_url: branding.logo_horizontal_url,
-      logo_dark_url: branding.logo_dark_url,
-      favicon_url: branding.favicon_url,
-      border_radius: branding.border_radius,
-      box_shadow: branding.box_shadow,
-    }).eq('id', branding.id);
+    const { id, custom_css, ...rest } = branding;
+    const { error } = await supabase
+      .from("branding_settings")
+      .update(rest)
+      .eq("id", id);
     setSaving(false);
-    if (error) toast.error(error.message);
-    else {
-      toast.success('Branding zapisany');
-      // Reload to re-apply branding colors
+    if (error) {
+      toast.error(error.message);
+    } else {
+      toast.success("Branding zapisany");
       setTimeout(() => window.location.reload(), 500);
     }
   };
 
-  const update = (field: string, value: string) => setBranding(b => b ? { ...b, [field]: value } : b);
+  const update = (field: string, value: string) =>
+    setBranding((b) => (b ? { ...b, [field]: value } : b));
 
-  // Live apply colors to CSS variables as user picks them
   const applyLiveColors = useCallback(() => {
     if (!branding) return;
-    const isDark = document.documentElement.classList.contains('dark');
+    const isDark = document.documentElement.classList.contains("dark");
     const p = isDark ? branding.dark_primary_color : branding.primary_color;
     const s = isDark ? branding.dark_secondary_color : branding.secondary_color;
     const bg = isDark ? branding.dark_background_color : branding.background_color;
@@ -243,114 +214,144 @@ export default function BrandingSettingsPage() {
     const sidebar = isDark ? branding.dark_sidebar_color : branding.sidebar_color;
 
     if (p) {
-      applyColorVariable('--primary', p);
+      applyColorVariable("--primary", p);
       const pfg = generateForegroundColor(p);
-      if (pfg) document.documentElement.style.setProperty('--primary-foreground', pfg);
-      applyColorVariable('--ring', p);
-      applyColorVariable('--sidebar-primary', p);
+      if (pfg) document.documentElement.style.setProperty("--primary-foreground", pfg);
+      applyColorVariable("--ring", p);
+      applyColorVariable("--sidebar-primary", p);
     }
     if (s) {
-      applyColorVariable('--secondary', s);
+      applyColorVariable("--secondary", s);
       const sfg = generateForegroundColor(s);
-      if (sfg) document.documentElement.style.setProperty('--secondary-foreground', sfg);
-      applyColorVariable('--accent', s);
-      if (sfg) document.documentElement.style.setProperty('--accent-foreground', sfg);
+      if (sfg) document.documentElement.style.setProperty("--secondary-foreground", sfg);
+      applyColorVariable("--accent", s);
+      if (sfg) document.documentElement.style.setProperty("--accent-foreground", sfg);
     }
     if (bg) {
-      applyColorVariable('--background', bg);
-      applyColorVariable('--card', bg);
-      applyColorVariable('--popover', bg);
+      applyColorVariable("--background", bg);
+      applyColorVariable("--card", bg);
+      applyColorVariable("--popover", bg);
     }
     if (fg) {
-      applyColorVariable('--foreground', fg);
-      applyColorVariable('--card-foreground', fg);
-      applyColorVariable('--popover-foreground', fg);
+      applyColorVariable("--foreground", fg);
+      applyColorVariable("--card-foreground", fg);
+      applyColorVariable("--popover-foreground", fg);
     }
     if (border) {
-      applyColorVariable('--border', border);
-      applyColorVariable('--input', border);
+      applyColorVariable("--border", border);
+      applyColorVariable("--input", border);
     }
     if (sidebar) {
-      applyColorVariable('--sidebar-background', sidebar);
+      applyColorVariable("--sidebar-background", sidebar);
     }
+
     const hover = isDark ? branding.dark_sidebar_hover_color : branding.sidebar_hover_color;
     const active = isDark ? branding.dark_sidebar_active_color : branding.sidebar_active_color;
-    const sfg = isDark ? branding.dark_sidebar_foreground_color : branding.sidebar_foreground_color;
-    const sfgHover = isDark ? branding.dark_sidebar_foreground_hover_color : branding.sidebar_foreground_hover_color;
-    const sfgActive = isDark ? branding.dark_sidebar_foreground_active_color : branding.sidebar_foreground_active_color;
-    const smuted = isDark ? branding.dark_sidebar_muted_foreground_color : branding.sidebar_muted_foreground_color;
-    if (hover) {
-      applyColorVariable('--sidebar-accent', hover);
-    }
+    const sFg = isDark ? branding.dark_sidebar_foreground_color : branding.sidebar_foreground_color;
+    const sFgHover = isDark ? branding.dark_sidebar_foreground_hover_color : branding.sidebar_foreground_hover_color;
+    const sFgActive = isDark ? branding.dark_sidebar_foreground_active_color : branding.sidebar_foreground_active_color;
+    const sMuted = isDark ? branding.dark_sidebar_muted_foreground_color : branding.sidebar_muted_foreground_color;
+
+    if (hover) applyColorVariable("--sidebar-accent", hover);
     if (active) {
-      applyColorVariable('--sidebar-primary', active);
+      applyColorVariable("--sidebar-primary", active);
       const afg = generateForegroundColor(active);
-      if (afg) document.documentElement.style.setProperty('--sidebar-primary-foreground', afg);
+      if (afg) document.documentElement.style.setProperty("--sidebar-primary-foreground", afg);
     }
-    if (sfg) {
-      applyColorVariable('--sidebar-foreground', sfg);
-    }
-    if (sfgHover) {
-      applyColorVariable('--sidebar-accent-foreground', sfgHover);
-    }
-    if (sfgActive) {
-      applyColorVariable('--sidebar-primary-foreground', sfgActive);
-    }
-    if (smuted) {
-      applyColorVariable('--sidebar-muted-foreground', smuted);
-    }
-    // Apply border radius live
+    if (sFg) applyColorVariable("--sidebar-foreground", sFg);
+    if (sFgHover) applyColorVariable("--sidebar-accent-foreground", sFgHover);
+    if (sFgActive) applyColorVariable("--sidebar-primary-foreground", sFgActive);
+    if (sMuted) applyColorVariable("--sidebar-muted-foreground", sMuted);
+
     if (branding.border_radius) {
-      document.documentElement.style.setProperty('--radius', branding.border_radius);
+      document.documentElement.style.setProperty("--radius", branding.border_radius);
     }
-    // Apply box shadow live
-    document.documentElement.style.setProperty('--box-shadow', branding.box_shadow || 'none');
+    document.documentElement.style.setProperty("--box-shadow", branding.box_shadow || "none");
   }, [branding]);
 
   useEffect(() => {
     applyLiveColors();
   }, [applyLiveColors]);
 
-  if (loading) return <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
 
   const LIGHT_DEFAULTS = {
-    primary_color: '#1e293b', secondary_color: '#64748b', background_color: '#ffffff',
-    foreground_color: '#0a0a0a', border_color: '#e2e8f0', sidebar_color: '#f8fafc',
-    sidebar_hover_color: '#f1f5f9', sidebar_active_color: '#e2e8f0',
-    sidebar_foreground_color: '#3f3f46', sidebar_foreground_hover_color: '#0f172a',
-    sidebar_foreground_active_color: '#0f172a', sidebar_muted_foreground_color: '#71717a',
+    primary_color: "#1e293b",
+    secondary_color: "#64748b",
+    background_color: "#ffffff",
+    foreground_color: "#0a0a0a",
+    border_color: "#e2e8f0",
+    sidebar_color: "#f8fafc",
+    sidebar_hover_color: "#f1f5f9",
+    sidebar_active_color: "#e2e8f0",
+    sidebar_foreground_color: "#3f3f46",
+    sidebar_foreground_hover_color: "#0f172a",
+    sidebar_foreground_active_color: "#0f172a",
+    sidebar_muted_foreground_color: "#71717a",
   };
+
   const DARK_DEFAULTS = {
-    dark_primary_color: '#e2e8f0', dark_secondary_color: '#1e293b', dark_background_color: '#0a0a0a',
-    dark_foreground_color: '#f8fafc', dark_border_color: '#1e293b', dark_sidebar_color: '#0f172a',
-    dark_sidebar_hover_color: '#1e293b', dark_sidebar_active_color: '#334155',
-    dark_sidebar_foreground_color: '#e4e4e7', dark_sidebar_foreground_hover_color: '#f8fafc',
-    dark_sidebar_foreground_active_color: '#f8fafc', dark_sidebar_muted_foreground_color: '#a1a1aa',
+    dark_primary_color: "#e2e8f0",
+    dark_secondary_color: "#1e293b",
+    dark_background_color: "#0a0a0a",
+    dark_foreground_color: "#f8fafc",
+    dark_border_color: "#1e293b",
+    dark_sidebar_color: "#0f172a",
+    dark_sidebar_hover_color: "#1e293b",
+    dark_sidebar_active_color: "#334155",
+    dark_sidebar_foreground_color: "#e4e4e7",
+    dark_sidebar_foreground_hover_color: "#f8fafc",
+    dark_sidebar_foreground_active_color: "#f8fafc",
+    dark_sidebar_muted_foreground_color: "#a1a1aa",
   };
 
   const ColorField = ({ label, field, defaultVal }: { label: string; field: string; defaultVal: string }) => (
     <div className="space-y-2">
       <Label className="text-xs">{label}</Label>
       <div className="flex gap-2 items-center">
-        <input type="color" value={(branding as any)?.[field] || defaultVal} onChange={(e) => update(field, e.target.value)} className="h-9 w-9 rounded border cursor-pointer" />
-        <Input value={(branding as any)?.[field] || ''} onChange={(e) => update(field, e.target.value)} className="flex-1 h-9 text-xs" placeholder={defaultVal} />
+        <input
+          type="color"
+          value={(branding as any)?.[field] || defaultVal}
+          onChange={(e) => update(field, e.target.value)}
+          className="h-9 w-9 rounded border cursor-pointer"
+        />
+        <Input
+          value={(branding as any)?.[field] || ""}
+          onChange={(e) => update(field, e.target.value)}
+          className="flex-1 h-9 text-xs"
+          placeholder={defaultVal}
+        />
       </div>
     </div>
   );
 
   return (
     <div className="space-y-6">
+      {/* App Identity */}
       <Card>
         <CardHeader>
           <CardTitle>Tożsamość aplikacji</CardTitle>
           <CardDescription>Nazwa i opis widoczne w interfejsie</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="space-y-2"><Label>Nazwa aplikacji</Label><Input value={branding?.app_name || ''} onChange={(e) => update('app_name', e.target.value)} /></div>
-          <div className="space-y-2"><Label>Opis</Label><Input value={branding?.app_description || ''} onChange={(e) => update('app_description', e.target.value)} /></div>
+          <div className="space-y-2">
+            <Label>Nazwa aplikacji</Label>
+            <Input value={branding?.app_name || ""} onChange={(e) => update("app_name", e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label>Opis</Label>
+            <Input value={branding?.app_description || ""} onChange={(e) => update("app_description", e.target.value)} />
+          </div>
         </CardContent>
       </Card>
 
+      {/* Colors */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
@@ -363,7 +364,7 @@ export default function BrandingSettingsPage() {
             className="text-muted-foreground"
             onClick={() => {
               Object.entries({ ...LIGHT_DEFAULTS, ...DARK_DEFAULTS }).forEach(([k, v]) => update(k, v));
-              toast.info('Kolory zresetowane do wartości domyślnych');
+              toast.info("Kolory zresetowane do wartości domyślnych");
             }}
           >
             <RotateCcw className="mr-2 h-3.5 w-3.5" /> Reset
@@ -436,24 +437,24 @@ export default function BrandingSettingsPage() {
 
             <div className="grid grid-cols-2 gap-4">
               {/* Sidebar Preview */}
-              <div className="rounded-lg overflow-hidden border" style={{ backgroundColor: 'hsl(var(--sidebar-background))' }}>
-                <div className="p-3 border-b text-xs font-semibold" style={{ color: 'hsl(var(--sidebar-foreground))' }}>Menu</div>
+              <div className="rounded-lg overflow-hidden border" style={{ backgroundColor: "hsl(var(--sidebar-background))" }}>
+                <div className="p-3 border-b text-xs font-semibold" style={{ color: "hsl(var(--sidebar-foreground))" }}>Menu</div>
                 <div className="p-2 space-y-1">
-                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ backgroundColor: 'hsl(var(--sidebar-primary))', color: 'hsl(var(--sidebar-primary-foreground))' }}>
+                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ backgroundColor: "hsl(var(--sidebar-primary))", color: "hsl(var(--sidebar-primary-foreground))" }}>
                     <span className="font-medium">Panel</span>
                     <p className="text-xs mt-0.5 opacity-70">Strona główna</p>
                   </div>
-                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ backgroundColor: 'hsl(var(--sidebar-accent))', color: 'hsl(var(--sidebar-accent-foreground))' }}>
+                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ backgroundColor: "hsl(var(--sidebar-accent))", color: "hsl(var(--sidebar-accent-foreground))" }}>
                     <span className="font-medium">Użytkownicy</span>
-                    <p className="text-xs mt-0.5" style={{ color: 'hsl(var(--sidebar-muted-foreground))' }}>Zarządzanie kontami</p>
+                    <p className="text-xs mt-0.5" style={{ color: "hsl(var(--sidebar-muted-foreground))" }}>Zarządzanie kontami</p>
                   </div>
-                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ color: 'hsl(var(--sidebar-foreground))' }}>
+                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ color: "hsl(var(--sidebar-foreground))" }}>
                     <span>Grupy</span>
-                    <p className="text-xs mt-0.5" style={{ color: 'hsl(var(--sidebar-muted-foreground))' }}>Organizacja użytkowników</p>
+                    <p className="text-xs mt-0.5" style={{ color: "hsl(var(--sidebar-muted-foreground))" }}>Organizacja użytkowników</p>
                   </div>
-                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ color: 'hsl(var(--sidebar-foreground))' }}>
+                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ color: "hsl(var(--sidebar-foreground))" }}>
                     <span>Ustawienia</span>
-                    <p className="text-xs mt-0.5" style={{ color: 'hsl(var(--sidebar-muted-foreground))' }}>Konfiguracja systemu</p>
+                    <p className="text-xs mt-0.5" style={{ color: "hsl(var(--sidebar-muted-foreground))" }}>Konfiguracja systemu</p>
                   </div>
                 </div>
               </div>
@@ -485,6 +486,7 @@ export default function BrandingSettingsPage() {
         </CardContent>
       </Card>
 
+      {/* Border Radius */}
       <Card>
         <CardHeader>
           <CardTitle>Zaokrąglenie rogów</CardTitle>
@@ -499,19 +501,19 @@ export default function BrandingSettingsPage() {
                 min="0"
                 max="1.5"
                 step="0.125"
-                value={parseFloat(branding?.border_radius || '0.5')}
-                onChange={(e) => update('border_radius', `${e.target.value}rem`)}
+                value={parseFloat(branding?.border_radius || "0.5")}
+                onChange={(e) => update("border_radius", `${e.target.value}rem`)}
                 className="flex-1"
               />
-              <span className="text-sm font-mono w-16 text-right">{branding?.border_radius || '0.5rem'}</span>
+              <span className="text-sm font-mono w-16 text-right">{branding?.border_radius || "0.5rem"}</span>
             </div>
             <div className="flex gap-3 items-center">
-              {['0rem', '0.25rem', '0.5rem', '0.75rem', '1rem', '1.5rem'].map((v) => (
+              {["0rem", "0.25rem", "0.5rem", "0.75rem", "1rem", "1.5rem"].map((v) => (
                 <button
                   key={v}
                   type="button"
-                  onClick={() => update('border_radius', v)}
-                  className={`px-3 py-1.5 text-xs border transition-colors ${branding?.border_radius === v ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80'}`}
+                  onClick={() => update("border_radius", v)}
+                  className={`px-3 py-1.5 text-xs border transition-colors ${branding?.border_radius === v ? "bg-primary text-primary-foreground" : "bg-muted hover:bg-muted/80"}`}
                   style={{ borderRadius: v }}
                 >
                   {v}
@@ -528,6 +530,7 @@ export default function BrandingSettingsPage() {
         </CardContent>
       </Card>
 
+      {/* Box Shadow */}
       <Card>
         <CardHeader>
           <CardTitle>Cienie (box-shadow)</CardTitle>
@@ -537,18 +540,18 @@ export default function BrandingSettingsPage() {
           <div className="space-y-4">
             <div className="grid grid-cols-3 gap-3">
               {[
-                { label: 'Brak', value: 'none' },
-                { label: 'XS', value: '0 1px 2px 0 rgba(0,0,0,0.05)' },
-                { label: 'SM', value: '0 1px 3px 0 rgba(0,0,0,0.1), 0 1px 2px -1px rgba(0,0,0,0.1)' },
-                { label: 'MD', value: '0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.1)' },
-                { label: 'LG', value: '0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1)' },
-                { label: 'XL', value: '0 20px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1)' },
+                { label: "Brak", value: "none" },
+                { label: "XS", value: "0 1px 2px 0 rgba(0,0,0,0.05)" },
+                { label: "SM", value: "0 1px 3px 0 rgba(0,0,0,0.1), 0 1px 2px -1px rgba(0,0,0,0.1)" },
+                { label: "MD", value: "0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.1)" },
+                { label: "LG", value: "0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1)" },
+                { label: "XL", value: "0 20px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1)" },
               ].map((preset) => (
                 <button
                   key={preset.label}
                   type="button"
-                  onClick={() => update('box_shadow', preset.value)}
-                  className={`rounded-lg border p-4 text-center text-xs transition-colors ${branding?.box_shadow === preset.value ? 'border-primary bg-primary/5 font-semibold' : 'hover:bg-muted/50'}`}
+                  onClick={() => update("box_shadow", preset.value)}
+                  className={`rounded-lg border p-4 text-center text-xs transition-colors ${branding?.box_shadow === preset.value ? "border-primary bg-primary/5 font-semibold" : "hover:bg-muted/50"}`}
                   style={{ boxShadow: preset.value }}
                 >
                   {preset.label}
@@ -558,18 +561,18 @@ export default function BrandingSettingsPage() {
             <div className="space-y-2">
               <Label className="text-xs">Własna wartość CSS</Label>
               <Input
-                value={branding?.box_shadow || ''}
-                onChange={(e) => update('box_shadow', e.target.value)}
+                value={branding?.box_shadow || ""}
+                onChange={(e) => update("box_shadow", e.target.value)}
                 placeholder="np. 0 4px 6px -1px rgba(0,0,0,0.1)"
                 className="text-xs font-mono"
               />
             </div>
             <div className="flex gap-4 mt-4">
-              <div className="rounded-lg border p-4 flex-1 text-sm" style={{ boxShadow: branding?.box_shadow || 'none' }}>
+              <div className="rounded-lg border p-4 flex-1 text-sm" style={{ boxShadow: branding?.box_shadow || "none" }}>
                 <p className="font-medium">Podgląd karty</p>
                 <p className="text-muted-foreground text-xs mt-1">Z wybranym cieniem</p>
               </div>
-              <div className="rounded-lg border p-4 flex-1 text-sm" style={{ boxShadow: branding?.box_shadow || 'none' }}>
+              <div className="rounded-lg border p-4 flex-1 text-sm" style={{ boxShadow: branding?.box_shadow || "none" }}>
                 <p className="font-medium">Druga karta</p>
                 <p className="text-muted-foreground text-xs mt-1">Porównanie efektu</p>
               </div>
@@ -578,6 +581,8 @@ export default function BrandingSettingsPage() {
         </CardContent>
       </Card>
 
+      {/* Logos */}
+      <Card>
         <CardHeader>
           <CardTitle>Logotypy</CardTitle>
           <CardDescription>Prześlij pliki lub wklej URL-e do logotypów</CardDescription>
@@ -589,9 +594,9 @@ export default function BrandingSettingsPage() {
               field={field}
               label={label}
               hint={hint}
-              value={branding?.[field] || ''}
+              value={branding?.[field] || ""}
               onUploaded={(url) => update(field, url)}
-              onClear={() => update(field, '')}
+              onClear={() => update(field, "")}
               onUrlChange={(url) => update(field, url)}
             />
           ))}
