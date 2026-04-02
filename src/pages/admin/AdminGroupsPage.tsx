@@ -35,6 +35,7 @@ export default function AdminGroupsPage() {
   const [membersLoading, setMembersLoading] = useState(false);
   const [removingUserId, setRemovingUserId] = useState<string | null>(null);
   const [confirmRemoveUser, setConfirmRemoveUser] = useState<GroupMember | null>(null);
+  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState<Group | null>(null);
 
   const handleRemoveMember = async (userId: string) => {
     if (!membersGroup) return;
@@ -230,7 +231,7 @@ export default function AdminGroupsPage() {
                       <Button variant="ghost" size="icon" onClick={() => { setEditGroup(g); setForm({ name: g.name, description: g.description || '' }); setEditOpen(true); }}>
                         <Pencil className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost" size="icon" onClick={() => handleDelete(g.id)}>
+                      <Button variant="ghost" size="icon" onClick={() => setConfirmDeleteGroup(g)}>
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>
                     </div>
@@ -347,6 +348,33 @@ export default function AdminGroupsPage() {
               onClick={() => {
                 if (confirmRemoveUser) handleRemoveMember(confirmRemoveUser.user_id);
                 setConfirmRemoveUser(null);
+              }}
+            >
+              Usuń
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Confirm delete group */}
+      <AlertDialog open={!!confirmDeleteGroup} onOpenChange={(open) => { if (!open) setConfirmDeleteGroup(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Usunąć grupę?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Czy na pewno chcesz usunąć grupę <span className="font-medium">{confirmDeleteGroup?.name}</span>?
+              {(confirmDeleteGroup?.member_count ?? 0) > 0 && (
+                <> Grupa ma <span className="font-medium">{confirmDeleteGroup?.member_count}</span> członków — zostaną od niej odłączeni.</>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Anuluj</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (confirmDeleteGroup) handleDelete(confirmDeleteGroup.id);
+                setConfirmDeleteGroup(null);
               }}
             >
               Usuń
