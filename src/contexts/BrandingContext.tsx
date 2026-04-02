@@ -7,6 +7,15 @@ type BrandingData = {
   primaryColor: string | null;
   secondaryColor: string | null;
   backgroundColor: string | null;
+  foregroundColor: string | null;
+  borderColor: string | null;
+  sidebarColor: string | null;
+  darkPrimaryColor: string | null;
+  darkSecondaryColor: string | null;
+  darkBackgroundColor: string | null;
+  darkForegroundColor: string | null;
+  darkBorderColor: string | null;
+  darkSidebarColor: string | null;
   logoSquareUrl: string | null;
   logoHorizontalUrl: string | null;
   logoDarkUrl: string | null;
@@ -16,13 +25,11 @@ type BrandingData = {
 const defaultBranding: BrandingData = {
   appName: 'SaaS Starter',
   appDescription: '',
-  primaryColor: null,
-  secondaryColor: null,
-  backgroundColor: null,
-  logoSquareUrl: null,
-  logoHorizontalUrl: null,
-  logoDarkUrl: null,
-  faviconUrl: null,
+  primaryColor: null, secondaryColor: null, backgroundColor: null,
+  foregroundColor: null, borderColor: null, sidebarColor: null,
+  darkPrimaryColor: null, darkSecondaryColor: null, darkBackgroundColor: null,
+  darkForegroundColor: null, darkBorderColor: null, darkSidebarColor: null,
+  logoSquareUrl: null, logoHorizontalUrl: null, logoDarkUrl: null, faviconUrl: null,
 };
 
 const BrandingContext = createContext<BrandingData>(defaultBranding);
@@ -70,9 +77,49 @@ export function generateForegroundColor(hex: string | null): string | null {
   const r = parseInt(result[1], 16);
   const g = parseInt(result[2], 16);
   const b = parseInt(result[3], 16);
-  // Relative luminance
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   return luminance > 0.5 ? '222.2 47.4% 11.2%' : '210 40% 98%';
+}
+
+function applyBrandingColors(data: any, isDark: boolean) {
+  const p = isDark ? data.dark_primary_color : data.primary_color;
+  const s = isDark ? data.dark_secondary_color : data.secondary_color;
+  const bg = isDark ? data.dark_background_color : data.background_color;
+  const fg = isDark ? data.dark_foreground_color : data.foreground_color;
+  const border = isDark ? data.dark_border_color : data.border_color;
+  const sidebar = isDark ? data.dark_sidebar_color : data.sidebar_color;
+
+  if (p) {
+    applyColorVariable('--primary', p);
+    const pfg = generateForegroundColor(p);
+    if (pfg) document.documentElement.style.setProperty('--primary-foreground', pfg);
+    applyColorVariable('--ring', p);
+    applyColorVariable('--sidebar-primary', p);
+  }
+  if (s) {
+    applyColorVariable('--secondary', s);
+    const sfg = generateForegroundColor(s);
+    if (sfg) document.documentElement.style.setProperty('--secondary-foreground', sfg);
+    applyColorVariable('--accent', s);
+    if (sfg) document.documentElement.style.setProperty('--accent-foreground', sfg);
+  }
+  if (bg) {
+    applyColorVariable('--background', bg);
+    applyColorVariable('--card', bg);
+    applyColorVariable('--popover', bg);
+  }
+  if (fg) {
+    applyColorVariable('--foreground', fg);
+    applyColorVariable('--card-foreground', fg);
+    applyColorVariable('--popover-foreground', fg);
+  }
+  if (border) {
+    applyColorVariable('--border', border);
+    applyColorVariable('--input', border);
+  }
+  if (sidebar) {
+    applyColorVariable('--sidebar-background', sidebar);
+  }
 }
 
 export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -88,51 +135,36 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       if (!data) return;
 
-      const brandingData: BrandingData = {
+      setBranding({
         appName: data.app_name || 'SaaS Starter',
         appDescription: data.app_description || '',
         primaryColor: data.primary_color,
         secondaryColor: data.secondary_color,
         backgroundColor: data.background_color,
+        foregroundColor: data.foreground_color,
+        borderColor: data.border_color,
+        sidebarColor: data.sidebar_color,
+        darkPrimaryColor: data.dark_primary_color,
+        darkSecondaryColor: data.dark_secondary_color,
+        darkBackgroundColor: data.dark_background_color,
+        darkForegroundColor: data.dark_foreground_color,
+        darkBorderColor: data.dark_border_color,
+        darkSidebarColor: data.dark_sidebar_color,
         logoSquareUrl: data.logo_square_url,
         logoHorizontalUrl: data.logo_horizontal_url,
         logoDarkUrl: data.logo_dark_url,
         faviconUrl: data.favicon_url,
-      };
+      });
 
-      setBranding(brandingData);
+      const isDark = document.documentElement.classList.contains('dark');
+      applyBrandingColors(data, isDark);
 
-      // Apply primary color to CSS variables
-      if (data.primary_color) {
-        applyColorVariable('--primary', data.primary_color);
-        const fg = generateForegroundColor(data.primary_color);
-        if (fg) document.documentElement.style.setProperty('--primary-foreground', fg);
-
-        // Also apply to ring and sidebar-primary
-        applyColorVariable('--ring', data.primary_color);
-        applyColorVariable('--sidebar-primary', data.primary_color);
-      }
-
-      // Apply secondary color
-      if (data.secondary_color) {
-        applyColorVariable('--secondary', data.secondary_color);
-        const fg = generateForegroundColor(data.secondary_color);
-        if (fg) document.documentElement.style.setProperty('--secondary-foreground', fg);
-
-        applyColorVariable('--accent', data.secondary_color);
-        if (fg) document.documentElement.style.setProperty('--accent-foreground', fg);
-      }
-
-      // Apply background color
-      if (data.background_color) {
-        applyColorVariable('--background', data.background_color);
-        applyColorVariable('--card', data.background_color);
-        const fg = generateForegroundColor(data.background_color);
-        if (fg) {
-          document.documentElement.style.setProperty('--foreground', fg);
-          document.documentElement.style.setProperty('--card-foreground', fg);
-        }
-      }
+      // Watch for theme changes
+      const observer = new MutationObserver(() => {
+        const nowDark = document.documentElement.classList.contains('dark');
+        applyBrandingColors(data, nowDark);
+      });
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 
       // Apply favicon
       if (data.favicon_url) {
@@ -145,7 +177,6 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         link.href = data.favicon_url;
       }
 
-      // Apply app name to title
       if (data.app_name) {
         document.title = data.app_name;
       }
