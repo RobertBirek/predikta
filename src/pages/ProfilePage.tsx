@@ -15,7 +15,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { toast } from 'sonner';
 import { Loader2, Save, Camera, Trash2 } from 'lucide-react';
 import AvatarCropDialog from '@/components/AvatarCropDialog';
-import { validateImage } from '@/lib/imageValidation';
+import { validateImage, type ImageValidationError } from '@/lib/imageValidation';
 
 export default function ProfilePage() {
   const { user } = useAuth();
@@ -126,7 +126,7 @@ export default function ProfilePage() {
       allowedTypes: ['image/jpeg', 'image/png', 'image/webp'],
     });
     if (!result.valid) {
-      toast.error((result as { valid: false; error: string }).error);
+      toast.error((result as ImageValidationError).error);
       if (avatarInputRef.current) avatarInputRef.current.value = '';
       return;
     }

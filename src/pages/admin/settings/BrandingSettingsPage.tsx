@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { Loader2, Save, Upload, X } from 'lucide-react';
-import { validateImage } from '@/lib/imageValidation';
+import { validateImage, type ImageValidationError } from '@/lib/imageValidation';
 
 type BrandingRow = {
   id: string;
@@ -63,7 +63,7 @@ function LogoUploadField({
       maxHeight: 8000,
     });
     if (!result.valid) {
-      toast.error((result as { valid: false; error: string }).error);
+      toast.error((result as ImageValidationError).error);
       if (inputRef.current) inputRef.current.value = '';
       return;
     }
