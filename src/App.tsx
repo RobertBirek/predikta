@@ -87,8 +87,8 @@ const App = () => (
           </BrowserRouter>
         </TooltipProvider>
       </AuthProvider>
-      </BrandingProvider>
-    </ThemeProvider>
+      </ThemeProvider>
+    </BrandingProvider>
   </QueryClientProvider>
 );
 
