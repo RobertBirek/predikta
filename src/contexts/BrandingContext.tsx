@@ -120,6 +120,16 @@ function applyBrandingColors(data: any, isDark: boolean) {
   if (sidebar) {
     applyColorVariable('--sidebar-background', sidebar);
   }
+  const hover = isDark ? data.dark_sidebar_hover_color : data.sidebar_hover_color;
+  const active = isDark ? data.dark_sidebar_active_color : data.sidebar_active_color;
+  if (hover) {
+    applyColorVariable('--sidebar-accent', hover);
+  }
+  if (active) {
+    applyColorVariable('--sidebar-primary', active);
+    const afg = generateForegroundColor(active);
+    if (afg) document.documentElement.style.setProperty('--sidebar-primary-foreground', afg);
+  }
 }
 
 export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {

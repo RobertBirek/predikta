@@ -27,6 +27,10 @@ type BrandingRow = {
   dark_foreground_color: string | null;
   dark_border_color: string | null;
   dark_sidebar_color: string | null;
+  sidebar_hover_color: string | null;
+  sidebar_active_color: string | null;
+  dark_sidebar_hover_color: string | null;
+  dark_sidebar_active_color: string | null;
   logo_square_url: string | null;
   logo_horizontal_url: string | null;
   logo_dark_url: string | null;
@@ -187,6 +191,10 @@ export default function BrandingSettingsPage() {
       dark_foreground_color: branding.dark_foreground_color,
       dark_border_color: branding.dark_border_color,
       dark_sidebar_color: branding.dark_sidebar_color,
+      sidebar_hover_color: branding.sidebar_hover_color,
+      sidebar_active_color: branding.sidebar_active_color,
+      dark_sidebar_hover_color: branding.dark_sidebar_hover_color,
+      dark_sidebar_active_color: branding.dark_sidebar_active_color,
       logo_square_url: branding.logo_square_url,
       logo_horizontal_url: branding.logo_horizontal_url,
       logo_dark_url: branding.logo_dark_url,
@@ -245,6 +253,16 @@ export default function BrandingSettingsPage() {
     if (sidebar) {
       applyColorVariable('--sidebar-background', sidebar);
     }
+    const hover = isDark ? branding.dark_sidebar_hover_color : branding.sidebar_hover_color;
+    const active = isDark ? branding.dark_sidebar_active_color : branding.sidebar_active_color;
+    if (hover) {
+      applyColorVariable('--sidebar-accent', hover);
+    }
+    if (active) {
+      applyColorVariable('--sidebar-primary', active);
+      const afg = generateForegroundColor(active);
+      if (afg) document.documentElement.style.setProperty('--sidebar-primary-foreground', afg);
+    }
   }, [branding]);
 
   useEffect(() => {
@@ -256,10 +274,12 @@ export default function BrandingSettingsPage() {
   const LIGHT_DEFAULTS = {
     primary_color: '#1e293b', secondary_color: '#64748b', background_color: '#ffffff',
     foreground_color: '#0a0a0a', border_color: '#e2e8f0', sidebar_color: '#f8fafc',
+    sidebar_hover_color: '#f1f5f9', sidebar_active_color: '#e2e8f0',
   };
   const DARK_DEFAULTS = {
     dark_primary_color: '#e2e8f0', dark_secondary_color: '#1e293b', dark_background_color: '#0a0a0a',
     dark_foreground_color: '#f8fafc', dark_border_color: '#1e293b', dark_sidebar_color: '#0f172a',
+    dark_sidebar_hover_color: '#1e293b', dark_sidebar_active_color: '#334155',
   };
 
   const ColorField = ({ label, field, defaultVal }: { label: string; field: string; defaultVal: string }) => (
@@ -321,6 +341,10 @@ export default function BrandingSettingsPage() {
                 <ColorField label="Obramowanie (border)" field="border_color" defaultVal={LIGHT_DEFAULTS.border_color} />
                 <ColorField label="Menu / sidebar" field="sidebar_color" defaultVal={LIGHT_DEFAULTS.sidebar_color} />
               </div>
+              <div className="grid grid-cols-2 gap-4">
+                <ColorField label="Menu hover" field="sidebar_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_hover_color} />
+                <ColorField label="Menu active" field="sidebar_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_active_color} />
+              </div>
             </TabsContent>
 
             <TabsContent value="dark" className="mt-4 space-y-4">
@@ -333,6 +357,10 @@ export default function BrandingSettingsPage() {
                 <ColorField label="Czcionka (foreground)" field="dark_foreground_color" defaultVal={DARK_DEFAULTS.dark_foreground_color} />
                 <ColorField label="Obramowanie (border)" field="dark_border_color" defaultVal={DARK_DEFAULTS.dark_border_color} />
                 <ColorField label="Menu / sidebar" field="dark_sidebar_color" defaultVal={DARK_DEFAULTS.dark_sidebar_color} />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <ColorField label="Menu hover" field="dark_sidebar_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_hover_color} />
+                <ColorField label="Menu active" field="dark_sidebar_active_color" defaultVal={DARK_DEFAULTS.dark_sidebar_active_color} />
               </div>
             </TabsContent>
           </Tabs>
