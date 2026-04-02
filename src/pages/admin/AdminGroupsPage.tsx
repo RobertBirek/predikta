@@ -11,7 +11,7 @@ import { Loader2, Plus, Pencil, Trash2, Search } from 'lucide-react';
 import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
 import TablePagination from '@/components/admin/TablePagination';
 
-type Group = { id: string; name: string; description: string | null; created_at: string };
+type Group = { id: string; name: string; description: string | null; created_at: string; member_count: number };
 
 export default function AdminGroupsPage() {
   const [groups, setGroups] = useState<Group[]>([]);
