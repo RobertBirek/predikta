@@ -136,6 +136,7 @@ export default function AdminGroupsPage() {
               <TableRow>
                 <SortableTableHead label="Nazwa" field="name" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <SortableTableHead label="Opis" field="description" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
+                <SortableTableHead label="Członkowie" field="member_count" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <SortableTableHead label="Data utworzenia" field="created_at" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <TableHead className="w-24"></TableHead>
               </TableRow>
