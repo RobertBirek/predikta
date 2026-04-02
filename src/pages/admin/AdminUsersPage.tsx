@@ -62,17 +62,58 @@ export default function AdminUsersPage() {
 
   useEffect(() => { fetchUsers(); fetchGroups(); }, []);
 
-  const filteredUsers = users.filter((u) => {
-    const matchesSearch = !search ||
-      u.email?.toLowerCase().includes(search.toLowerCase()) ||
-      u.profile?.first_name?.toLowerCase().includes(search.toLowerCase()) ||
-      u.profile?.last_name?.toLowerCase().includes(search.toLowerCase());
-    const matchesStatus = statusFilter === 'all' ||
-      (statusFilter === 'active' && u.profile?.account_status === 'active' && !u.profile?.deleted_at) ||
-      (statusFilter === 'inactive' && u.profile?.account_status === 'inactive' && !u.profile?.deleted_at) ||
-      (statusFilter === 'deleted' && u.profile?.deleted_at);
-    return matchesSearch && matchesStatus;
-  });
+  const filteredUsers = useMemo(() => {
+    let result = users.filter((u) => {
+      const matchesSearch = !search ||
+        u.email?.toLowerCase().includes(search.toLowerCase()) ||
+        u.profile?.first_name?.toLowerCase().includes(search.toLowerCase()) ||
+        u.profile?.last_name?.toLowerCase().includes(search.toLowerCase());
+      const matchesStatus = statusFilter === 'all' ||
+        (statusFilter === 'active' && u.profile?.account_status === 'active' && !u.profile?.deleted_at) ||
+        (statusFilter === 'inactive' && u.profile?.account_status === 'inactive' && !u.profile?.deleted_at) ||
+        (statusFilter === 'deleted' && u.profile?.deleted_at);
+      return matchesSearch && matchesStatus;
+    });
+
+    if (sortField && sortDir) {
+      result = [...result].sort((a, b) => {
+        let valA: any, valB: any;
+        switch (sortField) {
+          case 'name':
+            valA = `${a.profile?.first_name || ''} ${a.profile?.last_name || ''}`.trim().toLowerCase();
+            valB = `${b.profile?.first_name || ''} ${b.profile?.last_name || ''}`.trim().toLowerCase();
+            break;
+          case 'email':
+            valA = a.email?.toLowerCase() || '';
+            valB = b.email?.toLowerCase() || '';
+            break;
+          case 'status':
+            valA = a.profile?.account_status || '';
+            valB = b.profile?.account_status || '';
+            break;
+          case 'created_at':
+            valA = a.created_at;
+            valB = b.created_at;
+            break;
+          default:
+            return 0;
+        }
+        if (valA < valB) return sortDir === 'asc' ? -1 : 1;
+        if (valA > valB) return sortDir === 'asc' ? 1 : -1;
+        return 0;
+      });
+    }
+
+    return result;
+  }, [users, search, statusFilter, sortField, sortDir]);
+
+  const paginatedUsers = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return filteredUsers.slice(start, start + pageSize);
+  }, [filteredUsers, page, pageSize]);
+
+  // Reset page when filters change
+  useEffect(() => { setPage(1); }, [search, statusFilter, sortField, sortDir]);
 
   const handleCreate = async () => {
     if (!createForm.email || !createForm.password) { toast.error('Email i hasło są wymagane'); return; }
