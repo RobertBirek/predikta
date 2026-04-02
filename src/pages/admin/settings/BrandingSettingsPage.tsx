@@ -46,6 +46,7 @@ type BrandingRow = {
   custom_css: string | null;
   border_radius: string | null;
   box_shadow: string | null;
+  box_shadow_color: string | null;
 };
 
 type LogoField = "logo_square_url" | "logo_horizontal_url" | "logo_dark_url" | "favicon_url";
