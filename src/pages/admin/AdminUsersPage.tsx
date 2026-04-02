@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
@@ -35,6 +36,7 @@ export default function AdminUsersPage() {
   const [roleOpen, setRoleOpen] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
+  const [confirmDeleteUser, setConfirmDeleteUser] = useState<AdminUser | null>(null);
 
   // Forms
   const [createForm, setCreateForm] = useState({ email: '', password: '', first_name: '', last_name: '', role: 'user' });
@@ -94,6 +96,10 @@ export default function AdminUsersPage() {
           case 'created_at':
             valA = a.created_at;
             valB = b.created_at;
+            break;
+          case 'groups':
+            valA = a.groups.map(g => g.name).join(', ').toLowerCase();
+            valB = b.groups.map(g => g.name).join(', ').toLowerCase();
             break;
           default:
             return 0;
@@ -267,13 +273,14 @@ export default function AdminUsersPage() {
                 <SortableTableHead label="Email" field="email" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <TableHead>Role</TableHead>
                 <SortableTableHead label="Status" field="status" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
+                <SortableTableHead label="Grupy" field="groups" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <SortableTableHead label="Rejestracja" field="created_at" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <TableHead className="w-12"></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {paginatedUsers.length === 0 ? (
-                <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-8">Brak użytkowników</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Brak użytkowników</TableCell></TableRow>
               ) : paginatedUsers.map((user) => (
                 <TableRow key={user.id}>
                   <TableCell>
@@ -294,6 +301,13 @@ export default function AdminUsersPage() {
                     </div>
                   </TableCell>
                   <TableCell>{getStatusBadge(user)}</TableCell>
+                  <TableCell>
+                    <div className="flex gap-1 flex-wrap">
+                      {user.groups.length === 0
+                        ? <span className="text-xs text-muted-foreground">—</span>
+                        : user.groups.map((g) => <Badge key={g.id} variant="outline" className="text-xs">{g.name}</Badge>)}
+                    </div>
+                  </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {new Date(user.created_at).toLocaleDateString('pl-PL')}
                   </TableCell>
@@ -322,7 +336,7 @@ export default function AdminUsersPage() {
                             <RotateCcw className="mr-2 h-4 w-4" /> Przywróć
                           </DropdownMenuItem>
                         ) : (
-                          <DropdownMenuItem onClick={() => handleSoftDelete(user)} className="text-destructive">
+                          <DropdownMenuItem onClick={() => setConfirmDeleteUser(user)} className="text-destructive">
                             <Trash2 className="mr-2 h-4 w-4" /> Usuń
                           </DropdownMenuItem>
                         )}
@@ -469,6 +483,36 @@ export default function AdminUsersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Confirm delete user */}
+      <AlertDialog open={!!confirmDeleteUser} onOpenChange={(open) => { if (!open) setConfirmDeleteUser(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Usunąć użytkownika?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Czy na pewno chcesz usunąć użytkownika{' '}
+              <span className="font-medium">
+                {confirmDeleteUser?.profile?.first_name || confirmDeleteUser?.profile?.last_name
+                  ? `${confirmDeleteUser.profile?.first_name} ${confirmDeleteUser.profile?.last_name}`.trim()
+                  : confirmDeleteUser?.email}
+              </span>
+              ? Operacja jest odwracalna (soft delete).
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Anuluj</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (confirmDeleteUser) handleSoftDelete(confirmDeleteUser);
+                setConfirmDeleteUser(null);
+              }}
+            >
+              Usuń
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
