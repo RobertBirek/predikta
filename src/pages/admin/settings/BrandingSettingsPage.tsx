@@ -290,6 +290,10 @@ export default function BrandingSettingsPage() {
                 <div className="h-6 w-6 rounded" style={{ backgroundColor: secondaryColor }} />
                 <span>Secondary {secondaryColor}</span>
               </div>
+              <div className="flex items-center gap-2">
+                <div className="h-6 w-6 rounded border" style={{ backgroundColor: backgroundColor }} />
+                <span>Background {backgroundColor}</span>
+              </div>
             </div>
             <div className="rounded-md border p-3 text-sm">
               <p className="font-medium text-foreground">Przykładowa karta</p>
