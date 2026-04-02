@@ -324,6 +324,36 @@ export default function AdminGroupsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Confirm remove member */}
+      <AlertDialog open={!!confirmRemoveUser} onOpenChange={(open) => { if (!open) setConfirmRemoveUser(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Usunąć użytkownika z grupy?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Czy na pewno chcesz usunąć{' '}
+              <span className="font-medium">
+                {confirmRemoveUser?.first_name || confirmRemoveUser?.last_name
+                  ? `${confirmRemoveUser.first_name} ${confirmRemoveUser.last_name}`.trim()
+                  : 'tego użytkownika'}
+              </span>{' '}
+              z grupy <span className="font-medium">{membersGroup?.name}</span>?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Anuluj</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (confirmRemoveUser) handleRemoveMember(confirmRemoveUser.user_id);
+                setConfirmRemoveUser(null);
+              }}
+            >
+              Usuń
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
