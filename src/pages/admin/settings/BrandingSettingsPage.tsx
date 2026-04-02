@@ -71,7 +71,6 @@ const DARK_LOGO_FIELDS: { field: LogoField; label: string; hint: string }[] = [
 const COMMON_LOGO_FIELDS: { field: LogoField; label: string; hint: string }[] = [
   { field: "favicon_url", label: "Favicon", hint: "Zalecany rozmiar: 32×32 lub 64×64 px" },
 ];
-];
 
 function LogoUploadField({
   field,
