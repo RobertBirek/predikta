@@ -401,6 +401,16 @@ export default function ProfilePage() {
           </div>
         </CardContent>
       </Card>
+
+      {cropImageSrc && (
+        <AvatarCropDialog
+          open={!!cropImageSrc}
+          imageSrc={cropImageSrc}
+          onClose={() => setCropImageSrc(null)}
+          onCropComplete={handleCroppedAvatar}
+          uploading={avatarUploading}
+        />
+      )}
     </div>
   );
 }
