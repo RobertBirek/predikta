@@ -44,6 +44,7 @@ type BrandingRow = {
   logo_dark_url: string | null;
   favicon_url: string | null;
   custom_css: string | null;
+  border_radius: string | null;
 };
 
 type LogoField = 'logo_square_url' | 'logo_horizontal_url' | 'logo_dark_url' | 'favicon_url';
@@ -215,6 +216,7 @@ export default function BrandingSettingsPage() {
       logo_horizontal_url: branding.logo_horizontal_url,
       logo_dark_url: branding.logo_dark_url,
       favicon_url: branding.favicon_url,
+      border_radius: branding.border_radius,
     }).eq('id', branding.id);
     setSaving(false);
     if (error) toast.error(error.message);
@@ -294,6 +296,10 @@ export default function BrandingSettingsPage() {
     }
     if (smuted) {
       applyColorVariable('--sidebar-muted-foreground', smuted);
+    }
+    // Apply border radius live
+    if (branding.border_radius) {
+      document.documentElement.style.setProperty('--radius', branding.border_radius);
     }
   }, [branding]);
 
@@ -470,6 +476,49 @@ export default function BrandingSettingsPage() {
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Zaokrąglenie rogów</CardTitle>
+          <CardDescription>Globalna wartość border-radius dla przycisków, kart, inputów itp.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-4">
+            <div className="flex items-center gap-4">
+              <Label className="w-24 shrink-0 text-sm">Radius</Label>
+              <input
+                type="range"
+                min="0"
+                max="1.5"
+                step="0.125"
+                value={parseFloat(branding?.border_radius || '0.5')}
+                onChange={(e) => update('border_radius', `${e.target.value}rem`)}
+                className="flex-1"
+              />
+              <span className="text-sm font-mono w-16 text-right">{branding?.border_radius || '0.5rem'}</span>
+            </div>
+            <div className="flex gap-3 items-center">
+              {['0rem', '0.25rem', '0.5rem', '0.75rem', '1rem', '1.5rem'].map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => update('border_radius', v)}
+                  className={`px-3 py-1.5 text-xs border transition-colors ${branding?.border_radius === v ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80'}`}
+                  style={{ borderRadius: v }}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-3 items-center mt-4">
+              <Button size="sm">Przycisk</Button>
+              <Button size="sm" variant="outline">Outline</Button>
+              <Input className="max-w-[200px] h-9" placeholder="Przykładowy input" />
+              <Badge>Badge</Badge>
             </div>
           </div>
         </CardContent>
