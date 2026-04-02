@@ -1,0 +1,70 @@
+import { useAuth } from '@/contexts/AuthContext';
+import { useProfile } from '@/hooks/useProfile';
+import { useUserRole } from '@/hooks/useUserRole';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { User, Shield, Calendar } from 'lucide-react';
+
+export default function DashboardPage() {
+  const { user } = useAuth();
+  const { profile } = useProfile();
+  const { roles } = useUserRole();
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-3xl font-bold text-foreground">
+          Witaj, {profile?.first_name || 'Użytkowniku'}!
+        </h1>
+        <p className="text-muted-foreground mt-1">Twój panel użytkownika</p>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-3 pb-2">
+            <User className="h-5 w-5 text-muted-foreground" />
+            <div>
+              <CardTitle className="text-sm font-medium">Konto</CardTitle>
+              <CardDescription>{user?.email}</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <Badge variant={profile?.account_status === 'active' ? 'default' : 'destructive'}>
+              {profile?.account_status === 'active' ? 'Aktywne' : profile?.account_status === 'inactive' ? 'Nieaktywne' : 'Zawieszone'}
+            </Badge>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-3 pb-2">
+            <Shield className="h-5 w-5 text-muted-foreground" />
+            <div>
+              <CardTitle className="text-sm font-medium">Role</CardTitle>
+              <CardDescription>Twoje uprawnienia</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent className="flex gap-1 flex-wrap">
+            {roles.map((r) => (
+              <Badge key={r} variant="secondary">{r}</Badge>
+            ))}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-3 pb-2">
+            <Calendar className="h-5 w-5 text-muted-foreground" />
+            <div>
+              <CardTitle className="text-sm font-medium">Rejestracja</CardTitle>
+              <CardDescription>Data utworzenia konta</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm">
+              {user?.created_at ? new Date(user.created_at).toLocaleDateString('pl-PL') : '—'}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
