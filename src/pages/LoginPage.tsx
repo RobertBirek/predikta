@@ -29,11 +29,12 @@ export default function LoginPage() {
   };
 
   const handleGoogleLogin = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: `${window.location.origin}/dashboard` },
+    const result = await lovable.auth.signInWithOAuth('google', {
+      redirect_uri: `${window.location.origin}/dashboard`,
     });
-    if (error) toast.error('Błąd logowania Google', { description: error.message });
+    if (result && 'error' in result && result.error) {
+      toast.error('Błąd logowania Google', { description: String(result.error) });
+    }
   };
 
   return (
