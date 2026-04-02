@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
+import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 
 export default function ResetPasswordPage() {
   const navigate = useNavigate();
@@ -57,10 +58,23 @@ export default function ResetPasswordPage() {
     );
   }
 
+  const { horizontalLogo, squareLogo, appName } = useBrandingLogo();
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="text-center">
+          <div className="flex justify-center mb-3">
+            {horizontalLogo ? (
+              <img src={horizontalLogo} alt={appName} className="h-10 object-contain" loading="lazy" />
+            ) : squareLogo ? (
+              <img src={squareLogo} alt={appName} className="h-12 w-12 object-contain" loading="lazy" />
+            ) : (
+              <div className="h-12 w-12 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold text-xl">
+                {appName?.charAt(0) || "S"}
+              </div>
+            )}
+          </div>
           <CardTitle className="text-2xl">Nowe hasło</CardTitle>
           <CardDescription>Ustaw nowe hasło do konta</CardDescription>
         </CardHeader>
