@@ -98,6 +98,7 @@ export type Database = {
           dark_sidebar_foreground_hover_color: string | null
           dark_sidebar_hover_color: string | null
           dark_sidebar_muted_foreground_color: string | null
+          default_theme: string
           favicon_url: string | null
           foreground_color: string | null
           id: string
@@ -139,6 +140,7 @@ export type Database = {
           dark_sidebar_foreground_hover_color?: string | null
           dark_sidebar_hover_color?: string | null
           dark_sidebar_muted_foreground_color?: string | null
+          default_theme?: string
           favicon_url?: string | null
           foreground_color?: string | null
           id?: string
@@ -180,6 +182,7 @@ export type Database = {
           dark_sidebar_foreground_hover_color?: string | null
           dark_sidebar_hover_color?: string | null
           dark_sidebar_muted_foreground_color?: string | null
+          default_theme?: string
           favicon_url?: string | null
           foreground_color?: string | null
           id?: string
