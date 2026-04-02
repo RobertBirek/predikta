@@ -1,0 +1,59 @@
+import { useEffect, useState } from 'react';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+
+export type Profile = {
+  id: string;
+  user_id: string;
+  first_name: string;
+  last_name: string;
+  avatar_url: string;
+  phone: string;
+  address: string;
+  city: string;
+  postal_code: string;
+  country: string;
+  company_name: string;
+  tax_id: string;
+  billing_address: string;
+  billing_city: string;
+  billing_postal_code: string;
+  billing_country: string;
+  theme_preference: 'light' | 'dark' | 'system';
+  account_status: 'active' | 'inactive' | 'suspended';
+};
+
+export function useProfile() {
+  const { user } = useAuth();
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const fetchProfile = async () => {
+    if (!user) return;
+    const { data } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('user_id', user.id)
+      .is('deleted_at', null)
+      .single();
+
+    if (data) setProfile(data as unknown as Profile);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchProfile();
+  }, [user]);
+
+  const updateProfile = async (updates: Partial<Profile>) => {
+    if (!user) return;
+    const { error } = await supabase
+      .from('profiles')
+      .update(updates)
+      .eq('user_id', user.id);
+    if (!error) await fetchProfile();
+    return { error };
+  };
+
+  return { profile, loading, updateProfile, refetch: fetchProfile };
+}
