@@ -150,6 +150,8 @@ function applyBrandingColors(data: any, isDark: boolean) {
   if (data.border_radius) {
     document.documentElement.style.setProperty('--radius', data.border_radius);
   }
+  // Apply box shadow
+  document.documentElement.style.setProperty('--box-shadow', data.box_shadow || 'none');
 }
 
 export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {

@@ -45,6 +45,7 @@ type BrandingRow = {
   favicon_url: string | null;
   custom_css: string | null;
   border_radius: string | null;
+  box_shadow: string | null;
 };
 
 type LogoField = 'logo_square_url' | 'logo_horizontal_url' | 'logo_dark_url' | 'favicon_url';
@@ -217,6 +218,7 @@ export default function BrandingSettingsPage() {
       logo_dark_url: branding.logo_dark_url,
       favicon_url: branding.favicon_url,
       border_radius: branding.border_radius,
+      box_shadow: branding.box_shadow,
     }).eq('id', branding.id);
     setSaving(false);
     if (error) toast.error(error.message);
@@ -301,6 +303,8 @@ export default function BrandingSettingsPage() {
     if (branding.border_radius) {
       document.documentElement.style.setProperty('--radius', branding.border_radius);
     }
+    // Apply box shadow live
+    document.documentElement.style.setProperty('--box-shadow', branding.box_shadow || 'none');
   }, [branding]);
 
   useEffect(() => {
@@ -525,6 +529,55 @@ export default function BrandingSettingsPage() {
       </Card>
 
       <Card>
+        <CardHeader>
+          <CardTitle>Cienie (box-shadow)</CardTitle>
+          <CardDescription>Cień stosowany do kart, popoverów i kontenerów</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-3">
+              {[
+                { label: 'Brak', value: 'none' },
+                { label: 'XS', value: '0 1px 2px 0 rgba(0,0,0,0.05)' },
+                { label: 'SM', value: '0 1px 3px 0 rgba(0,0,0,0.1), 0 1px 2px -1px rgba(0,0,0,0.1)' },
+                { label: 'MD', value: '0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.1)' },
+                { label: 'LG', value: '0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1)' },
+                { label: 'XL', value: '0 20px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1)' },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => update('box_shadow', preset.value)}
+                  className={`rounded-lg border p-4 text-center text-xs transition-colors ${branding?.box_shadow === preset.value ? 'border-primary bg-primary/5 font-semibold' : 'hover:bg-muted/50'}`}
+                  style={{ boxShadow: preset.value }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs">Własna wartość CSS</Label>
+              <Input
+                value={branding?.box_shadow || ''}
+                onChange={(e) => update('box_shadow', e.target.value)}
+                placeholder="np. 0 4px 6px -1px rgba(0,0,0,0.1)"
+                className="text-xs font-mono"
+              />
+            </div>
+            <div className="flex gap-4 mt-4">
+              <div className="rounded-lg border p-4 flex-1 text-sm" style={{ boxShadow: branding?.box_shadow || 'none' }}>
+                <p className="font-medium">Podgląd karty</p>
+                <p className="text-muted-foreground text-xs mt-1">Z wybranym cieniem</p>
+              </div>
+              <div className="rounded-lg border p-4 flex-1 text-sm" style={{ boxShadow: branding?.box_shadow || 'none' }}>
+                <p className="font-medium">Druga karta</p>
+                <p className="text-muted-foreground text-xs mt-1">Porównanie efektu</p>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
         <CardHeader>
           <CardTitle>Logotypy</CardTitle>
           <CardDescription>Prześlij pliki lub wklej URL-e do logotypów</CardDescription>
