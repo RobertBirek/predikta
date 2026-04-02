@@ -110,7 +110,49 @@ export default function ProfilePage() {
     );
   }
 
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !user) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Dozwolone tylko pliki graficzne');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('Maksymalny rozmiar pliku: 2 MB');
+      return;
+    }
+    setAvatarUploading(true);
+    const ext = file.name.split('.').pop() || 'png';
+    const path = `${user.id}/avatar.${ext}`;
+
+    const { error: uploadError } = await supabase.storage.from('avatars').upload(path, file, {
+      upsert: true,
+      cacheControl: '60',
+    });
+    if (uploadError) {
+      toast.error(`Błąd uploadu: ${uploadError.message}`);
+      setAvatarUploading(false);
+      return;
+    }
+    const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(path);
+    const avatarUrl = `${urlData.publicUrl}?t=${Date.now()}`;
+    await updateProfile({ avatar_url: avatarUrl });
+    setAvatarUploading(false);
+    toast.success('Avatar zaktualizowany');
+    if (avatarInputRef.current) avatarInputRef.current.value = '';
+  };
+
+  const handleAvatarRemove = async () => {
+    if (!user) return;
+    setAvatarUploading(true);
+    await updateProfile({ avatar_url: '' });
+    setAvatarUploading(false);
+    toast.success('Avatar usunięty');
+  };
+
   const updateField = (field: string, value: string) => setForm((f) => ({ ...f, [field]: value }));
+
+  const initials = [profile?.first_name?.[0], profile?.last_name?.[0]].filter(Boolean).join('').toUpperCase() || '?';
 
   return (
     <div className="max-w-3xl space-y-6">
