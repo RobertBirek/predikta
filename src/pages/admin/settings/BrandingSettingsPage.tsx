@@ -368,6 +368,35 @@ export default function BrandingSettingsPage() {
         </CardContent>
       </Card>
 
+      {/* Default Theme */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Domyślny motyw</CardTitle>
+          <CardDescription>Motyw wyświetlany nowym użytkownikom i gościom</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Select
+            value={branding?.default_theme || "system"}
+            onValueChange={(v) => update("default_theme", v)}
+          >
+            <SelectTrigger className="w-[280px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="system">
+                <span className="flex items-center gap-2"><Monitor className="h-4 w-4" /> Systemowy</span>
+              </SelectItem>
+              <SelectItem value="light">
+                <span className="flex items-center gap-2"><Sun className="h-4 w-4" /> Jasny</span>
+              </SelectItem>
+              <SelectItem value="dark">
+                <span className="flex items-center gap-2"><Moon className="h-4 w-4" /> Ciemny</span>
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </CardContent>
+      </Card>
+
       {/* Colors */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
