@@ -394,7 +394,7 @@ export default function BrandingSettingsPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <ColorField label="Menu czcionka" field="sidebar_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_color} />
-                <ColorField label="Menu opis (muted)" field="sidebar_muted_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_muted_foreground_color} />
+                <ColorField label="Opisy" field="sidebar_muted_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_muted_foreground_color} />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <ColorField label="Menu czcionka hover" field="sidebar_foreground_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_hover_color} />
@@ -419,7 +419,7 @@ export default function BrandingSettingsPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <ColorField label="Menu czcionka" field="dark_sidebar_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_color} />
-                <ColorField label="Menu opis (muted)" field="dark_sidebar_muted_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_muted_foreground_color} />
+                <ColorField label="Opisy" field="dark_sidebar_muted_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_muted_foreground_color} />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <ColorField label="Menu czcionka hover" field="dark_sidebar_foreground_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_hover_color} />
