@@ -301,6 +301,13 @@ export default function AdminUsersPage() {
                     </div>
                   </TableCell>
                   <TableCell>{getStatusBadge(user)}</TableCell>
+                  <TableCell>
+                    <div className="flex gap-1 flex-wrap">
+                      {user.groups.length === 0
+                        ? <span className="text-xs text-muted-foreground">—</span>
+                        : user.groups.map((g) => <Badge key={g.id} variant="outline" className="text-xs">{g.name}</Badge>)}
+                    </div>
+                  </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {new Date(user.created_at).toLocaleDateString('pl-PL')}
                   </TableCell>
