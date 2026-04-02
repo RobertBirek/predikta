@@ -126,7 +126,7 @@ export default function ProfilePage() {
       allowedTypes: ['image/jpeg', 'image/png', 'image/webp'],
     });
     if (!result.valid) {
-      toast.error(result.error);
+      toast.error((result as { valid: false; error: string }).error);
       if (avatarInputRef.current) avatarInputRef.current.value = '';
       return;
     }
