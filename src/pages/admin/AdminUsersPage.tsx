@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -229,8 +230,16 @@ export default function AdminUsersPage() {
                 <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-8">Brak użytkowników</TableCell></TableRow>
               ) : filteredUsers.map((user) => (
                 <TableRow key={user.id}>
-                  <TableCell className="font-medium">
-                    {user.profile?.first_name} {user.profile?.last_name}
+                  <TableCell>
+                    <div className="flex items-center gap-3">
+                      <Avatar className="h-8 w-8">
+                        <AvatarImage src={user.profile?.avatar_url || undefined} alt="Avatar" />
+                        <AvatarFallback className="text-xs">
+                          {`${user.profile?.first_name?.[0] || ''}${user.profile?.last_name?.[0] || ''}`.toUpperCase() || '?'}
+                        </AvatarFallback>
+                      </Avatar>
+                      <span className="font-medium">{user.profile?.first_name} {user.profile?.last_name}</span>
+                    </div>
                   </TableCell>
                   <TableCell>{user.email}</TableCell>
                   <TableCell>
