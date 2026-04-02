@@ -7,8 +7,9 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon } from "lucide-react";
+import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon, Monitor } from "lucide-react";
 import { validateImage, type ImageValidationError } from "@/lib/imageValidation";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { applyColorVariable, generateForegroundColor } from "@/contexts/BrandingContext";
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -54,6 +55,7 @@ type BrandingRow = {
   box_shadow: string | null;
   box_shadow_color: string | null;
   dark_box_shadow_color: string | null;
+  default_theme: string;
 };
 
 type LogoField = "logo_square_url" | "logo_horizontal_url" | "logo_dark_url" | "logo_dark_square_url" | "favicon_url";
@@ -363,6 +365,35 @@ export default function BrandingSettingsPage() {
             <Label>Opis</Label>
             <Input value={branding?.app_description || ""} onChange={(e) => update("app_description", e.target.value)} />
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Default Theme */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Domyślny motyw</CardTitle>
+          <CardDescription>Motyw wyświetlany nowym użytkownikom i gościom</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Select
+            value={branding?.default_theme || "system"}
+            onValueChange={(v) => update("default_theme", v)}
+          >
+            <SelectTrigger className="w-[280px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="system">
+                <span className="flex items-center gap-2"><Monitor className="h-4 w-4" /> Systemowy</span>
+              </SelectItem>
+              <SelectItem value="light">
+                <span className="flex items-center gap-2"><Sun className="h-4 w-4" /> Jasny</span>
+              </SelectItem>
+              <SelectItem value="dark">
+                <span className="flex items-center gap-2"><Moon className="h-4 w-4" /> Ciemny</span>
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </CardContent>
       </Card>
 

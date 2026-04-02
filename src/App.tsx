@@ -43,8 +43,8 @@ const queryClient = new QueryClient();
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
-    <ThemeProvider>
-      <BrandingProvider>
+    <BrandingProvider>
+      <ThemeProvider>
       <AuthProvider>
         <TooltipProvider>
           <Toaster />
@@ -87,8 +87,8 @@ const App = () => (
           </BrowserRouter>
         </TooltipProvider>
       </AuthProvider>
-      </BrandingProvider>
-    </ThemeProvider>
+      </ThemeProvider>
+    </BrandingProvider>
   </QueryClientProvider>
 );
 

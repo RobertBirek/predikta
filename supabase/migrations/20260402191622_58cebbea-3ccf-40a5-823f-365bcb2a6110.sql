@@ -1,0 +1,1 @@
+ALTER TABLE public.branding_settings ADD COLUMN default_theme text NOT NULL DEFAULT 'system';
