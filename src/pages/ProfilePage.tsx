@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { toast } from 'sonner';
 import { Loader2, Save, Camera, Trash2 } from 'lucide-react';
+import AvatarCropDialog from '@/components/AvatarCropDialog';
 
 export default function ProfilePage() {
   const { user } = useAuth();
@@ -25,6 +26,7 @@ export default function ProfilePage() {
   const [passwordLoading, setPasswordLoading] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const [cropImageSrc, setCropImageSrc] = useState<string | null>(null);
 
   // Form state
   const [form, setForm] = useState({
@@ -110,24 +112,32 @@ export default function ProfilePage() {
     );
   }
 
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !user) return;
+    if (!file) return;
     if (!file.type.startsWith('image/')) {
       toast.error('Dozwolone tylko pliki graficzne');
       return;
     }
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error('Maksymalny rozmiar pliku: 2 MB');
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error('Maksymalny rozmiar pliku: 10 MB');
       return;
     }
-    setAvatarUploading(true);
-    const ext = file.name.split('.').pop() || 'png';
-    const path = `${user.id}/avatar.${ext}`;
+    const reader = new FileReader();
+    reader.onload = () => setCropImageSrc(reader.result as string);
+    reader.readAsDataURL(file);
+    if (avatarInputRef.current) avatarInputRef.current.value = '';
+  };
 
-    const { error: uploadError } = await supabase.storage.from('avatars').upload(path, file, {
+  const handleCroppedAvatar = async (blob: Blob) => {
+    if (!user) return;
+    setAvatarUploading(true);
+    const path = `${user.id}/avatar.webp`;
+
+    const { error: uploadError } = await supabase.storage.from('avatars').upload(path, blob, {
       upsert: true,
       cacheControl: '60',
+      contentType: 'image/webp',
     });
     if (uploadError) {
       toast.error(`Błąd uploadu: ${uploadError.message}`);
@@ -138,8 +148,8 @@ export default function ProfilePage() {
     const avatarUrl = `${urlData.publicUrl}?t=${Date.now()}`;
     await updateProfile({ avatar_url: avatarUrl });
     setAvatarUploading(false);
+    setCropImageSrc(null);
     toast.success('Avatar zaktualizowany');
-    if (avatarInputRef.current) avatarInputRef.current.value = '';
   };
 
   const handleAvatarRemove = async () => {
