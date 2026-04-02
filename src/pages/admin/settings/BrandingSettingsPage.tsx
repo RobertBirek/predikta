@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { Loader2, Save, Upload, X } from 'lucide-react';
+import { validateImage, type ImageValidationError } from '@/lib/imageValidation';
 
 type BrandingRow = {
   id: string;
@@ -52,12 +53,18 @@ function LogoUploadField({
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      toast.error('Dozwolone tylko pliki graficzne');
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error('Maksymalny rozmiar pliku: 2 MB');
+
+    const isFavicon = field === 'favicon_url';
+    const result = await validateImage(file, {
+      maxSizeMB: isFavicon ? 1 : 5,
+      minWidth: isFavicon ? 16 : 50,
+      minHeight: isFavicon ? 16 : 50,
+      maxWidth: 8000,
+      maxHeight: 8000,
+    });
+    if (!result.valid) {
+      toast.error((result as ImageValidationError).error);
+      if (inputRef.current) inputRef.current.value = '';
       return;
     }
 
