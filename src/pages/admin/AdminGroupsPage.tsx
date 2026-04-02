@@ -27,7 +27,12 @@ export default function AdminGroupsPage() {
 
   const fetchGroups = async () => {
     const { data } = await supabase.from('groups').select('*').order('name');
-    if (data) setGroups(data);
+    if (data) {
+      const { data: memberships } = await supabase.from('user_groups').select('group_id');
+      const counts: Record<string, number> = {};
+      memberships?.forEach((m) => { counts[m.group_id] = (counts[m.group_id] || 0) + 1; });
+      setGroups(data.map((g) => ({ ...g, member_count: counts[g.id] || 0 })));
+    }
     setLoading(false);
   };
 
