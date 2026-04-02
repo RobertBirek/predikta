@@ -12,6 +12,7 @@ export type AdminUser = {
     deleted_at: string | null;
     phone: string;
     company_name: string;
+    avatar_url: string | null;
   } | null;
   roles: string[];
   groups: { id: string; name: string }[];
