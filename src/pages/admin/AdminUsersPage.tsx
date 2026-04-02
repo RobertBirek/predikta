@@ -483,6 +483,36 @@ export default function AdminUsersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Confirm delete user */}
+      <AlertDialog open={!!confirmDeleteUser} onOpenChange={(open) => { if (!open) setConfirmDeleteUser(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Usunąć użytkownika?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Czy na pewno chcesz usunąć użytkownika{' '}
+              <span className="font-medium">
+                {confirmDeleteUser?.profile?.first_name || confirmDeleteUser?.profile?.last_name
+                  ? `${confirmDeleteUser.profile?.first_name} ${confirmDeleteUser.profile?.last_name}`.trim()
+                  : confirmDeleteUser?.email}
+              </span>
+              ? Operacja jest odwracalna (soft delete).
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Anuluj</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (confirmDeleteUser) handleSoftDelete(confirmDeleteUser);
+                setConfirmDeleteUser(null);
+              }}
+            >
+              Usuń
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
