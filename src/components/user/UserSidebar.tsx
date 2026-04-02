@@ -14,11 +14,15 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { LayoutDashboard, User, Shield } from "lucide-react";
+import { LayoutDashboard, User, Settings, Shield } from "lucide-react";
 
-const userItems = [
+const mainItems = [
   { title: "Panel", url: "/dashboard", icon: LayoutDashboard },
+];
+
+const accountItems = [
   { title: "Profil", url: "/profile", icon: User },
+  { title: "Ustawienia", url: "/settings", icon: Settings },
 ];
 
 export default function UserSidebar() {
