@@ -15,6 +15,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { toast } from 'sonner';
 import { Loader2, Save, Camera, Trash2 } from 'lucide-react';
 import AvatarCropDialog from '@/components/AvatarCropDialog';
+import { validateImage } from '@/lib/imageValidation';
 
 export default function ProfilePage() {
   const { user } = useAuth();
@@ -112,17 +113,24 @@ export default function ProfilePage() {
     );
   }
 
-  const handleAvatarSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      toast.error('Dozwolone tylko pliki graficzne');
+
+    const result = await validateImage(file, {
+      maxSizeMB: 10,
+      minWidth: 100,
+      minHeight: 100,
+      maxWidth: 8000,
+      maxHeight: 8000,
+      allowedTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    });
+    if (!result.valid) {
+      toast.error(result.error);
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
       return;
     }
-    if (file.size > 10 * 1024 * 1024) {
-      toast.error('Maksymalny rozmiar pliku: 10 MB');
-      return;
-    }
+
     const reader = new FileReader();
     reader.onload = () => setCropImageSrc(reader.result as string);
     reader.readAsDataURL(file);
