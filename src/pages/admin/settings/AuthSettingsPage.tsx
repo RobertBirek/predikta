@@ -7,30 +7,29 @@ import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 
-type Provider = {
+type ProviderSafe = {
   id: string;
   provider_name: string;
   provider_type: string;
   is_enabled: boolean;
-  config: any;
   display_order: number;
 };
 
 export default function AuthSettingsPage() {
-  const [providers, setProviders] = useState<Provider[]>([]);
+  const [providers, setProviders] = useState<ProviderSafe[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetch = async () => {
-      const { data } = await supabase.from('auth_providers').select('*').order('display_order');
-      if (data) setProviders(data as unknown as Provider[]);
+      // Use the safe view that excludes config/secrets
+      const { data } = await supabase.from('auth_providers_safe' as any).select('*').order('display_order');
+      if (data) setProviders(data as unknown as ProviderSafe[]);
       setLoading(false);
     };
     fetch();
   }, []);
 
-  const toggleProvider = async (provider: Provider) => {
-    // Don't allow disabling the last enabled provider
+  const toggleProvider = async (provider: ProviderSafe) => {
     const enabledCount = providers.filter(p => p.is_enabled).length;
     if (provider.is_enabled && enabledCount <= 1) {
       toast.error('Nie można wyłączyć ostatniej metody logowania');
@@ -45,7 +44,7 @@ export default function AuthSettingsPage() {
       toast.error(error.message);
     } else {
       setProviders(ps => ps.map(p => p.id === provider.id ? { ...p, is_enabled: !p.is_enabled } : p));
-      toast.success(`${(provider.config as any)?.label || provider.provider_name} ${!provider.is_enabled ? 'włączony' : 'wyłączony'}`);
+      toast.success(`${provider.provider_name} ${!provider.is_enabled ? 'włączony' : 'wyłączony'}`);
     }
   };
 
@@ -64,10 +63,9 @@ export default function AuthSettingsPage() {
               <div className="flex items-center gap-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-medium">{(p.config as any)?.label || p.provider_name}</span>
+                    <span className="font-medium">{p.provider_name}</span>
                     <Badge variant="secondary">{p.provider_type}</Badge>
                   </div>
-                  <p className="text-sm text-muted-foreground">{p.provider_name}</p>
                 </div>
               </div>
               <Switch checked={p.is_enabled} onCheckedChange={() => toggleProvider(p)} />

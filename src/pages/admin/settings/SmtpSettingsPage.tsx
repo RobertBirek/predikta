@@ -9,27 +9,30 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { toast } from 'sonner';
 import { Loader2, Save, TestTube } from 'lucide-react';
 
-type SmtpRow = {
+type SmtpSafe = {
   id: string;
   host: string | null;
   port: number | null;
   username: string | null;
-  password: string | null;
   encryption_type: string | null;
   sender_name: string | null;
   sender_email: string | null;
   is_active: boolean;
+  password_display: string;
 };
 
 export default function SmtpSettingsPage() {
-  const [smtp, setSmtp] = useState<SmtpRow | null>(null);
+  const [smtp, setSmtp] = useState<SmtpSafe | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     const fetch = async () => {
-      const { data } = await supabase.from('smtp_settings').select('*').limit(1).single();
-      if (data) setSmtp(data as unknown as SmtpRow);
+      // Use the safe view that excludes the password column
+      const { data } = await supabase.from('smtp_settings_safe' as any).select('*').limit(1).single();
+      if (data) {
+        setSmtp({ ...(data as any), password_display: '••••••••' });
+      }
       setLoading(false);
     };
     fetch();
@@ -38,16 +41,18 @@ export default function SmtpSettingsPage() {
   const handleSave = async () => {
     if (!smtp) return;
     setSaving(true);
-    const { error } = await supabase.from('smtp_settings').update({
-      host: smtp.host,
-      port: smtp.port,
-      username: smtp.username,
-      password: smtp.password,
-      encryption_type: smtp.encryption_type,
-      sender_name: smtp.sender_name,
-      sender_email: smtp.sender_email,
-      is_active: smtp.is_active,
-    }).eq('id', smtp.id);
+    // Use the secure RPC to update - password is only sent if changed
+    const { error } = await supabase.rpc('update_smtp_settings', {
+      _id: smtp.id,
+      _host: smtp.host || '',
+      _port: smtp.port || 587,
+      _username: smtp.username || '',
+      _password: smtp.password_display,
+      _encryption_type: smtp.encryption_type || 'tls',
+      _sender_name: smtp.sender_name || '',
+      _sender_email: smtp.sender_email || '',
+      _is_active: smtp.is_active,
+    });
     setSaving(false);
     if (error) toast.error(error.message);
     else toast.success('SMTP zapisany');
@@ -79,7 +84,15 @@ export default function SmtpSettingsPage() {
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2"><Label>Użytkownik</Label><Input value={smtp?.username || ''} onChange={(e) => update('username', e.target.value)} /></div>
-            <div className="space-y-2"><Label>Hasło</Label><Input type="password" value={smtp?.password || ''} onChange={(e) => update('password', e.target.value)} /></div>
+            <div className="space-y-2">
+              <Label>Hasło</Label>
+              <Input
+                type="password"
+                value={smtp?.password_display || ''}
+                onChange={(e) => update('password_display', e.target.value)}
+                onFocus={() => { if (smtp?.password_display === '••••••••') update('password_display', ''); }}
+              />
+            </div>
           </div>
           <div className="space-y-2">
             <Label>Szyfrowanie</Label>
