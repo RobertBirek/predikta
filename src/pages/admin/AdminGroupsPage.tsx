@@ -6,12 +6,15 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Loader2, Plus, Pencil, Trash2, Search } from 'lucide-react';
+import { Loader2, Plus, Pencil, Trash2, Search, Users } from 'lucide-react';
 import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
 import TablePagination from '@/components/admin/TablePagination';
 
 type Group = { id: string; name: string; description: string | null; created_at: string; member_count: number };
+type GroupMember = { user_id: string; first_name: string; last_name: string; email: string; avatar_url: string | null };
 
 export default function AdminGroupsPage() {
   const [groups, setGroups] = useState<Group[]>([]);
@@ -24,6 +27,11 @@ export default function AdminGroupsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const { sortField, sortDir, handleSort } = useTableSort('name', 'asc');
+
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [membersGroup, setMembersGroup] = useState<Group | null>(null);
+  const [members, setMembers] = useState<GroupMember[]>([]);
+  const [membersLoading, setMembersLoading] = useState(false);
 
   const fetchGroups = async () => {
     const { data } = await supabase.from('groups').select('*').order('name');
@@ -83,6 +91,40 @@ export default function AdminGroupsPage() {
   }, [filteredGroups, page, pageSize]);
 
   useEffect(() => { setPage(1); }, [search, sortField, sortDir]);
+
+  const handleShowMembers = async (group: Group) => {
+    setMembersGroup(group);
+    setMembersOpen(true);
+    setMembersLoading(true);
+    setMembers([]);
+
+    const { data: userGroups } = await supabase
+      .from('user_groups')
+      .select('user_id')
+      .eq('group_id', group.id);
+
+    if (!userGroups || userGroups.length === 0) {
+      setMembersLoading(false);
+      return;
+    }
+
+    const userIds = userGroups.map((ug) => ug.user_id);
+    const { data: profiles } = await supabase
+      .from('profiles')
+      .select('user_id, first_name, last_name, avatar_url')
+      .in('user_id', userIds);
+
+    setMembers(
+      (profiles || []).map((p) => ({
+        user_id: p.user_id,
+        first_name: p.first_name || '',
+        last_name: p.last_name || '',
+        email: '',
+        avatar_url: p.avatar_url,
+      }))
+    );
+    setMembersLoading(false);
+  };
 
   const handleSave = async () => {
     if (!form.name.trim()) { toast.error('Nazwa jest wymagana'); return; }
@@ -148,7 +190,17 @@ export default function AdminGroupsPage() {
                 <TableRow key={g.id}>
                   <TableCell className="font-medium">{g.name}</TableCell>
                   <TableCell className="text-muted-foreground">{g.description}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{g.member_count}</TableCell>
+                  <TableCell>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="gap-1.5 text-muted-foreground hover:text-foreground"
+                      onClick={() => handleShowMembers(g)}
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      {g.member_count}
+                    </Button>
+                  </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{new Date(g.created_at).toLocaleDateString('pl-PL')}</TableCell>
                   <TableCell>
                     <div className="flex gap-1">
@@ -174,6 +226,7 @@ export default function AdminGroupsPage() {
         </CardContent>
       </Card>
 
+      {/* Edit/Create Dialog */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>
           <DialogHeader>
@@ -189,6 +242,51 @@ export default function AdminGroupsPage() {
             <Button onClick={handleSave} disabled={saving}>
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {editGroup ? 'Zapisz' : 'Utwórz'}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Members Dialog */}
+      <Dialog open={membersOpen} onOpenChange={setMembersOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Users className="h-5 w-5" />
+              Członkowie grupy: {membersGroup?.name}
+            </DialogTitle>
+            <DialogDescription>
+              {membersLoading ? 'Ładowanie...' : `Liczba członków: ${members.length}`}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[400px] overflow-y-auto">
+            {membersLoading ? (
+              <div className="flex justify-center py-8">
+                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              </div>
+            ) : members.length === 0 ? (
+              <p className="text-center text-muted-foreground py-8">Brak członków w tej grupie</p>
+            ) : (
+              <div className="space-y-2">
+                {members.map((m) => (
+                  <div key={m.user_id} className="flex items-center gap-3 rounded-md border p-3">
+                    <Avatar className="h-8 w-8">
+                      <AvatarImage src={m.avatar_url || undefined} alt="Avatar" />
+                      <AvatarFallback className="text-xs">
+                        {`${m.first_name?.[0] || ''}${m.last_name?.[0] || ''}`.toUpperCase() || '?'}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium truncate">
+                        {m.first_name || m.last_name ? `${m.first_name} ${m.last_name}`.trim() : 'Brak danych'}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setMembersOpen(false)}>Zamknij</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
