@@ -1,13 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Loader2, Plus, Pencil, Trash2 } from 'lucide-react';
+import { Loader2, Plus, Pencil, Trash2, Search } from 'lucide-react';
+import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
+import TablePagination from '@/components/admin/TablePagination';
 
 type Group = { id: string; name: string; description: string | null; created_at: string };
 
@@ -18,6 +20,10 @@ export default function AdminGroupsPage() {
   const [editGroup, setEditGroup] = useState<Group | null>(null);
   const [form, setForm] = useState({ name: '', description: '' });
   const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const { sortField, sortDir, handleSort } = useTableSort('name', 'asc');
 
   const fetchGroups = async () => {
     const { data } = await supabase.from('groups').select('*').order('name');
@@ -26,6 +32,48 @@ export default function AdminGroupsPage() {
   };
 
   useEffect(() => { fetchGroups(); }, []);
+
+  const filteredGroups = useMemo(() => {
+    let result = groups.filter((g) =>
+      !search ||
+      g.name.toLowerCase().includes(search.toLowerCase()) ||
+      g.description?.toLowerCase().includes(search.toLowerCase())
+    );
+
+    if (sortField && sortDir) {
+      result = [...result].sort((a, b) => {
+        let valA: any, valB: any;
+        switch (sortField) {
+          case 'name':
+            valA = a.name.toLowerCase();
+            valB = b.name.toLowerCase();
+            break;
+          case 'description':
+            valA = (a.description || '').toLowerCase();
+            valB = (b.description || '').toLowerCase();
+            break;
+          case 'created_at':
+            valA = a.created_at;
+            valB = b.created_at;
+            break;
+          default:
+            return 0;
+        }
+        if (valA < valB) return sortDir === 'asc' ? -1 : 1;
+        if (valA > valB) return sortDir === 'asc' ? 1 : -1;
+        return 0;
+      });
+    }
+
+    return result;
+  }, [groups, search, sortField, sortDir]);
+
+  const paginatedGroups = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return filteredGroups.slice(start, start + pageSize);
+  }, [filteredGroups, page, pageSize]);
+
+  useEffect(() => { setPage(1); }, [search, sortField, sortDir]);
 
   const handleSave = async () => {
     if (!form.name.trim()) { toast.error('Nazwa jest wymagana'); return; }
@@ -59,7 +107,7 @@ export default function AdminGroupsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-foreground">Grupy</h1>
-          <p className="text-muted-foreground mt-1">Zarządzanie grupami użytkowników</p>
+          <p className="text-muted-foreground mt-1">Zarządzanie grupami użytkowników ({groups.length})</p>
         </div>
         <Button onClick={() => { setEditGroup(null); setForm({ name: '', description: '' }); setEditOpen(true); }}>
           <Plus className="mr-2 h-4 w-4" /> Nowa grupa
@@ -68,19 +116,25 @@ export default function AdminGroupsPage() {
 
       <Card>
         <CardContent className="pt-6">
+          <div className="mb-4">
+            <div className="relative max-w-sm">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input placeholder="Szukaj grup..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-10" />
+            </div>
+          </div>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nazwa</TableHead>
-                <TableHead>Opis</TableHead>
-                <TableHead>Data utworzenia</TableHead>
+                <SortableTableHead label="Nazwa" field="name" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
+                <SortableTableHead label="Opis" field="description" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
+                <SortableTableHead label="Data utworzenia" field="created_at" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <TableHead className="w-24"></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {groups.length === 0 ? (
+              {paginatedGroups.length === 0 ? (
                 <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground py-8">Brak grup</TableCell></TableRow>
-              ) : groups.map((g) => (
+              ) : paginatedGroups.map((g) => (
                 <TableRow key={g.id}>
                   <TableCell className="font-medium">{g.name}</TableCell>
                   <TableCell className="text-muted-foreground">{g.description}</TableCell>
@@ -99,6 +153,13 @@ export default function AdminGroupsPage() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination
+            page={page}
+            pageSize={pageSize}
+            totalItems={filteredGroups.length}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
         </CardContent>
       </Card>
 

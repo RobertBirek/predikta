@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { adminUsersApi, type AdminUser } from '@/lib/adminUsersApi';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,8 @@ import { toast } from 'sonner';
 import { Loader2, Plus, Search, UserPlus, MoreHorizontal, Shield, Trash2, Power, KeyRound, FolderOpen, RotateCcw } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { supabase } from '@/integrations/supabase/client';
+import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
+import TablePagination from '@/components/admin/TablePagination';
 
 type Group = { id: string; name: string };
 
@@ -22,6 +24,9 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const { sortField, sortDir, handleSort } = useTableSort('created_at', 'desc');
 
   // Dialogs
   const [createOpen, setCreateOpen] = useState(false);
@@ -57,17 +62,58 @@ export default function AdminUsersPage() {
 
   useEffect(() => { fetchUsers(); fetchGroups(); }, []);
 
-  const filteredUsers = users.filter((u) => {
-    const matchesSearch = !search ||
-      u.email?.toLowerCase().includes(search.toLowerCase()) ||
-      u.profile?.first_name?.toLowerCase().includes(search.toLowerCase()) ||
-      u.profile?.last_name?.toLowerCase().includes(search.toLowerCase());
-    const matchesStatus = statusFilter === 'all' ||
-      (statusFilter === 'active' && u.profile?.account_status === 'active' && !u.profile?.deleted_at) ||
-      (statusFilter === 'inactive' && u.profile?.account_status === 'inactive' && !u.profile?.deleted_at) ||
-      (statusFilter === 'deleted' && u.profile?.deleted_at);
-    return matchesSearch && matchesStatus;
-  });
+  const filteredUsers = useMemo(() => {
+    let result = users.filter((u) => {
+      const matchesSearch = !search ||
+        u.email?.toLowerCase().includes(search.toLowerCase()) ||
+        u.profile?.first_name?.toLowerCase().includes(search.toLowerCase()) ||
+        u.profile?.last_name?.toLowerCase().includes(search.toLowerCase());
+      const matchesStatus = statusFilter === 'all' ||
+        (statusFilter === 'active' && u.profile?.account_status === 'active' && !u.profile?.deleted_at) ||
+        (statusFilter === 'inactive' && u.profile?.account_status === 'inactive' && !u.profile?.deleted_at) ||
+        (statusFilter === 'deleted' && u.profile?.deleted_at);
+      return matchesSearch && matchesStatus;
+    });
+
+    if (sortField && sortDir) {
+      result = [...result].sort((a, b) => {
+        let valA: any, valB: any;
+        switch (sortField) {
+          case 'name':
+            valA = `${a.profile?.first_name || ''} ${a.profile?.last_name || ''}`.trim().toLowerCase();
+            valB = `${b.profile?.first_name || ''} ${b.profile?.last_name || ''}`.trim().toLowerCase();
+            break;
+          case 'email':
+            valA = a.email?.toLowerCase() || '';
+            valB = b.email?.toLowerCase() || '';
+            break;
+          case 'status':
+            valA = a.profile?.account_status || '';
+            valB = b.profile?.account_status || '';
+            break;
+          case 'created_at':
+            valA = a.created_at;
+            valB = b.created_at;
+            break;
+          default:
+            return 0;
+        }
+        if (valA < valB) return sortDir === 'asc' ? -1 : 1;
+        if (valA > valB) return sortDir === 'asc' ? 1 : -1;
+        return 0;
+      });
+    }
+
+    return result;
+  }, [users, search, statusFilter, sortField, sortDir]);
+
+  const paginatedUsers = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return filteredUsers.slice(start, start + pageSize);
+  }, [filteredUsers, page, pageSize]);
+
+  // Reset page when filters change
+  useEffect(() => { setPage(1); }, [search, statusFilter, sortField, sortDir]);
 
   const handleCreate = async () => {
     if (!createForm.email || !createForm.password) { toast.error('Email i hasło są wymagane'); return; }
@@ -217,18 +263,18 @@ export default function AdminUsersPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Użytkownik</TableHead>
-                <TableHead>Email</TableHead>
+                <SortableTableHead label="Użytkownik" field="name" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
+                <SortableTableHead label="Email" field="email" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <TableHead>Role</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Rejestracja</TableHead>
+                <SortableTableHead label="Status" field="status" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
+                <SortableTableHead label="Rejestracja" field="created_at" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <TableHead className="w-12"></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredUsers.length === 0 ? (
+              {paginatedUsers.length === 0 ? (
                 <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-8">Brak użytkowników</TableCell></TableRow>
-              ) : filteredUsers.map((user) => (
+              ) : paginatedUsers.map((user) => (
                 <TableRow key={user.id}>
                   <TableCell>
                     <div className="flex items-center gap-3">
@@ -287,6 +333,13 @@ export default function AdminUsersPage() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination
+            page={page}
+            pageSize={pageSize}
+            totalItems={filteredUsers.length}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
         </CardContent>
       </Card>
 
