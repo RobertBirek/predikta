@@ -38,7 +38,7 @@ export default function RegistrationSettingsPage() {
       allow_self_signup: settings.allow_self_signup,
       allow_admin_creation: settings.allow_admin_creation,
       allow_email_invitation: settings.allow_email_invitation,
-      default_role: settings.default_role,
+      default_role: settings.default_role as "admin" | "super_admin" | "user",
       require_email_verification: settings.require_email_verification,
     }).eq('id', settings.id);
     setSaving(false);
