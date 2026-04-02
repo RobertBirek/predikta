@@ -24,6 +24,9 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const { sortField, sortDir, handleSort } = useTableSort('created_at', 'desc');
 
   // Dialogs
   const [createOpen, setCreateOpen] = useState(false);
