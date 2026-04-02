@@ -21,6 +21,7 @@ type BrandingData = {
   logoDarkUrl: string | null;
   logoDarkSquareUrl: string | null;
   faviconUrl: string | null;
+  defaultTheme: string;
 };
 
 const defaultBranding: BrandingData = {
@@ -31,6 +32,7 @@ const defaultBranding: BrandingData = {
   darkPrimaryColor: null, darkSecondaryColor: null, darkBackgroundColor: null,
   darkForegroundColor: null, darkBorderColor: null, darkSidebarColor: null,
   logoSquareUrl: null, logoHorizontalUrl: null, logoDarkUrl: null, logoDarkSquareUrl: null, faviconUrl: null,
+  defaultTheme: 'system',
 };
 
 const BrandingContext = createContext<BrandingData>(defaultBranding);
