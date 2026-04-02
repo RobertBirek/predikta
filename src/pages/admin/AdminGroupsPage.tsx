@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Loader2, Plus, Pencil, Trash2, Search, Users } from 'lucide-react';
+import { Loader2, Plus, Pencil, Trash2, Search, Users, X } from 'lucide-react';
 import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
 import TablePagination from '@/components/admin/TablePagination';
 
