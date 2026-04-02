@@ -97,6 +97,10 @@ export default function AdminUsersPage() {
             valA = a.created_at;
             valB = b.created_at;
             break;
+          case 'groups':
+            valA = a.groups.map(g => g.name).join(', ').toLowerCase();
+            valB = b.groups.map(g => g.name).join(', ').toLowerCase();
+            break;
           default:
             return 0;
         }
