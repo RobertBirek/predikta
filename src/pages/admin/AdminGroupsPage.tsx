@@ -143,7 +143,7 @@ export default function AdminGroupsPage() {
             </TableHeader>
             <TableBody>
               {paginatedGroups.length === 0 ? (
-                <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground py-8">Brak grup</TableCell></TableRow>
+                <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">Brak grup</TableCell></TableRow>
               ) : paginatedGroups.map((g) => (
                 <TableRow key={g.id}>
                   <TableCell className="font-medium">{g.name}</TableCell>
