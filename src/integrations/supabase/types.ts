@@ -79,45 +79,72 @@ export type Database = {
           app_description: string | null
           app_name: string
           background_color: string | null
+          border_color: string | null
           created_at: string
           custom_css: string | null
+          dark_background_color: string | null
+          dark_border_color: string | null
+          dark_foreground_color: string | null
+          dark_primary_color: string | null
+          dark_secondary_color: string | null
+          dark_sidebar_color: string | null
           favicon_url: string | null
+          foreground_color: string | null
           id: string
           logo_dark_url: string | null
           logo_horizontal_url: string | null
           logo_square_url: string | null
           primary_color: string | null
           secondary_color: string | null
+          sidebar_color: string | null
           updated_at: string
         }
         Insert: {
           app_description?: string | null
           app_name?: string
           background_color?: string | null
+          border_color?: string | null
           created_at?: string
           custom_css?: string | null
+          dark_background_color?: string | null
+          dark_border_color?: string | null
+          dark_foreground_color?: string | null
+          dark_primary_color?: string | null
+          dark_secondary_color?: string | null
+          dark_sidebar_color?: string | null
           favicon_url?: string | null
+          foreground_color?: string | null
           id?: string
           logo_dark_url?: string | null
           logo_horizontal_url?: string | null
           logo_square_url?: string | null
           primary_color?: string | null
           secondary_color?: string | null
+          sidebar_color?: string | null
           updated_at?: string
         }
         Update: {
           app_description?: string | null
           app_name?: string
           background_color?: string | null
+          border_color?: string | null
           created_at?: string
           custom_css?: string | null
+          dark_background_color?: string | null
+          dark_border_color?: string | null
+          dark_foreground_color?: string | null
+          dark_primary_color?: string | null
+          dark_secondary_color?: string | null
+          dark_sidebar_color?: string | null
           favicon_url?: string | null
+          foreground_color?: string | null
           id?: string
           logo_dark_url?: string | null
           logo_horizontal_url?: string | null
           logo_square_url?: string | null
           primary_color?: string | null
           secondary_color?: string | null
+          sidebar_color?: string | null
           updated_at?: string
         }
         Relationships: []
