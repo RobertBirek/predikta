@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Loader2, Plus, Pencil, Trash2, Search, Users } from 'lucide-react';
+import { Loader2, Plus, Pencil, Trash2, Search, Users, X } from 'lucide-react';
 import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
 import TablePagination from '@/components/admin/TablePagination';
 
@@ -32,6 +32,27 @@ export default function AdminGroupsPage() {
   const [membersGroup, setMembersGroup] = useState<Group | null>(null);
   const [members, setMembers] = useState<GroupMember[]>([]);
   const [membersLoading, setMembersLoading] = useState(false);
+  const [removingUserId, setRemovingUserId] = useState<string | null>(null);
+
+  const handleRemoveMember = async (userId: string) => {
+    if (!membersGroup) return;
+    setRemovingUserId(userId);
+    const { error } = await supabase
+      .from('user_groups')
+      .delete()
+      .eq('group_id', membersGroup.id)
+      .eq('user_id', userId);
+    if (error) {
+      toast.error('Nie udało się usunąć użytkownika z grupy');
+    } else {
+      toast.success('Użytkownik usunięty z grupy');
+      setMembers((prev) => prev.filter((m) => m.user_id !== userId));
+      setGroups((prev) =>
+        prev.map((g) => g.id === membersGroup.id ? { ...g, member_count: Math.max(0, g.member_count - 1) } : g)
+      );
+    }
+    setRemovingUserId(null);
+  };
 
   const fetchGroups = async () => {
     const { data } = await supabase.from('groups').select('*').order('name');
@@ -280,6 +301,17 @@ export default function AdminGroupsPage() {
                         {m.first_name || m.last_name ? `${m.first_name} ${m.last_name}`.trim() : 'Brak danych'}
                       </p>
                     </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 shrink-0"
+                      disabled={removingUserId === m.user_id}
+                      onClick={() => handleRemoveMember(m.user_id)}
+                    >
+                      {removingUserId === m.user_id
+                        ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        : <X className="h-3.5 w-3.5 text-destructive" />}
+                    </Button>
                   </div>
                 ))}
               </div>
