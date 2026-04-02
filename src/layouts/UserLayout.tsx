@@ -2,6 +2,7 @@ import { Outlet, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/hooks/useProfile';
 import { useUserRole } from '@/hooks/useUserRole';
+import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import ThemeSwitcher from '@/components/ThemeSwitcher';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
@@ -17,6 +18,7 @@ export default function UserLayout() {
   const { user, signOut } = useAuth();
   const { profile } = useProfile();
   const { isAdmin } = useUserRole();
+  const { horizontalLogo, squareLogo, appName } = useBrandingLogo();
   const navigate = useNavigate();
 
   const initials = profile
@@ -27,8 +29,13 @@ export default function UserLayout() {
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur">
         <div className="container flex h-14 items-center justify-between">
-          <Link to="/dashboard" className="font-semibold text-lg text-foreground">
-            SaaS Starter
+          <Link to="/dashboard" className="flex items-center gap-2">
+            {horizontalLogo ? (
+              <img src={horizontalLogo} alt={appName} className="h-7 object-contain" />
+            ) : squareLogo ? (
+              <img src={squareLogo} alt={appName} className="h-7 w-7 object-contain" />
+            ) : null}
+            {!horizontalLogo && <span className="font-semibold text-lg text-foreground">{appName}</span>}
           </Link>
 
           <div className="flex items-center gap-2">
