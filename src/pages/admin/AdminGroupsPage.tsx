@@ -32,6 +32,27 @@ export default function AdminGroupsPage() {
   const [membersGroup, setMembersGroup] = useState<Group | null>(null);
   const [members, setMembers] = useState<GroupMember[]>([]);
   const [membersLoading, setMembersLoading] = useState(false);
+  const [removingUserId, setRemovingUserId] = useState<string | null>(null);
+
+  const handleRemoveMember = async (userId: string) => {
+    if (!membersGroup) return;
+    setRemovingUserId(userId);
+    const { error } = await supabase
+      .from('user_groups')
+      .delete()
+      .eq('group_id', membersGroup.id)
+      .eq('user_id', userId);
+    if (error) {
+      toast.error('Nie udało się usunąć użytkownika z grupy');
+    } else {
+      toast.success('Użytkownik usunięty z grupy');
+      setMembers((prev) => prev.filter((m) => m.user_id !== userId));
+      setGroups((prev) =>
+        prev.map((g) => g.id === membersGroup.id ? { ...g, member_count: Math.max(0, g.member_count - 1) } : g)
+      );
+    }
+    setRemovingUserId(null);
+  };
 
   const fetchGroups = async () => {
     const { data } = await supabase.from('groups').select('*').order('name');
