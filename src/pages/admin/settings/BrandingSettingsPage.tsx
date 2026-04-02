@@ -58,12 +58,19 @@ type BrandingRow = {
 
 type LogoField = "logo_square_url" | "logo_horizontal_url" | "logo_dark_url" | "logo_dark_square_url" | "favicon_url";
 
-const LOGO_FIELDS: { field: LogoField; label: string; hint: string }[] = [
+const LIGHT_LOGO_FIELDS: { field: LogoField; label: string; hint: string }[] = [
   { field: "logo_square_url", label: "Logo kwadratowe (1:1)", hint: "Zalecany rozmiar: 512×512 px" },
   { field: "logo_horizontal_url", label: "Logo horyzontalne (3:1)", hint: "Zalecany rozmiar: 600×200 px" },
-  { field: "logo_dark_url", label: "Logo horyzontalne dark", hint: "Wersja horyzontalna do dark mode" },
-  { field: "logo_dark_square_url", label: "Logo kwadratowe dark (1:1)", hint: "Wersja kwadratowa do dark mode" },
+];
+
+const DARK_LOGO_FIELDS: { field: LogoField; label: string; hint: string }[] = [
+  { field: "logo_dark_square_url", label: "Logo kwadratowe dark (1:1)", hint: "Zalecany rozmiar: 512×512 px" },
+  { field: "logo_dark_url", label: "Logo horyzontalne dark (3:1)", hint: "Zalecany rozmiar: 600×200 px" },
+];
+
+const COMMON_LOGO_FIELDS: { field: LogoField; label: string; hint: string }[] = [
   { field: "favicon_url", label: "Favicon", hint: "Zalecany rozmiar: 32×32 lub 64×64 px" },
+];
 ];
 
 function LogoUploadField({
