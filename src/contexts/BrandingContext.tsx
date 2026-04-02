@@ -191,6 +191,7 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         logoDarkUrl: data.logo_dark_url,
         logoDarkSquareUrl: (data as any).logo_dark_square_url,
         faviconUrl: data.favicon_url,
+        defaultTheme: (data as any).default_theme || 'system',
       });
 
       const isDark = document.documentElement.classList.contains('dark');
