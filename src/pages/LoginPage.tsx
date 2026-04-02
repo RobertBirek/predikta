@@ -19,13 +19,31 @@ export default function LoginPage() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    setLoading(false);
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
+      setLoading(false);
       toast.error('Błąd logowania', { description: error.message });
-    } else {
-      navigate('/dashboard');
+      return;
     }
+
+    // Check if account is active
+    if (data.user) {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('account_status, deleted_at')
+        .eq('user_id', data.user.id)
+        .single();
+
+      if (profile?.deleted_at || profile?.account_status !== 'active') {
+        await supabase.auth.signOut();
+        setLoading(false);
+        toast.error('Konto nieaktywne', { description: 'Twoje konto zostało dezaktywowane. Skontaktuj się z administratorem.' });
+        return;
+      }
+    }
+
+    setLoading(false);
+    navigate('/dashboard');
   };
 
   const handleGoogleLogin = async () => {
