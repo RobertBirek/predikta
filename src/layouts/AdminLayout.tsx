@@ -48,11 +48,12 @@ export default function AdminLayout() {
                     <p className="text-xs text-muted-foreground">{user?.email}</p>
                   </div>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => navigate('/dashboard')}>
-                    <LayoutDashboard className="mr-2 h-4 w-4" /> Strefa użytkownika
-                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => navigate('/admin/profile')}>
                     <User className="mr-2 h-4 w-4" /> Profil admina
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => navigate('/dashboard')}>
+                    <LayoutDashboard className="mr-2 h-4 w-4" /> Strefa użytkownika
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => signOut()}>
