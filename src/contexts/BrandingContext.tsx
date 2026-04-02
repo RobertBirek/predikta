@@ -146,6 +146,10 @@ function applyBrandingColors(data: any, isDark: boolean) {
   if (smuted) {
     applyColorVariable('--sidebar-muted-foreground', smuted);
   }
+  // Apply border radius
+  if (data.border_radius) {
+    document.documentElement.style.setProperty('--radius', data.border_radius);
+  }
 }
 
 export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
