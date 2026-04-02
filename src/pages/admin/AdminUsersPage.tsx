@@ -1,0 +1,412 @@
+import { useState, useEffect } from 'react';
+import { adminUsersApi, type AdminUser } from '@/lib/adminUsersApi';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Label } from '@/components/ui/label';
+import { toast } from 'sonner';
+import { Loader2, Plus, Search, UserPlus, MoreHorizontal, Shield, Trash2, Power, KeyRound, FolderOpen, RotateCcw } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { supabase } from '@/integrations/supabase/client';
+
+type Group = { id: string; name: string };
+
+export default function AdminUsersPage() {
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+
+  // Dialogs
+  const [createOpen, setCreateOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [resetPwOpen, setResetPwOpen] = useState(false);
+  const [roleOpen, setRoleOpen] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
+
+  // Forms
+  const [createForm, setCreateForm] = useState({ email: '', password: '', first_name: '', last_name: '', role: 'user' });
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [newRole, setNewRole] = useState('user');
+  const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
+  const [actionLoading, setActionLoading] = useState(false);
+
+  const fetchUsers = async () => {
+    try {
+      const data = await adminUsersApi.listUsers();
+      setUsers(data.users);
+    } catch (e: any) {
+      toast.error('Błąd ładowania użytkowników', { description: e.message });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchGroups = async () => {
+    const { data } = await supabase.from('groups').select('id, name');
+    if (data) setGroups(data);
+  };
+
+  useEffect(() => { fetchUsers(); fetchGroups(); }, []);
+
+  const filteredUsers = users.filter((u) => {
+    const matchesSearch = !search ||
+      u.email?.toLowerCase().includes(search.toLowerCase()) ||
+      u.profile?.first_name?.toLowerCase().includes(search.toLowerCase()) ||
+      u.profile?.last_name?.toLowerCase().includes(search.toLowerCase());
+    const matchesStatus = statusFilter === 'all' ||
+      (statusFilter === 'active' && u.profile?.account_status === 'active' && !u.profile?.deleted_at) ||
+      (statusFilter === 'inactive' && u.profile?.account_status === 'inactive' && !u.profile?.deleted_at) ||
+      (statusFilter === 'deleted' && u.profile?.deleted_at);
+    return matchesSearch && matchesStatus;
+  });
+
+  const handleCreate = async () => {
+    if (!createForm.email || !createForm.password) { toast.error('Email i hasło są wymagane'); return; }
+    if (createForm.password.length < 6) { toast.error('Hasło musi mieć min. 6 znaków'); return; }
+    setActionLoading(true);
+    try {
+      await adminUsersApi.createUser(createForm);
+      toast.success('Użytkownik utworzony');
+      setCreateOpen(false);
+      setCreateForm({ email: '', password: '', first_name: '', last_name: '', role: 'user' });
+      fetchUsers();
+    } catch (e: any) { toast.error(e.message); }
+    setActionLoading(false);
+  };
+
+  const handleInvite = async () => {
+    if (!inviteEmail) { toast.error('Email jest wymagany'); return; }
+    setActionLoading(true);
+    try {
+      await adminUsersApi.inviteUser(inviteEmail);
+      toast.success('Zaproszenie wysłane');
+      setInviteOpen(false);
+      setInviteEmail('');
+      fetchUsers();
+    } catch (e: any) { toast.error(e.message); }
+    setActionLoading(false);
+  };
+
+  const handleToggleStatus = async (user: AdminUser) => {
+    setActionLoading(true);
+    try {
+      if (user.profile?.account_status === 'active') {
+        await adminUsersApi.deactivateUser(user.id);
+        toast.success('Konto dezaktywowane');
+      } else {
+        await adminUsersApi.activateUser(user.id);
+        toast.success('Konto aktywowane');
+      }
+      fetchUsers();
+    } catch (e: any) { toast.error(e.message); }
+    setActionLoading(false);
+  };
+
+  const handleSoftDelete = async (user: AdminUser) => {
+    setActionLoading(true);
+    try {
+      await adminUsersApi.softDeleteUser(user.id);
+      toast.success('Użytkownik usunięty (soft delete)');
+      fetchUsers();
+    } catch (e: any) { toast.error(e.message); }
+    setActionLoading(false);
+  };
+
+  const handleRestore = async (user: AdminUser) => {
+    setActionLoading(true);
+    try {
+      await adminUsersApi.restoreUser(user.id);
+      toast.success('Użytkownik przywrócony');
+      fetchUsers();
+    } catch (e: any) { toast.error(e.message); }
+    setActionLoading(false);
+  };
+
+  const handleResetPassword = async () => {
+    if (!selectedUser || newPassword.length < 6) { toast.error('Hasło musi mieć min. 6 znaków'); return; }
+    setActionLoading(true);
+    try {
+      await adminUsersApi.resetUserPassword(selectedUser.id, newPassword);
+      toast.success('Hasło zresetowane');
+      setResetPwOpen(false);
+      setNewPassword('');
+    } catch (e: any) { toast.error(e.message); }
+    setActionLoading(false);
+  };
+
+  const handleChangeRole = async () => {
+    if (!selectedUser) return;
+    setActionLoading(true);
+    try {
+      await adminUsersApi.updateUserRole(selectedUser.id, newRole);
+      toast.success('Rola zmieniona');
+      setRoleOpen(false);
+      fetchUsers();
+    } catch (e: any) { toast.error(e.message); }
+    setActionLoading(false);
+  };
+
+  const handleAssignGroups = async () => {
+    if (!selectedUser) return;
+    setActionLoading(true);
+    try {
+      await adminUsersApi.assignGroups(selectedUser.id, selectedGroupIds);
+      toast.success('Grupy przypisane');
+      setGroupsOpen(false);
+      fetchUsers();
+    } catch (e: any) { toast.error(e.message); }
+    setActionLoading(false);
+  };
+
+  const getStatusBadge = (user: AdminUser) => {
+    if (user.profile?.deleted_at) return <Badge variant="destructive">Usunięty</Badge>;
+    if (user.profile?.account_status === 'inactive') return <Badge variant="secondary">Nieaktywny</Badge>;
+    if (user.profile?.account_status === 'suspended') return <Badge variant="destructive">Zawieszony</Badge>;
+    return <Badge>Aktywny</Badge>;
+  };
+
+  if (loading) {
+    return <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-foreground">Użytkownicy</h1>
+          <p className="text-muted-foreground mt-1">Zarządzanie kontami użytkowników ({users.length})</p>
+        </div>
+        <div className="flex gap-2">
+          <Button onClick={() => setInviteOpen(true)} variant="outline">
+            <UserPlus className="mr-2 h-4 w-4" /> Zaproś
+          </Button>
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" /> Utwórz
+          </Button>
+        </div>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-4">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input placeholder="Szukaj po email, imieniu, nazwisku..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-10" />
+            </div>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Wszyscy</SelectItem>
+                <SelectItem value="active">Aktywni</SelectItem>
+                <SelectItem value="inactive">Nieaktywni</SelectItem>
+                <SelectItem value="deleted">Usunięci</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Użytkownik</TableHead>
+                <TableHead>Email</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Rejestracja</TableHead>
+                <TableHead className="w-12"></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredUsers.length === 0 ? (
+                <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-8">Brak użytkowników</TableCell></TableRow>
+              ) : filteredUsers.map((user) => (
+                <TableRow key={user.id}>
+                  <TableCell className="font-medium">
+                    {user.profile?.first_name} {user.profile?.last_name}
+                  </TableCell>
+                  <TableCell>{user.email}</TableCell>
+                  <TableCell>
+                    <div className="flex gap-1 flex-wrap">
+                      {user.roles.map((r) => <Badge key={r} variant="secondary" className="text-xs">{r}</Badge>)}
+                    </div>
+                  </TableCell>
+                  <TableCell>{getStatusBadge(user)}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    {new Date(user.created_at).toLocaleDateString('pl-PL')}
+                  </TableCell>
+                  <TableCell>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon"><MoreHorizontal className="h-4 w-4" /></Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => { setSelectedUser(user); setNewRole(user.roles[0] || 'user'); setRoleOpen(true); }}>
+                          <Shield className="mr-2 h-4 w-4" /> Zmień rolę
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => { setSelectedUser(user); setSelectedGroupIds(user.groups.map(g => g.id)); setGroupsOpen(true); }}>
+                          <FolderOpen className="mr-2 h-4 w-4" /> Przypisz grupy
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => { setSelectedUser(user); setResetPwOpen(true); }}>
+                          <KeyRound className="mr-2 h-4 w-4" /> Resetuj hasło
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onClick={() => handleToggleStatus(user)}>
+                          <Power className="mr-2 h-4 w-4" />
+                          {user.profile?.account_status === 'active' ? 'Dezaktywuj' : 'Aktywuj'}
+                        </DropdownMenuItem>
+                        {user.profile?.deleted_at ? (
+                          <DropdownMenuItem onClick={() => handleRestore(user)}>
+                            <RotateCcw className="mr-2 h-4 w-4" /> Przywróć
+                          </DropdownMenuItem>
+                        ) : (
+                          <DropdownMenuItem onClick={() => handleSoftDelete(user)} className="text-destructive">
+                            <Trash2 className="mr-2 h-4 w-4" /> Usuń
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      {/* Create User Dialog */}
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Utwórz użytkownika</DialogTitle>
+            <DialogDescription>Wprowadź dane nowego użytkownika</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2"><Label>Imię</Label><Input value={createForm.first_name} onChange={(e) => setCreateForm(f => ({ ...f, first_name: e.target.value }))} /></div>
+              <div className="space-y-2"><Label>Nazwisko</Label><Input value={createForm.last_name} onChange={(e) => setCreateForm(f => ({ ...f, last_name: e.target.value }))} /></div>
+            </div>
+            <div className="space-y-2"><Label>Email *</Label><Input type="email" value={createForm.email} onChange={(e) => setCreateForm(f => ({ ...f, email: e.target.value }))} /></div>
+            <div className="space-y-2"><Label>Hasło *</Label><Input type="password" value={createForm.password} onChange={(e) => setCreateForm(f => ({ ...f, password: e.target.value }))} placeholder="Min. 6 znaków" /></div>
+            <div className="space-y-2">
+              <Label>Rola</Label>
+              <Select value={createForm.role} onValueChange={(v) => setCreateForm(f => ({ ...f, role: v }))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="user">User</SelectItem>
+                  <SelectItem value="admin">Admin</SelectItem>
+                  <SelectItem value="super_admin">Super Admin</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCreateOpen(false)}>Anuluj</Button>
+            <Button onClick={handleCreate} disabled={actionLoading}>
+              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Utwórz
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Invite User Dialog */}
+      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Zaproś użytkownika</DialogTitle>
+            <DialogDescription>Wyślij zaproszenie na email</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2"><Label>Email</Label><Input type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} /></div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setInviteOpen(false)}>Anuluj</Button>
+            <Button onClick={handleInvite} disabled={actionLoading}>
+              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Wyślij zaproszenie
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reset Password Dialog */}
+      <Dialog open={resetPwOpen} onOpenChange={setResetPwOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Resetuj hasło</DialogTitle>
+            <DialogDescription>{selectedUser?.email}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2"><Label>Nowe hasło</Label><Input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Min. 6 znaków" /></div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setResetPwOpen(false)}>Anuluj</Button>
+            <Button onClick={handleResetPassword} disabled={actionLoading}>
+              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Resetuj
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Change Role Dialog */}
+      <Dialog open={roleOpen} onOpenChange={setRoleOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Zmień rolę</DialogTitle>
+            <DialogDescription>{selectedUser?.email}</DialogDescription>
+          </DialogHeader>
+          <Select value={newRole} onValueChange={setNewRole}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="user">User</SelectItem>
+              <SelectItem value="admin">Admin</SelectItem>
+              <SelectItem value="super_admin">Super Admin</SelectItem>
+            </SelectContent>
+          </Select>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRoleOpen(false)}>Anuluj</Button>
+            <Button onClick={handleChangeRole} disabled={actionLoading}>
+              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Zapisz
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Assign Groups Dialog */}
+      <Dialog open={groupsOpen} onOpenChange={setGroupsOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Przypisz grupy</DialogTitle>
+            <DialogDescription>{selectedUser?.email}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            {groups.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Brak grup do przypisania</p>
+            ) : groups.map((g) => (
+              <label key={g.id} className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={selectedGroupIds.includes(g.id)}
+                  onChange={(e) => {
+                    if (e.target.checked) setSelectedGroupIds(ids => [...ids, g.id]);
+                    else setSelectedGroupIds(ids => ids.filter(id => id !== g.id));
+                  }}
+                  className="rounded"
+                />
+                <span className="text-sm">{g.name}</span>
+              </label>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setGroupsOpen(false)}>Anuluj</Button>
+            <Button onClick={handleAssignGroups} disabled={actionLoading}>
+              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Zapisz
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

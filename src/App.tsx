@@ -23,7 +23,18 @@ import ProfilePage from "@/pages/ProfilePage";
 
 // Admin pages
 import AdminDashboardPage from "@/pages/admin/AdminDashboardPage";
-import AdminPlaceholderPage from "@/pages/admin/AdminPlaceholderPage";
+import AdminUsersPage from "@/pages/admin/AdminUsersPage";
+import AdminGroupsPage from "@/pages/admin/AdminGroupsPage";
+import AdminRolesPage from "@/pages/admin/AdminRolesPage";
+
+// Admin settings
+import AdminSettingsLayout from "@/pages/admin/settings/AdminSettingsLayout";
+import CompanySettingsPage from "@/pages/admin/settings/CompanySettingsPage";
+import BrandingSettingsPage from "@/pages/admin/settings/BrandingSettingsPage";
+import AuthSettingsPage from "@/pages/admin/settings/AuthSettingsPage";
+import RegistrationSettingsPage from "@/pages/admin/settings/RegistrationSettingsPage";
+import SmtpSettingsPage from "@/pages/admin/settings/SmtpSettingsPage";
+import EmailTemplatesPage from "@/pages/admin/settings/EmailTemplatesPage";
 
 import NotFound from "./pages/NotFound.tsx";
 
@@ -55,10 +66,18 @@ const App = () => (
               <Route element={<ProtectedRoute requireAdmin><AdminLayout /></ProtectedRoute>}>
                 <Route path="/admin" element={<AdminDashboardPage />} />
                 <Route path="/admin/profile" element={<ProfilePage />} />
-                <Route path="/admin/users" element={<AdminPlaceholderPage title="Użytkownicy" />} />
-                <Route path="/admin/groups" element={<AdminPlaceholderPage title="Grupy" />} />
-                <Route path="/admin/roles" element={<AdminPlaceholderPage title="Role" />} />
-                <Route path="/admin/settings" element={<AdminPlaceholderPage title="Ustawienia" />} />
+                <Route path="/admin/users" element={<AdminUsersPage />} />
+                <Route path="/admin/groups" element={<AdminGroupsPage />} />
+                <Route path="/admin/roles" element={<AdminRolesPage />} />
+                <Route path="/admin/settings" element={<AdminSettingsLayout />}>
+                  <Route index element={<Navigate to="/admin/settings/company" replace />} />
+                  <Route path="company" element={<CompanySettingsPage />} />
+                  <Route path="branding" element={<BrandingSettingsPage />} />
+                  <Route path="auth" element={<AuthSettingsPage />} />
+                  <Route path="registration" element={<RegistrationSettingsPage />} />
+                  <Route path="smtp" element={<SmtpSettingsPage />} />
+                  <Route path="email-templates" element={<EmailTemplatesPage />} />
+                </Route>
               </Route>
 
               <Route path="*" element={<NotFound />} />
