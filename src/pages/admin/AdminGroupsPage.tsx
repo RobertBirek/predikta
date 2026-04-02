@@ -231,7 +231,7 @@ export default function AdminGroupsPage() {
                       <Button variant="ghost" size="icon" onClick={() => { setEditGroup(g); setForm({ name: g.name, description: g.description || '' }); setEditOpen(true); }}>
                         <Pencil className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost" size="icon" onClick={() => handleDelete(g.id)}>
+                      <Button variant="ghost" size="icon" onClick={() => setConfirmDeleteGroup(g)}>
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>
                     </div>
