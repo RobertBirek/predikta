@@ -87,6 +87,7 @@ export type Database = {
           custom_css: string | null
           dark_background_color: string | null
           dark_border_color: string | null
+          dark_box_shadow_color: string | null
           dark_foreground_color: string | null
           dark_primary_color: string | null
           dark_secondary_color: string | null
@@ -126,6 +127,7 @@ export type Database = {
           custom_css?: string | null
           dark_background_color?: string | null
           dark_border_color?: string | null
+          dark_box_shadow_color?: string | null
           dark_foreground_color?: string | null
           dark_primary_color?: string | null
           dark_secondary_color?: string | null
@@ -165,6 +167,7 @@ export type Database = {
           custom_css?: string | null
           dark_background_color?: string | null
           dark_border_color?: string | null
+          dark_box_shadow_color?: string | null
           dark_foreground_color?: string | null
           dark_primary_color?: string | null
           dark_secondary_color?: string | null
