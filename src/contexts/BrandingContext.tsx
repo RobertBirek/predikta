@@ -19,6 +19,7 @@ type BrandingData = {
   logoSquareUrl: string | null;
   logoHorizontalUrl: string | null;
   logoDarkUrl: string | null;
+  logoDarkSquareUrl: string | null;
   faviconUrl: string | null;
 };
 
@@ -29,7 +30,7 @@ const defaultBranding: BrandingData = {
   foregroundColor: null, borderColor: null, sidebarColor: null,
   darkPrimaryColor: null, darkSecondaryColor: null, darkBackgroundColor: null,
   darkForegroundColor: null, darkBorderColor: null, darkSidebarColor: null,
-  logoSquareUrl: null, logoHorizontalUrl: null, logoDarkUrl: null, faviconUrl: null,
+  logoSquareUrl: null, logoHorizontalUrl: null, logoDarkUrl: null, logoDarkSquareUrl: null, faviconUrl: null,
 };
 
 const BrandingContext = createContext<BrandingData>(defaultBranding);
@@ -186,6 +187,7 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         logoSquareUrl: data.logo_square_url,
         logoHorizontalUrl: data.logo_horizontal_url,
         logoDarkUrl: data.logo_dark_url,
+        logoDarkSquareUrl: (data as any).logo_dark_square_url,
         faviconUrl: data.favicon_url,
       });
 

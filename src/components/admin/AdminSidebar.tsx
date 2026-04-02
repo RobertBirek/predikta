@@ -1,11 +1,13 @@
 import { useLocation } from "react-router-dom";
 import { NavLink } from "@/components/NavLink";
+import { useBrandingLogo } from "@/hooks/useBrandingLogo";
 import {
   Sidebar,
   SidebarContent,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
+  SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -147,8 +149,24 @@ function SettingsNavGroup() {
 }
 
 export default function AdminSidebar() {
+  const { squareLogo, appName } = useBrandingLogo();
+  const { state } = useSidebar();
+  const collapsed = state === "collapsed";
+
   return (
     <Sidebar collapsible="icon">
+      <SidebarHeader className="border-b px-3 py-3">
+        <div className="flex items-center gap-2 overflow-hidden">
+          {squareLogo ? (
+            <img src={squareLogo} alt={appName} className="h-7 w-7 rounded object-contain flex-shrink-0" />
+          ) : (
+            <div className="h-7 w-7 rounded bg-primary flex items-center justify-center text-primary-foreground font-bold text-sm flex-shrink-0">
+              {appName?.charAt(0) || "S"}
+            </div>
+          )}
+          {!collapsed && <span className="font-semibold text-sm truncate">{appName}</span>}
+        </div>
+      </SidebarHeader>
       <SidebarContent>
         <NavGroup label="Przegląd" items={mainItems} />
         <NavGroup label="Zarządzanie" items={managementItems} />
