@@ -204,45 +204,73 @@ export default function BrandingSettingsPage() {
   const update = (field: string, value: string) => setBranding(b => b ? { ...b, [field]: value } : b);
 
   // Live apply colors to CSS variables as user picks them
-  const applyLiveColors = useCallback((primary: string | null, secondary: string | null, bg: string | null) => {
-    if (primary) {
-      applyColorVariable('--primary', primary);
-      const fg = generateForegroundColor(primary);
-      if (fg) document.documentElement.style.setProperty('--primary-foreground', fg);
-      applyColorVariable('--ring', primary);
-      applyColorVariable('--sidebar-primary', primary);
+  const applyLiveColors = useCallback(() => {
+    if (!branding) return;
+    const isDark = document.documentElement.classList.contains('dark');
+    const p = isDark ? branding.dark_primary_color : branding.primary_color;
+    const s = isDark ? branding.dark_secondary_color : branding.secondary_color;
+    const bg = isDark ? branding.dark_background_color : branding.background_color;
+    const fg = isDark ? branding.dark_foreground_color : branding.foreground_color;
+    const border = isDark ? branding.dark_border_color : branding.border_color;
+    const sidebar = isDark ? branding.dark_sidebar_color : branding.sidebar_color;
+
+    if (p) {
+      applyColorVariable('--primary', p);
+      const pfg = generateForegroundColor(p);
+      if (pfg) document.documentElement.style.setProperty('--primary-foreground', pfg);
+      applyColorVariable('--ring', p);
+      applyColorVariable('--sidebar-primary', p);
     }
-    if (secondary) {
-      applyColorVariable('--secondary', secondary);
-      const fg = generateForegroundColor(secondary);
-      if (fg) document.documentElement.style.setProperty('--secondary-foreground', fg);
-      applyColorVariable('--accent', secondary);
-      if (fg) document.documentElement.style.setProperty('--accent-foreground', fg);
+    if (s) {
+      applyColorVariable('--secondary', s);
+      const sfg = generateForegroundColor(s);
+      if (sfg) document.documentElement.style.setProperty('--secondary-foreground', sfg);
+      applyColorVariable('--accent', s);
+      if (sfg) document.documentElement.style.setProperty('--accent-foreground', sfg);
     }
     if (bg) {
       applyColorVariable('--background', bg);
       applyColorVariable('--card', bg);
-      const fg = generateForegroundColor(bg);
-      if (fg) {
-        document.documentElement.style.setProperty('--foreground', fg);
-        document.documentElement.style.setProperty('--card-foreground', fg);
-      }
+      applyColorVariable('--popover', bg);
     }
-  }, []);
+    if (fg) {
+      applyColorVariable('--foreground', fg);
+      applyColorVariable('--card-foreground', fg);
+      applyColorVariable('--popover-foreground', fg);
+    }
+    if (border) {
+      applyColorVariable('--border', border);
+      applyColorVariable('--input', border);
+    }
+    if (sidebar) {
+      applyColorVariable('--sidebar-background', sidebar);
+    }
+  }, [branding]);
 
   useEffect(() => {
-    applyLiveColors(branding?.primary_color || null, branding?.secondary_color || null, branding?.background_color || null);
-  }, [branding?.primary_color, branding?.secondary_color, branding?.background_color, applyLiveColors]);
+    applyLiveColors();
+  }, [applyLiveColors]);
 
   if (loading) return <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
 
-  const primaryColor = branding?.primary_color || '#1e293b';
-  const secondaryColor = branding?.secondary_color || '#64748b';
-  const backgroundColor = branding?.background_color || '#ffffff';
+  const LIGHT_DEFAULTS = {
+    primary_color: '#1e293b', secondary_color: '#64748b', background_color: '#ffffff',
+    foreground_color: '#0a0a0a', border_color: '#e2e8f0', sidebar_color: '#f8fafc',
+  };
+  const DARK_DEFAULTS = {
+    dark_primary_color: '#e2e8f0', dark_secondary_color: '#1e293b', dark_background_color: '#0a0a0a',
+    dark_foreground_color: '#f8fafc', dark_border_color: '#1e293b', dark_sidebar_color: '#0f172a',
+  };
 
-  return (
-    <div className="space-y-6">
-      <Card>
+  const ColorField = ({ label, field, defaultVal }: { label: string; field: string; defaultVal: string }) => (
+    <div className="space-y-2">
+      <Label className="text-xs">{label}</Label>
+      <div className="flex gap-2 items-center">
+        <input type="color" value={(branding as any)?.[field] || defaultVal} onChange={(e) => update(field, e.target.value)} className="h-9 w-9 rounded border cursor-pointer" />
+        <Input value={(branding as any)?.[field] || ''} onChange={(e) => update(field, e.target.value)} className="flex-1 h-9 text-xs" placeholder={defaultVal} />
+      </div>
+    </div>
+  );
         <CardHeader>
           <CardTitle>Tożsamość aplikacji</CardTitle>
           <CardDescription>Nazwa i opis widoczne w interfejsie</CardDescription>
