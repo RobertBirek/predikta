@@ -301,6 +301,17 @@ export default function AdminGroupsPage() {
                         {m.first_name || m.last_name ? `${m.first_name} ${m.last_name}`.trim() : 'Brak danych'}
                       </p>
                     </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 shrink-0"
+                      disabled={removingUserId === m.user_id}
+                      onClick={() => handleRemoveMember(m.user_id)}
+                    >
+                      {removingUserId === m.user_id
+                        ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        : <X className="h-3.5 w-3.5 text-destructive" />}
+                    </Button>
                   </div>
                 ))}
               </div>
