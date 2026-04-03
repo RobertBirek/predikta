@@ -21,6 +21,7 @@ import ResetPasswordPage from "@/pages/ResetPasswordPage";
 // User pages
 import DashboardPage from "@/pages/DashboardPage";
 import ProfilePage from "@/pages/ProfilePage";
+import SettingsPage from "@/pages/SettingsPage";
 
 // Admin pages
 import AdminDashboardPage from "@/pages/admin/AdminDashboardPage";
@@ -63,6 +64,7 @@ const App = () => (
               <Route element={<ProtectedRoute><UserLayout /></ProtectedRoute>}>
                 <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/profile" element={<ProfilePage />} />
+                <Route path="/settings" element={<SettingsPage />} />
               </Route>
 
               {/* Admin area */}
