@@ -483,6 +483,17 @@ export default function BrandingSettingsPage() {
                   <ColorField label="Czcionka active" field="sidebar_foreground_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_active_color} />
                 </div>
               </div>
+              {/* Wykresy */}
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Wykresy</p>
+                <div className="grid grid-cols-5 gap-4">
+                  <ColorField label="Wykres 1" field="chart_1_color" defaultVal={LIGHT_DEFAULTS.chart_1_color} />
+                  <ColorField label="Wykres 2" field="chart_2_color" defaultVal={LIGHT_DEFAULTS.chart_2_color} />
+                  <ColorField label="Wykres 3" field="chart_3_color" defaultVal={LIGHT_DEFAULTS.chart_3_color} />
+                  <ColorField label="Wykres 4" field="chart_4_color" defaultVal={LIGHT_DEFAULTS.chart_4_color} />
+                  <ColorField label="Wykres 5" field="chart_5_color" defaultVal={LIGHT_DEFAULTS.chart_5_color} />
+                </div>
+              </div>
               {/* Cień */}
               <div>
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Cień</p>
