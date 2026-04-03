@@ -34,6 +34,7 @@ import {
   Mail,
   FileText,
   ChevronRight,
+  ClipboardList,
 } from "lucide-react";
 
 const mainItems = [
