@@ -1,60 +1,51 @@
 
 
-## Etap 1: Fundament – Autentykacja, Layout i Strefa Użytkownika
+## Analiza projektu i rekomendacje
 
-### 1. Lovable Cloud + Schemat bazy danych
+### Co jest już zbudowane
 
-Włączenie Lovable Cloud i utworzenie początkowych tabel:
+**Autentykacja**: logowanie, rejestracja, reset hasła, Google OAuth, kontekst sesji, protected routes
+**Strefa użytkownika**: dashboard (podstawowy), profil z edycją danych, avatar z cropowaniem, zmiana hasła, preferencje motywu
+**Panel admina**: zarządzanie użytkownikami (CRUD, role, grupy, statusy), grupy, role, ustawienia (firma, branding, SMTP, szablony email, auth providers, rejestracja)
+**Branding**: zaawansowany system kolorów, logotypy, podgląd na żywo, dark/light mode
+**Bezpieczeństwo**: RLS na wszystkich tabelach, ochrona przed eskalacją ról, security_invoker na widokach
 
-- **profiles** – imię, nazwisko, avatar, telefon, adres, dane kontaktowe, dane rozliczeniowe, preferencje (motyw), status konta, soft delete (`deleted_at`)
-- **user_roles** – tabela ról użytkowników (enum: `super_admin`, `admin`, `user`), z funkcją `has_role()` (SECURITY DEFINER)
-- **groups** + **user_groups** – tabele grup (na przyszłość)
-- **app_settings** – tabela na globalne ustawienia aplikacji (klucz-wartość lub JSON)
-- **branding_settings** – nazwa aplikacji, opis, kolory primary/secondary, logotypy (ścieżki do Storage)
-- RLS policies na wszystkie tabele
-- Trigger automatycznie tworzący profil przy rejestracji z domyślną rolą `user`
+### Rekomendacje — co warto dodać
 
-### 2. Autentykacja
+#### 1. Logi aktywności (Audit Log)
+Tabela `audit_logs` rejestrująca kluczowe akcje: logowanie, zmiana roli, dezaktywacja konta, zmiana ustawień. Widoczna dla adminów z filtrowaniem po użytkowniku, akcji i dacie. Daje wgląd w to, kto co zmienił i kiedy — kluczowe dla bezpieczeństwa i compliance.
 
-- Strona logowania (email + hasło) – po polsku
-- Strona rejestracji
-- Strona resetowania hasła + strona ustawiania nowego hasła (`/reset-password`)
-- Google OAuth jako dodatkowa metoda logowania
-- Kontekst autentykacji (`AuthProvider`) z obsługą sesji
-- Protected routes – osobne dla user i admin
-- Hook `useUserRole()` do sprawdzania uprawnień
+#### 2. System powiadomień
+Tabela `notifications` z powiadomieniami in-app (np. "Twoje konto zostało aktywowane", "Przypisano Cię do grupy"). Bell icon w headerze z badge'em nieprzeczytanych. Opcjonalnie powiadomienia email (wykorzystując istniejący SMTP i szablony).
 
-### 3. Layout aplikacji
+#### 3. Strona ustawień użytkownika (`/settings`)
+Sidebar już ma link do `/settings`, ale strona nie istnieje. Można dodać: zarządzanie sesjami (lista aktywnych sesji), powiązane konta OAuth, preferencje powiadomień, eksport danych osobowych (RODO).
 
-- **Layout użytkownika**: górny pasek z menu użytkownika (avatar, dropdown z nawigacją), przełącznik motywu (jasny/ciemny/systemowy), responsywny
-- **Layout admina**: sidebar z nawigacją (Shadcn Sidebar, kolapsowalna), górny pasek z menu użytkownika i przełącznikiem motywu
-- Oba layouty współdzielą system motywów i komponenty bazowe
-- Motyw ciemny/jasny obsługiwany globalnie z zapisem preferencji w profilu użytkownika
+#### 4. Dashboard admina z wykresami
+Obecny dashboard to 3 karty z liczbami. Warto dodać: wykres rejestracji w czasie, aktywność logowań, rozkład ról/statusów, ostatnio zarejestrowani użytkownicy. Wykorzystać dane z `profiles.created_at` i audit logów.
 
-### 4. Strefa użytkownika
+#### 5. Eksport danych użytkowników
+Przycisk "Eksportuj CSV" na liście użytkowników w panelu admina. Prosta funkcjonalność, ale przydatna operacyjnie.
 
-- **Dashboard** – prosta strona powitalna z informacjami o koncie
-- **Profil użytkownika** – strona z sekcjami:
-  - Dane konta (email, imię, nazwisko, avatar)
-  - Dane rozliczeniowe (firma, NIP, adres)
-  - Dane kontaktowe (telefon, adres)
-  - Status konta
-  - Powiązane metody logowania (email, Google)
-  - Bezpieczeństwo – zmiana hasła
-  - Preferencje – przełącznik motywu
+#### 6. Dwuskładnikowe uwierzytelnianie (2FA/MFA)
+Obsługa TOTP (Google Authenticator) dla użytkowników. Konfiguracja w profilu, wymuszanie przez admina na poziomie ustawień auth.
 
-### 5. Podstawy UI
+#### 7. Strona "O aplikacji" / changelog
+Wersjonowanie aplikacji widoczne w panelu, informacje o ostatnich zmianach. Przydatne gdy aplikacja jest wdrażana dla klientów.
 
-- System motywów oparty na CSS variables – łatwy do nadpisania przez ustawienia brandingu w przyszłości
-- Polskie etykiety w całym interfejsie
-- Walidacja formularzy (zod + react-hook-form)
-- Stany ładowania, błędów i pustych widoków
-- Responsywność na mobile
-- Toasty/powiadomienia dla akcji użytkownika
+### Priorytetyzacja
 
-### Co zostaje na kolejne etapy
+| Priorytet | Funkcja | Uzasadnienie |
+|-----------|---------|-------------|
+| Wysoki | Audit Log | Bezpieczeństwo, compliance, debugging |
+| Wysoki | Strona ustawień użytkownika | Brakujący link w nawigacji |
+| Średni | Dashboard admina z wykresami | UX, wartość informacyjna |
+| Średni | System powiadomień | UX, komunikacja z użytkownikami |
+| Niski | Eksport CSV | Operacyjna wygoda |
+| Niski | 2FA/MFA | Zaawansowane bezpieczeństwo |
+| Niski | Changelog | Nice-to-have |
 
-- **Etap 2**: Panel admina (zarządzanie użytkownikami, grupami, rolami)
-- **Etap 3**: Ustawienia globalne (firma, branding, SMTP, szablony email, auth providers)
-- **Etap 4**: Konfigurowalny styl z poziomu admina + seed danych domyślnych
+### Rekomendacja na następny krok
+
+Sugeruję zacząć od **Audit Logu** — daje natychmiastową wartość bezpieczeństwa i stanowi fundament dla dashboardu z wykresami oraz systemu powiadomień.
 
