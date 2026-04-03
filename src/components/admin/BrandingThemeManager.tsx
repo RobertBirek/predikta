@@ -166,6 +166,26 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
     setDeleteTheme(null);
   };
 
+  const handleSetDefault = async (theme: Theme) => {
+    // Clear existing default first, then set the new one
+    await supabase
+      .from('branding_themes')
+      .update({ is_default: false } as any)
+      .eq('is_default', true);
+    
+    const { error } = await supabase
+      .from('branding_themes')
+      .update({ is_default: true } as any)
+      .eq('id', theme.id);
+    
+    if (error) {
+      toast.error(error.message);
+    } else {
+      toast.success(`Motyw "${theme.name}" ustawiony jako domyślny`);
+      fetchThemes();
+    }
+  };
+
   const openEdit = (theme: Theme) => {
     setEditTheme(theme);
     setThemeName(theme.name);
