@@ -45,6 +45,7 @@ const managementItems = [
   { title: "Użytkownicy", url: "/admin/users", icon: Users },
   { title: "Grupy", url: "/admin/groups", icon: FolderOpen },
   { title: "Role", url: "/admin/roles", icon: Shield },
+  { title: "Logi aktywności", url: "/admin/audit-log", icon: ClipboardList },
 ];
 
 const settingsSubItems = [

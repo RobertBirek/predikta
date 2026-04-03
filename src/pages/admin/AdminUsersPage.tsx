@@ -250,6 +250,9 @@ export default function AdminUsersPage() {
           <p className="text-muted-foreground mt-1">Zarządzanie kontami użytkowników ({users.length})</p>
         </div>
         <div className="flex gap-2">
+          <Button onClick={() => exportUsersToCsv(filteredUsers)} variant="outline" size="sm">
+            <Download className="mr-2 h-4 w-4" /> CSV
+          </Button>
           <Button onClick={() => setInviteOpen(true)} variant="outline">
             <UserPlus className="mr-2 h-4 w-4" /> Zaproś
           </Button>

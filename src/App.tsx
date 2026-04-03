@@ -72,6 +72,7 @@ const App = () => (
                 <Route path="/admin/users" element={<AdminUsersPage />} />
                 <Route path="/admin/groups" element={<AdminGroupsPage />} />
                 <Route path="/admin/roles" element={<AdminRolesPage />} />
+                <Route path="/admin/audit-log" element={<AdminAuditLogPage />} />
                 <Route path="/admin/settings" element={<AdminSettingsLayout />}>
                   <Route index element={<Navigate to="/admin/settings/company" replace />} />
                   <Route path="company" element={<CompanySettingsPage />} />
