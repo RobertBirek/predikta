@@ -375,7 +375,6 @@ export type Database = {
           host: string | null
           id: string
           is_active: boolean
-          password: string | null
           port: number | null
           sender_email: string | null
           sender_name: string | null
@@ -388,7 +387,6 @@ export type Database = {
           host?: string | null
           id?: string
           is_active?: boolean
-          password?: string | null
           port?: number | null
           sender_email?: string | null
           sender_name?: string | null
@@ -401,7 +399,6 @@ export type Database = {
           host?: string | null
           id?: string
           is_active?: boolean
-          password?: string | null
           port?: number | null
           sender_email?: string | null
           sender_name?: string | null
