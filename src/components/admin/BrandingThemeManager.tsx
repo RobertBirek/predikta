@@ -24,7 +24,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
-import { Loader2, Save, Download, Trash2, Pencil, Palette, Plus } from 'lucide-react';
+import { Loader2, Save, Download, Trash2, Pencil, Palette, Plus, Star } from 'lucide-react';
 
 // Color fields that are stored in the theme
 const COLOR_FIELDS = [
@@ -51,6 +51,7 @@ type Theme = {
   color_data: Record<string, string | null>;
   border_radius: string;
   box_shadow: string;
+  is_default: boolean;
   created_at: string;
 };
 
@@ -165,6 +166,26 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
     setDeleteTheme(null);
   };
 
+  const handleSetDefault = async (theme: Theme) => {
+    // Clear existing default first, then set the new one
+    await supabase
+      .from('branding_themes')
+      .update({ is_default: false } as any)
+      .eq('is_default', true);
+    
+    const { error } = await supabase
+      .from('branding_themes')
+      .update({ is_default: true } as any)
+      .eq('id', theme.id);
+    
+    if (error) {
+      toast.error(error.message);
+    } else {
+      toast.success(`Motyw "${theme.name}" ustawiony jako domyślny`);
+      fetchThemes();
+    }
+  };
+
   const openEdit = (theme: Theme) => {
     setEditTheme(theme);
     setThemeName(theme.name);
@@ -244,8 +265,22 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
                   <Badge variant="outline" className="text-[10px] shrink-0">
                     {theme.border_radius}
                   </Badge>
+                  {theme.is_default && (
+                    <Badge className="text-[10px] shrink-0 bg-primary text-primary-foreground">
+                      Domyślny
+                    </Badge>
+                  )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0 ml-2">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className={`h-8 w-8 ${theme.is_default ? 'text-yellow-500' : ''}`}
+                    onClick={() => handleSetDefault(theme)}
+                    title={theme.is_default ? 'Motyw domyślny' : 'Ustaw jako domyślny'}
+                  >
+                    <Star className={`h-3.5 w-3.5 ${theme.is_default ? 'fill-current' : ''}`} />
+                  </Button>
                   <Button
                     variant="ghost"
                     size="icon"
