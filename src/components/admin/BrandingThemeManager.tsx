@@ -24,7 +24,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
-import { Loader2, Save, Download, Trash2, Pencil, Palette, Plus } from 'lucide-react';
+import { Loader2, Save, Download, Trash2, Pencil, Palette, Plus, Star } from 'lucide-react';
 
 // Color fields that are stored in the theme
 const COLOR_FIELDS = [
