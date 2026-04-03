@@ -265,6 +265,11 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
                   <Badge variant="outline" className="text-[10px] shrink-0">
                     {theme.border_radius}
                   </Badge>
+                  {theme.is_default && (
+                    <Badge className="text-[10px] shrink-0 bg-primary text-primary-foreground">
+                      Domyślny
+                    </Badge>
+                  )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0 ml-2">
                   <Button
