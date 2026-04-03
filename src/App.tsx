@@ -21,6 +21,7 @@ import ResetPasswordPage from "@/pages/ResetPasswordPage";
 // User pages
 import DashboardPage from "@/pages/DashboardPage";
 import ProfilePage from "@/pages/ProfilePage";
+import SettingsPage from "@/pages/SettingsPage";
 
 // Admin pages
 import AdminDashboardPage from "@/pages/admin/AdminDashboardPage";
