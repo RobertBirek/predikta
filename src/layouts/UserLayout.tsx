@@ -14,6 +14,7 @@ import {
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { useUserRole } from '@/hooks/useUserRole';
 import { User, LogOut, Shield } from 'lucide-react';
+import NotificationBell from '@/components/NotificationBell';
 
 export default function UserLayout() {
   const { user, signOut } = useAuth();

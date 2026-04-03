@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/sidebar';
 import AdminSidebar from '@/components/admin/AdminSidebar';
 import { User, LogOut, LayoutDashboard } from 'lucide-react';
+import NotificationBell from '@/components/NotificationBell';
 
 export default function AdminLayout() {
   const { user, signOut } = useAuth();
