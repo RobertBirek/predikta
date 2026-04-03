@@ -228,6 +228,8 @@ export default function AdminUsersPage() {
     try {
       await adminUsersApi.assignGroups(selectedUser.id, selectedGroupIds);
       await logAuditEvent({ action: 'user.groups_changed', entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, group_ids: selectedGroupIds } });
+      const groupNames = groups.filter(g => selectedGroupIds.includes(g.id)).map(g => g.name).join(', ');
+      await createNotification({ userId: selectedUser.id, title: 'Zmiana grup', message: groupNames ? `Przypisano Cię do grup: ${groupNames}.` : 'Usunięto Cię ze wszystkich grup.', type: 'info' });
       toast.success('Grupy przypisane');
       setGroupsOpen(false);
       fetchUsers();
