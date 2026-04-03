@@ -127,6 +127,10 @@ export default function MfaSetupCard() {
     );
   }
 
+  if (!mfaAllowed && status !== 'enabled') {
+    return null;
+  }
+
   return (
     <>
       <Card>
