@@ -295,6 +295,20 @@ export default function BrandingSettingsPage() {
     if (sFgActive) applyColorVariable("--sidebar-primary-foreground", sFgActive);
     if (sMuted) applyColorVariable("--sidebar-muted-foreground", sMuted);
 
+    const destructive = isDark ? branding.dark_destructive_color : branding.destructive_color;
+    if (destructive) {
+      applyColorVariable("--destructive", destructive);
+      const dfg = generateForegroundColor(destructive);
+      if (dfg) document.documentElement.style.setProperty("--destructive-foreground", dfg);
+    }
+    const muted = isDark ? branding.dark_muted_color : branding.muted_color;
+    if (muted) applyColorVariable("--muted", muted);
+
+    for (let i = 1; i <= 5; i++) {
+      const chartColor = isDark ? (branding as any)[`dark_chart_${i}_color`] : (branding as any)[`chart_${i}_color`];
+      if (chartColor) applyColorVariable(`--chart-${i}`, chartColor);
+    }
+
     if (branding.border_radius) {
       document.documentElement.style.setProperty("--radius", branding.border_radius);
     }
