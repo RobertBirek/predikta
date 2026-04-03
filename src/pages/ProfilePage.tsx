@@ -386,6 +386,9 @@ export default function ProfilePage() {
         </CardContent>
       </Card>
 
+      {/* 2FA */}
+      <MfaSetupCard />
+
       <Separator />
 
       {/* Preferences */}
