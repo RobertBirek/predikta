@@ -50,6 +50,7 @@ export default function AdminGroupsPage() {
       toast.error('Nie udało się usunąć użytkownika z grupy');
     } else {
       toast.success('Użytkownik usunięty z grupy');
+      await createNotification({ userId, title: 'Usunięto z grupy', message: `Zostałeś usunięty z grupy: ${membersGroup.name}.`, type: 'warning' });
       setMembers((prev) => prev.filter((m) => m.user_id !== userId));
       setGroups((prev) =>
         prev.map((g) => g.id === membersGroup.id ? { ...g, member_count: Math.max(0, g.member_count - 1) } : g)
