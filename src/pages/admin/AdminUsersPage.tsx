@@ -16,6 +16,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { supabase } from '@/integrations/supabase/client';
 import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
 import TablePagination from '@/components/admin/TablePagination';
+import { logAuditEvent } from '@/lib/auditLog';
+import { exportUsersToCsv } from '@/lib/csvExport';
+import { Download } from 'lucide-react';
 
 type Group = { id: string; name: string };
 
@@ -126,7 +129,8 @@ export default function AdminUsersPage() {
     if (createForm.password.length < 6) { toast.error('Hasło musi mieć min. 6 znaków'); return; }
     setActionLoading(true);
     try {
-      await adminUsersApi.createUser(createForm);
+      const result = await adminUsersApi.createUser(createForm);
+      await logAuditEvent({ action: 'user.created', entityType: 'user', entityId: result?.user?.id, details: { email: createForm.email, role: createForm.role } });
       toast.success('Użytkownik utworzony');
       setCreateOpen(false);
       setCreateForm({ email: '', password: '', first_name: '', last_name: '', role: 'user' });
@@ -140,6 +144,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.inviteUser(inviteEmail);
+      await logAuditEvent({ action: 'user.invited', entityType: 'user', details: { email: inviteEmail } });
       toast.success('Zaproszenie wysłane');
       setInviteOpen(false);
       setInviteEmail('');
@@ -153,9 +158,11 @@ export default function AdminUsersPage() {
     try {
       if (user.profile?.account_status === 'active') {
         await adminUsersApi.deactivateUser(user.id);
+        await logAuditEvent({ action: 'user.deactivated', entityType: 'user', entityId: user.id, details: { email: user.email } });
         toast.success('Konto dezaktywowane');
       } else {
         await adminUsersApi.activateUser(user.id);
+        await logAuditEvent({ action: 'user.activated', entityType: 'user', entityId: user.id, details: { email: user.email } });
         toast.success('Konto aktywowane');
       }
       fetchUsers();
@@ -167,6 +174,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.softDeleteUser(user.id);
+      await logAuditEvent({ action: 'user.soft_deleted', entityType: 'user', entityId: user.id, details: { email: user.email } });
       toast.success('Użytkownik usunięty (soft delete)');
       fetchUsers();
     } catch (e: any) { toast.error(e.message); }
@@ -177,6 +185,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.restoreUser(user.id);
+      await logAuditEvent({ action: 'user.restored', entityType: 'user', entityId: user.id, details: { email: user.email } });
       toast.success('Użytkownik przywrócony');
       fetchUsers();
     } catch (e: any) { toast.error(e.message); }
@@ -188,6 +197,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.resetUserPassword(selectedUser.id, newPassword);
+      await logAuditEvent({ action: 'user.password_reset', entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email } });
       toast.success('Hasło zresetowane');
       setResetPwOpen(false);
       setNewPassword('');
@@ -200,6 +210,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.updateUserRole(selectedUser.id, newRole);
+      await logAuditEvent({ action: 'user.role_changed', entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, new_role: newRole, old_roles: selectedUser.roles } });
       toast.success('Rola zmieniona');
       setRoleOpen(false);
       fetchUsers();
@@ -212,6 +223,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.assignGroups(selectedUser.id, selectedGroupIds);
+      await logAuditEvent({ action: 'user.groups_changed', entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, group_ids: selectedGroupIds } });
       toast.success('Grupy przypisane');
       setGroupsOpen(false);
       fetchUsers();
@@ -238,6 +250,9 @@ export default function AdminUsersPage() {
           <p className="text-muted-foreground mt-1">Zarządzanie kontami użytkowników ({users.length})</p>
         </div>
         <div className="flex gap-2">
+          <Button onClick={() => exportUsersToCsv(filteredUsers)} variant="outline" size="sm">
+            <Download className="mr-2 h-4 w-4" /> CSV
+          </Button>
           <Button onClick={() => setInviteOpen(true)} variant="outline">
             <UserPlus className="mr-2 h-4 w-4" /> Zaproś
           </Button>
