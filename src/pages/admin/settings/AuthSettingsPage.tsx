@@ -5,7 +5,7 @@ import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Shield } from 'lucide-react';
 
 type ProviderSafe = {
   id: string;
@@ -18,15 +18,26 @@ type ProviderSafe = {
 export default function AuthSettingsPage() {
   const [providers, setProviders] = useState<ProviderSafe[]>([]);
   const [loading, setLoading] = useState(true);
+  const [mfaEnabled, setMfaEnabled] = useState(false);
+  const [mfaLoading, setMfaLoading] = useState(true);
 
   useEffect(() => {
-    const fetch = async () => {
-      // Use the safe view that excludes config/secrets
+    const fetchProviders = async () => {
       const { data } = await supabase.from('auth_providers_safe' as any).select('*').order('display_order');
       if (data) setProviders(data as unknown as ProviderSafe[]);
       setLoading(false);
     };
-    fetch();
+    const fetchMfaSetting = async () => {
+      const { data } = await supabase
+        .from('app_settings')
+        .select('value')
+        .eq('key', 'mfa_enabled')
+        .maybeSingle();
+      if (data?.value === true || data?.value === 'true') setMfaEnabled(true);
+      setMfaLoading(false);
+    };
+    fetchProviders();
+    fetchMfaSetting();
   }, []);
 
   const toggleProvider = async (provider: ProviderSafe) => {
@@ -46,6 +57,19 @@ export default function AuthSettingsPage() {
       setProviders(ps => ps.map(p => p.id === provider.id ? { ...p, is_enabled: !p.is_enabled } : p));
       toast.success(`${provider.provider_name} ${!provider.is_enabled ? 'włączony' : 'wyłączony'}`);
     }
+  };
+
+  const toggleMfa = async () => {
+    const newVal = !mfaEnabled;
+    const { error } = await supabase
+      .from('app_settings')
+      .upsert({ key: 'mfa_enabled', value: newVal as any, description: 'Whether MFA/2FA is available to users' }, { onConflict: 'key' });
+    if (error) {
+      toast.error('Nie udało się zmienić ustawienia MFA');
+      return;
+    }
+    setMfaEnabled(newVal);
+    toast.success(`2FA ${newVal ? 'włączone' : 'wyłączone'} dla użytkowników`);
   };
 
   if (loading) return <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
@@ -71,6 +95,34 @@ export default function AuthSettingsPage() {
               <Switch checked={p.is_enabled} onCheckedChange={() => toggleProvider(p)} />
             </div>
           ))}
+        </CardContent>
+      </Card>
+
+      {/* MFA/2FA Toggle */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Shield className="h-5 w-5" />
+            Uwierzytelnianie dwuskładnikowe (2FA)
+          </CardTitle>
+          <CardDescription>
+            Pozwól użytkownikom włączyć 2FA z aplikacją TOTP (Google Authenticator itp.)
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex items-center justify-between rounded-lg border p-4">
+            <div>
+              <p className="font-medium">Udostępnij 2FA użytkownikom</p>
+              <p className="text-sm text-muted-foreground">
+                Gdy włączone, użytkownicy mogą aktywować 2FA w swoim profilu
+              </p>
+            </div>
+            <Switch
+              checked={mfaEnabled}
+              onCheckedChange={toggleMfa}
+              disabled={mfaLoading}
+            />
+          </div>
         </CardContent>
       </Card>
 
