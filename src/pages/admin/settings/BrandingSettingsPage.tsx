@@ -11,6 +11,7 @@ import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon, Monitor } from "lu
 import { validateImage, type ImageValidationError } from "@/lib/imageValidation";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { applyColorVariable, generateForegroundColor } from "@/contexts/BrandingContext";
+import ColorPicker from "@/components/ColorPicker";
 
 function hexToRgba(hex: string, alpha: number): string {
   const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
