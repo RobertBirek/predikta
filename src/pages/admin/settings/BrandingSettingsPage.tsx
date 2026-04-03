@@ -11,6 +11,7 @@ import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon, Monitor } from "lu
 import { validateImage, type ImageValidationError } from "@/lib/imageValidation";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { applyColorVariable, generateForegroundColor } from "@/contexts/BrandingContext";
+import ColorPicker from "@/components/ColorPicker";
 
 function hexToRgba(hex: string, alpha: number): string {
   const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
@@ -45,6 +46,20 @@ type BrandingRow = {
   dark_sidebar_foreground_hover_color: string | null;
   dark_sidebar_foreground_active_color: string | null;
   dark_sidebar_muted_foreground_color: string | null;
+  destructive_color: string | null;
+  dark_destructive_color: string | null;
+  muted_color: string | null;
+  dark_muted_color: string | null;
+  chart_1_color: string | null;
+  chart_2_color: string | null;
+  chart_3_color: string | null;
+  chart_4_color: string | null;
+  chart_5_color: string | null;
+  dark_chart_1_color: string | null;
+  dark_chart_2_color: string | null;
+  dark_chart_3_color: string | null;
+  dark_chart_4_color: string | null;
+  dark_chart_5_color: string | null;
   logo_square_url: string | null;
   logo_horizontal_url: string | null;
   logo_dark_url: string | null;
@@ -280,6 +295,20 @@ export default function BrandingSettingsPage() {
     if (sFgActive) applyColorVariable("--sidebar-primary-foreground", sFgActive);
     if (sMuted) applyColorVariable("--sidebar-muted-foreground", sMuted);
 
+    const destructive = isDark ? branding.dark_destructive_color : branding.destructive_color;
+    if (destructive) {
+      applyColorVariable("--destructive", destructive);
+      const dfg = generateForegroundColor(destructive);
+      if (dfg) document.documentElement.style.setProperty("--destructive-foreground", dfg);
+    }
+    const muted = isDark ? branding.dark_muted_color : branding.muted_color;
+    if (muted) applyColorVariable("--muted", muted);
+
+    for (let i = 1; i <= 5; i++) {
+      const chartColor = isDark ? (branding as any)[`dark_chart_${i}_color`] : (branding as any)[`chart_${i}_color`];
+      if (chartColor) applyColorVariable(`--chart-${i}`, chartColor);
+    }
+
     if (branding.border_radius) {
       document.documentElement.style.setProperty("--radius", branding.border_radius);
     }
@@ -304,6 +333,8 @@ export default function BrandingSettingsPage() {
     background_color: "#ffffff",
     foreground_color: "#0a0a0a",
     border_color: "#e2e8f0",
+    destructive_color: "#ef4444",
+    muted_color: "#f1f5f9",
     sidebar_color: "#f8fafc",
     sidebar_hover_color: "#f1f5f9",
     sidebar_active_color: "#e2e8f0",
@@ -311,6 +342,11 @@ export default function BrandingSettingsPage() {
     sidebar_foreground_hover_color: "#0f172a",
     sidebar_foreground_active_color: "#0f172a",
     sidebar_muted_foreground_color: "#71717a",
+    chart_1_color: "#2563eb",
+    chart_2_color: "#16a34a",
+    chart_3_color: "#eab308",
+    chart_4_color: "#ec4899",
+    chart_5_color: "#8b5cf6",
   };
 
   const DARK_DEFAULTS = {
@@ -319,6 +355,8 @@ export default function BrandingSettingsPage() {
     dark_background_color: "#0a0a0a",
     dark_foreground_color: "#f8fafc",
     dark_border_color: "#1e293b",
+    dark_destructive_color: "#7f1d1d",
+    dark_muted_color: "#1e293b",
     dark_sidebar_color: "#0f172a",
     dark_sidebar_hover_color: "#1e293b",
     dark_sidebar_active_color: "#334155",
@@ -326,17 +364,20 @@ export default function BrandingSettingsPage() {
     dark_sidebar_foreground_hover_color: "#f8fafc",
     dark_sidebar_foreground_active_color: "#f8fafc",
     dark_sidebar_muted_foreground_color: "#a1a1aa",
+    dark_chart_1_color: "#3b82f6",
+    dark_chart_2_color: "#22c55e",
+    dark_chart_3_color: "#facc15",
+    dark_chart_4_color: "#f472b6",
+    dark_chart_5_color: "#a78bfa",
   };
 
   const ColorField = ({ label, field, defaultVal }: { label: string; field: string; defaultVal: string }) => (
     <div className="space-y-2">
       <Label className="text-xs">{label}</Label>
       <div className="flex gap-2 items-center">
-        <input
-          type="color"
+        <ColorPicker
           value={(branding as any)?.[field] || defaultVal}
-          onChange={(e) => update(field, e.target.value)}
-          className="h-9 w-9 rounded border cursor-pointer"
+          onChange={(color) => update(field, color)}
         />
         <Input
           value={(branding as any)?.[field] || ""}
@@ -437,6 +478,10 @@ export default function BrandingSettingsPage() {
                   <ColorField label="Obramowanie (border)" field="border_color" defaultVal={LIGHT_DEFAULTS.border_color} />
                   <ColorField label="Opisy" field="sidebar_muted_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_muted_foreground_color} />
                 </div>
+                <div className="grid grid-cols-3 gap-4 mt-4">
+                  <ColorField label="Destructive" field="destructive_color" defaultVal={LIGHT_DEFAULTS.destructive_color} />
+                  <ColorField label="Muted" field="muted_color" defaultVal={LIGHT_DEFAULTS.muted_color} />
+                </div>
               </div>
               {/* Menu / Sidebar */}
               <div>
@@ -450,6 +495,17 @@ export default function BrandingSettingsPage() {
                   <ColorField label="Czcionka" field="sidebar_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_color} />
                   <ColorField label="Czcionka hover" field="sidebar_foreground_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_hover_color} />
                   <ColorField label="Czcionka active" field="sidebar_foreground_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_active_color} />
+                </div>
+              </div>
+              {/* Wykresy */}
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Wykresy</p>
+                <div className="grid grid-cols-5 gap-4">
+                  <ColorField label="Wykres 1" field="chart_1_color" defaultVal={LIGHT_DEFAULTS.chart_1_color} />
+                  <ColorField label="Wykres 2" field="chart_2_color" defaultVal={LIGHT_DEFAULTS.chart_2_color} />
+                  <ColorField label="Wykres 3" field="chart_3_color" defaultVal={LIGHT_DEFAULTS.chart_3_color} />
+                  <ColorField label="Wykres 4" field="chart_4_color" defaultVal={LIGHT_DEFAULTS.chart_4_color} />
+                  <ColorField label="Wykres 5" field="chart_5_color" defaultVal={LIGHT_DEFAULTS.chart_5_color} />
                 </div>
               </div>
               {/* Cień */}
@@ -475,6 +531,10 @@ export default function BrandingSettingsPage() {
                   <ColorField label="Obramowanie (border)" field="dark_border_color" defaultVal={DARK_DEFAULTS.dark_border_color} />
                   <ColorField label="Opisy" field="dark_sidebar_muted_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_muted_foreground_color} />
                 </div>
+                <div className="grid grid-cols-3 gap-4 mt-4">
+                  <ColorField label="Destructive" field="dark_destructive_color" defaultVal={DARK_DEFAULTS.dark_destructive_color} />
+                  <ColorField label="Muted" field="dark_muted_color" defaultVal={DARK_DEFAULTS.dark_muted_color} />
+                </div>
               </div>
               {/* Menu / Sidebar */}
               <div>
@@ -488,6 +548,17 @@ export default function BrandingSettingsPage() {
                   <ColorField label="Czcionka" field="dark_sidebar_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_color} />
                   <ColorField label="Czcionka hover" field="dark_sidebar_foreground_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_hover_color} />
                   <ColorField label="Czcionka active" field="dark_sidebar_foreground_active_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_active_color} />
+                </div>
+              </div>
+              {/* Wykresy */}
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Wykresy</p>
+                <div className="grid grid-cols-5 gap-4">
+                  <ColorField label="Wykres 1" field="dark_chart_1_color" defaultVal={DARK_DEFAULTS.dark_chart_1_color} />
+                  <ColorField label="Wykres 2" field="dark_chart_2_color" defaultVal={DARK_DEFAULTS.dark_chart_2_color} />
+                  <ColorField label="Wykres 3" field="dark_chart_3_color" defaultVal={DARK_DEFAULTS.dark_chart_3_color} />
+                  <ColorField label="Wykres 4" field="dark_chart_4_color" defaultVal={DARK_DEFAULTS.dark_chart_4_color} />
+                  <ColorField label="Wykres 5" field="dark_chart_5_color" defaultVal={DARK_DEFAULTS.dark_chart_5_color} />
                 </div>
               </div>
               {/* Cień */}
