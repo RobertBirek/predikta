@@ -275,6 +275,15 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
                   <Button
                     variant="ghost"
                     size="icon"
+                    className={`h-8 w-8 ${theme.is_default ? 'text-yellow-500' : ''}`}
+                    onClick={() => handleSetDefault(theme)}
+                    title={theme.is_default ? 'Motyw domyślny' : 'Ustaw jako domyślny'}
+                  >
+                    <Star className={`h-3.5 w-3.5 ${theme.is_default ? 'fill-current' : ''}`} />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     className="h-8 w-8"
                     onClick={() => handleLoadTheme(theme)}
                     title="Wczytaj motyw"
