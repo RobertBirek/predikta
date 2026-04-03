@@ -319,6 +319,8 @@ export default function BrandingSettingsPage() {
     background_color: "#ffffff",
     foreground_color: "#0a0a0a",
     border_color: "#e2e8f0",
+    destructive_color: "#ef4444",
+    muted_color: "#f1f5f9",
     sidebar_color: "#f8fafc",
     sidebar_hover_color: "#f1f5f9",
     sidebar_active_color: "#e2e8f0",
@@ -326,6 +328,11 @@ export default function BrandingSettingsPage() {
     sidebar_foreground_hover_color: "#0f172a",
     sidebar_foreground_active_color: "#0f172a",
     sidebar_muted_foreground_color: "#71717a",
+    chart_1_color: "#2563eb",
+    chart_2_color: "#16a34a",
+    chart_3_color: "#eab308",
+    chart_4_color: "#ec4899",
+    chart_5_color: "#8b5cf6",
   };
 
   const DARK_DEFAULTS = {
