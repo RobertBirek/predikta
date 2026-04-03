@@ -129,7 +129,8 @@ export default function AdminUsersPage() {
     if (createForm.password.length < 6) { toast.error('Hasło musi mieć min. 6 znaków'); return; }
     setActionLoading(true);
     try {
-      await adminUsersApi.createUser(createForm);
+      const result = await adminUsersApi.createUser(createForm);
+      await logAuditEvent({ action: 'user.created', entityType: 'user', entityId: result?.user?.id, details: { email: createForm.email, role: createForm.role } });
       toast.success('Użytkownik utworzony');
       setCreateOpen(false);
       setCreateForm({ email: '', password: '', first_name: '', last_name: '', role: 'user' });
