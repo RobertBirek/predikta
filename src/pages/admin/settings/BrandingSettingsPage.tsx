@@ -341,6 +341,8 @@ export default function BrandingSettingsPage() {
     dark_background_color: "#0a0a0a",
     dark_foreground_color: "#f8fafc",
     dark_border_color: "#1e293b",
+    dark_destructive_color: "#7f1d1d",
+    dark_muted_color: "#1e293b",
     dark_sidebar_color: "#0f172a",
     dark_sidebar_hover_color: "#1e293b",
     dark_sidebar_active_color: "#334155",
@@ -348,6 +350,11 @@ export default function BrandingSettingsPage() {
     dark_sidebar_foreground_hover_color: "#f8fafc",
     dark_sidebar_foreground_active_color: "#f8fafc",
     dark_sidebar_muted_foreground_color: "#a1a1aa",
+    dark_chart_1_color: "#3b82f6",
+    dark_chart_2_color: "#22c55e",
+    dark_chart_3_color: "#facc15",
+    dark_chart_4_color: "#f472b6",
+    dark_chart_5_color: "#a78bfa",
   };
 
   const ColorField = ({ label, field, defaultVal }: { label: string; field: string; defaultVal: string }) => (
