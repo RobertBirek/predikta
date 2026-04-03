@@ -517,6 +517,10 @@ export default function BrandingSettingsPage() {
                   <ColorField label="Obramowanie (border)" field="dark_border_color" defaultVal={DARK_DEFAULTS.dark_border_color} />
                   <ColorField label="Opisy" field="dark_sidebar_muted_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_muted_foreground_color} />
                 </div>
+                <div className="grid grid-cols-3 gap-4 mt-4">
+                  <ColorField label="Destructive" field="dark_destructive_color" defaultVal={DARK_DEFAULTS.dark_destructive_color} />
+                  <ColorField label="Muted" field="dark_muted_color" defaultVal={DARK_DEFAULTS.dark_muted_color} />
+                </div>
               </div>
               {/* Menu / Sidebar */}
               <div>
