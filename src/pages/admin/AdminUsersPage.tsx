@@ -223,6 +223,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.assignGroups(selectedUser.id, selectedGroupIds);
+      await logAuditEvent({ action: 'user.groups_changed', entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, group_ids: selectedGroupIds } });
       toast.success('Grupy przypisane');
       setGroupsOpen(false);
       fetchUsers();
