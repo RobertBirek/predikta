@@ -347,11 +347,9 @@ export default function BrandingSettingsPage() {
     <div className="space-y-2">
       <Label className="text-xs">{label}</Label>
       <div className="flex gap-2 items-center">
-        <input
-          type="color"
+        <ColorPicker
           value={(branding as any)?.[field] || defaultVal}
-          onChange={(e) => update(field, e.target.value)}
-          className="h-9 w-9 rounded border cursor-pointer"
+          onChange={(color) => update(field, color)}
         />
         <Input
           value={(branding as any)?.[field] || ""}
