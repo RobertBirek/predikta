@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { Loader2, Save, Camera, Trash2 } from 'lucide-react';
 import AvatarCropDialog from '@/components/AvatarCropDialog';
 import { validateImage, type ImageValidationError } from '@/lib/imageValidation';
+import MfaSetupCard from '@/components/MfaSetupCard';
 
 export default function ProfilePage() {
   const { user } = useAuth();
