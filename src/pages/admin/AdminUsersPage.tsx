@@ -197,6 +197,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.resetUserPassword(selectedUser.id, newPassword);
+      await logAuditEvent({ action: 'user.password_reset', entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email } });
       toast.success('Hasło zresetowane');
       setResetPwOpen(false);
       setNewPassword('');
