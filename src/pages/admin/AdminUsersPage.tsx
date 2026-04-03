@@ -144,6 +144,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.inviteUser(inviteEmail);
+      await logAuditEvent({ action: 'user.invited', entityType: 'user', details: { email: inviteEmail } });
       toast.success('Zaproszenie wysłane');
       setInviteOpen(false);
       setInviteEmail('');
