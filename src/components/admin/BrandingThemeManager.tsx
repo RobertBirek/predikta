@@ -51,6 +51,7 @@ type Theme = {
   color_data: Record<string, string | null>;
   border_radius: string;
   box_shadow: string;
+  is_default: boolean;
   created_at: string;
 };
 
