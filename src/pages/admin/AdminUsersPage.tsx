@@ -174,6 +174,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.softDeleteUser(user.id);
+      await logAuditEvent({ action: 'user.soft_deleted', entityType: 'user', entityId: user.id, details: { email: user.email } });
       toast.success('Użytkownik usunięty (soft delete)');
       fetchUsers();
     } catch (e: any) { toast.error(e.message); }
