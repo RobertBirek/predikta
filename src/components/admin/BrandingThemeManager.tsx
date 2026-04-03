@@ -200,25 +200,61 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
     setSaveOpen(true);
   };
 
-  // Preview swatch: show first 6 light colors from the theme
-  const ColorSwatches = ({ colorData }: { colorData: Record<string, string | null> }) => {
-    const previewColors = [
-      colorData.primary_color,
-      colorData.secondary_color,
-      colorData.background_color,
-      colorData.destructive_color,
-      colorData.muted_color,
-      colorData.border_color,
-    ].filter(Boolean);
+  // Mini preview card showing a mock UI with theme colors
+  const ThemePreview = ({ colorData, borderRadius }: { colorData: Record<string, string | null>; borderRadius?: string }) => {
+    const radius = borderRadius || '0.5rem';
+    const light = {
+      bg: colorData.background_color || '#ffffff',
+      fg: colorData.foreground_color || '#1a1a1a',
+      primary: colorData.primary_color || '#3b82f6',
+      secondary: colorData.secondary_color || '#f1f5f9',
+      muted: colorData.muted_color || '#f1f5f9',
+      border: colorData.border_color || '#e2e8f0',
+      destructive: colorData.destructive_color || '#ef4444',
+      sidebar: colorData.sidebar_color || '#f8fafc',
+    };
+    const dark = {
+      bg: colorData.dark_background_color || '#0a0a0a',
+      fg: colorData.dark_foreground_color || '#fafafa',
+      primary: colorData.dark_primary_color || '#3b82f6',
+      secondary: colorData.dark_secondary_color || '#1e293b',
+      muted: colorData.dark_muted_color || '#1e293b',
+      border: colorData.dark_border_color || '#27272a',
+      destructive: colorData.dark_destructive_color || '#ef4444',
+      sidebar: colorData.dark_sidebar_color || '#111111',
+    };
+
+    const MiniUI = ({ c, label }: { c: typeof light; label: string }) => (
+      <div
+        className="flex flex-col overflow-hidden w-[120px] h-[72px] shrink-0"
+        style={{ backgroundColor: c.bg, borderRadius: radius, border: `1px solid ${c.border}` }}
+      >
+        <div className="flex items-center gap-1 px-1.5 py-1" style={{ borderBottom: `1px solid ${c.border}` }}>
+          <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: c.primary }} />
+          <span className="text-[7px] font-medium" style={{ color: c.fg }}>{label}</span>
+        </div>
+        <div className="flex flex-1 min-h-0">
+          <div className="w-[28px] flex flex-col gap-0.5 p-1" style={{ backgroundColor: c.sidebar, borderRight: `1px solid ${c.border}` }}>
+            <div className="h-1.5 rounded-sm" style={{ backgroundColor: c.primary, opacity: 0.9 }} />
+            <div className="h-1.5 rounded-sm" style={{ backgroundColor: c.muted }} />
+            <div className="h-1.5 rounded-sm" style={{ backgroundColor: c.muted }} />
+          </div>
+          <div className="flex-1 p-1.5 flex flex-col gap-1">
+            <div className="flex gap-1">
+              <div className="h-2.5 flex-1 rounded-sm" style={{ backgroundColor: c.primary, borderRadius: `calc(${radius} / 2)` }} />
+              <div className="h-2.5 w-5 rounded-sm" style={{ backgroundColor: c.destructive, borderRadius: `calc(${radius} / 2)` }} />
+            </div>
+            <div className="h-1.5 w-3/4 rounded-sm" style={{ backgroundColor: c.muted }} />
+            <div className="h-1.5 w-1/2 rounded-sm" style={{ backgroundColor: c.secondary }} />
+          </div>
+        </div>
+      </div>
+    );
+
     return (
-      <div className="flex gap-0.5">
-        {previewColors.map((c, i) => (
-          <div
-            key={i}
-            className="h-4 w-4 rounded-sm border border-border/50"
-            style={{ backgroundColor: c || undefined }}
-          />
-        ))}
+      <div className="flex gap-1.5">
+        <MiniUI c={light} label="Light" />
+        <MiniUI c={dark} label="Dark" />
       </div>
     );
   };
@@ -255,7 +291,7 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
                 className="flex items-center justify-between rounded-lg border border-border p-3 hover:bg-muted/30 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <ColorSwatches colorData={theme.color_data} />
+                  <ThemePreview colorData={theme.color_data} borderRadius={theme.border_radius} />
                   <div className="min-w-0">
                     <p className="text-sm font-medium truncate">{theme.name}</p>
                     {theme.description && (
