@@ -18,6 +18,7 @@ import SortableTableHead, { useTableSort } from '@/components/admin/SortableTabl
 import TablePagination from '@/components/admin/TablePagination';
 import { logAuditEvent } from '@/lib/auditLog';
 import { exportUsersToCsv } from '@/lib/csvExport';
+import { createNotification } from '@/lib/notifications';
 import { Download } from 'lucide-react';
 
 type Group = { id: string; name: string };
