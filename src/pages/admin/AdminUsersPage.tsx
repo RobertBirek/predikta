@@ -210,6 +210,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.updateUserRole(selectedUser.id, newRole);
+      await logAuditEvent({ action: 'user.role_changed', entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, new_role: newRole, old_roles: selectedUser.roles } });
       toast.success('Rola zmieniona');
       setRoleOpen(false);
       fetchUsers();
