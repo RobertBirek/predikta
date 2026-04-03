@@ -14,6 +14,7 @@ import {
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { useUserRole } from '@/hooks/useUserRole';
 import { User, LogOut, Shield } from 'lucide-react';
+import NotificationBell from '@/components/NotificationBell';
 
 export default function UserLayout() {
   const { user, signOut } = useAuth();
@@ -33,6 +34,7 @@ export default function UserLayout() {
           <div className="flex h-14 items-center justify-between px-4">
             <SidebarTrigger />
             <div className="flex items-center gap-2">
+              <NotificationBell />
               <ThemeSwitcher />
               <DropdownMenu>
                 <DropdownMenuTrigger className="flex items-center gap-2 rounded-full outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring">
