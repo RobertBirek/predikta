@@ -16,6 +16,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { supabase } from '@/integrations/supabase/client';
 import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
 import TablePagination from '@/components/admin/TablePagination';
+import { logAuditEvent } from '@/lib/auditLog';
+import { exportUsersToCsv } from '@/lib/csvExport';
+import { Download } from 'lucide-react';
 
 type Group = { id: string; name: string };
 
