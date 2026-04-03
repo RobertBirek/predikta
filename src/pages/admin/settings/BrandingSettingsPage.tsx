@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon, Monitor } from "lucide-react";
+import BrandingThemeManager from "@/components/admin/BrandingThemeManager";
 import { validateImage, type ImageValidationError } from "@/lib/imageValidation";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { applyColorVariable, generateForegroundColor } from "@/contexts/BrandingContext";
