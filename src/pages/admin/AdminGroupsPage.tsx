@@ -11,6 +11,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { Loader2, Plus, Pencil, Trash2, Search, Users, X } from 'lucide-react';
+import { createNotification } from '@/lib/notifications';
 import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
 import TablePagination from '@/components/admin/TablePagination';
 
@@ -49,6 +50,7 @@ export default function AdminGroupsPage() {
       toast.error('Nie udało się usunąć użytkownika z grupy');
     } else {
       toast.success('Użytkownik usunięty z grupy');
+      await createNotification({ userId, title: 'Usunięto z grupy', message: `Zostałeś usunięty z grupy: ${membersGroup.name}.`, type: 'warning' });
       setMembers((prev) => prev.filter((m) => m.user_id !== userId));
       setGroups((prev) =>
         prev.map((g) => g.id === membersGroup.id ? { ...g, member_count: Math.max(0, g.member_count - 1) } : g)

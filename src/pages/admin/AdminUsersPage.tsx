@@ -18,6 +18,7 @@ import SortableTableHead, { useTableSort } from '@/components/admin/SortableTabl
 import TablePagination from '@/components/admin/TablePagination';
 import { logAuditEvent } from '@/lib/auditLog';
 import { exportUsersToCsv } from '@/lib/csvExport';
+import { createNotification } from '@/lib/notifications';
 import { Download } from 'lucide-react';
 
 type Group = { id: string; name: string };
@@ -159,10 +160,12 @@ export default function AdminUsersPage() {
       if (user.profile?.account_status === 'active') {
         await adminUsersApi.deactivateUser(user.id);
         await logAuditEvent({ action: 'user.deactivated', entityType: 'user', entityId: user.id, details: { email: user.email } });
+        await createNotification({ userId: user.id, title: 'Konto dezaktywowane', message: 'Twoje konto zostało dezaktywowane przez administratora.', type: 'warning' });
         toast.success('Konto dezaktywowane');
       } else {
         await adminUsersApi.activateUser(user.id);
         await logAuditEvent({ action: 'user.activated', entityType: 'user', entityId: user.id, details: { email: user.email } });
+        await createNotification({ userId: user.id, title: 'Konto aktywowane', message: 'Twoje konto zostało ponownie aktywowane.', type: 'success' });
         toast.success('Konto aktywowane');
       }
       fetchUsers();
@@ -211,6 +214,7 @@ export default function AdminUsersPage() {
     try {
       await adminUsersApi.updateUserRole(selectedUser.id, newRole);
       await logAuditEvent({ action: 'user.role_changed', entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, new_role: newRole, old_roles: selectedUser.roles } });
+      await createNotification({ userId: selectedUser.id, title: 'Zmiana roli', message: `Twoja rola została zmieniona na: ${newRole}.`, type: 'info', link: '/profile' });
       toast.success('Rola zmieniona');
       setRoleOpen(false);
       fetchUsers();
@@ -224,6 +228,8 @@ export default function AdminUsersPage() {
     try {
       await adminUsersApi.assignGroups(selectedUser.id, selectedGroupIds);
       await logAuditEvent({ action: 'user.groups_changed', entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, group_ids: selectedGroupIds } });
+      const groupNames = groups.filter(g => selectedGroupIds.includes(g.id)).map(g => g.name).join(', ');
+      await createNotification({ userId: selectedUser.id, title: 'Zmiana grup', message: groupNames ? `Przypisano Cię do grup: ${groupNames}.` : 'Usunięto Cię ze wszystkich grup.', type: 'info' });
       toast.success('Grupy przypisane');
       setGroupsOpen(false);
       fetchUsers();
