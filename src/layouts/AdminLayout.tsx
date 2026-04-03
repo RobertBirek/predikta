@@ -35,6 +35,7 @@ export default function AdminLayout() {
           <header className="sticky top-0 z-50 h-14 border-b bg-background/95 backdrop-blur flex items-center justify-between px-4">
             <SidebarTrigger />
             <div className="flex items-center gap-2">
+              <NotificationBell />
               <ThemeSwitcher />
               <DropdownMenu>
                 <DropdownMenuTrigger className="flex items-center gap-2 rounded-full outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring">
