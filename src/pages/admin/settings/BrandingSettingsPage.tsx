@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon, Monitor } from "lucide-react";
+import BrandingThemeManager from "@/components/admin/BrandingThemeManager";
 import { validateImage, type ImageValidationError } from "@/lib/imageValidation";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { applyColorVariable, generateForegroundColor } from "@/contexts/BrandingContext";
@@ -437,6 +438,23 @@ export default function BrandingSettingsPage() {
           </Select>
         </CardContent>
       </Card>
+
+      {/* Theme Manager */}
+      <BrandingThemeManager
+        branding={branding as unknown as Record<string, string | null>}
+        onLoadTheme={(colorData, borderRadius, boxShadow) => {
+          setBranding((b) => {
+            if (!b) return b;
+            const updated = { ...b };
+            Object.entries(colorData).forEach(([key, value]) => {
+              (updated as any)[key] = value;
+            });
+            updated.border_radius = borderRadius;
+            updated.box_shadow = boxShadow;
+            return updated;
+          });
+        }}
+      />
 
       {/* Colors */}
       <Card>

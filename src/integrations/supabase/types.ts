@@ -278,6 +278,42 @@ export type Database = {
         }
         Relationships: []
       }
+      branding_themes: {
+        Row: {
+          border_radius: string | null
+          box_shadow: string | null
+          color_data: Json
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          name: string
+          updated_at: string
+        }
+        Insert: {
+          border_radius?: string | null
+          box_shadow?: string | null
+          color_data?: Json
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          border_radius?: string | null
+          box_shadow?: string | null
+          color_data?: Json
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       email_templates: {
         Row: {
           code: string
