@@ -64,6 +64,7 @@ const App = () => (
               <Route element={<ProtectedRoute><UserLayout /></ProtectedRoute>}>
                 <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/profile" element={<ProfilePage />} />
+                <Route path="/settings" element={<SettingsPage />} />
               </Route>
 
               {/* Admin area */}
