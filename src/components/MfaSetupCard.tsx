@@ -32,7 +32,18 @@ export default function MfaSetupCard() {
   const [disabling, setDisabling] = useState(false);
 
   useEffect(() => {
-    checkMfaStatus();
+    // Check if admin has enabled MFA
+    supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', 'mfa_enabled')
+      .maybeSingle()
+      .then(({ data }) => {
+        const allowed = data?.value === true || data?.value === 'true';
+        setMfaAllowed(allowed);
+        if (allowed) checkMfaStatus();
+        else setStatus('disabled');
+      });
   }, []);
 
   const checkMfaStatus = async () => {
