@@ -68,6 +68,7 @@ const App = () => (
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
+                <Route path="/about" element={<AboutPage />} />
               </Route>
 
               {/* Admin area */}

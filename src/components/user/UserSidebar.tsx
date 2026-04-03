@@ -14,7 +14,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { LayoutDashboard, User, Settings, Shield, Bell } from "lucide-react";
+import { LayoutDashboard, User, Settings, Shield, Bell, Info } from "lucide-react";
 
 const mainItems = [
   { title: "Panel", url: "/dashboard", icon: LayoutDashboard },
@@ -24,6 +24,7 @@ const mainItems = [
 const accountItems = [
   { title: "Profil", url: "/profile", icon: User },
   { title: "Ustawienia", url: "/settings", icon: Settings },
+  { title: "O aplikacji", url: "/about", icon: Info },
 ];
 
 export default function UserSidebar() {
