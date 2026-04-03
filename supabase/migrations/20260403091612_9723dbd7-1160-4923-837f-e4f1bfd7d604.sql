@@ -1,0 +1,13 @@
+
+-- Fix: recreate views with SECURITY INVOKER (explicit, inherits caller's RLS)
+DROP VIEW IF EXISTS public.smtp_settings_safe;
+CREATE VIEW public.smtp_settings_safe 
+  WITH (security_invoker = true) AS
+  SELECT id, host, port, username, sender_email, sender_name, encryption_type, is_active, created_at, updated_at
+  FROM public.smtp_settings;
+
+DROP VIEW IF EXISTS public.auth_providers_safe;
+CREATE VIEW public.auth_providers_safe 
+  WITH (security_invoker = true) AS
+  SELECT id, provider_name, provider_type, is_enabled, display_order
+  FROM public.auth_providers;
