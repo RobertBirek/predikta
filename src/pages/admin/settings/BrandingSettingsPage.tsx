@@ -439,6 +439,23 @@ export default function BrandingSettingsPage() {
         </CardContent>
       </Card>
 
+      {/* Theme Manager */}
+      <BrandingThemeManager
+        branding={branding as unknown as Record<string, string | null>}
+        onLoadTheme={(colorData, borderRadius, boxShadow) => {
+          setBranding((b) => {
+            if (!b) return b;
+            const updated = { ...b };
+            Object.entries(colorData).forEach(([key, value]) => {
+              (updated as any)[key] = value;
+            });
+            updated.border_radius = borderRadius;
+            updated.box_shadow = boxShadow;
+            return updated;
+          });
+        }}
+      />
+
       {/* Colors */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
