@@ -185,6 +185,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.restoreUser(user.id);
+      await logAuditEvent({ action: 'user.restored', entityType: 'user', entityId: user.id, details: { email: user.email } });
       toast.success('Użytkownik przywrócony');
       fetchUsers();
     } catch (e: any) { toast.error(e.message); }
