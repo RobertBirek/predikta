@@ -27,6 +27,7 @@ import AdminDashboardPage from "@/pages/admin/AdminDashboardPage";
 import AdminUsersPage from "@/pages/admin/AdminUsersPage";
 import AdminGroupsPage from "@/pages/admin/AdminGroupsPage";
 import AdminRolesPage from "@/pages/admin/AdminRolesPage";
+import AdminAuditLogPage from "@/pages/admin/AdminAuditLogPage";
 
 // Admin settings
 import AdminSettingsLayout from "@/pages/admin/settings/AdminSettingsLayout";
