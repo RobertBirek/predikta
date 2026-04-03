@@ -22,6 +22,7 @@ type MfaStatus = 'loading' | 'disabled' | 'enrolling' | 'enabled';
 
 export default function MfaSetupCard() {
   const [status, setStatus] = useState<MfaStatus>('loading');
+  const [mfaAllowed, setMfaAllowed] = useState(false);
   const [qrUri, setQrUri] = useState('');
   const [secret, setSecret] = useState('');
   const [factorId, setFactorId] = useState('');
