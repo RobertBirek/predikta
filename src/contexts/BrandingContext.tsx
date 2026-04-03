@@ -91,6 +91,8 @@ function applyBrandingColors(data: any, isDark: boolean) {
   const fg = isDark ? data.dark_foreground_color : data.foreground_color;
   const border = isDark ? data.dark_border_color : data.border_color;
   const sidebar = isDark ? data.dark_sidebar_color : data.sidebar_color;
+  const destructive = isDark ? data.dark_destructive_color : data.destructive_color;
+  const muted = isDark ? data.dark_muted_color : data.muted_color;
 
   if (p) {
     applyColorVariable('--primary', p);
@@ -123,6 +125,15 @@ function applyBrandingColors(data: any, isDark: boolean) {
   if (sidebar) {
     applyColorVariable('--sidebar-background', sidebar);
   }
+  if (destructive) {
+    applyColorVariable('--destructive', destructive);
+    const dfg = generateForegroundColor(destructive);
+    if (dfg) document.documentElement.style.setProperty('--destructive-foreground', dfg);
+  }
+  if (muted) {
+    applyColorVariable('--muted', muted);
+  }
+
   const hover = isDark ? data.dark_sidebar_hover_color : data.sidebar_hover_color;
   const active = isDark ? data.dark_sidebar_active_color : data.sidebar_active_color;
   const sfg = isDark ? data.dark_sidebar_foreground_color : data.sidebar_foreground_color;
@@ -150,6 +161,15 @@ function applyBrandingColors(data: any, isDark: boolean) {
     applyColorVariable('--sidebar-muted-foreground', smuted);
     applyColorVariable('--muted-foreground', smuted);
   }
+
+  // Chart colors
+  for (let i = 1; i <= 5; i++) {
+    const chartColor = isDark ? data[`dark_chart_${i}_color`] : data[`chart_${i}_color`];
+    if (chartColor) {
+      applyColorVariable(`--chart-${i}`, chartColor);
+    }
+  }
+
   // Apply border radius
   if (data.border_radius) {
     document.documentElement.style.setProperty('--radius', data.border_radius);
