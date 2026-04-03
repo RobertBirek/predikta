@@ -116,12 +116,24 @@ export type Database = {
           border_radius: string | null
           box_shadow: string | null
           box_shadow_color: string | null
+          chart_1_color: string | null
+          chart_2_color: string | null
+          chart_3_color: string | null
+          chart_4_color: string | null
+          chart_5_color: string | null
           created_at: string
           custom_css: string | null
           dark_background_color: string | null
           dark_border_color: string | null
           dark_box_shadow_color: string | null
+          dark_chart_1_color: string | null
+          dark_chart_2_color: string | null
+          dark_chart_3_color: string | null
+          dark_chart_4_color: string | null
+          dark_chart_5_color: string | null
+          dark_destructive_color: string | null
           dark_foreground_color: string | null
+          dark_muted_color: string | null
           dark_primary_color: string | null
           dark_secondary_color: string | null
           dark_sidebar_active_color: string | null
@@ -132,6 +144,7 @@ export type Database = {
           dark_sidebar_hover_color: string | null
           dark_sidebar_muted_foreground_color: string | null
           default_theme: string
+          destructive_color: string | null
           favicon_url: string | null
           foreground_color: string | null
           id: string
@@ -139,6 +152,7 @@ export type Database = {
           logo_dark_url: string | null
           logo_horizontal_url: string | null
           logo_square_url: string | null
+          muted_color: string | null
           primary_color: string | null
           secondary_color: string | null
           sidebar_active_color: string | null
@@ -158,12 +172,24 @@ export type Database = {
           border_radius?: string | null
           box_shadow?: string | null
           box_shadow_color?: string | null
+          chart_1_color?: string | null
+          chart_2_color?: string | null
+          chart_3_color?: string | null
+          chart_4_color?: string | null
+          chart_5_color?: string | null
           created_at?: string
           custom_css?: string | null
           dark_background_color?: string | null
           dark_border_color?: string | null
           dark_box_shadow_color?: string | null
+          dark_chart_1_color?: string | null
+          dark_chart_2_color?: string | null
+          dark_chart_3_color?: string | null
+          dark_chart_4_color?: string | null
+          dark_chart_5_color?: string | null
+          dark_destructive_color?: string | null
           dark_foreground_color?: string | null
+          dark_muted_color?: string | null
           dark_primary_color?: string | null
           dark_secondary_color?: string | null
           dark_sidebar_active_color?: string | null
@@ -174,6 +200,7 @@ export type Database = {
           dark_sidebar_hover_color?: string | null
           dark_sidebar_muted_foreground_color?: string | null
           default_theme?: string
+          destructive_color?: string | null
           favicon_url?: string | null
           foreground_color?: string | null
           id?: string
@@ -181,6 +208,7 @@ export type Database = {
           logo_dark_url?: string | null
           logo_horizontal_url?: string | null
           logo_square_url?: string | null
+          muted_color?: string | null
           primary_color?: string | null
           secondary_color?: string | null
           sidebar_active_color?: string | null
@@ -200,12 +228,24 @@ export type Database = {
           border_radius?: string | null
           box_shadow?: string | null
           box_shadow_color?: string | null
+          chart_1_color?: string | null
+          chart_2_color?: string | null
+          chart_3_color?: string | null
+          chart_4_color?: string | null
+          chart_5_color?: string | null
           created_at?: string
           custom_css?: string | null
           dark_background_color?: string | null
           dark_border_color?: string | null
           dark_box_shadow_color?: string | null
+          dark_chart_1_color?: string | null
+          dark_chart_2_color?: string | null
+          dark_chart_3_color?: string | null
+          dark_chart_4_color?: string | null
+          dark_chart_5_color?: string | null
+          dark_destructive_color?: string | null
           dark_foreground_color?: string | null
+          dark_muted_color?: string | null
           dark_primary_color?: string | null
           dark_secondary_color?: string | null
           dark_sidebar_active_color?: string | null
@@ -216,6 +256,7 @@ export type Database = {
           dark_sidebar_hover_color?: string | null
           dark_sidebar_muted_foreground_color?: string | null
           default_theme?: string
+          destructive_color?: string | null
           favicon_url?: string | null
           foreground_color?: string | null
           id?: string
@@ -223,6 +264,7 @@ export type Database = {
           logo_dark_url?: string | null
           logo_horizontal_url?: string | null
           logo_square_url?: string | null
+          muted_color?: string | null
           primary_color?: string | null
           secondary_color?: string | null
           sidebar_active_color?: string | null
