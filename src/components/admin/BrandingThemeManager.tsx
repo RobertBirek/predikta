@@ -291,7 +291,7 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
                 className="flex items-center justify-between rounded-lg border border-border p-3 hover:bg-muted/30 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <ColorSwatches colorData={theme.color_data} />
+                  <ThemePreview colorData={theme.color_data} borderRadius={theme.border_radius} />
                   <div className="min-w-0">
                     <p className="text-sm font-medium truncate">{theme.name}</p>
                     {theme.description && (
