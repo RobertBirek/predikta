@@ -160,10 +160,12 @@ export default function AdminUsersPage() {
       if (user.profile?.account_status === 'active') {
         await adminUsersApi.deactivateUser(user.id);
         await logAuditEvent({ action: 'user.deactivated', entityType: 'user', entityId: user.id, details: { email: user.email } });
+        await createNotification({ userId: user.id, title: 'Konto dezaktywowane', message: 'Twoje konto zostało dezaktywowane przez administratora.', type: 'warning' });
         toast.success('Konto dezaktywowane');
       } else {
         await adminUsersApi.activateUser(user.id);
         await logAuditEvent({ action: 'user.activated', entityType: 'user', entityId: user.id, details: { email: user.email } });
+        await createNotification({ userId: user.id, title: 'Konto aktywowane', message: 'Twoje konto zostało ponownie aktywowane.', type: 'success' });
         toast.success('Konto aktywowane');
       }
       fetchUsers();
