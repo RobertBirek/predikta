@@ -21,7 +21,9 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const { profile } = useProfile();
   const { roles } = useUserRole();
+  const navigate = useNavigate();
   const [groups, setGroups] = useState<string[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
 
   useEffect(() => {
     if (!user) return;
