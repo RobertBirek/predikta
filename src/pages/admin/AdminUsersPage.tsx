@@ -11,7 +11,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
-import { Loader2, Plus, Search, UserPlus, MoreHorizontal, Shield, Trash2, Power, KeyRound, FolderOpen, RotateCcw } from 'lucide-react';
+import { Loader2, Plus, Search, UserPlus, MoreHorizontal, Shield, Trash2, Power, KeyRound, FolderOpen, RotateCcw, CheckSquare } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { supabase } from '@/integrations/supabase/client';
 import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
