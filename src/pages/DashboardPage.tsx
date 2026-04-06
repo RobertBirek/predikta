@@ -27,14 +27,24 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!user) return;
-    const fetch = async () => {
+    const fetchGroups = async () => {
       const { data } = await supabase
         .from('user_groups')
         .select('group_id, groups(name)')
         .eq('user_id', user.id);
       if (data) setGroups(data.map((g: any) => (g.groups as any)?.name).filter(Boolean));
     };
-    fetch();
+    const fetchNotifications = async () => {
+      const { data } = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(5);
+      if (data) setNotifications(data as Notification[]);
+    };
+    fetchGroups();
+    fetchNotifications();
   }, [user]);
 
   return (
