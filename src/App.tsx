@@ -64,6 +64,9 @@ const App = () => (
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
 
+              {/* Onboarding */}
+              <Route path="/onboarding" element={<ProtectedRoute><OnboardingPage /></ProtectedRoute>} />
+
               {/* User area */}
               <Route element={<ProtectedRoute><UserLayout /></ProtectedRoute>}>
                 <Route path="/dashboard" element={<DashboardPage />} />
