@@ -72,8 +72,10 @@ export default function UserLayout() {
           </div>
         </header>
         <main className="flex-1 p-6">
+          <AppBreadcrumbs />
           <Outlet />
         </main>
+        <GlobalSearch />
       </div>
     </SidebarProvider>
   );
