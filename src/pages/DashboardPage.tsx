@@ -96,6 +96,23 @@ export default function DashboardPage() {
             </p>
           </CardContent>
         </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-3 pb-2">
+            <FolderOpen className="h-5 w-5 text-muted-foreground" />
+            <div>
+              <CardTitle className="text-sm font-medium">Grupy</CardTitle>
+              <CardDescription>Przypisane grupy</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent className="flex gap-1 flex-wrap">
+            {groups.length > 0 ? groups.map((g) => (
+              <Badge key={g} variant="outline">{g}</Badge>
+            )) : (
+              <p className="text-sm text-muted-foreground">Brak przypisanych grup</p>
+            )}
+          </CardContent>
+        </Card>
       </div>
     </div>
   );
