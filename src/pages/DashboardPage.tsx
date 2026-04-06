@@ -5,24 +5,46 @@ import { useUserRole } from '@/hooks/useUserRole';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { User, Shield, Calendar, LogIn, FolderOpen } from 'lucide-react';
+import { User, Shield, Calendar, LogIn, FolderOpen, Bell } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+
+type Notification = {
+  id: string;
+  title: string;
+  message: string;
+  type: string;
+  is_read: boolean;
+  created_at: string;
+};
 
 export default function DashboardPage() {
   const { user } = useAuth();
   const { profile } = useProfile();
   const { roles } = useUserRole();
+  const navigate = useNavigate();
   const [groups, setGroups] = useState<string[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
 
   useEffect(() => {
     if (!user) return;
-    const fetch = async () => {
+    const fetchGroups = async () => {
       const { data } = await supabase
         .from('user_groups')
         .select('group_id, groups(name)')
         .eq('user_id', user.id);
       if (data) setGroups(data.map((g: any) => (g.groups as any)?.name).filter(Boolean));
     };
-    fetch();
+    const fetchNotifications = async () => {
+      const { data } = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(5);
+      if (data) setNotifications(data as Notification[]);
+    };
+    fetchGroups();
+    fetchNotifications();
   }, [user]);
 
   return (
@@ -114,6 +136,51 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Bell className="h-5 w-5 text-muted-foreground" />
+            <div>
+              <CardTitle className="text-sm font-medium">Ostatnie powiadomienia</CardTitle>
+              <CardDescription>Twoje najnowsze powiadomienia</CardDescription>
+            </div>
+          </div>
+          <button
+            onClick={() => navigate('/notifications')}
+            className="text-sm text-primary hover:underline"
+          >
+            Zobacz wszystkie
+          </button>
+        </CardHeader>
+        <CardContent>
+          {notifications.length > 0 ? (
+            <div className="space-y-3">
+              {notifications.map((n) => (
+                <div
+                  key={n.id}
+                  className={`flex items-start gap-3 rounded-lg border p-3 ${!n.is_read ? 'bg-accent/30' : ''}`}
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-medium truncate">{n.title}</p>
+                      {!n.is_read && (
+                        <span className="h-2 w-2 rounded-full bg-primary flex-shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{n.message}</p>
+                  </div>
+                  <span className="text-xs text-muted-foreground whitespace-nowrap">
+                    {new Date(n.created_at).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Brak powiadomień</p>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
