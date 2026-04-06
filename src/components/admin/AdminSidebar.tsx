@@ -35,6 +35,7 @@ import {
   FileText,
   ChevronRight,
   ClipboardList,
+  Construction,
 } from "lucide-react";
 
 const mainItems = [
@@ -55,6 +56,7 @@ const settingsSubItems = [
   { title: "Rejestracja", url: "/admin/settings/registration", icon: UserCog },
   { title: "SMTP", url: "/admin/settings/smtp", icon: Mail },
   { title: "Szablony email", url: "/admin/settings/email-templates", icon: FileText },
+  { title: "Konserwacja", url: "/admin/settings/maintenance", icon: Construction },
 ];
 
 function NavGroup({ label, items }: { label: string; items: typeof mainItems }) {
