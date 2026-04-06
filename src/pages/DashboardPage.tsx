@@ -1,14 +1,29 @@
+import { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/hooks/useProfile';
 import { useUserRole } from '@/hooks/useUserRole';
+import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { User, Shield, Calendar, LogIn } from 'lucide-react';
+import { User, Shield, Calendar, LogIn, FolderOpen } from 'lucide-react';
 
 export default function DashboardPage() {
   const { user } = useAuth();
   const { profile } = useProfile();
   const { roles } = useUserRole();
+  const [groups, setGroups] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!user) return;
+    const fetch = async () => {
+      const { data } = await supabase
+        .from('user_groups')
+        .select('group_id, groups(name)')
+        .eq('user_id', user.id);
+      if (data) setGroups(data.map((g: any) => (g.groups as any)?.name).filter(Boolean));
+    };
+    fetch();
+  }, [user]);
 
   return (
     <div className="space-y-6">
@@ -79,6 +94,23 @@ export default function DashboardPage() {
                 ? new Date(user.last_sign_in_at).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })
                 : '—'}
             </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-3 pb-2">
+            <FolderOpen className="h-5 w-5 text-muted-foreground" />
+            <div>
+              <CardTitle className="text-sm font-medium">Grupy</CardTitle>
+              <CardDescription>Przypisane grupy</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent className="flex gap-1 flex-wrap">
+            {groups.length > 0 ? groups.map((g) => (
+              <Badge key={g} variant="outline">{g}</Badge>
+            )) : (
+              <p className="text-sm text-muted-foreground">Brak przypisanych grup</p>
+            )}
           </CardContent>
         </Card>
       </div>
