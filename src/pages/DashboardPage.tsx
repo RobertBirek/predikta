@@ -57,6 +57,25 @@ export default function DashboardPage() {
         <p className="text-muted-foreground mt-1">Twój panel użytkownika</p>
       </div>
 
+      <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
+        {[
+          { label: 'Profil', icon: UserCog, to: '/profile' },
+          { label: 'Ustawienia', icon: Settings, to: '/settings' },
+          { label: 'Powiadomienia', icon: BellRing, to: '/notifications' },
+          { label: 'O aplikacji', icon: Info, to: '/about' },
+        ].map((item) => (
+          <Button
+            key={item.to}
+            variant="outline"
+            className="h-auto flex flex-col items-center gap-2 py-4"
+            onClick={() => navigate(item.to)}
+          >
+            <item.icon className="h-5 w-5 text-primary" />
+            <span className="text-sm">{item.label}</span>
+          </Button>
+        ))}
+      </div>
+
       <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardHeader className="flex flex-row items-center gap-3 pb-2">
