@@ -5,7 +5,8 @@ import { useUserRole } from '@/hooks/useUserRole';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { User, Shield, Calendar, LogIn, FolderOpen, Bell } from 'lucide-react';
+import { User, Shield, Calendar, LogIn, FolderOpen, Bell, UserCog, Settings, Info, BellRing } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
 
 type Notification = {
@@ -54,6 +55,25 @@ export default function DashboardPage() {
           Witaj, {profile?.first_name || 'Użytkowniku'}!
         </h1>
         <p className="text-muted-foreground mt-1">Twój panel użytkownika</p>
+      </div>
+
+      <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
+        {[
+          { label: 'Profil', icon: UserCog, to: '/profile' },
+          { label: 'Ustawienia', icon: Settings, to: '/settings' },
+          { label: 'Powiadomienia', icon: BellRing, to: '/notifications' },
+          { label: 'O aplikacji', icon: Info, to: '/about' },
+        ].map((item) => (
+          <Button
+            key={item.to}
+            variant="outline"
+            className="h-auto flex flex-col items-center gap-2 py-4"
+            onClick={() => navigate(item.to)}
+          >
+            <item.icon className="h-5 w-5 text-primary" />
+            <span className="text-sm">{item.label}</span>
+          </Button>
+        ))}
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
