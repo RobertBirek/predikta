@@ -1,51 +1,70 @@
 
 
-## Analiza projektu i rekomendacje
+## Przegląd aktualnego stanu projektu
 
-### Co jest już zbudowane
+Projekt to kompletny panel administracyjny SaaS z:
+- Autentykacją (email/hasło, Google OAuth, reset hasła, MFA/TOTP)
+- Strefą użytkownika (dashboard, profil, ustawienia, powiadomienia, logi, o aplikacji)
+- Panelem admina (użytkownicy CRUD, grupy, role, audit log, wykresy, eksport CSV)
+- Ustawieniami admina (firma, branding z motywami, SMTP, szablony email, auth providers, rejestracja)
+- Bezpieczeństwem (RLS, RBAC, ochrona tras)
 
-**Autentykacja**: logowanie, rejestracja, reset hasła, Google OAuth, kontekst sesji, protected routes
-**Strefa użytkownika**: dashboard (podstawowy), profil z edycją danych, avatar z cropowaniem, zmiana hasła, preferencje motywu
-**Panel admina**: zarządzanie użytkownikami (CRUD, role, grupy, statusy), grupy, role, ustawienia (firma, branding, SMTP, szablony email, auth providers, rejestracja)
-**Branding**: zaawansowany system kolorów, logotypy, podgląd na żywo, dark/light mode
-**Bezpieczeństwo**: RLS na wszystkich tabelach, ochrona przed eskalacją ról, security_invoker na widokach
+## Rekomendowane zmiany i rozbudowa
 
-### Rekomendacje — co warto dodać
+### Priorytet wysoki — poprawa jakości istniejących elementów
 
-#### 1. Logi aktywności (Audit Log)
-Tabela `audit_logs` rejestrująca kluczowe akcje: logowanie, zmiana roli, dezaktywacja konta, zmiana ustawień. Widoczna dla adminów z filtrowaniem po użytkowniku, akcji i dacie. Daje wgląd w to, kto co zmienił i kiedy — kluczowe dla bezpieczeństwa i compliance.
+**1. Granularne uprawnienia (permissions)**
+Strona ról (`AdminRolesPage`) jest statyczna — wyświetla tylko 3 karty z opisem. Warto dodać tabelę `permissions` i `role_permissions`, aby admin mógł definiować, co każda rola może robić (np. "zarządzaj użytkownikami", "edytuj ustawienia", "eksportuj dane"). Sprawdzanie uprawnień w kodzie zamiast prostego `isAdmin`.
 
-#### 2. System powiadomień
-Tabela `notifications` z powiadomieniami in-app (np. "Twoje konto zostało aktywowane", "Przypisano Cię do grupy"). Bell icon w headerze z badge'em nieprzeczytanych. Opcjonalnie powiadomienia email (wykorzystując istniejący SMTP i szablony).
+**2. Wyszukiwarka globalna (Command Palette)**
+Dodanie Cmd+K / Ctrl+K z listą szybkich akcji i nawigacji — przejdź do profilu, ustawień, admina, wyszukaj użytkownika. Wykorzystanie istniejącego komponentu `Command` z shadcn.
 
-#### 3. Strona ustawień użytkownika (`/settings`)
-Sidebar już ma link do `/settings`, ale strona nie istnieje. Można dodać: zarządzanie sesjami (lista aktywnych sesji), powiązane konta OAuth, preferencje powiadomień, eksport danych osobowych (RODO).
+**3. Breadcrumbs nawigacyjne**
+Komponent breadcrumbs jest zaimportowany w projekcie ale nie używany. Dodanie go do layoutów (UserLayout/AdminLayout) poprawi orientację w nawigacji.
 
-#### 4. Dashboard admina z wykresami
-Obecny dashboard to 3 karty z liczbami. Warto dodać: wykres rejestracji w czasie, aktywność logowań, rozkład ról/statusów, ostatnio zarejestrowani użytkownicy. Wykorzystać dane z `profiles.created_at` i audit logów.
+### Priorytet średni — nowe funkcjonalności
 
-#### 5. Eksport danych użytkowników
-Przycisk "Eksportuj CSV" na liście użytkowników w panelu admina. Prosta funkcjonalność, ale przydatna operacyjnie.
+**4. Strona "Moje konto" — eksport danych (RODO/GDPR)**
+Przycisk na stronie ustawień pozwalający użytkownikowi pobrać wszystkie swoje dane (profil, grupy, logi) jako JSON/CSV. Ważne dla compliance z RODO.
 
-#### 6. Dwuskładnikowe uwierzytelnianie (2FA/MFA)
-Obsługa TOTP (Google Authenticator) dla użytkowników. Konfiguracja w profilu, wymuszanie przez admina na poziomie ustawień auth.
+**5. Zarządzanie sesjami admina — podgląd aktywnych sesji użytkowników**
+W panelu admina: widok kto jest aktualnie zalogowany, możliwość wymuszenia wylogowania konkretnego użytkownika. Wymaga śledzenia sesji w osobnej tabeli.
 
-#### 7. Strona "O aplikacji" / changelog
-Wersjonowanie aplikacji widoczne w panelu, informacje o ostatnich zmianach. Przydatne gdy aplikacja jest wdrażana dla klientów.
+**6. Masowe akcje na użytkownikach**
+Na liście użytkowników w adminie: zaznaczanie checkboxami + akcje zbiorcze (aktywuj, dezaktywuj, przypisz do grupy, zmień rolę). Oszczędza czas przy zarządzaniu wieloma kontami.
 
-### Priorytetyzacja
+**7. Webhook / integracje**
+Strona w ustawieniach admina do konfiguracji webhooków — np. powiadom zewnętrzny system przy rejestracji nowego użytkownika lub zmianie roli. Tabela `webhooks` (url, events, secret, is_active).
 
-| Priorytet | Funkcja | Uzasadnienie |
-|-----------|---------|-------------|
-| Wysoki | Audit Log | Bezpieczeństwo, compliance, debugging |
-| Wysoki | Strona ustawień użytkownika | Brakujący link w nawigacji |
-| Średni | Dashboard admina z wykresami | UX, wartość informacyjna |
-| Średni | System powiadomień | UX, komunikacja z użytkownikami |
-| Niski | Eksport CSV | Operacyjna wygoda |
-| Niski | 2FA/MFA | Zaawansowane bezpieczeństwo |
-| Niski | Changelog | Nice-to-have |
+### Priorytet niski — polish i UX
 
-### Rekomendacja na następny krok
+**8. Onboarding nowego użytkownika**
+Wizard po pierwszym logowaniu — uzupełnij profil, ustaw avatar, zapoznaj się z funkcjami. Flaga `onboarding_completed` w profilu.
 
-Sugeruję zacząć od **Audit Logu** — daje natychmiastową wartość bezpieczeństwa i stanowi fundament dla dashboardu z wykresami oraz systemu powiadomień.
+**9. Tryb konserwacji (maintenance mode)**
+Przełącznik w ustawieniach admina, który blokuje dostęp użytkownikom (poza adminami) i wyświetla stronę "Serwis tymczasowo niedostępny".
+
+**10. Ulepszenie dashboardu admina**
+Dodanie wykresu logowań w czasie (obok rejestracji), karty z użytkownikami online (sesje aktywne w ostatnich 15 min), wykres aktywności audit logów.
+
+## Sugerowana kolejność implementacji
+
+| Krok | Funkcja | Nakład pracy |
+|------|---------|-------------|
+| 1 | Breadcrumbs nawigacyjne | Mały |
+| 2 | Wyszukiwarka globalna (Cmd+K) | Średni |
+| 3 | Masowe akcje na użytkownikach | Średni |
+| 4 | Eksport danych użytkownika (RODO) | Mały |
+| 5 | Onboarding wizard | Średni |
+| 6 | Granularne uprawnienia | Duży |
+| 7 | Tryb konserwacji | Mały |
+| 8 | Webhooks / integracje | Duży |
+
+## Techniczne szczegóły
+
+- **Breadcrumbs**: Komponent `src/components/ui/breadcrumb.tsx` istnieje — wymaga integracji w layoutach z parsowaniem `location.pathname`
+- **Command Palette**: `src/components/ui/command.tsx` istnieje — nowy komponent `GlobalSearch` z dialogiem, hookiem `useHotkeys` (Cmd+K) i listą tras/akcji
+- **Permissions**: Nowe tabele `permissions` i `role_permissions` + funkcja `has_permission()` security definer, migracja RLS
+- **RODO export**: Edge function zbierająca dane z `profiles`, `user_groups`, `audit_logs`, `notifications` i zwracająca JSON
+- **Masowe akcje**: Checkboxy w `AdminUsersPage`, toolbar z akcjami, batch update przez edge function (aby ominąć limit RLS per-row)
 
