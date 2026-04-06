@@ -279,6 +279,27 @@ export default function SettingsPage() {
           )}
         </CardContent>
       </Card>
+      {/* GDPR Export */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Download className="h-5 w-5" /> Eksport danych (RODO)
+          </CardTitle>
+          <CardDescription>
+            Pobierz kopię wszystkich swoich danych osobowych przechowywanych w systemie.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            variant="outline"
+            disabled={exportingData}
+            onClick={handleExportData}
+          >
+            {exportingData ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            Pobierz moje dane (JSON)
+          </Button>
+        </CardContent>
+      </Card>
     </div>
   );
 }
