@@ -24,6 +24,7 @@ import ProfilePage from "@/pages/ProfilePage";
 import SettingsPage from "@/pages/SettingsPage";
 import NotificationsPage from "@/pages/NotificationsPage";
 import AboutPage from "@/pages/AboutPage";
+import UserLogsPage from "@/pages/UserLogsPage";
 
 // Admin pages
 import AdminDashboardPage from "@/pages/admin/AdminDashboardPage";
@@ -69,6 +70,7 @@ const App = () => (
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/about" element={<AboutPage />} />
+                <Route path="/logs" element={<UserLogsPage />} />
               </Route>
 
               {/* Admin area */}
