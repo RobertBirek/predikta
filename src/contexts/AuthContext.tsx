@@ -54,6 +54,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const signOut = async () => {
+    const userId = session?.user?.id;
+    if (userId) {
+      await supabase.from('audit_logs').insert({
+        user_id: userId,
+        action: 'user.logout',
+        entity_type: 'user',
+        entity_id: userId,
+        details: {},
+      });
+    }
     await supabase.auth.signOut();
   };
 
