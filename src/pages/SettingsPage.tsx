@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
-import { Monitor, Smartphone, Globe, Bell, BellOff, Mail, Shield, LogOut, Unlink } from 'lucide-react';
+import { Monitor, Smartphone, Globe, Bell, BellOff, Mail, Shield, LogOut, Unlink, Download, Loader2 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { pl } from 'date-fns/locale';
 
