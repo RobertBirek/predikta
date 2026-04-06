@@ -64,6 +64,23 @@ export default function DashboardPage() {
             </p>
           </CardContent>
         </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-3 pb-2">
+            <LogIn className="h-5 w-5 text-muted-foreground" />
+            <div>
+              <CardTitle className="text-sm font-medium">Ostatnie logowanie</CardTitle>
+              <CardDescription>Data ostatniego logowania</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm">
+              {user?.last_sign_in_at
+                ? new Date(user.last_sign_in_at).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })
+                : '—'}
+            </p>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );
