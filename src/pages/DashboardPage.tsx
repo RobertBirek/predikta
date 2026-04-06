@@ -5,7 +5,8 @@ import { useUserRole } from '@/hooks/useUserRole';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { User, Shield, Calendar, LogIn, FolderOpen, Bell } from 'lucide-react';
+import { User, Shield, Calendar, LogIn, FolderOpen, Bell, UserCog, Settings, Info, BellRing } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
 
 type Notification = {
