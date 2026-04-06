@@ -427,6 +427,7 @@ export type Database = {
           first_name: string | null
           id: string
           last_name: string | null
+          onboarding_completed: boolean
           phone: string | null
           postal_code: string | null
           tax_id: string | null
@@ -450,6 +451,7 @@ export type Database = {
           first_name?: string | null
           id?: string
           last_name?: string | null
+          onboarding_completed?: boolean
           phone?: string | null
           postal_code?: string | null
           tax_id?: string | null
@@ -473,6 +475,7 @@ export type Database = {
           first_name?: string | null
           id?: string
           last_name?: string | null
+          onboarding_completed?: boolean
           phone?: string | null
           postal_code?: string | null
           tax_id?: string | null
