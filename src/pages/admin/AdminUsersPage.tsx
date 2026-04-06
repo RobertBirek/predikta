@@ -633,6 +633,64 @@ export default function AdminUsersPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Bulk Change Role Dialog */}
+      <Dialog open={bulkRoleOpen} onOpenChange={setBulkRoleOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Zmień rolę ({selectedIds.size} użytkowników)</DialogTitle>
+            <DialogDescription>Wybierz nową rolę dla zaznaczonych użytkowników</DialogDescription>
+          </DialogHeader>
+          <Select value={bulkRole} onValueChange={setBulkRole}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="user">User</SelectItem>
+              <SelectItem value="admin">Admin</SelectItem>
+              <SelectItem value="super_admin">Super Admin</SelectItem>
+            </SelectContent>
+          </Select>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBulkRoleOpen(false)}>Anuluj</Button>
+            <Button onClick={bulkChangeRole} disabled={actionLoading}>
+              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Zastosuj
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk Assign Groups Dialog */}
+      <Dialog open={bulkGroupsOpen} onOpenChange={setBulkGroupsOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Przypisz grupy ({selectedIds.size} użytkowników)</DialogTitle>
+            <DialogDescription>Wybierz grupy do przypisania</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            {groups.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Brak grup</p>
+            ) : groups.map((g) => (
+              <label key={g.id} className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bulkGroupIds.includes(g.id)}
+                  onChange={(e) => {
+                    if (e.target.checked) setBulkGroupIds(ids => [...ids, g.id]);
+                    else setBulkGroupIds(ids => ids.filter(id => id !== g.id));
+                  }}
+                  className="rounded"
+                />
+                <span className="text-sm">{g.name}</span>
+              </label>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBulkGroupsOpen(false)}>Anuluj</Button>
+            <Button onClick={bulkAssignGroups} disabled={actionLoading}>
+              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Zastosuj
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
