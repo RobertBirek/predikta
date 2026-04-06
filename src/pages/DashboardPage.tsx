@@ -136,6 +136,51 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Bell className="h-5 w-5 text-muted-foreground" />
+            <div>
+              <CardTitle className="text-sm font-medium">Ostatnie powiadomienia</CardTitle>
+              <CardDescription>Twoje najnowsze powiadomienia</CardDescription>
+            </div>
+          </div>
+          <button
+            onClick={() => navigate('/notifications')}
+            className="text-sm text-primary hover:underline"
+          >
+            Zobacz wszystkie
+          </button>
+        </CardHeader>
+        <CardContent>
+          {notifications.length > 0 ? (
+            <div className="space-y-3">
+              {notifications.map((n) => (
+                <div
+                  key={n.id}
+                  className={`flex items-start gap-3 rounded-lg border p-3 ${!n.is_read ? 'bg-accent/30' : ''}`}
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-medium truncate">{n.title}</p>
+                      {!n.is_read && (
+                        <span className="h-2 w-2 rounded-full bg-primary flex-shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{n.message}</p>
+                  </div>
+                  <span className="text-xs text-muted-foreground whitespace-nowrap">
+                    {new Date(n.created_at).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Brak powiadomień</p>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
