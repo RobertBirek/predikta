@@ -3,7 +3,7 @@ import { useProfile } from '@/hooks/useProfile';
 import { useUserRole } from '@/hooks/useUserRole';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { User, Shield, Calendar } from 'lucide-react';
+import { User, Shield, Calendar, LogIn } from 'lucide-react';
 
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -61,6 +61,23 @@ export default function DashboardPage() {
           <CardContent>
             <p className="text-sm">
               {user?.created_at ? new Date(user.created_at).toLocaleDateString('pl-PL') : '—'}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-3 pb-2">
+            <LogIn className="h-5 w-5 text-muted-foreground" />
+            <div>
+              <CardTitle className="text-sm font-medium">Ostatnie logowanie</CardTitle>
+              <CardDescription>Data ostatniego logowania</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm">
+              {user?.last_sign_in_at
+                ? new Date(user.last_sign_in_at).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })
+                : '—'}
             </p>
           </CardContent>
         </Card>
