@@ -3,7 +3,7 @@ import { useProfile } from '@/hooks/useProfile';
 import { useUserRole } from '@/hooks/useUserRole';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { User, Shield, Calendar } from 'lucide-react';
+import { User, Shield, Calendar, LogIn } from 'lucide-react';
 
 export default function DashboardPage() {
   const { user } = useAuth();
