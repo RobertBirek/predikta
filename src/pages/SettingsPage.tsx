@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
-import { Monitor, Smartphone, Globe, Bell, BellOff, Mail, Shield, LogOut, Unlink } from 'lucide-react';
+import { Monitor, Smartphone, Globe, Bell, BellOff, Mail, Shield, LogOut, Unlink, Download, Loader2 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { pl } from 'date-fns/locale';
 
@@ -39,7 +39,43 @@ export default function SettingsPage() {
 
   // Identity / OAuth providers
   const [identities, setIdentities] = useState<Array<{ provider: string; identity_id: string; created_at: string; last_sign_in_at?: string }>>([]);
+  const [exportingData, setExportingData] = useState(false);
 
+  const handleExportData = async () => {
+    if (!user) return;
+    setExportingData(true);
+    try {
+      const [profileRes, groupsRes, logsRes, notifsRes, rolesRes] = await Promise.all([
+        supabase.from('profiles').select('*').eq('user_id', user.id).single(),
+        supabase.from('user_groups').select('group_id, groups(name)').eq('user_id', user.id),
+        supabase.from('audit_logs').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(500),
+        supabase.from('notifications').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(500),
+        supabase.from('user_roles').select('role').eq('user_id', user.id),
+      ]);
+
+      const exportData = {
+        exported_at: new Date().toISOString(),
+        user: { id: user.id, email: user.email, created_at: user.created_at },
+        profile: profileRes.data,
+        roles: rolesRes.data?.map((r: any) => r.role) || [],
+        groups: groupsRes.data?.map((g: any) => ({ id: g.group_id, name: (g.groups as any)?.name })) || [],
+        audit_logs: logsRes.data || [],
+        notifications: notifsRes.data || [],
+      };
+
+      const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `moje-dane-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success('Dane pobrane');
+    } catch (e: any) {
+      toast.error('Błąd eksportu danych', { description: e.message });
+    }
+    setExportingData(false);
+  };
   useEffect(() => {
     if (!user) return;
     // Load current session info
@@ -277,6 +313,27 @@ export default function SettingsPage() {
               </div>
             </div>
           )}
+        </CardContent>
+      </Card>
+      {/* GDPR Export */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Download className="h-5 w-5" /> Eksport danych (RODO)
+          </CardTitle>
+          <CardDescription>
+            Pobierz kopię wszystkich swoich danych osobowych przechowywanych w systemie.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            variant="outline"
+            disabled={exportingData}
+            onClick={handleExportData}
+          >
+            {exportingData ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            Pobierz moje dane (JSON)
+          </Button>
         </CardContent>
       </Card>
     </div>

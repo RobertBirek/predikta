@@ -11,7 +11,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
-import { Loader2, Plus, Search, UserPlus, MoreHorizontal, Shield, Trash2, Power, KeyRound, FolderOpen, RotateCcw } from 'lucide-react';
+import { Loader2, Plus, Search, UserPlus, MoreHorizontal, Shield, Trash2, Power, KeyRound, FolderOpen, RotateCcw, CheckSquare } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { supabase } from '@/integrations/supabase/client';
 import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
@@ -20,6 +20,7 @@ import { logAuditEvent } from '@/lib/auditLog';
 import { exportUsersToCsv } from '@/lib/csvExport';
 import { createNotification } from '@/lib/notifications';
 import { Download } from 'lucide-react';
+import { Checkbox } from '@/components/ui/checkbox';
 
 type Group = { id: string; name: string };
 
@@ -49,7 +50,82 @@ export default function AdminUsersPage() {
   const [newRole, setNewRole] = useState('user');
   const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
   const [actionLoading, setActionLoading] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAllOnPage = () => {
+    if (paginatedUsers.length > 0 && paginatedUsers.every((u) => selectedIds.has(u.id))) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        paginatedUsers.forEach((u) => next.delete(u.id));
+        return next;
+      });
+    } else {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        paginatedUsers.forEach((u) => next.add(u.id));
+        return next;
+      });
+    }
+  };
+
+  const bulkActivate = async () => {
+    setActionLoading(true);
+    for (const id of selectedIds) {
+      try { await adminUsersApi.activateUser(id); } catch {}
+    }
+    toast.success(`Aktywowano ${selectedIds.size} użytkowników`);
+    setSelectedIds(new Set());
+    fetchUsers();
+    setActionLoading(false);
+  };
+
+  const bulkDeactivate = async () => {
+    setActionLoading(true);
+    for (const id of selectedIds) {
+      try { await adminUsersApi.deactivateUser(id); } catch {}
+    }
+    toast.success(`Dezaktywowano ${selectedIds.size} użytkowników`);
+    setSelectedIds(new Set());
+    fetchUsers();
+    setActionLoading(false);
+  };
+
+  const [bulkRoleOpen, setBulkRoleOpen] = useState(false);
+  const [bulkRole, setBulkRole] = useState('user');
+  const [bulkGroupsOpen, setBulkGroupsOpen] = useState(false);
+  const [bulkGroupIds, setBulkGroupIds] = useState<string[]>([]);
+
+  const bulkChangeRole = async () => {
+    setActionLoading(true);
+    for (const id of selectedIds) {
+      try { await adminUsersApi.updateUserRole(id, bulkRole); } catch {}
+    }
+    toast.success(`Zmieniono rolę ${selectedIds.size} użytkowników`);
+    setBulkRoleOpen(false);
+    setSelectedIds(new Set());
+    fetchUsers();
+    setActionLoading(false);
+  };
+
+  const bulkAssignGroups = async () => {
+    setActionLoading(true);
+    for (const id of selectedIds) {
+      try { await adminUsersApi.assignGroups(id, bulkGroupIds); } catch {}
+    }
+    toast.success(`Przypisano grupy ${selectedIds.size} użytkowników`);
+    setBulkGroupsOpen(false);
+    setSelectedIds(new Set());
+    fetchUsers();
+    setActionLoading(false);
+  };
   const fetchUsers = async () => {
     try {
       const data = await adminUsersApi.listUsers();
@@ -287,9 +363,29 @@ export default function AdminUsersPage() {
           </div>
         </CardHeader>
         <CardContent>
+          {/* Bulk actions toolbar */}
+          {selectedIds.size > 0 && (
+            <div className="flex items-center gap-2 mb-4 p-3 rounded-lg bg-muted border">
+              <CheckSquare className="h-4 w-4 text-primary" />
+              <span className="text-sm font-medium">{selectedIds.size} zaznaczonych</span>
+              <div className="flex gap-1 ml-auto">
+                <Button size="sm" variant="outline" onClick={bulkActivate} disabled={actionLoading}>Aktywuj</Button>
+                <Button size="sm" variant="outline" onClick={bulkDeactivate} disabled={actionLoading}>Dezaktywuj</Button>
+                <Button size="sm" variant="outline" onClick={() => { setBulkRole('user'); setBulkRoleOpen(true); }} disabled={actionLoading}>Zmień rolę</Button>
+                <Button size="sm" variant="outline" onClick={() => { setBulkGroupIds([]); setBulkGroupsOpen(true); }} disabled={actionLoading}>Przypisz grupy</Button>
+                <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Odznacz</Button>
+              </div>
+            </div>
+          )}
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-10">
+                  <Checkbox
+                    checked={paginatedUsers.length > 0 && paginatedUsers.every((u) => selectedIds.has(u.id))}
+                    onCheckedChange={toggleAllOnPage}
+                  />
+                </TableHead>
                 <SortableTableHead label="Użytkownik" field="name" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <SortableTableHead label="Email" field="email" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <TableHead>Role</TableHead>
@@ -301,9 +397,12 @@ export default function AdminUsersPage() {
             </TableHeader>
             <TableBody>
               {paginatedUsers.length === 0 ? (
-                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Brak użytkowników</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Brak użytkowników</TableCell></TableRow>
               ) : paginatedUsers.map((user) => (
-                <TableRow key={user.id}>
+                <TableRow key={user.id} className={selectedIds.has(user.id) ? 'bg-muted/50' : ''}>
+                  <TableCell>
+                    <Checkbox checked={selectedIds.has(user.id)} onCheckedChange={() => toggleSelected(user.id)} />
+                  </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-3">
                       <Avatar className="h-8 w-8">
@@ -534,6 +633,64 @@ export default function AdminUsersPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Bulk Change Role Dialog */}
+      <Dialog open={bulkRoleOpen} onOpenChange={setBulkRoleOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Zmień rolę ({selectedIds.size} użytkowników)</DialogTitle>
+            <DialogDescription>Wybierz nową rolę dla zaznaczonych użytkowników</DialogDescription>
+          </DialogHeader>
+          <Select value={bulkRole} onValueChange={setBulkRole}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="user">User</SelectItem>
+              <SelectItem value="admin">Admin</SelectItem>
+              <SelectItem value="super_admin">Super Admin</SelectItem>
+            </SelectContent>
+          </Select>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBulkRoleOpen(false)}>Anuluj</Button>
+            <Button onClick={bulkChangeRole} disabled={actionLoading}>
+              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Zastosuj
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk Assign Groups Dialog */}
+      <Dialog open={bulkGroupsOpen} onOpenChange={setBulkGroupsOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Przypisz grupy ({selectedIds.size} użytkowników)</DialogTitle>
+            <DialogDescription>Wybierz grupy do przypisania</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            {groups.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Brak grup</p>
+            ) : groups.map((g) => (
+              <label key={g.id} className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bulkGroupIds.includes(g.id)}
+                  onChange={(e) => {
+                    if (e.target.checked) setBulkGroupIds(ids => [...ids, g.id]);
+                    else setBulkGroupIds(ids => ids.filter(id => id !== g.id));
+                  }}
+                  className="rounded"
+                />
+                <span className="text-sm">{g.name}</span>
+              </label>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBulkGroupsOpen(false)}>Anuluj</Button>
+            <Button onClick={bulkAssignGroups} disabled={actionLoading}>
+              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Zastosuj
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

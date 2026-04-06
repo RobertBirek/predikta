@@ -1,4 +1,6 @@
 import { Outlet, useNavigate } from 'react-router-dom';
+import AppBreadcrumbs from '@/components/AppBreadcrumbs';
+import GlobalSearch from '@/components/GlobalSearch';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/hooks/useProfile';
 import ThemeSwitcher from '@/components/ThemeSwitcher';
@@ -66,8 +68,10 @@ export default function AdminLayout() {
             </div>
           </header>
           <main className="flex-1 p-6">
+            <AppBreadcrumbs />
             <Outlet />
           </main>
+          <GlobalSearch />
         </div>
       </div>
     </SidebarProvider>
