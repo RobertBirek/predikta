@@ -5,7 +5,17 @@ import { useUserRole } from '@/hooks/useUserRole';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { User, Shield, Calendar, LogIn, FolderOpen } from 'lucide-react';
+import { User, Shield, Calendar, LogIn, FolderOpen, Bell } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+
+type Notification = {
+  id: string;
+  title: string;
+  message: string;
+  type: string;
+  is_read: boolean;
+  created_at: string;
+};
 
 export default function DashboardPage() {
   const { user } = useAuth();
