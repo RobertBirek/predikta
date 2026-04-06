@@ -42,6 +42,7 @@ import AuthSettingsPage from "@/pages/admin/settings/AuthSettingsPage";
 import RegistrationSettingsPage from "@/pages/admin/settings/RegistrationSettingsPage";
 import SmtpSettingsPage from "@/pages/admin/settings/SmtpSettingsPage";
 import EmailTemplatesPage from "@/pages/admin/settings/EmailTemplatesPage";
+import MaintenanceSettingsPage from "@/pages/admin/settings/MaintenanceSettingsPage";
 
 import NotFound from "./pages/NotFound.tsx";
 
@@ -93,6 +94,7 @@ const App = () => (
                   <Route path="registration" element={<RegistrationSettingsPage />} />
                   <Route path="smtp" element={<SmtpSettingsPage />} />
                   <Route path="email-templates" element={<EmailTemplatesPage />} />
+                  <Route path="maintenance" element={<MaintenanceSettingsPage />} />
                 </Route>
               </Route>
 
