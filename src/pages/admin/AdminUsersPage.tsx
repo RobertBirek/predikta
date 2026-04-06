@@ -20,6 +20,7 @@ import { logAuditEvent } from '@/lib/auditLog';
 import { exportUsersToCsv } from '@/lib/csvExport';
 import { createNotification } from '@/lib/notifications';
 import { Download } from 'lucide-react';
+import { Checkbox } from '@/components/ui/checkbox';
 
 type Group = { id: string; name: string };
 
