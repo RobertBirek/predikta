@@ -14,11 +14,12 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { LayoutDashboard, User, Settings, Shield, Bell, Info } from "lucide-react";
+import { LayoutDashboard, User, Settings, Shield, Bell, Info, ClipboardList } from "lucide-react";
 
 const mainItems = [
   { title: "Panel", url: "/dashboard", icon: LayoutDashboard },
   { title: "Powiadomienia", url: "/notifications", icon: Bell },
+  { title: "Logi", url: "/logs", icon: ClipboardList },
 ];
 
 const accountItems = [
