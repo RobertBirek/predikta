@@ -25,6 +25,7 @@ import SettingsPage from "@/pages/SettingsPage";
 import NotificationsPage from "@/pages/NotificationsPage";
 import AboutPage from "@/pages/AboutPage";
 import UserLogsPage from "@/pages/UserLogsPage";
+import OnboardingPage from "@/pages/OnboardingPage";
 
 // Admin pages
 import AdminDashboardPage from "@/pages/admin/AdminDashboardPage";
