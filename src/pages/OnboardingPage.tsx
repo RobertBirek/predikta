@@ -41,7 +41,7 @@ export default function OnboardingPage() {
     if (!file) return;
     const validation = await validateImage(file, { maxSizeMB: 2 });
     if (!validation.valid) {
-      toast.error(validation.error);
+      toast.error('error' in validation ? validation.error : 'Nieprawidłowy obraz');
       return;
     }
     const reader = new FileReader();
