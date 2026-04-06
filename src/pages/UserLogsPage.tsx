@@ -1,9 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, LogIn, LogOut, UserCog, Shield, FolderOpen, Palette, Settings } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Calendar } from '@/components/ui/calendar';
+import { cn } from '@/lib/utils';
+import { format } from 'date-fns';
+import { pl } from 'date-fns/locale';
+import {
+  Loader2, LogIn, LogOut, UserCog, Shield, FolderOpen, Palette, Settings,
+  CalendarIcon, ArrowUpDown, ChevronLeft, ChevronRight,
+} from 'lucide-react';
 
 type AuditLog = {
   id: string;
@@ -28,25 +38,62 @@ const ACTION_CONFIG: Record<string, { label: string; icon: React.ElementType; va
   'branding.updated': { label: 'Zmiana brandingu', icon: Palette, variant: 'outline' },
 };
 
+const ACTION_OPTIONS = [
+  { value: 'all', label: 'Wszystkie' },
+  ...Object.entries(ACTION_CONFIG).map(([value, { label }]) => ({ value, label })),
+];
+
+const PAGE_SIZE = 20;
+
 export default function UserLogsPage() {
   const { user } = useAuth();
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [actionFilter, setActionFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState<Date | undefined>();
+  const [dateTo, setDateTo] = useState<Date | undefined>();
+  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     if (!user) return;
     const fetchLogs = async () => {
-      const { data } = await supabase
+      setLoading(true);
+      let q = supabase
         .from('audit_logs')
         .select('*')
         .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(100);
+        .order('created_at', { ascending: sortDir === 'asc' })
+        .limit(500);
+
+      if (actionFilter !== 'all') q = q.eq('action', actionFilter);
+      if (dateFrom) q = q.gte('created_at', dateFrom.toISOString());
+      if (dateTo) {
+        const end = new Date(dateTo);
+        end.setHours(23, 59, 59, 999);
+        q = q.lte('created_at', end.toISOString());
+      }
+
+      const { data } = await q;
       if (data) setLogs(data as AuditLog[]);
+      setPage(1);
       setLoading(false);
     };
     fetchLogs();
-  }, [user]);
+  }, [user, actionFilter, dateFrom, dateTo, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(logs.length / PAGE_SIZE));
+  const paginatedLogs = useMemo(
+    () => logs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [logs, page]
+  );
+
+  const clearFilters = () => {
+    setActionFilter('all');
+    setDateFrom(undefined);
+    setDateTo(undefined);
+    setSortDir('desc');
+  };
 
   if (loading) {
     return (
@@ -63,17 +110,79 @@ export default function UserLogsPage() {
         <p className="text-muted-foreground mt-1">Historia Twoich działań w systemie</p>
       </div>
 
+      {/* Filters */}
+      <Card>
+        <CardContent className="pt-6">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground">Typ zdarzenia</label>
+              <Select value={actionFilter} onValueChange={setActionFilter}>
+                <SelectTrigger className="w-[180px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ACTION_OPTIONS.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground">Od</label>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" className={cn('w-[150px] justify-start text-left font-normal', !dateFrom && 'text-muted-foreground')}>
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {dateFrom ? format(dateFrom, 'dd.MM.yyyy') : 'Wybierz'}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <Calendar mode="single" selected={dateFrom} onSelect={setDateFrom} locale={pl} initialFocus className={cn('p-3 pointer-events-auto')} />
+                </PopoverContent>
+              </Popover>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground">Do</label>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" className={cn('w-[150px] justify-start text-left font-normal', !dateTo && 'text-muted-foreground')}>
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {dateTo ? format(dateTo, 'dd.MM.yyyy') : 'Wybierz'}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <Calendar mode="single" selected={dateTo} onSelect={setDateTo} locale={pl} initialFocus className={cn('p-3 pointer-events-auto')} />
+                </PopoverContent>
+              </Popover>
+            </div>
+
+            <Button variant="outline" size="icon" onClick={() => setSortDir(d => d === 'desc' ? 'asc' : 'desc')} title="Zmień kolejność">
+              <ArrowUpDown className="h-4 w-4" />
+            </Button>
+
+            <Button variant="ghost" size="sm" onClick={clearFilters}>Wyczyść filtry</Button>
+
+            <span className="ml-auto text-xs text-muted-foreground">{logs.length} zdarzeń</span>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Logs list */}
       <Card>
         <CardHeader>
           <CardTitle>Historia</CardTitle>
-          <CardDescription>Ostatnie 100 zdarzeń</CardDescription>
+          <CardDescription>
+            Strona {page} z {totalPages}
+          </CardDescription>
         </CardHeader>
         <CardContent>
-          {logs.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Brak zarejestrowanych zdarzeń</p>
+          {paginatedLogs.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Brak zdarzeń spełniających kryteria</p>
           ) : (
             <div className="space-y-2">
-              {logs.map((log) => {
+              {paginatedLogs.map((log) => {
                 const config = ACTION_CONFIG[log.action] || {
                   label: log.action,
                   icon: Settings,
@@ -82,11 +191,8 @@ export default function UserLogsPage() {
                 const Icon = config.icon;
 
                 return (
-                  <div
-                    key={log.id}
-                    className="flex items-center gap-3 rounded-lg border p-3"
-                  >
-                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-muted">
+                  <div key={log.id} className="flex items-center gap-3 rounded-lg border p-3">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-muted flex-shrink-0">
                       <Icon className="h-4 w-4 text-muted-foreground" />
                     </div>
                     <div className="flex-1 min-w-0">
@@ -110,6 +216,21 @@ export default function UserLogsPage() {
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {/* Pagination */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-center gap-2 pt-4">
+              <Button variant="outline" size="icon" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <span className="text-sm text-muted-foreground">
+                {page} / {totalPages}
+              </span>
+              <Button variant="outline" size="icon" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>
+                <ChevronRight className="h-4 w-4" />
+              </Button>
             </div>
           )}
         </CardContent>
