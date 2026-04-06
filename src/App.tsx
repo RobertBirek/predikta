@@ -25,6 +25,7 @@ import SettingsPage from "@/pages/SettingsPage";
 import NotificationsPage from "@/pages/NotificationsPage";
 import AboutPage from "@/pages/AboutPage";
 import UserLogsPage from "@/pages/UserLogsPage";
+import OnboardingPage from "@/pages/OnboardingPage";
 
 // Admin pages
 import AdminDashboardPage from "@/pages/admin/AdminDashboardPage";
@@ -62,6 +63,9 @@ const App = () => (
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
+
+              {/* Onboarding */}
+              <Route path="/onboarding" element={<ProtectedRoute><OnboardingPage /></ProtectedRoute>} />
 
               {/* User area */}
               <Route element={<ProtectedRoute><UserLayout /></ProtectedRoute>}>

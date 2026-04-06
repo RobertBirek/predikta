@@ -21,6 +21,7 @@ export type Profile = {
   billing_country: string;
   theme_preference: 'light' | 'dark' | 'system';
   account_status: 'active' | 'inactive' | 'suspended';
+  onboarding_completed: boolean;
 };
 
 export function useProfile() {
