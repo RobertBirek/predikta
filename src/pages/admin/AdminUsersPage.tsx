@@ -50,7 +50,82 @@ export default function AdminUsersPage() {
   const [newRole, setNewRole] = useState('user');
   const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
   const [actionLoading, setActionLoading] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAllOnPage = () => {
+    if (paginatedUsers.length > 0 && paginatedUsers.every((u) => selectedIds.has(u.id))) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        paginatedUsers.forEach((u) => next.delete(u.id));
+        return next;
+      });
+    } else {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        paginatedUsers.forEach((u) => next.add(u.id));
+        return next;
+      });
+    }
+  };
+
+  const bulkActivate = async () => {
+    setActionLoading(true);
+    for (const id of selectedIds) {
+      try { await adminUsersApi.activateUser(id); } catch {}
+    }
+    toast.success(`Aktywowano ${selectedIds.size} użytkowników`);
+    setSelectedIds(new Set());
+    fetchUsers();
+    setActionLoading(false);
+  };
+
+  const bulkDeactivate = async () => {
+    setActionLoading(true);
+    for (const id of selectedIds) {
+      try { await adminUsersApi.deactivateUser(id); } catch {}
+    }
+    toast.success(`Dezaktywowano ${selectedIds.size} użytkowników`);
+    setSelectedIds(new Set());
+    fetchUsers();
+    setActionLoading(false);
+  };
+
+  const [bulkRoleOpen, setBulkRoleOpen] = useState(false);
+  const [bulkRole, setBulkRole] = useState('user');
+  const [bulkGroupsOpen, setBulkGroupsOpen] = useState(false);
+  const [bulkGroupIds, setBulkGroupIds] = useState<string[]>([]);
+
+  const bulkChangeRole = async () => {
+    setActionLoading(true);
+    for (const id of selectedIds) {
+      try { await adminUsersApi.updateUserRole(id, bulkRole); } catch {}
+    }
+    toast.success(`Zmieniono rolę ${selectedIds.size} użytkowników`);
+    setBulkRoleOpen(false);
+    setSelectedIds(new Set());
+    fetchUsers();
+    setActionLoading(false);
+  };
+
+  const bulkAssignGroups = async () => {
+    setActionLoading(true);
+    for (const id of selectedIds) {
+      try { await adminUsersApi.assignGroups(id, bulkGroupIds); } catch {}
+    }
+    toast.success(`Przypisano grupy ${selectedIds.size} użytkowników`);
+    setBulkGroupsOpen(false);
+    setSelectedIds(new Set());
+    fetchUsers();
+    setActionLoading(false);
+  };
   const fetchUsers = async () => {
     try {
       const data = await adminUsersApi.listUsers();
