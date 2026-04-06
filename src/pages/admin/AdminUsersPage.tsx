@@ -363,9 +363,29 @@ export default function AdminUsersPage() {
           </div>
         </CardHeader>
         <CardContent>
+          {/* Bulk actions toolbar */}
+          {selectedIds.size > 0 && (
+            <div className="flex items-center gap-2 mb-4 p-3 rounded-lg bg-muted border">
+              <CheckSquare className="h-4 w-4 text-primary" />
+              <span className="text-sm font-medium">{selectedIds.size} zaznaczonych</span>
+              <div className="flex gap-1 ml-auto">
+                <Button size="sm" variant="outline" onClick={bulkActivate} disabled={actionLoading}>Aktywuj</Button>
+                <Button size="sm" variant="outline" onClick={bulkDeactivate} disabled={actionLoading}>Dezaktywuj</Button>
+                <Button size="sm" variant="outline" onClick={() => { setBulkRole('user'); setBulkRoleOpen(true); }} disabled={actionLoading}>Zmień rolę</Button>
+                <Button size="sm" variant="outline" onClick={() => { setBulkGroupIds([]); setBulkGroupsOpen(true); }} disabled={actionLoading}>Przypisz grupy</Button>
+                <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Odznacz</Button>
+              </div>
+            </div>
+          )}
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-10">
+                  <Checkbox
+                    checked={paginatedUsers.length > 0 && paginatedUsers.every((u) => selectedIds.has(u.id))}
+                    onCheckedChange={toggleAllOnPage}
+                  />
+                </TableHead>
                 <SortableTableHead label="Użytkownik" field="name" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <SortableTableHead label="Email" field="email" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
                 <TableHead>Role</TableHead>
@@ -377,9 +397,12 @@ export default function AdminUsersPage() {
             </TableHeader>
             <TableBody>
               {paginatedUsers.length === 0 ? (
-                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Brak użytkowników</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Brak użytkowników</TableCell></TableRow>
               ) : paginatedUsers.map((user) => (
-                <TableRow key={user.id}>
+                <TableRow key={user.id} className={selectedIds.has(user.id) ? 'bg-muted/50' : ''}>
+                  <TableCell>
+                    <Checkbox checked={selectedIds.has(user.id)} onCheckedChange={() => toggleSelected(user.id)} />
+                  </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-3">
                       <Avatar className="h-8 w-8">
