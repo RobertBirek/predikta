@@ -81,7 +81,8 @@ export default function OnboardingPage() {
     }
     await refetch();
     toast.success('Witaj w aplikacji!');
-    navigate('/dashboard', { replace: true });
+    // Force full reload so ProtectedRoute picks up updated onboarding_completed
+    window.location.href = '/dashboard';
   };
 
   const initials = `${form.first_name?.[0] || ''}${form.last_name?.[0] || ''}`.toUpperCase() || '?';
