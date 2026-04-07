@@ -3,35 +3,63 @@ import { useNavigate } from 'react-router-dom';
 import { adminUsersApi, type AdminUser } from '@/lib/adminUsersApi';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Users, FolderOpen, Shield, Loader2, ClipboardList, TrendingUp } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import { format, subMonths, startOfMonth, isAfter } from 'date-fns';
+import { Users, FolderOpen, Shield, Loader2, ClipboardList, TrendingUp, Activity, UserPlus } from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, AreaChart, Area } from 'recharts';
+import { format, subMonths, subDays, startOfMonth, startOfDay, isAfter } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 
-const ROLE_COLORS = ['hsl(var(--primary))', 'hsl(var(--secondary))', 'hsl(var(--muted-foreground))'];
+const ROLE_COLORS = ['hsl(var(--primary))', 'hsl(var(--secondary))', 'hsl(var(--muted-foreground))', 'hsl(var(--destructive))'];
+
+type AuditLog = { action: string; created_at: string };
 
 export default function AdminDashboardPage() {
   const navigate = useNavigate();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [groupCount, setGroupCount] = useState<number | null>(null);
   const [auditCount, setAuditCount] = useState<number | null>(null);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [groupStats, setGroupStats] = useState<{ name: string; members: number }[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetch = async () => {
+    const fetchAll = async () => {
       try {
         const usersData = await adminUsersApi.listUsers();
         setUsers(usersData.users);
       } catch { setUsers([]); }
+
       const { count: gc } = await supabase.from('groups').select('*', { count: 'exact', head: true });
       setGroupCount(gc || 0);
+
       const { count: ac } = await supabase.from('audit_logs').select('*', { count: 'exact', head: true });
       setAuditCount(ac || 0);
+
+      // Fetch recent audit logs for activity chart (last 30 days)
+      const thirtyDaysAgo = subDays(new Date(), 30).toISOString();
+      const { data: logs } = await supabase
+        .from('audit_logs')
+        .select('action, created_at')
+        .gte('created_at', thirtyDaysAgo)
+        .order('created_at', { ascending: true });
+      setAuditLogs(logs || []);
+
+      // Fetch group membership counts
+      const { data: groups } = await supabase.from('groups').select('id, name');
+      if (groups && groups.length > 0) {
+        const stats = await Promise.all(
+          groups.map(async (g) => {
+            const { count } = await supabase.from('user_groups').select('*', { count: 'exact', head: true }).eq('group_id', g.id);
+            return { name: g.name, members: count || 0 };
+          })
+        );
+        setGroupStats(stats.sort((a, b) => b.members - a.members).slice(0, 8));
+      }
+
       setLoading(false);
     };
-    fetch();
+    fetchAll();
   }, []);
 
   // Registration chart data (last 6 months)
@@ -49,6 +77,31 @@ export default function AdminDashboardPage() {
     return months;
   }, [users]);
 
+  // Activity chart (last 14 days)
+  const activityData = useMemo(() => {
+    const days: { day: string; events: number }[] = [];
+    for (let i = 13; i >= 0; i--) {
+      const dayStart = startOfDay(subDays(new Date(), i));
+      const dayEnd = startOfDay(subDays(new Date(), i - 1));
+      const events = auditLogs.filter(l => {
+        const d = new Date(l.created_at);
+        return isAfter(d, dayStart) && !isAfter(d, dayEnd);
+      }).length;
+      days.push({ day: format(dayStart, 'dd.MM', { locale: pl }), events });
+    }
+    return days;
+  }, [auditLogs]);
+
+  // Action type breakdown
+  const actionBreakdown = useMemo(() => {
+    const counts: Record<string, number> = {};
+    auditLogs.forEach(l => { counts[l.action] = (counts[l.action] || 0) + 1; });
+    return Object.entries(counts)
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 6);
+  }, [auditLogs]);
+
   // Role distribution
   const roleData = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -59,6 +112,12 @@ export default function AdminDashboardPage() {
   // Recent users (last 5)
   const recentUsers = useMemo(() => {
     return [...users].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, 5);
+  }, [users]);
+
+  // New users today
+  const newUsersToday = useMemo(() => {
+    const todayStart = startOfDay(new Date());
+    return users.filter(u => isAfter(new Date(u.created_at), todayStart)).length;
   }, [users]);
 
   if (loading) {
@@ -73,7 +132,7 @@ export default function AdminDashboardPage() {
       </div>
 
       {/* Summary cards */}
-      <div className="grid gap-4 md:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
         <Card className="cursor-pointer hover:bg-muted/50 transition-colors" onClick={() => navigate('/admin/users')}>
           <CardHeader className="flex flex-row items-center gap-3 pb-2">
             <Users className="h-5 w-5 text-muted-foreground" />
@@ -82,6 +141,17 @@ export default function AdminDashboardPage() {
           <CardContent>
             <p className="text-2xl font-bold">{users.length}</p>
             <p className="text-xs text-muted-foreground">Zarejestrowanych kont</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-3 pb-2">
+            <UserPlus className="h-5 w-5 text-muted-foreground" />
+            <CardTitle className="text-sm font-medium">Nowi dziś</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-2xl font-bold">{newUsersToday}</p>
+            <p className="text-xs text-muted-foreground">Rejestracje dzisiaj</p>
           </CardContent>
         </Card>
 
@@ -119,7 +189,7 @@ export default function AdminDashboardPage() {
         </Card>
       </div>
 
-      {/* Charts row */}
+      {/* Charts row 1 */}
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader className="flex flex-row items-center gap-2 pb-2">
@@ -127,7 +197,7 @@ export default function AdminDashboardPage() {
             <CardTitle className="text-sm font-medium">Rejestracje (ostatnie 6 miesięcy)</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="h-[200px]">
+            <div className="h-[220px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={registrationData}>
                   <XAxis dataKey="month" tick={{ fontSize: 12 }} stroke="hsl(var(--muted-foreground))" />
@@ -143,6 +213,37 @@ export default function AdminDashboardPage() {
           </CardContent>
         </Card>
 
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-2 pb-2">
+            <Activity className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-sm font-medium">Aktywność (ostatnie 14 dni)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="h-[220px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={activityData}>
+                  <XAxis dataKey="day" tick={{ fontSize: 12 }} stroke="hsl(var(--muted-foreground))" />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12 }} stroke="hsl(var(--muted-foreground))" />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 'var(--radius)' }}
+                    labelStyle={{ color: 'hsl(var(--foreground))' }}
+                  />
+                  <defs>
+                    <linearGradient id="activityGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <Area type="monotone" dataKey="events" name="Zdarzenia" stroke="hsl(var(--primary))" fill="url(#activityGradient)" strokeWidth={2} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Charts row 2 */}
+      <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardHeader className="flex flex-row items-center gap-2 pb-2">
             <Shield className="h-4 w-4 text-muted-foreground" />
@@ -162,6 +263,60 @@ export default function AdminDashboardPage() {
                     </Pie>
                     <Tooltip />
                   </PieChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-2 pb-2">
+            <ClipboardList className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-sm font-medium">Typy zdarzeń (30 dni)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="h-[200px]">
+              {actionBreakdown.length === 0 ? (
+                <div className="flex items-center justify-center h-full">
+                  <p className="text-muted-foreground text-sm">Brak danych</p>
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={actionBreakdown} layout="vertical">
+                    <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" />
+                    <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" width={100} />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 'var(--radius)' }}
+                    />
+                    <Bar dataKey="value" name="Ilość" fill="hsl(var(--secondary))" radius={[0, 4, 4, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-2 pb-2">
+            <FolderOpen className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-sm font-medium">Członkowie grup</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="h-[200px]">
+              {groupStats.length === 0 ? (
+                <div className="flex items-center justify-center h-full">
+                  <p className="text-muted-foreground text-sm">Brak grup</p>
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={groupStats} layout="vertical">
+                    <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" />
+                    <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" width={100} />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 'var(--radius)' }}
+                    />
+                    <Bar dataKey="members" name="Członkowie" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]} />
+                  </BarChart>
                 </ResponsiveContainer>
               )}
             </div>
