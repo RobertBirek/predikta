@@ -38,7 +38,7 @@ export function usePermissions() {
 
   const togglePermission = async (role: string, permissionId: string, enabled: boolean) => {
     if (enabled) {
-      await supabase.from('role_permissions').insert({ role, permission_id: permissionId } as any);
+      await supabase.from('role_permissions').insert({ role: role as any, permission_id: permissionId });
     } else {
       await supabase.from('role_permissions').delete().eq('role', role).eq('permission_id', permissionId);
     }
