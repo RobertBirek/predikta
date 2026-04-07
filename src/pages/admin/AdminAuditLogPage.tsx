@@ -192,6 +192,7 @@ export default function AdminAuditLogPage() {
                   <TableHead>Data</TableHead>
                   <TableHead>Użytkownik</TableHead>
                   <TableHead>Akcja</TableHead>
+                  <TableHead>IP</TableHead>
                   <TableHead>Obiekt</TableHead>
                   <TableHead>Szczegóły</TableHead>
                 </TableRow>
@@ -204,6 +205,9 @@ export default function AdminAuditLogPage() {
                     </TableCell>
                     <TableCell className="font-medium">{getUserName(log.user_id)}</TableCell>
                     <TableCell>{getActionBadge(log.action)}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground font-mono">
+                      {log.ip_address || '—'}
+                    </TableCell>
                     <TableCell className="text-sm">
                       {log.entity_type ? (
                         <span>{log.entity_type}{log.entity_id ? `: ${log.entity_id.slice(0, 8)}…` : ''}</span>

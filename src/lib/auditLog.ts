@@ -16,6 +16,20 @@ export type AuditAction =
   | 'branding.updated'
   | 'profile.updated';
 
+let cachedIp: string | null = null;
+
+async function getClientIp(): Promise<string | null> {
+  if (cachedIp) return cachedIp;
+  try {
+    const res = await fetch('https://api.ipify.org?format=json');
+    const data = await res.json();
+    cachedIp = data.ip ?? null;
+    return cachedIp;
+  } catch {
+    return null;
+  }
+}
+
 export async function logAuditEvent(params: {
   action: AuditAction;
   entityType?: string;
@@ -25,11 +39,14 @@ export async function logAuditEvent(params: {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
 
+  const ip = await getClientIp();
+
   await supabase.from('audit_logs').insert({
     user_id: user.id,
     action: params.action,
     entity_type: params.entityType ?? null,
     entity_id: params.entityId ?? null,
     details: params.details ?? {},
+    ip_address: ip,
   });
 }
