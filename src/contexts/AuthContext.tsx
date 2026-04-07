@@ -18,6 +18,19 @@ const AuthContext = createContext<AuthContextType>({
 
 export const useAuth = () => useContext(AuthContext);
 
+let cachedIp: string | null = null;
+async function getClientIp(): Promise<string | null> {
+  if (cachedIp) return cachedIp;
+  try {
+    const res = await fetch('https://api.ipify.org?format=json');
+    const data = await res.json();
+    cachedIp = data.ip ?? null;
+    return cachedIp;
+  } catch {
+    return null;
+  }
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
@@ -30,13 +43,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (event === 'SIGNED_IN' && session?.user && !loggedLoginRef.current) {
         loggedLoginRef.current = true;
-        setTimeout(() => {
+        setTimeout(async () => {
+          const ip = await getClientIp();
           supabase.from('audit_logs').insert({
             user_id: session.user.id,
             action: 'user.login',
             entity_type: 'user',
             entity_id: session.user.id,
             details: { method: 'password' },
+            ip_address: ip,
           });
         }, 0);
       }
@@ -56,12 +71,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = async () => {
     const userId = session?.user?.id;
     if (userId) {
+      const ip = await getClientIp();
       await supabase.from('audit_logs').insert({
         user_id: userId,
         action: 'user.logout',
         entity_type: 'user',
         entity_id: userId,
         details: {},
+        ip_address: ip,
       });
     }
     await supabase.auth.signOut();
