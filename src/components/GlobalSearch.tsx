@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/command';
 import {
   LayoutDashboard, User, Settings, Bell, ClipboardList, Info,
-  Users, FolderOpen, Shield, FileText, Building2, Palette, Mail, Lock, UserPlus, Construction,
+  Users, FolderOpen, Shield, FileText, Building2, Palette, Mail, Lock, UserPlus, Construction, Webhook,
 } from 'lucide-react';
 
 type NavItem = { label: string; href: string; icon: React.ElementType; admin?: boolean };
@@ -35,6 +35,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Admin — Auth', href: '/admin/settings/auth', icon: Lock, admin: true },
   { label: 'Admin — Rejestracja', href: '/admin/settings/registration', icon: UserPlus, admin: true },
   { label: 'Admin — Konserwacja', href: '/admin/settings/maintenance', icon: Construction, admin: true },
+  { label: 'Admin — Webhooks', href: '/admin/settings/webhooks', icon: Webhook, admin: true },
 ];
 
 export default function GlobalSearch() {
