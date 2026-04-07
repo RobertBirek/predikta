@@ -1,0 +1,292 @@
+import { useEffect, useState } from 'react';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { toast } from 'sonner';
+import { Plus, Trash2, Pencil, Loader2, Webhook, History, CheckCircle2, XCircle } from 'lucide-react';
+import { formatDistanceToNow } from 'date-fns';
+import { pl } from 'date-fns/locale';
+
+const AVAILABLE_EVENTS = [
+  { code: 'user.created', label: 'Użytkownik utworzony' },
+  { code: 'user.updated', label: 'Użytkownik zaktualizowany' },
+  { code: 'user.deleted', label: 'Użytkownik usunięty' },
+  { code: 'user.role_changed', label: 'Zmiana roli użytkownika' },
+  { code: 'user.status_changed', label: 'Zmiana statusu konta' },
+  { code: 'group.created', label: 'Grupa utworzona' },
+  { code: 'group.updated', label: 'Grupa zaktualizowana' },
+  { code: 'group.deleted', label: 'Grupa usunięta' },
+  { code: 'group.member_added', label: 'Dodano do grupy' },
+  { code: 'group.member_removed', label: 'Usunięto z grupy' },
+  { code: 'settings.updated', label: 'Ustawienia zmienione' },
+  { code: 'maintenance.toggled', label: 'Tryb konserwacji zmieniony' },
+];
+
+type WebhookRow = {
+  id: string;
+  name: string;
+  url: string;
+  secret: string;
+  events: string[];
+  is_active: boolean;
+  created_at: string;
+};
+
+type WebhookLog = {
+  id: string;
+  webhook_id: string;
+  event: string;
+  response_status: number | null;
+  success: boolean;
+  created_at: string;
+};
+
+const EMPTY_FORM = { name: '', url: '', secret: '', events: [] as string[], is_active: true };
+
+export default function WebhooksSettingsPage() {
+  const { user } = useAuth();
+  const [webhooks, setWebhooks] = useState<WebhookRow[]>([]);
+  const [logs, setLogs] = useState<WebhookLog[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [selectedWebhookId, setSelectedWebhookId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+
+  const fetchWebhooks = async () => {
+    setLoading(true);
+    const { data } = await supabase.from('webhooks').select('*').order('created_at', { ascending: false });
+    setWebhooks((data as any[]) || []);
+    setLoading(false);
+  };
+
+  useEffect(() => { fetchWebhooks(); }, []);
+
+  const openCreate = () => {
+    setEditId(null);
+    setForm(EMPTY_FORM);
+    setDialogOpen(true);
+  };
+
+  const openEdit = (w: WebhookRow) => {
+    setEditId(w.id);
+    setForm({ name: w.name, url: w.url, secret: w.secret || '', events: w.events || [], is_active: w.is_active });
+    setDialogOpen(true);
+  };
+
+  const handleSave = async () => {
+    if (!form.name.trim() || !form.url.trim()) {
+      toast.error('Nazwa i URL są wymagane');
+      return;
+    }
+    if (form.events.length === 0) {
+      toast.error('Wybierz co najmniej jedno zdarzenie');
+      return;
+    }
+    setSaving(true);
+    if (editId) {
+      const { error } = await supabase.from('webhooks').update({
+        name: form.name, url: form.url, secret: form.secret, events: form.events as any, is_active: form.is_active,
+      }).eq('id', editId);
+      if (error) toast.error('Błąd zapisu', { description: error.message });
+      else toast.success('Webhook zaktualizowany');
+    } else {
+      const { error } = await supabase.from('webhooks').insert({
+        name: form.name, url: form.url, secret: form.secret, events: form.events as any, is_active: form.is_active, created_by: user?.id,
+      });
+      if (error) toast.error('Błąd tworzenia', { description: error.message });
+      else toast.success('Webhook utworzony');
+    }
+    setSaving(false);
+    setDialogOpen(false);
+    fetchWebhooks();
+  };
+
+  const handleDelete = async (id: string) => {
+    const { error } = await supabase.from('webhooks').delete().eq('id', id);
+    if (error) toast.error('Błąd usuwania', { description: error.message });
+    else { toast.success('Webhook usunięty'); fetchWebhooks(); }
+  };
+
+  const handleToggle = async (id: string, active: boolean) => {
+    await supabase.from('webhooks').update({ is_active: active }).eq('id', id);
+    fetchWebhooks();
+  };
+
+  const openLogs = async (webhookId: string) => {
+    setSelectedWebhookId(webhookId);
+    setLogsOpen(true);
+    const { data } = await supabase.from('webhook_logs').select('*').eq('webhook_id', webhookId).order('created_at', { ascending: false }).limit(50);
+    setLogs((data as any[]) || []);
+  };
+
+  const toggleEvent = (code: string) => {
+    setForm(f => ({
+      ...f,
+      events: f.events.includes(code) ? f.events.filter(e => e !== code) : [...f.events, code],
+    }));
+  };
+
+  if (loading) {
+    return <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
+  }
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2"><Webhook className="h-5 w-5" /> Webhooks</CardTitle>
+            <CardDescription>Konfiguruj endpointy do powiadamiania zewnętrznych systemów o zdarzeniach.</CardDescription>
+          </div>
+          <Button onClick={openCreate} size="sm"><Plus className="mr-2 h-4 w-4" /> Dodaj webhook</Button>
+        </CardHeader>
+        <CardContent>
+          {webhooks.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-8">Brak skonfigurowanych webhooków.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Nazwa</TableHead>
+                  <TableHead>URL</TableHead>
+                  <TableHead>Zdarzenia</TableHead>
+                  <TableHead>Aktywny</TableHead>
+                  <TableHead className="text-right">Akcje</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {webhooks.map(w => (
+                  <TableRow key={w.id}>
+                    <TableCell className="font-medium">{w.name}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground max-w-[200px] truncate">{w.url}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {(w.events || []).slice(0, 3).map(e => (
+                          <Badge key={e} variant="secondary" className="text-xs">{e}</Badge>
+                        ))}
+                        {(w.events || []).length > 3 && <Badge variant="outline" className="text-xs">+{w.events.length - 3}</Badge>}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Switch checked={w.is_active} onCheckedChange={(v) => handleToggle(w.id, v)} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button variant="ghost" size="icon" onClick={() => openLogs(w.id)} title="Logi">
+                          <History className="h-4 w-4" />
+                        </Button>
+                        <Button variant="ghost" size="icon" onClick={() => openEdit(w)} title="Edytuj">
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button variant="ghost" size="icon" onClick={() => handleDelete(w.id)} title="Usuń">
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Create / Edit Dialog */}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{editId ? 'Edytuj webhook' : 'Nowy webhook'}</DialogTitle>
+            <DialogDescription>Ustaw URL i wybierz zdarzenia, na które webhook będzie reagować.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>Nazwa</Label>
+              <Input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="np. Slack Integration" />
+            </div>
+            <div className="space-y-2">
+              <Label>URL</Label>
+              <Input value={form.url} onChange={e => setForm(f => ({ ...f, url: e.target.value }))} placeholder="https://..." />
+            </div>
+            <div className="space-y-2">
+              <Label>Secret (opcjonalny)</Label>
+              <Input value={form.secret} onChange={e => setForm(f => ({ ...f, secret: e.target.value }))} placeholder="Klucz do podpisu HMAC" />
+              <p className="text-xs text-muted-foreground">Użyty do podpisywania payloadu nagłówkiem X-Webhook-Signature.</p>
+            </div>
+            <Separator />
+            <div className="space-y-2">
+              <Label>Zdarzenia</Label>
+              <div className="grid grid-cols-1 gap-2 max-h-[200px] overflow-y-auto">
+                {AVAILABLE_EVENTS.map(ev => (
+                  <label key={ev.code} className="flex items-center gap-2 cursor-pointer text-sm">
+                    <Checkbox checked={form.events.includes(ev.code)} onCheckedChange={() => toggleEvent(ev.code)} />
+                    <span>{ev.label}</span>
+                    <span className="text-xs text-muted-foreground ml-auto">{ev.code}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch checked={form.is_active} onCheckedChange={v => setForm(f => ({ ...f, is_active: v }))} id="wh-active" />
+              <Label htmlFor="wh-active">Aktywny</Label>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>Anuluj</Button>
+            <Button onClick={handleSave} disabled={saving}>
+              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {editId ? 'Zapisz' : 'Utwórz'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Logs Dialog */}
+      <Dialog open={logsOpen} onOpenChange={setLogsOpen}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Historia wywołań</DialogTitle>
+            <DialogDescription>Ostatnie 50 wywołań tego webhooka.</DialogDescription>
+          </DialogHeader>
+          {logs.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-6">Brak logów.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Zdarzenie</TableHead>
+                  <TableHead>HTTP</TableHead>
+                  <TableHead>Kiedy</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {logs.map(l => (
+                  <TableRow key={l.id}>
+                    <TableCell>
+                      {l.success ? <CheckCircle2 className="h-4 w-4 text-green-500" /> : <XCircle className="h-4 w-4 text-destructive" />}
+                    </TableCell>
+                    <TableCell className="text-sm">{l.event}</TableCell>
+                    <TableCell><Badge variant={l.success ? 'secondary' : 'destructive'} className="text-xs">{l.response_status ?? '—'}</Badge></TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{formatDistanceToNow(new Date(l.created_at), { addSuffix: true, locale: pl })}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

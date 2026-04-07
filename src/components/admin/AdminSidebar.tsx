@@ -36,6 +36,7 @@ import {
   ChevronRight,
   ClipboardList,
   Construction,
+  Webhook,
 } from "lucide-react";
 
 const mainItems = [
@@ -57,6 +58,7 @@ const settingsSubItems = [
   { title: "SMTP", url: "/admin/settings/smtp", icon: Mail },
   { title: "Szablony email", url: "/admin/settings/email-templates", icon: FileText },
   { title: "Konserwacja", url: "/admin/settings/maintenance", icon: Construction },
+  { title: "Webhooks", url: "/admin/settings/webhooks", icon: Webhook },
 ];
 
 function NavGroup({ label, items }: { label: string; items: typeof mainItems }) {
