@@ -40,7 +40,7 @@ export function usePermissions() {
     if (enabled) {
       await supabase.from('role_permissions').insert({ role: role as any, permission_id: permissionId });
     } else {
-      await supabase.from('role_permissions').delete().eq('role', role).eq('permission_id', permissionId);
+      await supabase.from('role_permissions').delete().eq('role', role as any).eq('permission_id', permissionId);
     }
     await fetch();
   };
