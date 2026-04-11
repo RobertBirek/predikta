@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { adminUsersApi, type AdminUser } from '@/lib/adminUsersApi';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Users, FolderOpen, Shield, Loader2, ClipboardList, TrendingUp, Activity, UserPlus } from 'lucide-react';
+import { Users, FolderOpen, Shield, Loader2, ClipboardList, TrendingUp, Activity, UserPlus, Boxes, Flag, Workflow } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, AreaChart, Area } from 'recharts';
 import { format, subMonths, subDays, startOfMonth, startOfDay, isAfter } from 'date-fns';
 import { pl } from 'date-fns/locale';
@@ -21,6 +21,9 @@ export default function AdminDashboardPage() {
   const [auditCount, setAuditCount] = useState<number | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [groupStats, setGroupStats] = useState<{ name: string; members: number }[]>([]);
+  const [moduleCount, setModuleCount] = useState<number>(0);
+  const [featureFlagCount, setFeatureFlagCount] = useState<number>(0);
+  const [workspaceCount, setWorkspaceCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -35,6 +38,12 @@ export default function AdminDashboardPage() {
 
       const { count: ac } = await supabase.from('audit_logs').select('*', { count: 'exact', head: true });
       setAuditCount(ac || 0);
+      const { count: mc } = await supabase.from('system_modules').select('*', { count: 'exact', head: true });
+      setModuleCount(mc || 0);
+      const { count: fc } = await supabase.from('feature_flags').select('*', { count: 'exact', head: true });
+      setFeatureFlagCount(fc || 0);
+      const { count: wc } = await supabase.from('workspaces').select('*', { count: 'exact', head: true });
+      setWorkspaceCount(wc || 0);
 
       // Fetch recent audit logs for activity chart (last 30 days)
       const thirtyDaysAgo = subDays(new Date(), 30).toISOString();
@@ -132,7 +141,7 @@ export default function AdminDashboardPage() {
       </div>
 
       {/* Summary cards */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-8">
         <Card className="cursor-pointer hover:bg-muted/50 transition-colors" onClick={() => navigate('/admin/users')}>
           <CardHeader className="flex flex-row items-center gap-3 pb-2">
             <Users className="h-5 w-5 text-muted-foreground" />
@@ -186,6 +195,27 @@ export default function AdminDashboardPage() {
             <p className="text-2xl font-bold">{auditCount}</p>
             <p className="text-xs text-muted-foreground">Zdarzeń w systemie</p>
           </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-3 pb-2">
+            <Boxes className="h-5 w-5 text-muted-foreground" />
+            <CardTitle className="text-sm font-medium">Moduły</CardTitle>
+          </CardHeader>
+          <CardContent><p className="text-2xl font-bold">{moduleCount}</p><p className="text-xs text-muted-foreground">Zarejestrowane systemowo</p></CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-3 pb-2">
+            <Flag className="h-5 w-5 text-muted-foreground" />
+            <CardTitle className="text-sm font-medium">Feature flags</CardTitle>
+          </CardHeader>
+          <CardContent><p className="text-2xl font-bold">{featureFlagCount}</p><p className="text-xs text-muted-foreground">Placeholder rolloutów</p></CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-3 pb-2">
+            <Workflow className="h-5 w-5 text-muted-foreground" />
+            <CardTitle className="text-sm font-medium">Workspaces</CardTitle>
+          </CardHeader>
+          <CardContent><p className="text-2xl font-bold">{workspaceCount}</p><p className="text-xs text-muted-foreground">Placeholder multi-tenant</p></CardContent>
         </Card>
       </div>
 

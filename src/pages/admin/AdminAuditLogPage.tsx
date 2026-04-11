@@ -5,10 +5,12 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Search, ClipboardList } from 'lucide-react';
+import { Loader2, Search, ClipboardList, Download } from 'lucide-react';
 import TablePagination from '@/components/admin/TablePagination';
 import { format } from 'date-fns';
 import { pl } from 'date-fns/locale';
+import { Button } from '@/components/ui/button';
+import { exportAuditLogsToCsv } from '@/lib/csvExport';
 
 type AuditLog = {
   id: string;
@@ -177,6 +179,9 @@ export default function AdminAuditLogPage() {
                 ))}
               </SelectContent>
             </Select>
+            <Button variant="outline" onClick={() => exportAuditLogsToCsv(filtered)}>
+              <Download className="h-4 w-4 mr-2" /> Eksport CSV
+            </Button>
           </div>
         </CardHeader>
         <CardContent>

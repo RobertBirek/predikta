@@ -25,13 +25,15 @@ export type AppPermission =
   | 'groups.read'
   | 'roles.read'
   | 'audit.read'
-  | 'settings.read';
+  | 'settings.read'
+  | 'modules.read';
 
 export type AppRouteMeta = {
   path: string;
   label: string;
   icon?: LucideIcon;
   section: 'user' | 'admin';
+  moduleKey?: string;
   navGroup?: string;
   searchable?: boolean;
   breadcrumbs?: string[];
@@ -40,14 +42,15 @@ export type AppRouteMeta = {
 };
 
 export const APP_ROUTES: AppRouteMeta[] = [
-  { path: '/dashboard', label: 'Panel', icon: LayoutDashboard, section: 'user', navGroup: 'Menu główne', searchable: true },
+  { path: '/dashboard', label: 'Panel', icon: LayoutDashboard, section: 'user', moduleKey: 'dashboard', navGroup: 'Menu główne', searchable: true },
   { path: '/notifications', label: 'Powiadomienia', icon: Bell, section: 'user', navGroup: 'Menu główne', searchable: true },
   { path: '/logs', label: 'Logi aktywności', icon: ClipboardList, section: 'user', navGroup: 'Menu główne', searchable: true },
   { path: '/profile', label: 'Profil', icon: User, section: 'user', navGroup: 'Konto', searchable: true },
   { path: '/settings', label: 'Ustawienia', icon: Settings, section: 'user', navGroup: 'Konto', searchable: true },
   { path: '/about', label: 'O aplikacji', icon: Info, section: 'user', navGroup: 'Konto', searchable: true },
 
-  { path: '/admin', label: 'Panel', icon: LayoutDashboard, section: 'admin', navGroup: 'Przegląd', searchable: true, requiresAdmin: true, breadcrumbs: ['Admin'] },
+  { path: '/admin', label: 'Panel', icon: LayoutDashboard, section: 'admin', moduleKey: 'admin_dashboard', navGroup: 'Przegląd', searchable: true, requiresAdmin: true, breadcrumbs: ['Admin'] },
+  { path: '/admin/modules', label: 'Moduły systemowe', icon: Settings, section: 'admin', moduleKey: 'modules_admin', navGroup: 'Przegląd', searchable: true, requiresAdmin: true, requiredPermissions: ['modules.read'], breadcrumbs: ['Admin', 'Moduły systemowe'] },
   { path: '/admin/profile', label: 'Profil admina', icon: User, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, breadcrumbs: ['Admin', 'Profil admina'] },
   { path: '/admin/users', label: 'Użytkownicy', icon: Users, section: 'admin', navGroup: 'Zarządzanie', searchable: true, requiresAdmin: true, requiredPermissions: ['users.read'], breadcrumbs: ['Admin', 'Użytkownicy'] },
   { path: '/admin/groups', label: 'Grupy', icon: FolderOpen, section: 'admin', navGroup: 'Zarządzanie', searchable: true, requiresAdmin: true, requiredPermissions: ['groups.read'], breadcrumbs: ['Admin', 'Grupy'] },

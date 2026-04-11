@@ -3,6 +3,7 @@ import { NavLink } from '@/components/NavLink';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { useUserRole } from '@/hooks/useUserRole';
 import { APP_ROUTES } from '@/features/routing/route-config';
+import { useSystemModules } from '@/hooks/useSystemModules';
 import {
   Sidebar,
   SidebarContent,
@@ -21,11 +22,13 @@ export default function UserSidebar() {
   const { squareLogo, appName } = useBrandingLogo();
   const { state } = useSidebar();
   const { isAdmin } = useUserRole();
+  const { moduleState } = useSystemModules();
   const location = useLocation();
   const collapsed = state === 'collapsed';
 
   const groupedRoutes = APP_ROUTES
     .filter((route) => route.section === 'user')
+    .filter((route) => (route.moduleKey ? moduleState[route.moduleKey] !== false : true))
     .reduce<Record<string, typeof APP_ROUTES>>((acc, route) => {
       const group = route.navGroup ?? 'Inne';
       acc[group] = [...(acc[group] ?? []), route];
