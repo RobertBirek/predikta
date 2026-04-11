@@ -1,12 +1,14 @@
 import { useState, useEffect } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import { Construction, Loader2 } from 'lucide-react';
 import { useMaintenanceMode } from '@/hooks/useMaintenanceMode';
+import { SettingsSection } from '@/features/shared/forms/SettingsSection';
+import { SettingsField } from '@/features/shared/forms/SettingsField';
+import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { StatusBadge } from '@/features/shared/ui/StatusBadge';
 
 export default function MaintenanceSettingsPage() {
   const { maintenance, loading, setMaintenanceMode } = useMaintenanceMode();
@@ -31,33 +33,24 @@ export default function MaintenanceSettingsPage() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <LoadingState title="Ładowanie ustawień konserwacji" />;
   }
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Construction className="h-5 w-5" />
-            Tryb konserwacji
-          </CardTitle>
-          <CardDescription>
-            Po włączeniu, użytkownicy (poza administratorami) zobaczą stronę serwisową i nie będą mieli dostępu do aplikacji.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="maintenance-toggle" className="cursor-pointer">
-              <div>
-                <p className="text-sm font-medium">Włącz tryb konserwacji</p>
-                <p className="text-xs text-muted-foreground">Blokuje dostęp dla zwykłych użytkowników</p>
-              </div>
-            </Label>
+      <SettingsSection
+        title="Tryb konserwacji"
+        description="Po włączeniu, użytkownicy (poza administratorami) zobaczą stronę serwisową i nie będą mieli dostępu do aplikacji."
+      >
+          <div className="flex items-center justify-between rounded-md border p-3">
+            <div className="space-y-1">
+              <p className="inline-flex items-center gap-2 text-sm font-medium">
+                <Construction className="h-4 w-4" />
+                Włącz tryb konserwacji
+              </p>
+              <p className="text-xs text-muted-foreground">Blokuje dostęp dla zwykłych użytkowników</p>
+              <StatusBadge variant="maintenance" status={enabled ? 'enabled' : 'disabled'} />
+            </div>
             <Switch
               id="maintenance-toggle"
               checked={enabled}
@@ -65,8 +58,7 @@ export default function MaintenanceSettingsPage() {
             />
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="maintenance-msg">Komunikat dla użytkowników (opcjonalny)</Label>
+          <SettingsField id="maintenance-msg" label="Komunikat dla użytkowników (opcjonalny)">
             <Textarea
               id="maintenance-msg"
               placeholder="Trwają prace konserwacyjne. Prosimy spróbować ponownie później."
@@ -74,14 +66,13 @@ export default function MaintenanceSettingsPage() {
               onChange={(e) => setMessage(e.target.value)}
               rows={3}
             />
-          </div>
+          </SettingsField>
 
           <Button onClick={handleSave} disabled={saving}>
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Zapisz
           </Button>
-        </CardContent>
-      </Card>
+      </SettingsSection>
     </div>
   );
 }

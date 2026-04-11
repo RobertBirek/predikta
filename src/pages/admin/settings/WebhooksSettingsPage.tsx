@@ -15,6 +15,10 @@ import { toast } from 'sonner';
 import { Plus, Trash2, Pencil, Loader2, Webhook, History, CheckCircle2, XCircle } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { pl } from 'date-fns/locale';
+import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
+import { StatusBadge } from '@/features/shared/ui/StatusBadge';
+import { EmptyState } from '@/features/shared/ui/states/EmptyState';
+import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 
 const AVAILABLE_EVENTS = [
   { code: 'user.created', label: 'Użytkownik utworzony' },
@@ -61,6 +65,7 @@ export default function WebhooksSettingsPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
   const [selectedWebhookId, setSelectedWebhookId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
@@ -139,7 +144,7 @@ export default function WebhooksSettingsPage() {
   };
 
   if (loading) {
-    return <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
+    return <LoadingState title="Ładowanie webhooków" />;
   }
 
   return (
@@ -154,7 +159,7 @@ export default function WebhooksSettingsPage() {
         </CardHeader>
         <CardContent>
           {webhooks.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-8">Brak skonfigurowanych webhooków.</p>
+            <EmptyState title="Brak webhooków" description="Dodaj pierwszy webhook, aby wysyłać zdarzenia do systemów zewnętrznych." />
           ) : (
             <Table>
               <TableHeader>
@@ -180,7 +185,10 @@ export default function WebhooksSettingsPage() {
                       </div>
                     </TableCell>
                     <TableCell>
-                      <Switch checked={w.is_active} onCheckedChange={(v) => handleToggle(w.id, v)} />
+                      <div className="flex items-center gap-2">
+                        <StatusBadge variant="webhook" status={w.is_active ? 'active' : 'inactive'} />
+                        <Switch checked={w.is_active} onCheckedChange={(v) => handleToggle(w.id, v)} />
+                      </div>
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
@@ -190,7 +198,7 @@ export default function WebhooksSettingsPage() {
                         <Button variant="ghost" size="icon" onClick={() => openEdit(w)} title="Edytuj">
                           <Pencil className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost" size="icon" onClick={() => handleDelete(w.id)} title="Usuń">
+                        <Button variant="ghost" size="icon" onClick={() => setConfirmDeleteId(w.id)} title="Usuń">
                           <Trash2 className="h-4 w-4 text-destructive" />
                         </Button>
                       </div>
@@ -202,6 +210,17 @@ export default function WebhooksSettingsPage() {
           )}
         </CardContent>
       </Card>
+      <ConfirmDialog
+        open={!!confirmDeleteId}
+        onOpenChange={(open) => { if (!open) setConfirmDeleteId(null); }}
+        title="Usunąć webhook?"
+        description="Ta operacja usunie konfigurację webhooka i nie będzie można jej cofnąć."
+        confirmLabel="Usuń webhook"
+        onConfirm={async () => {
+          if (confirmDeleteId) await handleDelete(confirmDeleteId);
+          setConfirmDeleteId(null);
+        }}
+      />
 
       {/* Create / Edit Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

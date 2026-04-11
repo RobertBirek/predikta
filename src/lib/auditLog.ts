@@ -12,8 +12,13 @@ export type AuditAction =
   | 'user.password_reset'
   | 'user.role_changed'
   | 'user.groups_changed'
+  | 'user.bulk_activated'
+  | 'user.bulk_deactivated'
+  | 'user.bulk_role_changed'
+  | 'user.bulk_groups_changed'
   | 'settings.updated'
   | 'branding.updated'
+  | 'maintenance.toggled'
   | 'profile.updated';
 
 let cachedIp: string | null = null;

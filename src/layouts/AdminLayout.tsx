@@ -1,5 +1,4 @@
 import { Outlet, useNavigate } from 'react-router-dom';
-import AppBreadcrumbs from '@/components/AppBreadcrumbs';
 import GlobalSearch from '@/components/GlobalSearch';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/hooks/useProfile';
@@ -67,8 +66,7 @@ export default function AdminLayout() {
               </DropdownMenu>
             </div>
           </header>
-          <main className="flex-1 p-6">
-            <AppBreadcrumbs />
+          <main className="flex-1 p-4 md:p-6">
             <Outlet />
           </main>
           <GlobalSearch />
