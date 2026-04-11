@@ -1,8 +1,27 @@
-# CHANGELOG.md
+Ten plik powinien być prowadzony w duchu Keep a Changelog.
 
-## [Unreleased]
+## [0.1.0-alpha] - Unreleased
 
 ### Added
-- Uzupełniono bazę dokumentacji wiedzy projektu.
-- Dodano szczegółowy model domenowy i reguły biznesowe (`DOMAIN_MODEL.md`).
-- Dodano dokumenty operacyjne: AGENTS, SKILLS, PRD, DB_SCHEMA, API, SECURITY, PLAN, TASKS, UX_UI_GUIDELINES, DEPLOYMENT.
+- definicja produktu Core Admin Panel jako platformowego startera,
+- zakres MVP obejmujący auth, user area, admin area, RBAC, audit, branding i settings,
+- model danych dla users, roles, permissions, groups, notifications, settings, webhooków i themes,
+- założenia RLS i zasad bezpieczeństwa,
+- dokumenty operacyjne projektu,
+- plan etapów realizacji,
+- backlog wykonawczy z priorytetami,
+- zasady UX/UI dla admin panelu,
+- wymagania deploymentowe.
+
+### Changed
+- doprecyzowano różnicę między MVP, poza MVP i non-goals,
+- doprecyzowano model statusów użytkownika,
+- doprecyzowano zasady reusable infrastructure,
+- doprecyzowano wymagania dla settings, SMTP i webhooków.
+
+### Security
+- dodano krytyczne reguły nieprzekraczalne,
+- dodano zasady maskowania sekretów,
+- dodano zasady ochrony ostatniego super_admina,
+- dodano testy bezpieczeństwa dla MVP,
+- doprecyzowano wymagania RLS i backend checks.
