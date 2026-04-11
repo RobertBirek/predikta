@@ -1,0 +1,70 @@
+import type { LucideIcon } from 'lucide-react';
+import {
+  Bell,
+  Building2,
+  ClipboardList,
+  Construction,
+  FileText,
+  FolderOpen,
+  Info,
+  LayoutDashboard,
+  Lock,
+  Mail,
+  Palette,
+  Settings,
+  Shield,
+  User,
+  UserPlus,
+  Users,
+  Webhook,
+} from 'lucide-react';
+
+export type AppPermission =
+  | 'users.read'
+  | 'users.manage'
+  | 'groups.read'
+  | 'roles.read'
+  | 'audit.read'
+  | 'settings.read';
+
+export type AppRouteMeta = {
+  path: string;
+  label: string;
+  icon?: LucideIcon;
+  section: 'user' | 'admin';
+  navGroup?: string;
+  searchable?: boolean;
+  breadcrumbs?: string[];
+  requiresAdmin?: boolean;
+  requiredPermissions?: AppPermission[];
+};
+
+export const APP_ROUTES: AppRouteMeta[] = [
+  { path: '/dashboard', label: 'Panel', icon: LayoutDashboard, section: 'user', navGroup: 'Menu główne', searchable: true },
+  { path: '/notifications', label: 'Powiadomienia', icon: Bell, section: 'user', navGroup: 'Menu główne', searchable: true },
+  { path: '/logs', label: 'Logi aktywności', icon: ClipboardList, section: 'user', navGroup: 'Menu główne', searchable: true },
+  { path: '/profile', label: 'Profil', icon: User, section: 'user', navGroup: 'Konto', searchable: true },
+  { path: '/settings', label: 'Ustawienia', icon: Settings, section: 'user', navGroup: 'Konto', searchable: true },
+  { path: '/about', label: 'O aplikacji', icon: Info, section: 'user', navGroup: 'Konto', searchable: true },
+
+  { path: '/admin', label: 'Panel', icon: LayoutDashboard, section: 'admin', navGroup: 'Przegląd', searchable: true, requiresAdmin: true, breadcrumbs: ['Admin'] },
+  { path: '/admin/profile', label: 'Profil admina', icon: User, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, breadcrumbs: ['Admin', 'Profil admina'] },
+  { path: '/admin/users', label: 'Użytkownicy', icon: Users, section: 'admin', navGroup: 'Zarządzanie', searchable: true, requiresAdmin: true, requiredPermissions: ['users.read'], breadcrumbs: ['Admin', 'Użytkownicy'] },
+  { path: '/admin/groups', label: 'Grupy', icon: FolderOpen, section: 'admin', navGroup: 'Zarządzanie', searchable: true, requiresAdmin: true, requiredPermissions: ['groups.read'], breadcrumbs: ['Admin', 'Grupy'] },
+  { path: '/admin/roles', label: 'Role', icon: Shield, section: 'admin', navGroup: 'Zarządzanie', searchable: true, requiresAdmin: true, requiredPermissions: ['roles.read'], breadcrumbs: ['Admin', 'Role'] },
+  { path: '/admin/audit-log', label: 'Logi aktywności', icon: FileText, section: 'admin', navGroup: 'Zarządzanie', searchable: true, requiresAdmin: true, requiredPermissions: ['audit.read'], breadcrumbs: ['Admin', 'Logi aktywności'] },
+
+  { path: '/admin/settings/company', label: 'Firma', icon: Building2, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Firma'] },
+  { path: '/admin/settings/branding', label: 'Branding', icon: Palette, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Branding'] },
+  { path: '/admin/settings/auth', label: 'Autoryzacja', icon: Lock, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Autoryzacja'] },
+  { path: '/admin/settings/registration', label: 'Rejestracja', icon: UserPlus, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Rejestracja'] },
+  { path: '/admin/settings/smtp', label: 'SMTP', icon: Mail, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'SMTP'] },
+  { path: '/admin/settings/email-templates', label: 'Szablony email', icon: FileText, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Szablony email'] },
+  { path: '/admin/settings/maintenance', label: 'Konserwacja', icon: Construction, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Konserwacja'] },
+  { path: '/admin/settings/webhooks', label: 'Webhooks', icon: Webhook, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Webhooks'] },
+];
+
+export const getRouteMeta = (path: string) =>
+  APP_ROUTES
+    .filter((route) => path === route.path || path.startsWith(`${route.path}/`))
+    .sort((a, b) => b.path.length - a.path.length)[0];

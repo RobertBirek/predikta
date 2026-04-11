@@ -7,7 +7,6 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
@@ -16,11 +15,16 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { supabase } from '@/integrations/supabase/client';
 import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
 import TablePagination from '@/components/admin/TablePagination';
-import { logAuditEvent } from '@/lib/auditLog';
+import { auditSafe } from '@/features/shared/helpers/audit';
+import type { AuditAction } from '@/lib/auditLog';
 import { exportUsersToCsv } from '@/lib/csvExport';
-import { createNotification } from '@/lib/notifications';
+import { notifySafe } from '@/features/shared/helpers/notifications';
 import { Download } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
+import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { StatusBadge } from '@/features/shared/ui/StatusBadge';
+import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
+import { PageHeader } from '@/features/shared/ui/PageHeader';
 
 type Group = { id: string; name: string };
 type SortableValue = string | number | null;
@@ -83,7 +87,7 @@ export default function AdminUsersPage() {
   const runBulkOperation = async (
     operation: BulkUserOperationParams['operation'],
     successLabel: string,
-    auditAction: string,
+    auditAction: AuditAction,
     operationParams: Omit<Partial<BulkUserOperationParams>, 'operation' | 'user_ids'> = {},
     auditDetails?: Record<string, unknown>,
   ) => {
@@ -102,16 +106,11 @@ export default function AdminUsersPage() {
       });
 
       for (const id of successful_ids) {
-        try {
-          await logAuditEvent({
-            action: auditAction,
-            entityType: 'user',
-            entityId: id,
-            details: { bulk: true, ...auditDetails },
-          });
-        } catch {
-          // intentionally ignored - bulk action succeeded, audit failure should not block user feedback
-        }
+        await auditSafe(auditAction, {
+          entityType: 'user',
+          entityId: id,
+          details: { bulk: true, ...auditDetails },
+        });
       }
 
       if (success_count > 0) {
@@ -247,7 +246,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       const result = await adminUsersApi.createUser(createForm);
-      await logAuditEvent({ action: 'user.created', entityType: 'user', entityId: result?.user?.id, details: { email: createForm.email, role: createForm.role } });
+      await auditSafe('user.created', { entityType: 'user', entityId: result?.user?.id, details: { email: createForm.email, role: createForm.role } });
       toast.success('Użytkownik utworzony');
       setCreateOpen(false);
       setCreateForm({ email: '', password: '', first_name: '', last_name: '', role: 'user' });
@@ -261,7 +260,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.inviteUser(inviteEmail);
-      await logAuditEvent({ action: 'user.invited', entityType: 'user', details: { email: inviteEmail } });
+      await auditSafe('user.invited', { entityType: 'user', details: { email: inviteEmail } });
       toast.success('Zaproszenie wysłane');
       setInviteOpen(false);
       setInviteEmail('');
@@ -275,13 +274,13 @@ export default function AdminUsersPage() {
     try {
       if (user.profile?.account_status === 'active') {
         await adminUsersApi.deactivateUser(user.id);
-        await logAuditEvent({ action: 'user.deactivated', entityType: 'user', entityId: user.id, details: { email: user.email } });
-        await createNotification({ userId: user.id, title: 'Konto dezaktywowane', message: 'Twoje konto zostało dezaktywowane przez administratora.', type: 'warning' });
+        await auditSafe('user.deactivated', { entityType: 'user', entityId: user.id, details: { email: user.email } });
+        await notifySafe({ userId: user.id, title: 'Konto dezaktywowane', message: 'Twoje konto zostało dezaktywowane przez administratora.', type: 'warning' });
         toast.success('Konto dezaktywowane');
       } else {
         await adminUsersApi.activateUser(user.id);
-        await logAuditEvent({ action: 'user.activated', entityType: 'user', entityId: user.id, details: { email: user.email } });
-        await createNotification({ userId: user.id, title: 'Konto aktywowane', message: 'Twoje konto zostało ponownie aktywowane.', type: 'success' });
+        await auditSafe('user.activated', { entityType: 'user', entityId: user.id, details: { email: user.email } });
+        await notifySafe({ userId: user.id, title: 'Konto aktywowane', message: 'Twoje konto zostało ponownie aktywowane.', type: 'success' });
         toast.success('Konto aktywowane');
       }
       fetchUsers();
@@ -293,7 +292,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.softDeleteUser(user.id);
-      await logAuditEvent({ action: 'user.soft_deleted', entityType: 'user', entityId: user.id, details: { email: user.email } });
+      await auditSafe('user.soft_deleted', { entityType: 'user', entityId: user.id, details: { email: user.email } });
       toast.success('Użytkownik usunięty (soft delete)');
       fetchUsers();
     } catch (error: unknown) { toast.error(getErrorMessage(error)); }
@@ -304,7 +303,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.restoreUser(user.id);
-      await logAuditEvent({ action: 'user.restored', entityType: 'user', entityId: user.id, details: { email: user.email } });
+      await auditSafe('user.restored', { entityType: 'user', entityId: user.id, details: { email: user.email } });
       toast.success('Użytkownik przywrócony');
       fetchUsers();
     } catch (error: unknown) { toast.error(getErrorMessage(error)); }
@@ -316,7 +315,7 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.resetUserPassword(selectedUser.id, newPassword);
-      await logAuditEvent({ action: 'user.password_reset', entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email } });
+      await auditSafe('user.password_reset', { entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email } });
       toast.success('Hasło zresetowane');
       setResetPwOpen(false);
       setNewPassword('');
@@ -329,8 +328,8 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.updateUserRole(selectedUser.id, newRole);
-      await logAuditEvent({ action: 'user.role_changed', entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, new_role: newRole, old_roles: selectedUser.roles } });
-      await createNotification({ userId: selectedUser.id, title: 'Zmiana roli', message: `Twoja rola została zmieniona na: ${newRole}.`, type: 'info', link: '/profile' });
+      await auditSafe('user.role_changed', { entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, new_role: newRole, old_roles: selectedUser.roles } });
+      await notifySafe({ userId: selectedUser.id, title: 'Zmiana roli', message: `Twoja rola została zmieniona na: ${newRole}.`, type: 'info', link: '/profile' });
       toast.success('Rola zmieniona');
       setRoleOpen(false);
       fetchUsers();
@@ -343,9 +342,9 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.assignGroups(selectedUser.id, selectedGroupIds);
-      await logAuditEvent({ action: 'user.groups_changed', entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, group_ids: selectedGroupIds } });
+      await auditSafe('user.groups_changed', { entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, group_ids: selectedGroupIds } });
       const groupNames = groups.filter(g => selectedGroupIds.includes(g.id)).map(g => g.name).join(', ');
-      await createNotification({ userId: selectedUser.id, title: 'Zmiana grup', message: groupNames ? `Przypisano Cię do grup: ${groupNames}.` : 'Usunięto Cię ze wszystkich grup.', type: 'info' });
+      await notifySafe({ userId: selectedUser.id, title: 'Zmiana grup', message: groupNames ? `Przypisano Cię do grup: ${groupNames}.` : 'Usunięto Cię ze wszystkich grup.', type: 'info' });
       toast.success('Grupy przypisane');
       setGroupsOpen(false);
       fetchUsers();
@@ -354,35 +353,33 @@ export default function AdminUsersPage() {
   };
 
   const getStatusBadge = (user: AdminUser) => {
-    if (user.profile?.deleted_at) return <Badge variant="destructive">Usunięty</Badge>;
-    if (user.profile?.account_status === 'inactive') return <Badge variant="secondary">Nieaktywny</Badge>;
-    if (user.profile?.account_status === 'suspended') return <Badge variant="destructive">Zawieszony</Badge>;
-    return <Badge>Aktywny</Badge>;
+    const status = user.profile?.deleted_at ? 'deleted' : (user.profile?.account_status ?? 'inactive');
+    return <StatusBadge variant="account" status={status} />;
   };
 
   if (loading) {
-    return <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
+    return <LoadingState title="Ładowanie użytkowników" />;
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-foreground">Użytkownicy</h1>
-          <p className="text-muted-foreground mt-1">Zarządzanie kontami użytkowników ({users.length})</p>
-        </div>
-        <div className="flex gap-2">
-          <Button onClick={() => exportUsersToCsv(filteredUsers)} variant="outline" size="sm">
-            <Download className="mr-2 h-4 w-4" /> CSV
-          </Button>
-          <Button onClick={() => setInviteOpen(true)} variant="outline">
-            <UserPlus className="mr-2 h-4 w-4" /> Zaproś
-          </Button>
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="mr-2 h-4 w-4" /> Utwórz
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Użytkownicy"
+        description={`Zarządzanie kontami użytkowników (${users.length})`}
+        actions={
+          <>
+            <Button onClick={() => exportUsersToCsv(filteredUsers)} variant="outline" size="sm">
+              <Download className="mr-2 h-4 w-4" /> CSV
+            </Button>
+            <Button onClick={() => setInviteOpen(true)} variant="outline">
+              <UserPlus className="mr-2 h-4 w-4" /> Zaproś
+            </Button>
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" /> Utwórz
+            </Button>
+          </>
+        }
+      />
 
       <Card>
         <CardHeader>
@@ -644,35 +641,17 @@ export default function AdminUsersPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Confirm delete user */}
-      <AlertDialog open={!!confirmDeleteUser} onOpenChange={(open) => { if (!open) setConfirmDeleteUser(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Usunąć użytkownika?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Czy na pewno chcesz usunąć użytkownika{' '}
-              <span className="font-medium">
-                {confirmDeleteUser?.profile?.first_name || confirmDeleteUser?.profile?.last_name
-                  ? `${confirmDeleteUser.profile?.first_name} ${confirmDeleteUser.profile?.last_name}`.trim()
-                  : confirmDeleteUser?.email}
-              </span>
-              ? Operacja jest odwracalna (soft delete).
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Anuluj</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => {
-                if (confirmDeleteUser) handleSoftDelete(confirmDeleteUser);
-                setConfirmDeleteUser(null);
-              }}
-            >
-              Usuń
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={!!confirmDeleteUser}
+        onOpenChange={(open) => { if (!open) setConfirmDeleteUser(null); }}
+        title="Usunąć użytkownika?"
+        description={`Czy na pewno chcesz usunąć użytkownika ${confirmDeleteUser?.email ?? ''}? Operacja jest odwracalna (soft delete).`}
+        confirmLabel="Usuń"
+        onConfirm={() => {
+          if (confirmDeleteUser) handleSoftDelete(confirmDeleteUser);
+          setConfirmDeleteUser(null);
+        }}
+      />
 
       {/* Bulk Change Role Dialog */}
       <Dialog open={bulkRoleOpen} onOpenChange={setBulkRoleOpen}>

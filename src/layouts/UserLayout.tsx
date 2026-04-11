@@ -1,5 +1,4 @@
 import { Outlet, useNavigate } from 'react-router-dom';
-import AppBreadcrumbs from '@/components/AppBreadcrumbs';
 import GlobalSearch from '@/components/GlobalSearch';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/hooks/useProfile';
@@ -14,14 +13,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
-import { useUserRole } from '@/hooks/useUserRole';
 import { User, LogOut, Shield } from 'lucide-react';
 import NotificationBell from '@/components/NotificationBell';
+import { PermissionGate } from '@/features/shared/auth/PermissionGate';
 
 export default function UserLayout() {
   const { user, signOut } = useAuth();
   const { profile } = useProfile();
-  const { isAdmin } = useUserRole();
   const navigate = useNavigate();
 
   const initials = profile
@@ -54,14 +52,14 @@ export default function UserLayout() {
                   <DropdownMenuItem onClick={() => navigate('/profile')}>
                     <User className="mr-2 h-4 w-4" /> Profil
                   </DropdownMenuItem>
-                  {isAdmin && (
+                  <PermissionGate requireAdmin>
                     <>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem onClick={() => navigate('/admin')}>
                         <Shield className="mr-2 h-4 w-4" /> Strefa Admina
                       </DropdownMenuItem>
                     </>
-                  )}
+                  </PermissionGate>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => signOut()}>
                     <LogOut className="mr-2 h-4 w-4" /> Wyloguj się
@@ -71,8 +69,7 @@ export default function UserLayout() {
             </div>
           </div>
         </header>
-        <main className="flex-1 p-6">
-          <AppBreadcrumbs />
+        <main className="flex-1 p-4 md:p-6">
           <Outlet />
         </main>
         <GlobalSearch />
