@@ -150,6 +150,53 @@ serve(async (req) => {
         break;
       }
 
+      case "bulk_user_operation": {
+        const { operation, user_ids, role, group_ids } = params;
+        if (!Array.isArray(user_ids) || user_ids.length === 0) {
+          return new Response(JSON.stringify({ error: "Brak użytkowników do aktualizacji" }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+
+        const successful_ids: string[] = [];
+        const failed_ids: string[] = [];
+
+        for (const user_id of user_ids) {
+          try {
+            if (operation === "activate") {
+              await adminClient.from("profiles").update({ account_status: "active" }).eq("user_id", user_id);
+            } else if (operation === "deactivate") {
+              await adminClient.from("profiles").update({ account_status: "inactive" }).eq("user_id", user_id);
+            } else if (operation === "update_role") {
+              await adminClient.from("user_roles").delete().eq("user_id", user_id);
+              const { error: roleError } = await adminClient.from("user_roles").insert({ user_id, role });
+              if (roleError) throw roleError;
+            } else if (operation === "assign_groups") {
+              await adminClient.from("user_groups").delete().eq("user_id", user_id);
+              if (group_ids?.length) {
+                const rows = group_ids.map((gid: string) => ({ user_id, group_id: gid }));
+                const { error: groupError } = await adminClient.from("user_groups").insert(rows);
+                if (groupError) throw groupError;
+              }
+            } else {
+              throw new Error("Nieznana operacja masowa");
+            }
+            successful_ids.push(user_id);
+          } catch {
+            failed_ids.push(user_id);
+          }
+        }
+
+        result = {
+          success_count: successful_ids.length,
+          failure_count: failed_ids.length,
+          successful_ids,
+          failed_ids,
+        };
+        break;
+      }
+
       case "list_users": {
         const { data: authUsers } = await adminClient.auth.admin.listUsers();
         const { data: profiles } = await adminClient.from("profiles").select("*");

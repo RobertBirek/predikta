@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { adminUsersApi, type AdminUser } from '@/lib/adminUsersApi';
+import { adminUsersApi, type AdminUser, type BulkUserOperationParams } from '@/lib/adminUsersApi';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,6 +23,10 @@ import { Download } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 
 type Group = { id: string; name: string };
+type SortableValue = string | number | null;
+
+const getErrorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : 'Wystąpił nieznany błąd';
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -76,27 +80,60 @@ export default function AdminUsersPage() {
     }
   };
 
-  const bulkActivate = async () => {
-    setActionLoading(true);
-    for (const id of selectedIds) {
-      try { await adminUsersApi.activateUser(id); } catch {}
+  const runBulkOperation = async (
+    operation: BulkUserOperationParams['operation'],
+    successLabel: string,
+    auditAction: string,
+    operationParams: Omit<Partial<BulkUserOperationParams>, 'operation' | 'user_ids'> = {},
+    auditDetails?: Record<string, unknown>,
+  ) => {
+    if (selectedIds.size === 0) {
+      toast.error('Najpierw wybierz użytkowników');
+      return;
     }
-    toast.success(`Aktywowano ${selectedIds.size} użytkowników`);
-    setSelectedIds(new Set());
-    fetchUsers();
-    setActionLoading(false);
+
+    setActionLoading(true);
+    try {
+      const selectedUserIds = Array.from(selectedIds);
+      const { success_count, failure_count, successful_ids } = await adminUsersApi.bulkUserOperation({
+        operation,
+        user_ids: selectedUserIds,
+        ...operationParams,
+      });
+
+      for (const id of successful_ids) {
+        try {
+          await logAuditEvent({
+            action: auditAction,
+            entityType: 'user',
+            entityId: id,
+            details: { bulk: true, ...auditDetails },
+          });
+        } catch {
+          // intentionally ignored - bulk action succeeded, audit failure should not block user feedback
+        }
+      }
+
+      if (success_count > 0) {
+        toast.success(`${successLabel} ${success_count} użytkowników`);
+        setSelectedIds(new Set());
+        fetchUsers();
+      }
+
+      if (failure_count > 0) {
+        toast.error(`Nie udało się zaktualizować ${failure_count} użytkowników`);
+      }
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setActionLoading(false);
+    }
   };
 
-  const bulkDeactivate = async () => {
-    setActionLoading(true);
-    for (const id of selectedIds) {
-      try { await adminUsersApi.deactivateUser(id); } catch {}
-    }
-    toast.success(`Dezaktywowano ${selectedIds.size} użytkowników`);
-    setSelectedIds(new Set());
-    fetchUsers();
-    setActionLoading(false);
-  };
+  const bulkActivate = async () =>
+    runBulkOperation('activate', 'Aktywowano', 'user.bulk_activated');
+  const bulkDeactivate = async () =>
+    runBulkOperation('deactivate', 'Dezaktywowano', 'user.bulk_deactivated');
 
   const [bulkRoleOpen, setBulkRoleOpen] = useState(false);
   const [bulkRole, setBulkRole] = useState('user');
@@ -104,34 +141,33 @@ export default function AdminUsersPage() {
   const [bulkGroupIds, setBulkGroupIds] = useState<string[]>([]);
 
   const bulkChangeRole = async () => {
-    setActionLoading(true);
-    for (const id of selectedIds) {
-      try { await adminUsersApi.updateUserRole(id, bulkRole); } catch {}
-    }
-    toast.success(`Zmieniono rolę ${selectedIds.size} użytkowników`);
+    await runBulkOperation(
+      'update_role',
+      'Zmieniono rolę',
+      'user.bulk_role_changed',
+      { role: bulkRole },
+      { new_role: bulkRole },
+    );
     setBulkRoleOpen(false);
-    setSelectedIds(new Set());
-    fetchUsers();
-    setActionLoading(false);
   };
 
   const bulkAssignGroups = async () => {
-    setActionLoading(true);
-    for (const id of selectedIds) {
-      try { await adminUsersApi.assignGroups(id, bulkGroupIds); } catch {}
-    }
-    toast.success(`Przypisano grupy ${selectedIds.size} użytkowników`);
+    await runBulkOperation(
+      'assign_groups',
+      'Przypisano grupy',
+      'user.bulk_groups_changed',
+      { group_ids: bulkGroupIds },
+      { group_ids: bulkGroupIds },
+    );
     setBulkGroupsOpen(false);
-    setSelectedIds(new Set());
-    fetchUsers();
-    setActionLoading(false);
   };
+
   const fetchUsers = async () => {
     try {
       const data = await adminUsersApi.listUsers();
       setUsers(data.users);
-    } catch (e: any) {
-      toast.error('Błąd ładowania użytkowników', { description: e.message });
+    } catch (error: unknown) {
+      toast.error('Błąd ładowania użytkowników', { description: getErrorMessage(error) });
     } finally {
       setLoading(false);
     }
@@ -159,7 +195,8 @@ export default function AdminUsersPage() {
 
     if (sortField && sortDir) {
       result = [...result].sort((a, b) => {
-        let valA: any, valB: any;
+        let valA: SortableValue = null;
+        let valB: SortableValue = null;
         switch (sortField) {
           case 'name':
             valA = `${a.profile?.first_name || ''} ${a.profile?.last_name || ''}`.trim().toLowerCase();
@@ -184,6 +221,9 @@ export default function AdminUsersPage() {
           default:
             return 0;
         }
+        if (valA === valB) return 0;
+        if (valA === null) return sortDir === 'asc' ? -1 : 1;
+        if (valB === null) return sortDir === 'asc' ? 1 : -1;
         if (valA < valB) return sortDir === 'asc' ? -1 : 1;
         if (valA > valB) return sortDir === 'asc' ? 1 : -1;
         return 0;
@@ -212,7 +252,7 @@ export default function AdminUsersPage() {
       setCreateOpen(false);
       setCreateForm({ email: '', password: '', first_name: '', last_name: '', role: 'user' });
       fetchUsers();
-    } catch (e: any) { toast.error(e.message); }
+    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
     setActionLoading(false);
   };
 
@@ -226,7 +266,7 @@ export default function AdminUsersPage() {
       setInviteOpen(false);
       setInviteEmail('');
       fetchUsers();
-    } catch (e: any) { toast.error(e.message); }
+    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
     setActionLoading(false);
   };
 
@@ -245,7 +285,7 @@ export default function AdminUsersPage() {
         toast.success('Konto aktywowane');
       }
       fetchUsers();
-    } catch (e: any) { toast.error(e.message); }
+    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
     setActionLoading(false);
   };
 
@@ -256,7 +296,7 @@ export default function AdminUsersPage() {
       await logAuditEvent({ action: 'user.soft_deleted', entityType: 'user', entityId: user.id, details: { email: user.email } });
       toast.success('Użytkownik usunięty (soft delete)');
       fetchUsers();
-    } catch (e: any) { toast.error(e.message); }
+    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
     setActionLoading(false);
   };
 
@@ -267,7 +307,7 @@ export default function AdminUsersPage() {
       await logAuditEvent({ action: 'user.restored', entityType: 'user', entityId: user.id, details: { email: user.email } });
       toast.success('Użytkownik przywrócony');
       fetchUsers();
-    } catch (e: any) { toast.error(e.message); }
+    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
     setActionLoading(false);
   };
 
@@ -280,7 +320,7 @@ export default function AdminUsersPage() {
       toast.success('Hasło zresetowane');
       setResetPwOpen(false);
       setNewPassword('');
-    } catch (e: any) { toast.error(e.message); }
+    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
     setActionLoading(false);
   };
 
@@ -294,7 +334,7 @@ export default function AdminUsersPage() {
       toast.success('Rola zmieniona');
       setRoleOpen(false);
       fetchUsers();
-    } catch (e: any) { toast.error(e.message); }
+    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
     setActionLoading(false);
   };
 
@@ -309,7 +349,7 @@ export default function AdminUsersPage() {
       toast.success('Grupy przypisane');
       setGroupsOpen(false);
       fetchUsers();
-    } catch (e: any) { toast.error(e.message); }
+    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
     setActionLoading(false);
   };
 

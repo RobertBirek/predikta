@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/hooks/useProfile';
 import { supabase } from '@/integrations/supabase/client';
@@ -76,6 +76,20 @@ export default function SettingsPage() {
     }
     setExportingData(false);
   };
+  const loadNotifPrefs = useCallback(async () => {
+    if (!user) return;
+    setNotifLoading(true);
+    const { data } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', `notif_prefs_${user.id}`)
+      .maybeSingle();
+    if (data?.value && typeof data.value === 'object') {
+      setNotifPrefs({ ...DEFAULT_PREFS, ...(data.value as Record<string, boolean>) });
+    }
+    setNotifLoading(false);
+  }, [user]);
+
   useEffect(() => {
     if (!user) return;
     // Load current session info
@@ -103,21 +117,7 @@ export default function SettingsPage() {
 
     // Load notification preferences from app_settings
     loadNotifPrefs();
-  }, [user]);
-
-  const loadNotifPrefs = async () => {
-    if (!user) return;
-    setNotifLoading(true);
-    const { data } = await supabase
-      .from('app_settings')
-      .select('value')
-      .eq('key', `notif_prefs_${user.id}`)
-      .maybeSingle();
-    if (data?.value && typeof data.value === 'object') {
-      setNotifPrefs({ ...DEFAULT_PREFS, ...(data.value as Record<string, boolean>) });
-    }
-    setNotifLoading(false);
-  };
+  }, [loadNotifPrefs, user]);
 
   const saveNotifPrefs = async (prefs: NotificationPrefs) => {
     if (!user) return;

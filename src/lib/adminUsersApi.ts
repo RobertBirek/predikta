@@ -27,6 +27,20 @@ async function callAdminUsers(action: string, params: Record<string, any> = {}) 
   return data;
 }
 
+export type BulkUserOperationParams = {
+  operation: 'activate' | 'deactivate' | 'update_role' | 'assign_groups';
+  user_ids: string[];
+  role?: string;
+  group_ids?: string[];
+};
+
+export type BulkUserOperationResult = {
+  success_count: number;
+  failure_count: number;
+  successful_ids: string[];
+  failed_ids: string[];
+};
+
 export const adminUsersApi = {
   listUsers: () => callAdminUsers('list_users') as Promise<{ users: AdminUser[] }>,
   createUser: (params: { email: string; password: string; first_name: string; last_name: string; role?: string }) =>
@@ -42,4 +56,6 @@ export const adminUsersApi = {
     callAdminUsers('update_user_role', { user_id, role }),
   assignGroups: (user_id: string, group_ids: string[]) =>
     callAdminUsers('assign_groups', { user_id, group_ids }),
+  bulkUserOperation: (params: BulkUserOperationParams) =>
+    callAdminUsers('bulk_user_operation', params) as Promise<BulkUserOperationResult>,
 };
