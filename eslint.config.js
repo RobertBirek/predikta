@@ -32,4 +32,15 @@ export default tseslint.config(
       "prefer-const": "off",
     },
   },
+  {
+    files: [
+      "src/components/ui/**/*.tsx",
+      "src/contexts/**/*.tsx",
+      "src/components/admin/SortableTableHead.tsx",
+    ],
+    rules: {
+      // Planned in a separate UI/contexts module architecture cleanup.
+      "react-refresh/only-export-components": "off",
+    },
+  },
 );
