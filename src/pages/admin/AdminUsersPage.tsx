@@ -133,6 +133,8 @@ export default function AdminUsersPage() {
     runBulkOperation('activate', 'Aktywowano', 'user.bulk_activated');
   const bulkDeactivate = async () =>
     runBulkOperation('deactivate', 'Dezaktywowano', 'user.bulk_deactivated');
+  const bulkSuspend = async () =>
+    runBulkOperation('suspend', 'Zawieszono', 'user.bulk_deactivated');
 
   const [bulkRoleOpen, setBulkRoleOpen] = useState(false);
   const [bulkRole, setBulkRole] = useState('user');
@@ -188,7 +190,8 @@ export default function AdminUsersPage() {
       const matchesStatus = statusFilter === 'all' ||
         (statusFilter === 'active' && u.profile?.account_status === 'active' && !u.profile?.deleted_at) ||
         (statusFilter === 'inactive' && u.profile?.account_status === 'inactive' && !u.profile?.deleted_at) ||
-        (statusFilter === 'deleted' && u.profile?.deleted_at);
+        (statusFilter === 'deleted' && u.profile?.deleted_at) ||
+        (statusFilter === 'suspended' && u.profile?.account_status === 'suspended' && !u.profile?.deleted_at);
       return matchesSearch && matchesStatus;
     });
 
@@ -394,6 +397,7 @@ export default function AdminUsersPage() {
                 <SelectItem value="all">Wszyscy</SelectItem>
                 <SelectItem value="active">Aktywni</SelectItem>
                 <SelectItem value="inactive">Nieaktywni</SelectItem>
+                <SelectItem value="suspended">Zawieszeni</SelectItem>
                 <SelectItem value="deleted">Usunięci</SelectItem>
               </SelectContent>
             </Select>
@@ -408,6 +412,7 @@ export default function AdminUsersPage() {
               <div className="flex gap-1 ml-auto">
                 <Button size="sm" variant="outline" onClick={bulkActivate} disabled={actionLoading}>Aktywuj</Button>
                 <Button size="sm" variant="outline" onClick={bulkDeactivate} disabled={actionLoading}>Dezaktywuj</Button>
+                <Button size="sm" variant="outline" onClick={bulkSuspend} disabled={actionLoading}>Zawieś</Button>
                 <Button size="sm" variant="outline" onClick={() => { setBulkRole('user'); setBulkRoleOpen(true); }} disabled={actionLoading}>Zmień rolę</Button>
                 <Button size="sm" variant="outline" onClick={() => { setBulkGroupIds([]); setBulkGroupsOpen(true); }} disabled={actionLoading}>Przypisz grupy</Button>
                 <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Odznacz</Button>
@@ -487,6 +492,18 @@ export default function AdminUsersPage() {
                         <DropdownMenuItem onClick={() => handleToggleStatus(user)}>
                           <Power className="mr-2 h-4 w-4" />
                           {user.profile?.account_status === 'active' ? 'Dezaktywuj' : 'Aktywuj'}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={async () => {
+                          try {
+                            await adminUsersApi.suspendUser(user.id);
+                            await auditSafe('user.deactivated', { entityType: 'user', entityId: user.id, details: { email: user.email, status: 'suspended' } });
+                            toast.success('Konto zawieszone');
+                            fetchUsers();
+                          } catch (error: unknown) {
+                            toast.error(getErrorMessage(error));
+                          }
+                        }}>
+                          <Power className="mr-2 h-4 w-4" /> Zawieś
                         </DropdownMenuItem>
                         {user.profile?.deleted_at ? (
                           <DropdownMenuItem onClick={() => handleRestore(user)}>

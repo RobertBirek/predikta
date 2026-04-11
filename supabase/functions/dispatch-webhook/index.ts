@@ -24,7 +24,6 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
 
-    // Verify caller
     const callerClient = createClient(
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_ANON_KEY")!,
@@ -33,24 +32,42 @@ Deno.serve(async (req) => {
     const { data: { user }, error: authErr } = await callerClient.auth.getUser();
     if (authErr || !user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsHeaders });
 
-    // Check admin
     const { data: roles } = await supabaseAdmin.from("user_roles").select("role").eq("user_id", user.id);
     const isAdmin = roles?.some(r => r.role === "admin" || r.role === "super_admin");
     if (!isAdmin) return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: corsHeaders });
 
-    const { event, payload } = await req.json();
+    const { event, payload, webhook_id } = await req.json();
     if (!event) return new Response(JSON.stringify({ error: "event is required" }), { status: 400, headers: corsHeaders });
 
-    // Get active webhooks matching event
-    const { data: webhooks } = await supabaseAdmin
-      .from("webhooks")
-      .select("*")
-      .eq("is_active", true);
+    let matching: any[] = [];
 
-    const matching = (webhooks || []).filter((w: any) => {
-      const events = w.events || [];
-      return events.includes(event);
-    });
+    if (webhook_id) {
+      const { data: targetWebhook, error: targetErr } = await supabaseAdmin
+        .from("webhooks")
+        .select("*")
+        .eq("id", webhook_id)
+        .maybeSingle();
+
+      if (targetErr) {
+        return new Response(JSON.stringify({ error: targetErr.message }), { status: 400, headers: corsHeaders });
+      }
+
+      if (!targetWebhook) {
+        return new Response(JSON.stringify({ error: "Webhook nie istnieje" }), { status: 404, headers: corsHeaders });
+      }
+
+      matching = [targetWebhook];
+    } else {
+      const { data: webhooks } = await supabaseAdmin
+        .from("webhooks")
+        .select("*")
+        .eq("is_active", true);
+
+      matching = (webhooks || []).filter((w: any) => {
+        const events = w.events || [];
+        return events.includes(event);
+      });
+    }
 
     const results = await Promise.allSettled(
       matching.map(async (w: any) => {
@@ -73,9 +90,20 @@ Deno.serve(async (req) => {
         await supabaseAdmin.from("webhook_logs").insert({
           webhook_id: w.id, event, payload: payload || {}, response_status: status || null, response_body: responseBody, success,
         });
-        return { webhook_id: w.id, success, status };
+        return { webhook_id: w.id, success, status, response_body: responseBody };
       }),
     );
+
+    await supabaseAdmin.from("audit_logs").insert({
+      user_id: user.id,
+      action: webhook_id ? "webhook.test_dispatched" : "webhook.dispatched",
+      entity_type: "webhook",
+      entity_id: webhook_id ?? null,
+      details: {
+        event,
+        dispatched: results.length,
+      },
+    });
 
     return new Response(JSON.stringify({ dispatched: results.length, results }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
   } catch (e: any) {

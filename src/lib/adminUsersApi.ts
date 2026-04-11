@@ -28,7 +28,7 @@ async function callAdminUsers(action: string, params: Record<string, any> = {}) 
 }
 
 export type BulkUserOperationParams = {
-  operation: 'activate' | 'deactivate' | 'update_role' | 'assign_groups';
+  operation: 'activate' | 'deactivate' | 'suspend' | 'update_role' | 'assign_groups';
   user_ids: string[];
   role?: string;
   group_ids?: string[];
@@ -48,6 +48,7 @@ export const adminUsersApi = {
   inviteUser: (email: string) => callAdminUsers('invite_user', { email }),
   deactivateUser: (user_id: string) => callAdminUsers('deactivate_user', { user_id }),
   activateUser: (user_id: string) => callAdminUsers('activate_user', { user_id }),
+  suspendUser: (user_id: string) => callAdminUsers('suspend_user', { user_id }),
   softDeleteUser: (user_id: string) => callAdminUsers('soft_delete_user', { user_id }),
   restoreUser: (user_id: string) => callAdminUsers('restore_user', { user_id }),
   resetUserPassword: (user_id: string, new_password: string) =>

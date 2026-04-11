@@ -41,6 +41,19 @@ serve(async (req) => {
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
     const { action, ...params } = await req.json();
 
+    const ensureLastSuperAdminSafe = async (targetUserId: string, nextRole?: string) => {
+      const { data: currentRoles } = await adminClient.from("user_roles").select("role").eq("user_id", targetUserId);
+      const wasSuperAdmin = currentRoles?.some((r: any) => r.role === "super_admin");
+      const willBeSuperAdmin = nextRole === "super_admin";
+
+      if (wasSuperAdmin && !willBeSuperAdmin) {
+        const { data: allSuperAdmins } = await adminClient.from("user_roles").select("user_id").eq("role", "super_admin");
+        if ((allSuperAdmins?.length || 0) <= 1) {
+          throw new Error("Nie można odebrać roli ostatniemu super_adminowi");
+        }
+      }
+    };
+
     let result: any;
 
     switch (action) {
@@ -92,6 +105,7 @@ serve(async (req) => {
 
       case "deactivate_user": {
         const { user_id } = params;
+        await ensureLastSuperAdminSafe(user_id, "admin");
         await adminClient.from("profiles").update({ account_status: "inactive" }).eq("user_id", user_id);
         result = { success: true };
         break;
@@ -104,8 +118,17 @@ serve(async (req) => {
         break;
       }
 
+      case "suspend_user": {
+        const { user_id } = params;
+        await ensureLastSuperAdminSafe(user_id, "admin");
+        await adminClient.from("profiles").update({ account_status: "suspended" }).eq("user_id", user_id);
+        result = { success: true };
+        break;
+      }
+
       case "soft_delete_user": {
         const { user_id } = params;
+        await ensureLastSuperAdminSafe(user_id, "admin");
         await adminClient.from("profiles").update({ deleted_at: new Date().toISOString(), account_status: "inactive" }).eq("user_id", user_id);
         result = { success: true };
         break;
@@ -128,7 +151,12 @@ serve(async (req) => {
 
       case "update_user_role": {
         const { user_id, role } = params;
-        // Delete existing roles and set new one
+        await ensureLastSuperAdminSafe(user_id, role);
+
+        if (user_id === caller.id && role === "user") {
+          throw new Error("Nie możesz odebrać sobie dostępu administracyjnego");
+        }
+
         await adminClient.from("user_roles").delete().eq("user_id", user_id);
         const { error: roleError } = await adminClient.from("user_roles").insert({ user_id, role });
         if (roleError) throw roleError;
@@ -167,8 +195,14 @@ serve(async (req) => {
             if (operation === "activate") {
               await adminClient.from("profiles").update({ account_status: "active" }).eq("user_id", user_id);
             } else if (operation === "deactivate") {
+              await ensureLastSuperAdminSafe(user_id, "admin");
               await adminClient.from("profiles").update({ account_status: "inactive" }).eq("user_id", user_id);
+            } else if (operation === "suspend") {
+              await ensureLastSuperAdminSafe(user_id, "admin");
+              await adminClient.from("profiles").update({ account_status: "suspended" }).eq("user_id", user_id);
             } else if (operation === "update_role") {
+              if (!role) throw new Error("Brak roli docelowej");
+              await ensureLastSuperAdminSafe(user_id, role);
               await adminClient.from("user_roles").delete().eq("user_id", user_id);
               const { error: roleError } = await adminClient.from("user_roles").insert({ user_id, role });
               if (roleError) throw roleError;

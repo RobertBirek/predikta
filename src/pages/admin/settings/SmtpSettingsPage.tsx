@@ -7,7 +7,8 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { Loader2, Save, TestTube } from 'lucide-react';
+import { AlertTriangle, Loader2, Save, TestTube } from 'lucide-react';
+import { auditSafe } from '@/features/shared/helpers/audit';
 
 type SmtpSafe = {
   id: string;
@@ -25,6 +26,7 @@ export default function SmtpSettingsPage() {
   const [smtp, setSmtp] = useState<SmtpSafe | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
 
   useEffect(() => {
     const fetch = async () => {
@@ -40,8 +42,19 @@ export default function SmtpSettingsPage() {
 
   const handleSave = async () => {
     if (!smtp) return;
+
+    if (smtp.is_active) {
+      if (!smtp.host?.trim()) {
+        toast.error('Host SMTP jest wymagany, gdy konfiguracja jest aktywna');
+        return;
+      }
+      if (!smtp.sender_email?.includes('@')) {
+        toast.error('Podaj poprawny email nadawcy');
+        return;
+      }
+    }
+
     setSaving(true);
-    // Use the secure RPC to update - password is only sent if changed
     const { error } = await supabase.rpc('update_smtp_settings', {
       _id: smtp.id,
       _host: smtp.host || '',
@@ -54,8 +67,30 @@ export default function SmtpSettingsPage() {
       _is_active: smtp.is_active,
     });
     setSaving(false);
-    if (error) toast.error(error.message);
-    else toast.success('SMTP zapisany');
+    if (error) {
+      toast.error('Nie udało się zapisać ustawień SMTP', { description: error.message });
+    } else {
+      await auditSafe('settings.updated', { entityType: 'smtp_settings', details: { is_active: smtp.is_active, host: smtp.host, port: smtp.port } });
+      toast.success('SMTP zapisany');
+    }
+  };
+
+  const handleTestConnection = async () => {
+    setTesting(true);
+    const { data, error } = await supabase.functions.invoke('test-smtp');
+    setTesting(false);
+
+    if (error || data?.error) {
+      toast.error('Test połączenia SMTP nie powiódł się', { description: data?.error || error?.message });
+      return;
+    }
+
+    if (data?.success) {
+      toast.success(data.message || 'Połączenie SMTP działa poprawnie');
+      return;
+    }
+
+    toast.error(data?.message || 'Połączenie SMTP nie działa');
   };
 
   const update = (field: string, value: any) => setSmtp(s => s ? { ...s, [field]: value } : s);
@@ -120,15 +155,23 @@ export default function SmtpSettingsPage() {
         </CardContent>
       </Card>
 
+      <div className="rounded-lg border border-amber-300/40 bg-amber-50/40 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+        <div className="flex items-start gap-2">
+          <AlertTriangle className="h-4 w-4 mt-0.5" />
+          <p>Zmiana SMTP wpływa na reset hasła, zaproszenia i wszystkie e‑maile systemowe. Test połączenia wykonaj po każdym zapisie.</p>
+        </div>
+      </div>
+
       <div className="flex gap-2">
         <Button onClick={handleSave} disabled={saving}>
           {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
           Zapisz SMTP
         </Button>
-        <Button variant="outline" onClick={() => toast.info('Test połączenia SMTP zostanie zaimplementowany w kolejnym etapie')}>
-          <TestTube className="mr-2 h-4 w-4" /> Test połączenia
+        <Button variant="outline" onClick={handleTestConnection} disabled={testing || saving}>
+          {testing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <TestTube className="mr-2 h-4 w-4" />} Test połączenia
         </Button>
       </div>
+
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { Shield, Loader2 } from 'lucide-react';
 import { usePermissions, type Permission } from '@/hooks/usePermissions';
 import { useUserRole } from '@/hooks/useUserRole';
 import { toast } from 'sonner';
+import { auditSafe } from '@/features/shared/helpers/audit';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 const roles = [
@@ -33,9 +34,11 @@ export default function AdminRolesPage() {
     }
     try {
       await togglePermission(role, permId, !current);
+      await auditSafe('settings.updated', { entityType: 'role_permissions', details: { role, permission_id: permId, enabled: !current } });
       toast.success('Uprawnienie zaktualizowane');
-    } catch {
-      toast.error('Błąd aktualizacji uprawnienia');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Błąd aktualizacji uprawnienia';
+      toast.error('Błąd aktualizacji uprawnienia', { description: message });
     }
   };
 
