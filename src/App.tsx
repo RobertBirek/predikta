@@ -33,6 +33,8 @@ import AdminUsersPage from "@/pages/admin/AdminUsersPage";
 import AdminGroupsPage from "@/pages/admin/AdminGroupsPage";
 import AdminRolesPage from "@/pages/admin/AdminRolesPage";
 import AdminAuditLogPage from "@/pages/admin/AdminAuditLogPage";
+import AdminModulesPage from "@/pages/admin/AdminModulesPage";
+import AdminUserDetailsPage from "@/pages/admin/AdminUserDetailsPage";
 
 // Admin settings
 import AdminSettingsLayout from "@/pages/admin/settings/AdminSettingsLayout";
@@ -84,8 +86,10 @@ const App = () => (
                 <Route path="/admin" element={<AdminDashboardPage />} />
                 <Route path="/admin/profile" element={<ProfilePage />} />
                 <Route path="/admin/users" element={<AdminUsersPage />} />
+                <Route path="/admin/users/:userId" element={<AdminUserDetailsPage />} />
                 <Route path="/admin/groups" element={<AdminGroupsPage />} />
                 <Route path="/admin/roles" element={<AdminRolesPage />} />
+                <Route path="/admin/modules" element={<AdminModulesPage />} />
                 <Route path="/admin/audit-log" element={<AdminAuditLogPage />} />
                 <Route path="/admin/settings" element={<AdminSettingsLayout />}>
                   <Route index element={<Navigate to="/admin/settings/company" replace />} />

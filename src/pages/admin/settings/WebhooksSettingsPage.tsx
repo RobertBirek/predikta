@@ -20,6 +20,7 @@ import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 import { StatusBadge } from '@/features/shared/ui/StatusBadge';
 import { EmptyState } from '@/features/shared/ui/states/EmptyState';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { exportWebhookLogsToCsv } from '@/lib/csvExport';
 
 const AVAILABLE_EVENTS = [
   { code: 'user.created', label: 'Użytkownik utworzony' },
@@ -313,6 +314,11 @@ export default function WebhooksSettingsPage() {
             <DialogTitle>Historia wywołań</DialogTitle>
             <DialogDescription>Ostatnie 50 wywołań tego webhooka.</DialogDescription>
           </DialogHeader>
+          <div className="flex justify-end">
+            <Button variant="outline" size="sm" onClick={() => exportWebhookLogsToCsv(logs)}>
+              Eksport CSV
+            </Button>
+          </div>
           {logs.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-6">Brak logów.</p>
           ) : (
