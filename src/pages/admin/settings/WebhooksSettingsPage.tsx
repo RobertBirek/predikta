@@ -12,7 +12,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Plus, Trash2, Pencil, Loader2, Webhook, History, CheckCircle2, XCircle } from 'lucide-react';
+import { Plus, Trash2, Pencil, Loader2, Webhook, History, CheckCircle2, XCircle, Send } from 'lucide-react';
+import { auditSafe } from '@/features/shared/helpers/audit';
 import { formatDistanceToNow } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
@@ -67,6 +68,7 @@ export default function WebhooksSettingsPage() {
   const [selectedWebhookId, setSelectedWebhookId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
+  const [testingWebhookId, setTestingWebhookId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
   const fetchWebhooks = async () => {
@@ -136,6 +138,30 @@ export default function WebhooksSettingsPage() {
     setLogs((data as any[]) || []);
   };
 
+
+  const handleTestDispatch = async (webhookId: string) => {
+    setTestingWebhookId(webhookId);
+    const { data, error } = await supabase.functions.invoke('dispatch-webhook', {
+      body: {
+        event: 'settings.updated',
+        webhook_id: webhookId,
+        payload: {
+          source: 'manual_test',
+          tested_at: new Date().toISOString(),
+        },
+      },
+    });
+    setTestingWebhookId(null);
+
+    if (error || data?.error) {
+      toast.error('Test webhooka nie powiódł się', { description: data?.error || error?.message });
+      return;
+    }
+
+    await auditSafe('settings.updated', { entityType: 'webhook', entityId: webhookId, details: { type: 'manual_test_dispatch' } });
+    toast.success('Wysłano testowy webhook');
+  };
+
   const toggleEvent = (code: string) => {
     setForm(f => ({
       ...f,
@@ -192,6 +218,15 @@ export default function WebhooksSettingsPage() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleTestDispatch(w.id)}
+                          title="Test dispatch"
+                          disabled={testingWebhookId === w.id}
+                        >
+                          {testingWebhookId === w.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                        </Button>
                         <Button variant="ghost" size="icon" onClick={() => openLogs(w.id)} title="Logi">
                           <History className="h-4 w-4" />
                         </Button>
