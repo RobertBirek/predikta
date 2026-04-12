@@ -13,6 +13,57 @@ function jsonResponse(data: unknown, status = 200) {
   });
 }
 
+// FK-aware tier ordering for import (lower = import first)
+const TIER_MAP: Record<string, number> = {
+  // Tier 1 — no FK dependencies
+  permissions: 1, groups: 1, app_settings: 1, branding_settings: 1,
+  branding_themes: 1, registration_settings: 1, smtp_settings: 1,
+  email_templates: 1, auth_providers: 1, app_setup_config: 1,
+  system_modules: 1, webhook_events: 1,
+  // Tier 2 — base user data
+  profiles: 2,
+  // Tier 3 — depends on profiles / groups / etc.
+  user_roles: 3, user_groups: 3, webhooks: 3, notifications: 3,
+  // Tier 4 — depends on webhooks
+  webhook_logs: 4,
+  // Tier 5 — logs / history
+  audit_logs: 5, setting_history: 5,
+};
+const DEFAULT_TIER = 99;
+
+// Tables with non-"id" primary keys for upsert conflict resolution
+const PK_MAP: Record<string, string> = {
+  app_settings: "id",
+  webhook_events: "code",
+};
+
+function getTier(table: string): number {
+  return TIER_MAP[table] ?? DEFAULT_TIER;
+}
+
+function getPk(table: string): string {
+  return PK_MAP[table] ?? "id";
+}
+
+const PAGE_SIZE = 5000;
+
+async function fetchAllRows(supabase: ReturnType<typeof createClient>, table: string) {
+  const allRows: unknown[] = [];
+  let from = 0;
+  while (true) {
+    const { data, error } = await supabase
+      .from(table)
+      .select("*")
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) break;
+    if (!data || data.length === 0) break;
+    allRows.push(...data);
+    if (data.length < PAGE_SIZE) break;
+    from += PAGE_SIZE;
+  }
+  return allRows;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -45,7 +96,6 @@ Deno.serve(async (req) => {
         .limit(1);
 
       if (!probeError) {
-        // DB is alive — auto-initialize config
         const configPayload = {
           db_type: "current",
           is_initialized: true,
@@ -64,7 +114,7 @@ Deno.serve(async (req) => {
 
     // ── test-connection ─────────────────────────────────────
     if (action === "test-connection") {
-      const { db_type, host, port, database, username, password, ssl, supabase_url, service_role_key } = body;
+      const { db_type, host, database, username, supabase_url, service_role_key } = body;
 
       if (db_type === "current") {
         return jsonResponse({ success: true, message: "Aktualna baza danych jest już połączona." });
@@ -124,7 +174,6 @@ Deno.serve(async (req) => {
     // ── seed ────────────────────────────────────────────────
     if (action === "seed") {
       if (!isSuperAdmin) {
-        // Allow seed only if no setup config exists (first run) or super_admin
         const { data: existingConfig } = await supabase
           .from("app_setup_config")
           .select("is_initialized")
@@ -138,7 +187,6 @@ Deno.serve(async (req) => {
       const { db_type, company_name, supabase_url: extUrl } = body;
       const logs: string[] = [];
 
-      // Save setup config
       logs.push("Zapisywanie konfiguracji...");
       const configPayload: Record<string, unknown> = {
         db_type: db_type || "supabase",
@@ -154,7 +202,6 @@ Deno.serve(async (req) => {
         configPayload.supabase_url = extUrl || null;
       }
 
-      // Upsert config
       const { data: existingConfigs } = await supabase.from("app_setup_config").select("id").limit(1);
       if (existingConfigs && existingConfigs.length > 0) {
         await supabase.from("app_setup_config").update(configPayload).eq("id", existingConfigs[0].id);
@@ -163,7 +210,6 @@ Deno.serve(async (req) => {
       }
       logs.push("Konfiguracja zapisana.");
 
-      // Seed branding if company_name provided
       if (company_name) {
         logs.push("Aktualizacja brandingu...");
         const { data: brandingRows } = await supabase.from("branding_settings").select("id").limit(1);
@@ -175,7 +221,6 @@ Deno.serve(async (req) => {
         logs.push("Branding zaktualizowany.");
       }
 
-      // Ensure default permissions exist
       logs.push("Weryfikacja uprawnień domyślnych...");
       const defaultPermissions = [
         { code: "users.read", name: "Odczyt użytkowników", category: "Użytkownicy" },
@@ -194,7 +239,6 @@ Deno.serve(async (req) => {
         }
       }
 
-      // Ensure default registration settings
       const { data: regSettings } = await supabase.from("registration_settings").select("id").limit(1);
       if (!regSettings || regSettings.length === 0) {
         await supabase.from("registration_settings").insert({});
@@ -205,23 +249,35 @@ Deno.serve(async (req) => {
       return jsonResponse({ success: true, logs });
     }
 
-    // ── export-data ─────────────────────────────────────────
+    // ── export-data (dynamic) ───────────────────────────────
     if (action === "export-data") {
       if (!isSuperAdmin) return jsonResponse({ error: "Brak uprawnień" }, 403);
 
-      const tables = [
-        "profiles", "user_roles", "permissions", "role_permissions",
-        "groups", "user_groups", "app_settings", "branding_settings",
-        "branding_themes", "auth_providers", "registration_settings",
-        "smtp_settings", "email_templates", "webhooks", "notifications",
-        "app_setup_config",
-      ];
-
-      const exportData: Record<string, unknown[]> = {};
-      for (const table of tables) {
-        const { data } = await supabase.from(table).select("*").limit(10000);
-        exportData[table] = data ?? [];
+      // Dynamically discover all public tables
+      const { data: tableList, error: rpcError } = await supabase.rpc("get_public_tables");
+      if (rpcError || !tableList) {
+        return jsonResponse({ error: `Nie można pobrać listy tabel: ${rpcError?.message}` }, 500);
       }
+
+      const tables: string[] = tableList.map((r: { table_name: string }) => r.table_name);
+      const exportData: Record<string, unknown> = {};
+      const rowCounts: Record<string, number> = {};
+
+      for (const table of tables) {
+        const rows = await fetchAllRows(supabase, table);
+        exportData[table] = rows;
+        rowCounts[table] = rows.length;
+      }
+
+      const totalRows = Object.values(rowCounts).reduce((a, b) => a + b, 0);
+
+      exportData["_meta"] = {
+        version: 2,
+        created_at: new Date().toISOString(),
+        tables,
+        row_counts: rowCounts,
+        total_rows: totalRows,
+      };
 
       const fileName = `backup_${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
       const content = JSON.stringify(exportData, null, 2);
@@ -236,10 +292,16 @@ Deno.serve(async (req) => {
         return jsonResponse({ error: `Upload failed: ${uploadError.message}` }, 500);
       }
 
-      return jsonResponse({ success: true, fileName, tablesExported: tables.length });
+      return jsonResponse({
+        success: true,
+        fileName,
+        tablesExported: tables.length,
+        totalRows,
+        rowCounts,
+      });
     }
 
-    // ── import-data ─────────────────────────────────────────
+    // ── import-data (FK-aware) ──────────────────────────────
     if (action === "import-data") {
       if (!isSuperAdmin) return jsonResponse({ error: "Brak uprawnień" }, 403);
 
@@ -249,22 +311,25 @@ Deno.serve(async (req) => {
       }
 
       const logs: string[] = [];
-      const importOrder = [
-        "permissions", "groups", "branding_settings", "branding_themes",
-        "app_settings", "registration_settings", "smtp_settings",
-        "email_templates", "auth_providers", "webhooks", "app_setup_config",
-      ];
+      const restoredCounts: Record<string, number> = {};
 
-      for (const table of importOrder) {
+      // Collect table names from backup (skip _meta)
+      const backupTables = Object.keys(backup_data).filter((k) => k !== "_meta");
+
+      // Sort by FK tier
+      backupTables.sort((a, b) => getTier(a) - getTier(b));
+
+      for (const table of backupTables) {
         const rows = backup_data[table];
-        if (!rows || !Array.isArray(rows) || rows.length === 0) continue;
+        if (!Array.isArray(rows) || rows.length === 0) continue;
 
-        // Upsert rows
-        const { error } = await supabase.from(table).upsert(rows, { onConflict: "id" });
+        const pk = getPk(table);
+        const { error } = await supabase.from(table).upsert(rows, { onConflict: pk });
         if (error) {
           logs.push(`⚠️ ${table}: ${error.message}`);
         } else {
           logs.push(`✅ ${table}: ${rows.length} rekordów`);
+          restoredCounts[table] = rows.length;
         }
       }
 
@@ -276,8 +341,14 @@ Deno.serve(async (req) => {
         await supabase.from("app_setup_config").insert({ is_initialized: true, initialized_at: new Date().toISOString() });
       }
 
+      const totalRestored = Object.values(restoredCounts).reduce((a, b) => a + b, 0);
       logs.push("Import zakończony.");
-      return jsonResponse({ success: true, logs });
+      return jsonResponse({
+        success: true,
+        logs,
+        tablesRestored: Object.keys(restoredCounts).length,
+        totalRows: totalRestored,
+      });
     }
 
     return jsonResponse({ error: "Nieznana akcja" }, 400);

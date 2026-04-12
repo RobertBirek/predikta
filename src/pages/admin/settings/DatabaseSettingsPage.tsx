@@ -50,7 +50,7 @@ export default function DatabaseSettingsPage() {
         body: { action: "export-data" },
       });
       if (error) throw new Error(error.message);
-      toast.success(`Backup utworzony: ${data.fileName}`);
+      toast.success(`Backup utworzony: ${data.tablesExported} tabel, ${data.totalRows} rekordów`);
       loadBackups();
     } catch (err: any) {
       toast.error(err.message);
