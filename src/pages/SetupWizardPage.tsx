@@ -4,11 +4,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { Database, Cloud, Server, ArrowRight, ArrowLeft, CheckCircle2, Upload, Building2, Shield, Loader2 } from "lucide-react";
+import { Database, Cloud, ArrowRight, ArrowLeft, CheckCircle2, Upload, Building2, Shield, Loader2 } from "lucide-react";
 
 type InstallMode = "new" | "restore" | null;
 type DbType = "postgres" | "supabase" | null;
