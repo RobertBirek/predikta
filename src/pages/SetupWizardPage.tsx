@@ -51,6 +51,16 @@ export default function SetupWizardPage() {
   const totalSteps = installMode === "restore" ? 5 : 5;
 
   async function testConnection() {
+    // Client-side validation first
+    if (dbType === "postgres" && (!pgHost || !pgDatabase || !pgUsername)) {
+      toast.error("Wypełnij wymagane pola: host, nazwa bazy, użytkownik");
+      return;
+    }
+    if (dbType === "supabase" && (!sbUrl || !sbServiceKey)) {
+      toast.error("Wypełnij wymagane pola: URL i Service Role Key");
+      return;
+    }
+
     setTestingConnection(true);
     try {
       const payload: Record<string, unknown> = { action: "test-connection", db_type: dbType };
@@ -61,8 +71,20 @@ export default function SetupWizardPage() {
       }
 
       const { data, error } = await supabase.functions.invoke("db-management", { body: payload });
-      if (error || !data?.success) {
-        toast.error(data?.error || error?.message || "Test połączenia nieudany");
+      if (error) {
+        // Try to extract error message from FunctionsHttpError
+        let msg = "Test połączenia nieudany";
+        try {
+          const ctx = await (error as any).context?.json?.();
+          if (ctx?.error) msg = ctx.error;
+        } catch {
+          if (data?.error) msg = data.error;
+          else if (error.message) msg = error.message;
+        }
+        toast.error(msg);
+        setConnectionTested(false);
+      } else if (!data?.success) {
+        toast.error(data?.error || "Test połączenia nieudany");
         setConnectionTested(false);
       } else {
         toast.success(data.message);
