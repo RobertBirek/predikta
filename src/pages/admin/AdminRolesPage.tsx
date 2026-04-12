@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Shield } from 'lucide-react';
+import { Shield, AlertTriangle } from 'lucide-react';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useUserRole } from '@/hooks/useUserRole';
 import { toast } from 'sonner';
@@ -9,6 +10,7 @@ import { auditSafe } from '@/features/shared/helpers/audit';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 
 const roles = [
   { name: 'super_admin' as const, label: 'Super Admin', description: 'Pełny dostęp do systemu. Zarządzanie ustawieniami globalnymi, użytkownikami i konfiguracją.' },
@@ -27,13 +29,28 @@ export default function AdminRolesPage() {
   const { permissions, loading, togglePermission, hasRolePermission } = usePermissions();
   const { isSuperAdmin } = useUserRole();
 
+  const [confirmAction, setConfirmAction] = useState<{
+    role: string;
+    permId: string;
+    permName: string;
+    current: boolean;
+  } | null>(null);
+  const [saving, setSaving] = useState(false);
+
   const categories = [...new Set(permissions.map((p) => p.category))];
 
-  const handleToggle = async (role: string, permId: string, current: boolean) => {
+  const handleToggle = (role: string, permId: string, permName: string, current: boolean) => {
     if (role === 'super_admin') {
       toast.error('Nie można modyfikować uprawnień Super Admina');
       return;
     }
+    setConfirmAction({ role, permId, permName, current });
+  };
+
+  const executeToggle = async () => {
+    if (!confirmAction) return;
+    const { role, permId, current } = confirmAction;
+    setSaving(true);
     try {
       await togglePermission(role, permId, !current);
       await auditSafe('settings.updated', { entityType: 'role_permissions', details: { role, permission_id: permId, enabled: !current } });
@@ -42,6 +59,8 @@ export default function AdminRolesPage() {
       const message = error instanceof Error ? error.message : 'Błąd aktualizacji uprawnienia';
       toast.error('Błąd aktualizacji uprawnienia', { description: message });
     }
+    setSaving(false);
+    setConfirmAction(null);
   };
 
   if (loading) {
@@ -54,6 +73,16 @@ export default function AdminRolesPage() {
         title="Role i uprawnienia"
         description="Systemowe role RBAC z granularnymi uprawnieniami"
       />
+
+      <div className="rounded-lg border border-amber-300/40 bg-amber-50/40 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+        <div className="flex items-start gap-2">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-medium">Zmiany uprawnień działają natychmiast</p>
+            <p className="text-xs mt-0.5 opacity-80">Odebranie uprawnienia roli wpływa na wszystkich użytkowników z tą rolą. Sprawdź skutki przed zmianą.</p>
+          </div>
+        </div>
+      </div>
 
       {/* Role cards */}
       <div className="grid gap-4 md:grid-cols-3">
@@ -119,7 +148,7 @@ export default function AdminRolesPage() {
                                   <Checkbox
                                     checked={checked}
                                     disabled={disabled}
-                                    onCheckedChange={() => handleToggle(role.name, perm.id, checked)}
+                                    onCheckedChange={() => handleToggle(role.name, perm.id, perm.name, checked)}
                                   />
                                 </TableCell>
                               );
@@ -144,6 +173,21 @@ export default function AdminRolesPage() {
           </CardContent>
         </Card>
       )}
+
+      <ConfirmDialog
+        open={!!confirmAction}
+        onOpenChange={(open) => { if (!open) setConfirmAction(null); }}
+        title={confirmAction?.current ? 'Odebrać uprawnienie?' : 'Nadać uprawnienie?'}
+        description={
+          confirmAction?.current
+            ? `Uprawnienie "${confirmAction.permName}" zostanie odebrane roli ${confirmAction.role}. Wszyscy użytkownicy z tą rolą natychmiast utracą ten dostęp.`
+            : `Uprawnienie "${confirmAction?.permName}" zostanie nadane roli ${confirmAction?.role}. Wszyscy użytkownicy z tą rolą natychmiast uzyskają ten dostęp.`
+        }
+        confirmLabel={confirmAction?.current ? 'Odbierz uprawnienie' : 'Nadaj uprawnienie'}
+        confirmVariant={confirmAction?.current ? 'destructive' : 'default'}
+        loading={saving}
+        onConfirm={executeToggle}
+      />
     </div>
   );
 }

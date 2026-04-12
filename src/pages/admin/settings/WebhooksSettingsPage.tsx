@@ -12,7 +12,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Plus, Trash2, Pencil, Loader2, Webhook, History, CheckCircle2, XCircle, Send } from 'lucide-react';
+import { Plus, Trash2, Pencil, Loader2, Webhook, History, CheckCircle2, XCircle, Send, AlertTriangle } from 'lucide-react';
 import { auditSafe } from '@/features/shared/helpers/audit';
 import { formatDistanceToNow } from 'date-fns';
 import { pl } from 'date-fns/locale';
@@ -68,6 +68,7 @@ export default function WebhooksSettingsPage() {
   const [logsOpen, setLogsOpen] = useState(false);
   const [selectedWebhookId, setSelectedWebhookId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeactivate, setConfirmDeactivate] = useState<{ id: string; name: string } | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [testingWebhookId, setTestingWebhookId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -127,9 +128,19 @@ export default function WebhooksSettingsPage() {
     else { toast.success('Webhook usunięty'); fetchWebhooks(); }
   };
 
-  const handleToggle = async (id: string, active: boolean) => {
+  const handleToggle = (id: string, active: boolean) => {
+    if (!active) {
+      const wh = webhooks.find(w => w.id === id);
+      setConfirmDeactivate({ id, name: wh?.name || '' });
+    } else {
+      executeToggle(id, active);
+    }
+  };
+
+  const executeToggle = async (id: string, active: boolean) => {
     await supabase.from('webhooks').update({ is_active: active }).eq('id', id);
     fetchWebhooks();
+    setConfirmDeactivate(null);
   };
 
   const openLogs = async (webhookId: string) => {
@@ -138,7 +149,6 @@ export default function WebhooksSettingsPage() {
     const { data } = await supabase.from('webhook_logs').select('*').eq('webhook_id', webhookId).order('created_at', { ascending: false }).limit(50);
     setLogs((data as any[]) || []);
   };
-
 
   const handleTestDispatch = async (webhookId: string) => {
     setTestingWebhookId(webhookId);
@@ -173,6 +183,8 @@ export default function WebhooksSettingsPage() {
   if (loading) {
     return <LoadingState title="Ładowanie webhooków" />;
   }
+
+  const deleteWebhookName = webhooks.find(w => w.id === confirmDeleteId)?.name;
 
   return (
     <div className="space-y-6">
@@ -224,7 +236,7 @@ export default function WebhooksSettingsPage() {
                           size="icon"
                           onClick={() => handleTestDispatch(w.id)}
                           title="Test dispatch"
-                          disabled={testingWebhookId === w.id}
+                          disabled={testingWebhookId === w.id || !w.is_active}
                         >
                           {testingWebhookId === w.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                         </Button>
@@ -246,16 +258,39 @@ export default function WebhooksSettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      <div className="rounded-lg border border-amber-300/40 bg-amber-50/40 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+        <div className="flex items-start gap-2">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-medium">Webhooki wysyłają dane do zewnętrznych systemów</p>
+            <p className="text-xs mt-0.5 opacity-80">Upewnij się, że URL endpointu jest zaufany. Payload może zawierać dane użytkowników i zdarzenia systemowe.</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Confirm delete */}
       <ConfirmDialog
         open={!!confirmDeleteId}
         onOpenChange={(open) => { if (!open) setConfirmDeleteId(null); }}
         title="Usunąć webhook?"
-        description="Ta operacja usunie konfigurację webhooka i nie będzie można jej cofnąć."
+        description={`Webhook "${deleteWebhookName}" zostanie trwale usunięty wraz z historią wywołań. Zewnętrzny system przestanie otrzymywać powiadomienia. Tej operacji nie można cofnąć.`}
         confirmLabel="Usuń webhook"
         onConfirm={async () => {
           if (confirmDeleteId) await handleDelete(confirmDeleteId);
           setConfirmDeleteId(null);
         }}
+      />
+
+      {/* Confirm deactivate */}
+      <ConfirmDialog
+        open={!!confirmDeactivate}
+        onOpenChange={(open) => { if (!open) setConfirmDeactivate(null); }}
+        title="Dezaktywować webhook?"
+        description={`Webhook "${confirmDeactivate?.name}" przestanie wysyłać zdarzenia do zewnętrznego systemu. Możesz go ponownie aktywować w dowolnym momencie.`}
+        confirmLabel="Dezaktywuj"
+        confirmVariant="destructive"
+        onConfirm={() => confirmDeactivate && executeToggle(confirmDeactivate.id, false)}
       />
 
       {/* Create / Edit Dialog */}

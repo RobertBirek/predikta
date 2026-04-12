@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon, Monitor } from "lucide-react";
+import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon, Monitor, AlertTriangle } from "lucide-react";
 import BrandingThemeManager from "@/components/admin/BrandingThemeManager";
 import { validateImage, type ImageValidationError } from "@/lib/imageValidation";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -206,6 +207,7 @@ export default function BrandingSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [branding, setBranding] = useState<BrandingRow | null>(null);
+  const [confirmSave, setConfirmSave] = useState(false);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -216,7 +218,12 @@ export default function BrandingSettingsPage() {
     fetchData();
   }, []);
 
-  const handleSave = async () => {
+  const handleSave = () => {
+    if (!branding) return;
+    setConfirmSave(true);
+  };
+
+  const executeSave = async () => {
     if (!branding) return;
     setSaving(true);
     const { id, custom_css, ...rest } = branding;
@@ -225,10 +232,11 @@ export default function BrandingSettingsPage() {
       .update(rest)
       .eq("id", id);
     setSaving(false);
+    setConfirmSave(false);
     if (error) {
       toast.error(error.message);
     } else {
-      toast.success("Branding zapisany");
+      toast.success("Branding zapisany — strona zostanie odświeżona");
       setTimeout(() => window.location.reload(), 500);
     }
   };
@@ -849,10 +857,31 @@ export default function BrandingSettingsPage() {
         </CardContent>
       </Card>
 
+      <div className="rounded-lg border border-amber-300/40 bg-amber-50/40 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+        <div className="flex items-start gap-2">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-medium">Zapis brandingu odświeży stronę</p>
+            <p className="text-xs mt-0.5 opacity-80">Zmiany kolorów, logotypów i motywu wpłyną na wygląd aplikacji dla wszystkich użytkowników natychmiast po zapisie.</p>
+          </div>
+        </div>
+      </div>
+
       <Button onClick={handleSave} disabled={saving}>
         {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
         Zapisz branding
       </Button>
+
+      <ConfirmDialog
+        open={confirmSave}
+        onOpenChange={setConfirmSave}
+        title="Zapisać zmiany brandingu?"
+        description="Zmiany kolorów, logotypów i motywu zostaną zastosowane globalnie dla wszystkich użytkowników. Strona zostanie odświeżona po zapisie."
+        confirmLabel="Zapisz branding"
+        confirmVariant="default"
+        loading={saving}
+        onConfirm={executeSave}
+      />
     </div>
   );
 }
