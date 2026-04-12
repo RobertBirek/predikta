@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
-import { Database, Cloud, Download, Upload, RefreshCw, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Database, Cloud, Download, Upload, RefreshCw, Loader2, CheckCircle2, AlertTriangle, Trash2 } from "lucide-react";
 
 export default function DatabaseSettingsPage() {
   const [config, setConfig] = useState<any>(null);
