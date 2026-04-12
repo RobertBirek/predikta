@@ -281,30 +281,13 @@ export default function SetupWizardPage() {
           </div>
         );
 
-      // ── Step 1: DB choice ──
+      // ── Step 1: DB choice (only for non-current) ──
       case 1:
         return (
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-foreground">Wybór bazy danych</h2>
             <p className="text-muted-foreground">Gdzie będą przechowywane dane aplikacji?</p>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <Card
-                className={`cursor-pointer transition-all hover:border-primary ${dbType === "current" ? "border-primary ring-2 ring-primary/20" : ""}`}
-                onClick={() => { setDbType("current"); setConnectionTested(false); }}
-              >
-                <CardHeader className="pb-3">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-lg bg-primary/10"><Server className="h-6 w-6 text-primary" /></div>
-                    <div>
-                      <CardTitle className="text-base flex items-center gap-2">
-                        Aktualna baza
-                        <Badge variant="default" className="text-[10px] px-1.5 py-0">Zalecane</Badge>
-                      </CardTitle>
-                      <CardDescription>Użyj bieżącej bazy danych. Nie wymaga dodatkowej konfiguracji.</CardDescription>
-                    </div>
-                  </div>
-                </CardHeader>
-              </Card>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Card
                 className={`cursor-pointer transition-all hover:border-primary ${dbType === "postgres" ? "border-primary ring-2 ring-primary/20" : ""}`}
                 onClick={() => { setDbType("postgres"); setConnectionTested(false); }}
