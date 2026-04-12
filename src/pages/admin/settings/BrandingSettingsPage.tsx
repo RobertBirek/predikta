@@ -857,10 +857,31 @@ export default function BrandingSettingsPage() {
         </CardContent>
       </Card>
 
+      <div className="rounded-lg border border-amber-300/40 bg-amber-50/40 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+        <div className="flex items-start gap-2">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-medium">Zapis brandingu odświeży stronę</p>
+            <p className="text-xs mt-0.5 opacity-80">Zmiany kolorów, logotypów i motywu wpłyną na wygląd aplikacji dla wszystkich użytkowników natychmiast po zapisie.</p>
+          </div>
+        </div>
+      </div>
+
       <Button onClick={handleSave} disabled={saving}>
         {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
         Zapisz branding
       </Button>
+
+      <ConfirmDialog
+        open={confirmSave}
+        onOpenChange={setConfirmSave}
+        title="Zapisać zmiany brandingu?"
+        description="Zmiany kolorów, logotypów i motywu zostaną zastosowane globalnie dla wszystkich użytkowników. Strona zostanie odświeżona po zapisie."
+        confirmLabel="Zapisz branding"
+        confirmVariant="default"
+        loading={saving}
+        onConfirm={executeSave}
+      />
     </div>
   );
 }
