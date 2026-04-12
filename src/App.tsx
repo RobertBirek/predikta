@@ -46,6 +46,10 @@ import SmtpSettingsPage from "@/pages/admin/settings/SmtpSettingsPage";
 import EmailTemplatesPage from "@/pages/admin/settings/EmailTemplatesPage";
 import MaintenanceSettingsPage from "@/pages/admin/settings/MaintenanceSettingsPage";
 import WebhooksSettingsPage from "@/pages/admin/settings/WebhooksSettingsPage";
+import DatabaseSettingsPage from "@/pages/admin/settings/DatabaseSettingsPage";
+
+// Setup
+import SetupWizardPage from "@/pages/SetupWizardPage";
 
 import NotFound from "./pages/NotFound.tsx";
 
@@ -66,6 +70,8 @@ const App = () => (
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/setup" element={<SetupWizardPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
 
               {/* Onboarding */}
@@ -101,6 +107,7 @@ const App = () => (
                   <Route path="email-templates" element={<EmailTemplatesPage />} />
                   <Route path="maintenance" element={<MaintenanceSettingsPage />} />
                   <Route path="webhooks" element={<WebhooksSettingsPage />} />
+                  <Route path="database" element={<DatabaseSettingsPage />} />
                 </Route>
               </Route>
 
