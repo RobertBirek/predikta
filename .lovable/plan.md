@@ -1,51 +1,72 @@
 
 
-# Plan: Auto-detekcja bazy i usunięcie "Aktualna baza" z wizarda
+# Plan: Uniwersalny backup i restore
 
 ## Problem
 
-Wizard pokazuje opcję "Aktualna baza danych", mimo że system powinien automatycznie wykryć działające połączenie i pominąć `/setup` całkowicie. Opcja ta jest zbędna.
+Obecny eksport/import ma zahardkodowaną listę tabel. Gdy aplikacja się rozwija i pojawiają się nowe tabele, backup ich nie uwzględnia. Import też nie obsługuje dynamicznie nowych tabel.
 
 ## Rozwiązanie
 
-1. Edge function `db-management` (akcja `status`) — oprócz sprawdzania `app_setup_config.is_initialized`, sprawdzi też czy kluczowe tabele istnieją i baza jest responsywna. Jeśli baza działa, ale nie ma rekordu `app_setup_config` — automatycznie go utworzy z `is_initialized: true` i zwróci `initialized: true`.
+Zastąpić statyczne listy tabel dynamicznym odpytywaniem `information_schema.tables` w schemacie `public`. Edge function automatycznie odkryje wszystkie tabele, wyeksportuje je, a przy imporcie przywróci w bezpiecznej kolejności (FK-aware).
 
-2. Usunięcie karty "Aktualna baza danych" z kroku 0 wizarda — zostaną tylko "Nowa instalacja" i "Przywróć z backupu".
+## Zmiany w `supabase/functions/db-management/index.ts`
 
-3. Usunięcie `dbType === "current"` z logiki nawigacji (skip steps, canProceed itp.).
+### Export (`export-data`)
 
-## Zmiany
+1. Zamiast hardkodowanej listy, pobrać listę tabel dynamicznie:
+   - Użyć RPC lub bezpośredniego zapytania: `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`
+   - Ponieważ SDK nie pozwala na surowe SQL — użyć `supabase.rpc()` z nową funkcją DB `get_public_tables()`
+2. Dla każdej tabeli pobrać dane paginacyjnie (po 5000 rekordów, `range()`)
+3. Dodać obiekt `_meta` do backupu:
+   ```json
+   {
+     "_meta": { "version": 2, "created_at": "...", "tables": ["profiles", ...], "row_counts": { "profiles": 42, ... } },
+     "profiles": [...],
+     ...
+   }
+   ```
 
-### `supabase/functions/db-management/index.ts` — akcja `status`
+### Import (`import-data`)
 
-Rozszerzyć logikę: jeśli `app_setup_config` nie istnieje lub `is_initialized === false`, wykonać test zasobów (np. zapytanie do `profiles`, `user_roles`). Jeśli tabele odpowiadają → auto-seed config z `is_initialized: true, db_type: 'current'` i zwrócić `initialized: true`.
+1. Zdefiniować priorytety FK (tabele bazowe najpierw, zależne potem):
+   - Tier 1 (brak FK): `permissions`, `groups`, `app_settings`, `branding_settings`, `branding_themes`, `registration_settings`, `smtp_settings`, `email_templates`, `auth_providers`, `app_setup_config`, `system_modules`, `webhook_events`
+   - Tier 2 (→ profiles): `profiles`
+   - Tier 3 (→ profiles + inne): `user_roles`, `user_groups`, `webhooks`, `notifications`
+   - Tier 4 (→ webhooks): `webhook_logs`
+   - Tier 5 (→ profiles): `audit_logs`, `setting_history`
+   - Nieznane tabele: na końcu (tier 99)
+2. Dla każdej tabeli z backupu: posortować wg tieru, upsert z `onConflict: "id"` (lub PK jeśli inny — `app_settings` → `"id"`, `webhook_events` → `"code"`)
+3. Obsłużyć nieznane tabele z pliku backupu — po prostu spróbować upsert, zalogować błąd jeśli nie istnieją
 
-```text
-status action:
-  1. Sprawdź app_setup_config → jeśli is_initialized=true → return initialized
-  2. Jeśli brak rekordu lub false:
-     a. Sprawdź czy tabela profiles istnieje (SELECT count(*) FROM profiles LIMIT 1)
-     b. Jeśli OK → INSERT/UPDATE app_setup_config(is_initialized=true, db_type='current')
-     c. Return initialized: true
-  3. Jeśli błąd → return not_initialized
+### Migracja SQL
+
+Dodać funkcję `get_public_tables()`:
+```sql
+CREATE OR REPLACE FUNCTION public.get_public_tables()
+RETURNS TABLE(table_name text)
+LANGUAGE sql
+STABLE SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+  SELECT t.table_name::text
+  FROM information_schema.tables t
+  WHERE t.table_schema = 'public'
+    AND t.table_type = 'BASE TABLE'
+  ORDER BY t.table_name
+$$;
 ```
 
-### `src/pages/SetupWizardPage.tsx`
+### UI (`DatabaseSettingsPage.tsx`)
 
-- Usunąć kartę "Aktualna baza danych" z kroku 0
-- Usunąć typ `"current"` z `DbType` — zostaje `"postgres" | "supabase" | null`
-- Usunąć warunki `dbType === "current"` z `getNextStep`, `getPrevStep`, `canProceed`
-- Krok 0: kliknięcie "Nowa instalacja" ustawia `installMode: "new"` i `dbType: null` (przechodzi do kroku 1 — wybór bazy)
-- Krok 0: kliknięcie "Przywróć z backupu" jak dotychczas
+- Toast po eksporcie: wyświetlić liczbę tabel i wierszy (z `_meta`)
+- Toast po imporcie: wyświetlić podsumowanie z logów
 
-### `src/pages/admin/settings/DatabaseSettingsPage.tsx`
-
-Bez zmian — `db_type: "current"` nadal będzie obsługiwany w wyświetlaniu (auto-zainicjalizowane bazy dostaną ten typ).
-
-## Pliki
+## Pliki do zmodyfikowania
 
 | Plik | Zmiana |
 |------|--------|
-| `supabase/functions/db-management/index.ts` | Auto-detekcja w akcji `status` |
-| `src/pages/SetupWizardPage.tsx` | Usunięcie karty "Aktualna baza", cleanup `current` z flow |
+| Migracja SQL | Funkcja `get_public_tables()` |
+| `supabase/functions/db-management/index.ts` | Dynamiczny eksport + FK-aware import |
+| `src/pages/admin/settings/DatabaseSettingsPage.tsx` | Lepsze toasty z metadanymi |
 
