@@ -7,6 +7,7 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { BrandingProvider } from "@/contexts/BrandingContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import SetupGuard from "@/components/SetupGuard";
 
 // Layouts
 import UserLayout from "@/layouts/UserLayout";
@@ -64,55 +65,56 @@ const App = () => (
           <Toaster />
           <Sonner />
           <BrowserRouter>
-            <Routes>
-              {/* Public routes */}
-              <Route path="/" element={<Navigate to="/login" replace />} />
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
-              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-              <Route path="/reset-password" element={<ResetPasswordPage />} />
-              <Route path="/setup" element={<SetupWizardPage />} />
-              <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <SetupGuard>
+              <Routes>
+                {/* Public routes */}
+                <Route path="/" element={<Navigate to="/login" replace />} />
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/register" element={<RegisterPage />} />
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
+                <Route path="/setup" element={<SetupWizardPage />} />
 
-              {/* Onboarding */}
-              <Route path="/onboarding" element={<ProtectedRoute><OnboardingPage /></ProtectedRoute>} />
+                {/* Onboarding */}
+                <Route path="/onboarding" element={<ProtectedRoute><OnboardingPage /></ProtectedRoute>} />
 
-              {/* User area */}
-              <Route element={<ProtectedRoute><UserLayout /></ProtectedRoute>}>
-                <Route path="/dashboard" element={<DashboardPage />} />
-                <Route path="/profile" element={<ProfilePage />} />
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/notifications" element={<NotificationsPage />} />
-                <Route path="/about" element={<AboutPage />} />
-                <Route path="/logs" element={<UserLogsPage />} />
-              </Route>
-
-              {/* Admin area */}
-              <Route element={<ProtectedRoute requireAdmin><AdminLayout /></ProtectedRoute>}>
-                <Route path="/admin" element={<AdminDashboardPage />} />
-                <Route path="/admin/profile" element={<ProfilePage />} />
-                <Route path="/admin/users" element={<AdminUsersPage />} />
-                <Route path="/admin/users/:userId" element={<AdminUserDetailsPage />} />
-                <Route path="/admin/groups" element={<AdminGroupsPage />} />
-                <Route path="/admin/roles" element={<AdminRolesPage />} />
-                <Route path="/admin/modules" element={<AdminModulesPage />} />
-                <Route path="/admin/audit-log" element={<AdminAuditLogPage />} />
-                <Route path="/admin/settings" element={<AdminSettingsLayout />}>
-                  <Route index element={<Navigate to="/admin/settings/company" replace />} />
-                  <Route path="company" element={<CompanySettingsPage />} />
-                  <Route path="branding" element={<BrandingSettingsPage />} />
-                  <Route path="auth" element={<AuthSettingsPage />} />
-                  <Route path="registration" element={<RegistrationSettingsPage />} />
-                  <Route path="smtp" element={<SmtpSettingsPage />} />
-                  <Route path="email-templates" element={<EmailTemplatesPage />} />
-                  <Route path="maintenance" element={<MaintenanceSettingsPage />} />
-                  <Route path="webhooks" element={<WebhooksSettingsPage />} />
-                  <Route path="database" element={<DatabaseSettingsPage />} />
+                {/* User area */}
+                <Route element={<ProtectedRoute><UserLayout /></ProtectedRoute>}>
+                  <Route path="/dashboard" element={<DashboardPage />} />
+                  <Route path="/profile" element={<ProfilePage />} />
+                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="/notifications" element={<NotificationsPage />} />
+                  <Route path="/about" element={<AboutPage />} />
+                  <Route path="/logs" element={<UserLogsPage />} />
                 </Route>
-              </Route>
 
-              <Route path="*" element={<NotFound />} />
-            </Routes>
+                {/* Admin area */}
+                <Route element={<ProtectedRoute requireAdmin><AdminLayout /></ProtectedRoute>}>
+                  <Route path="/admin" element={<AdminDashboardPage />} />
+                  <Route path="/admin/profile" element={<ProfilePage />} />
+                  <Route path="/admin/users" element={<AdminUsersPage />} />
+                  <Route path="/admin/users/:userId" element={<AdminUserDetailsPage />} />
+                  <Route path="/admin/groups" element={<AdminGroupsPage />} />
+                  <Route path="/admin/roles" element={<AdminRolesPage />} />
+                  <Route path="/admin/modules" element={<AdminModulesPage />} />
+                  <Route path="/admin/audit-log" element={<AdminAuditLogPage />} />
+                  <Route path="/admin/settings" element={<AdminSettingsLayout />}>
+                    <Route index element={<Navigate to="/admin/settings/company" replace />} />
+                    <Route path="company" element={<CompanySettingsPage />} />
+                    <Route path="branding" element={<BrandingSettingsPage />} />
+                    <Route path="auth" element={<AuthSettingsPage />} />
+                    <Route path="registration" element={<RegistrationSettingsPage />} />
+                    <Route path="smtp" element={<SmtpSettingsPage />} />
+                    <Route path="email-templates" element={<EmailTemplatesPage />} />
+                    <Route path="maintenance" element={<MaintenanceSettingsPage />} />
+                    <Route path="webhooks" element={<WebhooksSettingsPage />} />
+                    <Route path="database" element={<DatabaseSettingsPage />} />
+                  </Route>
+                </Route>
+
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </SetupGuard>
           </BrowserRouter>
         </TooltipProvider>
       </AuthProvider>
