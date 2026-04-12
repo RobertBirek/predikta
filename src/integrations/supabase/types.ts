@@ -41,6 +41,45 @@ export type Database = {
         }
         Relationships: []
       }
+      app_setup_config: {
+        Row: {
+          created_at: string
+          db_type: string
+          external_db_name: string | null
+          external_host: string | null
+          external_port: number | null
+          id: string
+          initialized_at: string | null
+          is_initialized: boolean
+          supabase_url: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          db_type?: string
+          external_db_name?: string | null
+          external_host?: string | null
+          external_port?: number | null
+          id?: string
+          initialized_at?: string | null
+          is_initialized?: boolean
+          supabase_url?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          db_type?: string
+          external_db_name?: string | null
+          external_host?: string | null
+          external_port?: number | null
+          id?: string
+          initialized_at?: string | null
+          is_initialized?: boolean
+          supabase_url?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       audit_logs: {
         Row: {
           action: string
