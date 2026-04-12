@@ -9,8 +9,10 @@ import { AlertTriangle, Loader2, Save, TestTube, ShieldAlert } from 'lucide-reac
 import { auditSafe } from '@/features/shared/helpers/audit';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsField } from '@/features/shared/forms/SettingsField';
+import { SettingsHistoryList } from '@/features/shared/forms/SettingsHistoryList';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
+import { notifyAdmins } from '@/features/shared/helpers/notifyAdmins';
 
 type SmtpSafe = {
   id: string;
@@ -78,8 +80,17 @@ export default function SmtpSettingsPage() {
     if (error) {
       toast.error('Nie udało się zapisać ustawień SMTP', { description: error.message });
     } else {
-      await auditSafe('settings.updated', { entityType: 'smtp_settings', details: { is_active: smtp.is_active, host: smtp.host, port: smtp.port } });
+      await auditSafe('settings.updated', { entityType: 'smtp_settings', details: { key: 'smtp_settings', is_active: smtp.is_active, host: smtp.host, port: smtp.port } });
       toast.success('SMTP zapisany');
+
+      const { data: { user } } = await supabase.auth.getUser();
+      notifyAdmins({
+        title: 'Zmiana konfiguracji SMTP',
+        message: `Konfiguracja SMTP została zaktualizowana (host: ${smtp.host}, aktywna: ${smtp.is_active ? 'tak' : 'nie'}).`,
+        type: 'warning',
+        link: '/admin/settings/smtp',
+        excludeUserId: user?.id,
+      });
     }
   };
 
@@ -189,6 +200,8 @@ export default function SmtpSettingsPage() {
           {testing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <TestTube className="mr-2 h-4 w-4" />} Test połączenia
         </Button>
       </div>
+
+      <SettingsHistoryList keys={['smtp_settings']} title="Historia zmian SMTP" />
 
       <ConfirmDialog
         open={confirmSave}
