@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
-import { Database, Cloud, Download, Upload, RefreshCw, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Database, Cloud, Download, Upload, RefreshCw, Loader2, CheckCircle2, AlertTriangle, Trash2 } from "lucide-react";
 
 export default function DatabaseSettingsPage() {
   const [config, setConfig] = useState<any>(null);
@@ -21,6 +21,8 @@ export default function DatabaseSettingsPage() {
   const [showSeedConfirm, setShowSeedConfirm] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [backups, setBackups] = useState<any[]>([]);
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     loadConfig();
@@ -106,6 +108,22 @@ export default function DatabaseSettingsPage() {
     URL.revokeObjectURL(url);
   }
 
+  async function handleDeleteBackup() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const { error } = await supabase.storage.from("backups").remove([deleteTarget]);
+      if (error) throw new Error(error.message);
+      toast.success("Backup usunięty");
+      setDeleteTarget(null);
+      loadBackups();
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   if (loading) return <LoadingState />;
 
   return (
@@ -176,10 +194,15 @@ export default function DatabaseSettingsPage() {
                         {sizeKb && <> · {sizeKb} KB</>}
                       </span>
                     </div>
-                    <Button variant="outline" size="sm" onClick={() => downloadBackup(b.name)} className="shrink-0 gap-1.5">
-                      <Download className="h-3.5 w-3.5" />
-                      Pobierz
-                    </Button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button variant="outline" size="sm" onClick={() => downloadBackup(b.name)} className="gap-1.5">
+                        <Download className="h-3.5 w-3.5" />
+                        Pobierz
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setDeleteTarget(b.name)} className="text-destructive hover:text-destructive hover:bg-destructive/10">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
                   </div>
                 );
               })}
@@ -244,6 +267,16 @@ export default function DatabaseSettingsPage() {
         description="Zostaną dodane brakujące uprawnienia, ustawienia rejestracji i konfiguracja brandingu."
         onConfirm={handleSeed}
         loading={seeding}
+      />
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
+        title="Usunąć backup?"
+        description={`Plik "${deleteTarget}" zostanie trwale usunięty. Tej operacji nie można cofnąć.`}
+        onConfirm={handleDeleteBackup}
+        loading={deleting}
+        confirmLabel="Usuń"
       />
     </div>
   );
