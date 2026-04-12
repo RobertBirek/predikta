@@ -169,6 +169,7 @@ export default function AuthSettingsPage() {
       link: '/admin/settings/auth',
       excludeUserId: user?.id,
     });
+  };
 
   if (loading) {
     return <LoadingState title="Ładowanie ustawień autoryzacji" />;
