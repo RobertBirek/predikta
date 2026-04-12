@@ -1,98 +1,63 @@
 
 
-# Plan: Setup Wizard + zarządzanie bazą danych
+# Plan: Dodanie opcji "Aktualna baza (Lovable Cloud)" w Setup Wizard
 
-## Zakres
+## Problem
 
-Setup wizard przy pierwszym uruchomieniu z wyborem typu bazy danych i trybem instalacji. Strona zarządzania DB w panelu admina z backup/restore.
+Setup wizard wymusza wybór zewnętrznej bazy danych, mimo że projekt już ma działającą bazę Lovable Cloud. Użytkownik powinien móc po prostu użyć aktualnej bazy bez konfigurowania czegokolwiek.
 
-## Setup Wizard — flow
+## Rozwiązanie
+
+Dodać trzecią kartę wyboru w kroku 1a: **"Aktualna baza"** — domyślna, zalecana opcja, która pomija krok konfiguracji połączenia (bo połączenie już istnieje).
+
+### Krok 1a — karty wyboru (po zmianach)
 
 ```text
-Krok 1:  Powitanie — "Nowa instalacja" vs "Przywróć z backupu"
-Krok 1a: Wybór bazy danych:
-         - "PostgreSQL" — własny serwer Postgres (host/port/db/user/pass/SSL)
-         - "Supabase" — zewnętrzny projekt Supabase (URL + service role key)
-Krok 2:  Formularz połączenia + test (zależny od wyboru w 1a)
-Krok 3:  (restore) Upload backupu + walidacja
-         (nowa) Dane firmy + podgląd seeda
-Krok 4:  Tworzenie konta super_admin (email + hasło)
-Krok 5:  Wykonanie — progress bar + logi
-Krok 6:  Przekierowanie do /login
+┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐
+│  ★ Aktualna     │  │   PostgreSQL    │  │   Supabase      │
+│    baza         │  │   (zewnętrzny)  │  │   (zewnętrzny)  │
+│                 │  │                 │  │                 │
+│  Użyj bieżącej │  │  Własny serwer  │  │  Zewnętrzny     │
+│  bazy danych.   │  │  PostgreSQL.    │  │  projekt.       │
+│  Zalecane.      │  │                 │  │                 │
+└─────────────────┘  └─────────────────┘  └─────────────────┘
 ```
 
-### Krok 1a — karty wyboru
+## Zmiany w kodzie
 
-**Karta "PostgreSQL"**
-- Ikona: Database
-- Opis: "Połącz z własnym serwerem PostgreSQL. Pełna kontrola nad danymi."
-- Formularz: host, port, database, username, password, SSL mode
+### `src/pages/SetupWizardPage.tsx`
 
-**Karta "Supabase"**
-- Ikona: Cloud
-- Opis: "Połącz z zewnętrznym projektem Supabase. Wymaga URL i klucza service role."
-- Formularz: Supabase URL, Service Role Key
+1. Rozszerzyć typ `DbType` o `"current"`: `type DbType = "current" | "postgres" | "supabase" | null`
+2. Dodać trzecią kartę w kroku wyboru bazy — ikona `Server`, opis "Użyj bieżącej bazy danych. Zalecane.", badge "Zalecane"
+3. Gdy `dbType === "current"` — pominąć krok konfiguracji połączenia i test connection (przejść od razu do kroku z danymi firmy / restore)
+4. W `seed` payload wysyłać `db_type: "current"` zamiast "postgres"/"supabase"
 
-## Edge Function `db-management`
+### `supabase/functions/db-management/index.ts`
 
-Nowa edge function obsługująca akcje:
-- `status` — sprawdza czy wymagane tabele istnieją
-- `test-connection` — testuje połączenie (Postgres lub Supabase)
-- `seed` — tworzy schemat + dane domyślne (role, permissions, branding, modules, etc.)
-- `export-data` — eksportuje dane jako JSON (paginowany, do Storage bucket `backups`)
-- `import-data` — importuje dane z backupu
+1. W `test-connection` — jeśli `db_type === "current"`, zwrócić sukces natychmiast (baza już połączona)
+2. W `seed` — obsłużyć `db_type: "current"` tak samo jak obecne seedowanie (bo korzysta z wbudowanego klienta Supabase)
 
-## Strona `/admin/settings/database`
+### Migracja
 
-Nowa podstrona w sekcji System:
-- **Połączenie** — aktualny typ bazy, status, formularz edycji
-- **Backup** — eksport do JSON, lista backupów w Storage
-- **Restore** — upload + walidacja + ConfirmDialog z ostrzeżeniem
-- **Seed** — załaduj dane domyślne z ConfirmDialog
-
-## Migracja bazy
-
-Nowa tabela `app_setup_config`:
-
+Zaktualizować CHECK constraint na kolumnie `db_type` w `app_setup_config`:
 ```sql
-CREATE TABLE public.app_setup_config (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  db_type text NOT NULL DEFAULT 'postgres' CHECK (db_type IN ('postgres', 'supabase')),
-  is_initialized boolean NOT NULL DEFAULT false,
-  external_host text,
-  external_port integer,
-  external_db_name text,
-  supabase_url text,
-  initialized_at timestamptz,
-  created_at timestamptz DEFAULT now(),
-  updated_at timestamptz DEFAULT now()
-);
+ALTER TABLE public.app_setup_config 
+  DROP CONSTRAINT IF EXISTS app_setup_config_db_type_check;
+ALTER TABLE public.app_setup_config 
+  ADD CONSTRAINT app_setup_config_db_type_check 
+  CHECK (db_type IN ('current', 'postgres', 'supabase'));
 ```
 
-RLS: odczyt dla authenticated, zapis tylko super_admin. Hasła/klucze przechowywane jako secrets (nie w tabeli).
+### `src/pages/admin/settings/DatabaseSettingsPage.tsx`
 
-Storage bucket `backups` — prywatny, dostęp super_admin.
+Dodać obsługę wyświetlania `db_type = "current"` jako "Aktualna baza (Lovable Cloud)" w sekcji status połączenia.
 
-## Pliki do utworzenia/zmodyfikowania
+## Pliki do zmodyfikowania
 
-| Plik | Akcja |
-|------|-------|
-| `supabase/functions/db-management/index.ts` | Nowy |
-| `src/pages/SetupWizardPage.tsx` | Nowy |
-| `src/hooks/useSetupCheck.ts` | Nowy |
-| `src/pages/admin/settings/DatabaseSettingsPage.tsx` | Nowy |
-| `src/App.tsx` | Dodanie tras `/setup` i `/admin/settings/database` |
-| `src/features/routing/route-config.ts` | Dodanie wpisu database |
-| `src/pages/admin/settings/AdminSettingsLayout.tsx` | Dodanie sekcji "Baza danych" w grupie System |
-| Migracja: tabela `app_setup_config` + bucket `backups` | Nowy |
-
-## Detekcja pierwszego uruchomienia
-
-Hook `useSetupCheck` w `App.tsx` — wywołuje `db-management` z akcją `status`. Jeśli `initialized === false`, przekierowuje na `/setup`. Wynik cache'owany w sessionStorage.
-
-## Ograniczenia
-
-- Edge functions timeout ~60s — duże bazy wymagają paginowanego eksportu
-- Setup wizard zablokowany po inicjalizacji (nie można ponownie uruchomić bez resetu)
-- Sekrety połączenia (hasło Postgres / service role key Supabase) przechowywane jako secrets, nie w tabeli
+| Plik | Zmiana |
+|------|--------|
+| `src/pages/SetupWizardPage.tsx` | Nowy typ, trzecia karta, skip connection step |
+| `supabase/functions/db-management/index.ts` | Obsługa `db_type: "current"` |
+| `src/pages/admin/settings/DatabaseSettingsPage.tsx` | Wyświetlanie "Aktualna baza" |
+| Migracja SQL | Aktualizacja CHECK constraint |
 
