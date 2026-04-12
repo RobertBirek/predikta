@@ -847,6 +847,12 @@ export type Database = {
     }
     Functions: {
       check_user_active: { Args: { _user_id: string }; Returns: boolean }
+      get_public_tables: {
+        Args: never
+        Returns: {
+          table_name: string
+        }[]
+      }
       has_permission: {
         Args: { _permission: string; _user_id: string }
         Returns: boolean
