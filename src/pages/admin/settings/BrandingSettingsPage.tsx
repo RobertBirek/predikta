@@ -218,7 +218,12 @@ export default function BrandingSettingsPage() {
     fetchData();
   }, []);
 
-  const handleSave = async () => {
+  const handleSave = () => {
+    if (!branding) return;
+    setConfirmSave(true);
+  };
+
+  const executeSave = async () => {
     if (!branding) return;
     setSaving(true);
     const { id, custom_css, ...rest } = branding;
@@ -227,10 +232,11 @@ export default function BrandingSettingsPage() {
       .update(rest)
       .eq("id", id);
     setSaving(false);
+    setConfirmSave(false);
     if (error) {
       toast.error(error.message);
     } else {
-      toast.success("Branding zapisany");
+      toast.success("Branding zapisany — strona zostanie odświeżona");
       setTimeout(() => window.location.reload(), 500);
     }
   };
