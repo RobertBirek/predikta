@@ -322,29 +322,6 @@ export default function SetupWizardPage() {
 
       // ── Step 2: Connection form ──
       case 2:
-        if (dbType === "current") {
-          return (
-            <div className="space-y-4">
-              <h2 className="text-xl font-semibold text-foreground">Połączenie z bazą danych</h2>
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-lg bg-primary/10"><Server className="h-6 w-6 text-primary" /></div>
-                    <div>
-                      <CardTitle className="text-base">Aktualna baza danych</CardTitle>
-                      <CardDescription>Połączenie jest już skonfigurowane. Możesz przejść dalej.</CardDescription>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <Badge variant="default" className="gap-1">
-                    <CheckCircle2 className="h-3 w-3" /> Połączono
-                  </Badge>
-                </CardContent>
-              </Card>
-            </div>
-          );
-        }
         return (
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-foreground">Konfiguracja połączenia</h2>
