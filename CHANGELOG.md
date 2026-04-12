@@ -1,27 +1,35 @@
-Ten plik powinien być prowadzony w duchu Keep a Changelog.
+# CHANGELOG.md
 
 ## [0.1.0-alpha] - Unreleased
 
 ### Added
-- definicja produktu Core Admin Panel jako platformowego startera,
-- zakres MVP obejmujący auth, user area, admin area, RBAC, audit, branding i settings,
-- model danych dla users, roles, permissions, groups, notifications, settings, webhooków i themes,
-- założenia RLS i zasad bezpieczeństwa,
-- dokumenty operacyjne projektu,
-- plan etapów realizacji,
-- backlog wykonawczy z priorytetami,
-- zasady UX/UI dla admin panelu,
-- wymagania deploymentowe.
+- definicja produktu Core Admin Panel jako platformowego startera
+- jawny kontrakt Lovable / Codex
+- zakres MVP obejmujący auth, user area, admin area, RBAC, audit, branding i settings
+- model danych dla users, roles, permissions, groups, notifications, settings, webhooków i themes
+- zasady reusable infrastructure
+- zasady bezpieczeństwa i RLS
+- plan etapów i backlog z ownerami
 
 ### Changed
-- doprecyzowano różnicę między MVP, poza MVP i non-goals,
-- doprecyzowano model statusów użytkownika,
-- doprecyzowano zasady reusable infrastructure,
-- doprecyzowano wymagania dla settings, SMTP i webhooków.
+- doprecyzowano podział odpowiedzialności między warstwą produktu i implementacji
+- doprecyzowano obszary chronione przed zmianami Codex
+- doprecyzowano model statusów użytkownika
+- doprecyzowano safety rules dla auth providers i super_admin
 
 ### Security
-- dodano krytyczne reguły nieprzekraczalne,
-- dodano zasady maskowania sekretów,
-- dodano zasady ochrony ostatniego super_admina,
-- dodano testy bezpieczeństwa dla MVP,
-- doprecyzowano wymagania RLS i backend checks.
+- dodano krytyczne reguły nieprzekraczalne
+- dodano zasady maskowania sekretów
+- dodano self-lockout prevention
+- dodano wymóg backend validation dla akcji krytycznych
+
+### Planned
+- app shell
+- auth i onboarding
+- RBAC
+- admin users
+- groups
+- audit
+- settings
+- webhooks
+- hardening
