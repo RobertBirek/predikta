@@ -1,20 +1,24 @@
-## Cel dokumentu
-Opisać kontrakty logiczne i katalog operacji backendowych dla Core Admin Panel.
+# API.md
+
+## Cel
+Zdefiniować kontrakty backendowe i operacje krytyczne dla Core Admin Panel.
 
 ## Zasada ogólna
-Operacje uprzywilejowane nie mogą być oparte wyłącznie na kliencie. Do działań krytycznych używamy Edge Functions, RPC lub bezpiecznych operacji backendowych.
+Operacje uprzywilejowane nie mogą być wykonywane wyłącznie z klienta. Dla działań krytycznych używamy Edge Functions, RPC lub innych bezpiecznych operacji backendowych.
 
-## Standard kontraktu
-Każda operacja uprzywilejowana powinna definiować:
-- input,
-- output,
-- required permission,
-- audit required,
-- possible errors.
+## Podział ról
+- Lovable definiuje produktowy sens ekranów i akcji.
+- Codex definiuje i implementuje kontrakty techniczne, walidacje, permission checks i audit.
 
-## Katalog operacji
+## Standard dla każdej operacji
+Każda operacja powinna określać:
+- input
+- output
+- required permission
+- audit required
+- possible errors
 
-### 1. Auth
+## Auth
 Źródło:
 - Supabase Auth
 
@@ -27,173 +31,139 @@ Zakres:
 - Google OAuth
 - MFA/TOTP
 
-Błędy:
-- invalid_credentials
-- account_suspended
-- account_deleted
-- email_not_verified
-- mfa_required
+## Self-service profile
+Operacje:
+- getOwnProfile
+- updateOwnProfile
+- updateAvatar
+- updatePreferredTheme
 
-### 2. Self-service profile
-Zakres:
-- get own profile
-- update own profile
-- update avatar
-- update preferred theme
+## Edge Function: admin-users
+Operacje:
+- listUsers
+- createUser
+- updateUser
+- changeUserStatus
+- assignUserRoles
+- assignUserGroups
+- softDeleteUser
 
-Input:
-- pola profilu dozwolone dla usera
+Required permissions:
+- users.read
+- users.create
+- users.update
+- users.status.update
+- users.roles.update
+- users.groups.update
+- users.delete
 
-Output:
-- zaktualizowany profil bez wrażliwych danych
+Każda zmiana:
+- backend validation
+- audit required
 
-Permission:
-- self-service
+## Roles i Permissions
+Operacje:
+- listPermissions
+- listRolePermissions
+- updateRolePermissions
+- listUserRoles
+- updateUserRoles
 
-Audit:
-- zalecane dla wybranych zmian, obowiązkowe dla bezpieczeństwa konta
+Zasady:
+- blokada self-lockout
+- blokada utraty ostatniego super_admina
+- audit required
 
-### 3. Edge Function `admin-users`
-Cel:
-bezpieczne operacje administracyjne na użytkownikach.
+## Groups
+Operacje:
+- listGroups
+- createGroup
+- updateGroup
+- deactivateGroup
+- assignUsersToGroup
 
-#### 3.1 listUsers
-Input:
-- page
-- pageSize
-- search
-- filters
-- sort
+## Notifications
+Operacje:
+- listCurrentUserNotifications
+- markAsRead
+- markAllAsRead
 
-Output:
-- lista użytkowników
-- total
-- page metadata
+## Audit
+Operacje:
+- listAuditLogs
+- filterAuditLogs
+- readAuditDetails
 
-Required permission:
-- `users.read`
+Zasada:
+- audit log read-only z UI
 
-Audit:
-- nieobowiązkowe dla zwykłego odczytu listy, opcjonalne dla eksportu
+## Branding
+Operacje:
+- getBrandingSettings
+- updateBrandingSettings
+- listThemes
+- createTheme
+- updateTheme
+- activateTheme
+- deleteTheme
 
-#### 3.2 createUser
-Input:
-- email
-- first_name
-- last_name
-- status
-- initial roles
-- initial groups
+## SMTP
+Operacje:
+- getMaskedSmtpSettings
+- updateSmtpSettings
+- testSmtpConnection
 
-Output:
-- user id
-- basic user summary
+Zasady:
+- sekrety nie wracają do klienta
+- audit required
+- odczyt maskowany
 
-Required permission:
-- `users.create`
+## Email Templates
+Operacje:
+- listTemplates
+- getTemplate
+- updateTemplate
+- previewTemplate
 
-Audit:
-- obowiązkowe
+## Auth Providers
+Operacje:
+- listProviders
+- updateProvider
+- toggleProvider
+- updateMfaPolicy
 
-Possible errors:
-- validation_error
-- email_already_exists
-- forbidden
+Zasady:
+- nie wolno wyłączyć wszystkich bezpiecznych metod logowania
+- audit required
 
-#### 3.3 updateUser
-Input:
-- user id
-- editable profile/admin fields
+## Registration Settings
+Operacje:
+- getRegistrationSettings
+- updateRegistrationSettings
 
-Output:
-- updated user summary
+## Maintenance
+Operacje:
+- getMaintenanceState
+- toggleMaintenanceMode
 
-Required permission:
-- `users.update`
+Zasady:
+- admin bypass
+- audit required
+- wpływ natychmiastowy
 
-Audit:
-- obowiązkowe
+## Edge Function: dispatch-webhook
+Operacje:
+- systemDispatch
+- testDispatch
 
-#### 3.4 changeUserStatus
-Input:
-- user id
-- new status
-- optional reason
-
-Output:
-- updated status
-
-Required permission:
-- `users.status.update`
-
-Audit:
-- obowiązkowe
-
-Possible errors:
-- invalid_state_transition
-- forbidden
-
-#### 3.5 assignUserRoles
-Input:
-- user id
-- role list
-
-Output:
-- updated roles
-
-Required permission:
-- `users.roles.update`
-
-Audit:
-- obowiązkowe
-
-Possible errors:
-- critical_safety_rule_blocked
-
-#### 3.6 assignUserGroups
-Input:
-- user id
-- group ids
-
-Output:
-- updated groups
-
-Required permission:
-- `users.groups.update`
-
-Audit:
-- obowiązkowe
-
-#### 3.7 softDeleteUser
-Input:
-- user id
-
-Output:
-- status deleted + deleted_at
-
-Required permission:
-- `users.delete`
-
-Audit:
-- obowiązkowe
-
-## Katalog Edge Functions / RPC
-
-### Edge Functions
-- `admin-users`
-- `dispatch-webhook`
-- `smtp-test-connection`
-- `smtp-update-settings` lub równoważna operacja backendowa
-- `settings-safe-update` dla krytycznych ustawień, jeśli potrzebne
-
-### RPC / SQL helpers
-- `has_role()`
-- `has_permission()`
-- `is_admin()`
-- `check_user_active()`
+Zasady:
+- HMAC signing
+- timeout
+- retry
+- logging
+- brak ujawnienia sekretów
 
 ## Standardy błędów
-Każda warstwa powinna używać czytelnych kodów:
 - forbidden
 - unauthorized
 - validation_error
@@ -201,12 +171,10 @@ Każda warstwa powinna używać czytelnych kodów:
 - invalid_state_transition
 - masked_secret
 - critical_safety_rule_blocked
-- feature_disabled
-- provider_not_available
 - maintenance_mode_active
+- provider_not_available
 
-## Standardy zdarzeń audit / webhook
-Przykłady:
+## Standardy eventów
 - user.created
 - user.updated
 - user.status_changed
@@ -220,11 +188,3 @@ Przykłady:
 - settings.registration_updated
 - settings.maintenance_toggled
 - webhook.test_dispatched
-
-## Zasady projektowe API
-- nie zwracaj sekretów,
-- waliduj input na backendzie,
-- nie polegaj wyłącznie na kontroli w UI,
-- typuj request/response,
-- loguj krytyczne działania,
-- utrzymuj spójne nazewnictwo eventów i błędów.
