@@ -223,7 +223,7 @@ export default function DatabaseSettingsPage() {
         description="Ta operacja nadpisze istniejące dane w bazie. Zalecamy wykonanie backupu przed przywróceniem."
         onConfirm={handleImport}
         loading={importing}
-        variant="destructive"
+        confirmLabel="Przywróć"
       />
 
       <ConfirmDialog
