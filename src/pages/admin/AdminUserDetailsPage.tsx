@@ -151,11 +151,11 @@ export default function AdminUserDetailsPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Adres</span>
-                  <span>{user.profile?.address || '—'}</span>
+                  <span>—</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Miasto</span>
-                  <span>{user.profile?.city || '—'}</span>
+                  <span>—</span>
                 </div>
               </CardContent>
             </Card>
