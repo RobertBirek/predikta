@@ -1,22 +1,53 @@
-Projekt: Core Admin Panel
+# AGENTS.md
 
-To jest uniwersalny, polskojęzyczny rdzeń administracyjny dla przyszłych aplikacji SaaS.
+## Cel dokumentu
+Ten dokument definiuje role, granice odpowiedzialności i zasady współpracy między Lovable i Codex przy rozwoju projektu Core Admin Panel.
 
-NAJWAŻNIEJSZA ZASADA
-Zachowuj obecny wygląd, układ, routing, nawigację i UX aplikacji, jeśli już istnieją. Nie przebudowuj layoutu ani flow bez wyraźnej prośby biznesowej. Zmiany wprowadzaj lokalnie i komponentowo. Priorytet: spójność istniejącego projektu ponad kreatywne przebudowy.
+## Charakter projektu
+Core Admin Panel jest platformowym rdzeniem administracyjnym dla przyszłych aplikacji SaaS. Nie jest jednorazowym panelem demo. Ma być rozwijany jak produkt bazowy.
 
-PODZIAŁ RÓL
-Lovable odpowiada za:
-- produkt,
-- ekrany,
+## Jedno źródło prawdy
+
+### Źródło prawdy dla produktu i UI
+- Lovable Project Knowledge
+- PRD.md
+- UX_UI_GUIDELINES.md
+
+Ten obszar obejmuje:
+- cel produktu,
+- zakres MVP,
+- ekrany i widoki,
 - layout,
 - routing,
 - nawigację,
 - design system,
-- UI,
-- główne flow użytkownika.
+- główne flow użytkownika,
+- reguły UX.
 
-Codex odpowiada za:
+### Źródło prawdy dla implementacji technicznej
+- AGENTS.md
+- DB_SCHEMA.md
+- API.md
+- SECURITY.md
+- PLAN.md
+- TASKS.md
+
+## Podział odpowiedzialności
+
+### Lovable odpowiada za
+- strukturę produktu,
+- architekturę ekranów,
+- layout,
+- routing,
+- nawigację,
+- design system,
+- styl UI,
+- główne flow użytkownika,
+- nowe ekrany,
+- nowe komponenty wizualne,
+- zmiany produktowo-UXowe.
+
+### Codex odpowiada za
 - logikę biznesową,
 - walidacje,
 - integracje,
@@ -24,91 +55,73 @@ Codex odpowiada za:
 - testy,
 - bugfixy,
 - bezpieczeństwo,
-- minimalny refactor techniczny.
+- performance,
+- minimalne techniczne refactory związane z taskiem.
 
-Codex nie może bez zgody:
-- zmieniać wyglądu,
+## Twarde zakazy dla Codex bez wyraźnej zgody
+Codex nie może samodzielnie:
+- zmieniać wyglądu aplikacji,
 - zmieniać layoutu,
 - zmieniać routingu,
 - zmieniać nawigacji,
-- zmieniać nazw ekranów,
+- zmieniać nazw widoków,
 - zmieniać design systemu,
-- przebudowywać flow użytkownika.
+- zmieniać spacingu, typografii i kolorystyki,
+- przebudowywać istniejącego flow użytkownika,
+- robić szerokiego refactoru niezwiązanego z zadaniem,
+- naruszać komponentów i ekranów chronionych przez Lovable.
 
-CEL PRODUKTU
-Dostarczyć gotowy fundament dla kolejnych aplikacji z modułami:
-- auth,
-- onboarding,
-- profile,
-- settings usera,
-- notifications,
-- logs,
-- users,
-- groups,
-- roles i permissions,
-- audit log,
-- branding,
-- SMTP,
-- email templates,
-- auth providers,
-- registration settings,
-- maintenance mode,
-- webhooki.
+## Obszary chronione
+Domyślnie chronione są:
+- sidebar,
+- breadcrumbs,
+- layouty,
+- routing,
+- nazwy ekranów,
+- struktura settings,
+- układ dashboardów,
+- sposób prezentacji ekranów user/admin.
 
-GRUPY UŻYTKOWNIKÓW
-- super_admin
-- admin
-- user
+## Zasada minimalnego diffu dla Codex
+Każda zmiana od Codex:
+- ma być lokalna,
+- ma być zadaniowa,
+- ma mieć minimalny diff,
+- ma wskazywać zmienione pliki,
+- ma uzasadniać każdą zmianę,
+- ma uwzględniać regresję UI i zachowania.
 
-ZAKRES MVP
-- login / register / forgot / reset
-- Google OAuth
-- MFA/TOTP
-- onboarding
-- user area
-- admin area
-- users
-- groups
-- roles i permissions
-- audit
-- settings
-- branding
-- webhooki
+## Definition of Done dla zmiany od Codex
+Zmiana jest gotowa, gdy:
+- realizuje dokładnie zakres zadania,
+- nie przebudowuje UI bez zgody,
+- nie narusza flow,
+- ma backend validation, jeśli dotyczy logiki krytycznej,
+- ma permission check, jeśli dotyczy dostępu,
+- ma audit log, jeśli dotyczy krytycznej akcji,
+- ma sprawdzone edge case’y,
+- ma sprawdzoną regresję.
 
-GŁÓWNE FLOW
-- gość loguje się lub rejestruje
-- nowy użytkownik przechodzi onboarding
-- user trafia do dashboardu
-- admin trafia do panelu admina
-- admin zarządza użytkownikami, grupami, rolami i settings
+## Definition of Done dla zmiany od Lovable
+Zmiana jest gotowa, gdy:
+- poprawia lub rozwija strukturę produktu,
+- jest spójna z istniejącym UI,
+- nie zmienia niejawnie flow krytycznych obszarów,
+- nie wprowadza chaosu w design systemie,
+- jest gotowa do bezpiecznej implementacji przez Codex.
 
-ZASADY UI
-- cały interfejs po polsku
-- sidebar + breadcrumbs + command menu
-- spójny admin SaaS
-- reusable page structure
-- brak hardcoded kolorów
-- branding przez CSS variables
-- light/dark/system
+## Krytyczne reguły
+- nie wolno utracić ostatniego super_admina,
+- nie wolno wyłączyć wszystkich bezpiecznych metod logowania,
+- maintenance mode nie może zablokować admina,
+- sekrety nie mogą wracać do klienta,
+- audit log nie może być traktowany jako zwykła tabela edytowalna.
 
-ZASADY NAWIGACJI
-- wyraźny podział user area i admin area
-- moduły bez dostępu ukryte
-- każda strona z czytelnym tytułem i opisem
-- nie buduj dead-end navigation
-
-ARCHITEKTURA PRODUKTU
-- modularna
-- gotowa do rozbudowy
-- MVP single-tenant, ale bez blokady pod future workspaces
-
-OCHRONA PROJEKTU
-Jeśli projekt już istnieje:
-- wygląd jest chroniony
-- układ jest chroniony
-- flow jest chronione
-- routing jest chroniony
-- design system jest chroniony
-
-Domyślna zasada:
-nie przebudowuj, tylko doprecyzowuj i rozwijaj lokalnie.
+## Zasady przeglądu zmian
+Każda większa zmiana powinna odpowiadać na pytania:
+1. Czy to jest obszar Lovable czy Codex?
+2. Czy zmiana nie narusza chronionego UI?
+3. Czy logika krytyczna jest sprawdzana po backendzie?
+4. Czy zasady permissions są zachowane?
+5. Czy działanie jest audytowane?
+6. Czy zmiana jest minimalna i uzasadniona?
