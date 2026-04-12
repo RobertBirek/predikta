@@ -1,70 +1,98 @@
 
 
-## Przegląd aktualnego stanu projektu
+# Plan: Setup Wizard + zarządzanie bazą danych
 
-Projekt to kompletny panel administracyjny SaaS z:
-- Autentykacją (email/hasło, Google OAuth, reset hasła, MFA/TOTP)
-- Strefą użytkownika (dashboard, profil, ustawienia, powiadomienia, logi, o aplikacji)
-- Panelem admina (użytkownicy CRUD, grupy, role, audit log, wykresy, eksport CSV)
-- Ustawieniami admina (firma, branding z motywami, SMTP, szablony email, auth providers, rejestracja)
-- Bezpieczeństwem (RLS, RBAC, ochrona tras)
+## Zakres
 
-## Rekomendowane zmiany i rozbudowa
+Setup wizard przy pierwszym uruchomieniu z wyborem typu bazy danych i trybem instalacji. Strona zarządzania DB w panelu admina z backup/restore.
 
-### Priorytet wysoki — poprawa jakości istniejących elementów
+## Setup Wizard — flow
 
-**1. Granularne uprawnienia (permissions)**
-Strona ról (`AdminRolesPage`) jest statyczna — wyświetla tylko 3 karty z opisem. Warto dodać tabelę `permissions` i `role_permissions`, aby admin mógł definiować, co każda rola może robić (np. "zarządzaj użytkownikami", "edytuj ustawienia", "eksportuj dane"). Sprawdzanie uprawnień w kodzie zamiast prostego `isAdmin`.
+```text
+Krok 1:  Powitanie — "Nowa instalacja" vs "Przywróć z backupu"
+Krok 1a: Wybór bazy danych:
+         - "PostgreSQL" — własny serwer Postgres (host/port/db/user/pass/SSL)
+         - "Supabase" — zewnętrzny projekt Supabase (URL + service role key)
+Krok 2:  Formularz połączenia + test (zależny od wyboru w 1a)
+Krok 3:  (restore) Upload backupu + walidacja
+         (nowa) Dane firmy + podgląd seeda
+Krok 4:  Tworzenie konta super_admin (email + hasło)
+Krok 5:  Wykonanie — progress bar + logi
+Krok 6:  Przekierowanie do /login
+```
 
-**2. Wyszukiwarka globalna (Command Palette)**
-Dodanie Cmd+K / Ctrl+K z listą szybkich akcji i nawigacji — przejdź do profilu, ustawień, admina, wyszukaj użytkownika. Wykorzystanie istniejącego komponentu `Command` z shadcn.
+### Krok 1a — karty wyboru
 
-**3. Breadcrumbs nawigacyjne**
-Komponent breadcrumbs jest zaimportowany w projekcie ale nie używany. Dodanie go do layoutów (UserLayout/AdminLayout) poprawi orientację w nawigacji.
+**Karta "PostgreSQL"**
+- Ikona: Database
+- Opis: "Połącz z własnym serwerem PostgreSQL. Pełna kontrola nad danymi."
+- Formularz: host, port, database, username, password, SSL mode
 
-### Priorytet średni — nowe funkcjonalności
+**Karta "Supabase"**
+- Ikona: Cloud
+- Opis: "Połącz z zewnętrznym projektem Supabase. Wymaga URL i klucza service role."
+- Formularz: Supabase URL, Service Role Key
 
-**4. Strona "Moje konto" — eksport danych (RODO/GDPR)**
-Przycisk na stronie ustawień pozwalający użytkownikowi pobrać wszystkie swoje dane (profil, grupy, logi) jako JSON/CSV. Ważne dla compliance z RODO.
+## Edge Function `db-management`
 
-**5. Zarządzanie sesjami admina — podgląd aktywnych sesji użytkowników**
-W panelu admina: widok kto jest aktualnie zalogowany, możliwość wymuszenia wylogowania konkretnego użytkownika. Wymaga śledzenia sesji w osobnej tabeli.
+Nowa edge function obsługująca akcje:
+- `status` — sprawdza czy wymagane tabele istnieją
+- `test-connection` — testuje połączenie (Postgres lub Supabase)
+- `seed` — tworzy schemat + dane domyślne (role, permissions, branding, modules, etc.)
+- `export-data` — eksportuje dane jako JSON (paginowany, do Storage bucket `backups`)
+- `import-data` — importuje dane z backupu
 
-**6. Masowe akcje na użytkownikach**
-Na liście użytkowników w adminie: zaznaczanie checkboxami + akcje zbiorcze (aktywuj, dezaktywuj, przypisz do grupy, zmień rolę). Oszczędza czas przy zarządzaniu wieloma kontami.
+## Strona `/admin/settings/database`
 
-**7. Webhook / integracje**
-Strona w ustawieniach admina do konfiguracji webhooków — np. powiadom zewnętrzny system przy rejestracji nowego użytkownika lub zmianie roli. Tabela `webhooks` (url, events, secret, is_active).
+Nowa podstrona w sekcji System:
+- **Połączenie** — aktualny typ bazy, status, formularz edycji
+- **Backup** — eksport do JSON, lista backupów w Storage
+- **Restore** — upload + walidacja + ConfirmDialog z ostrzeżeniem
+- **Seed** — załaduj dane domyślne z ConfirmDialog
 
-### Priorytet niski — polish i UX
+## Migracja bazy
 
-**8. Onboarding nowego użytkownika**
-Wizard po pierwszym logowaniu — uzupełnij profil, ustaw avatar, zapoznaj się z funkcjami. Flaga `onboarding_completed` w profilu.
+Nowa tabela `app_setup_config`:
 
-**9. Tryb konserwacji (maintenance mode)**
-Przełącznik w ustawieniach admina, który blokuje dostęp użytkownikom (poza adminami) i wyświetla stronę "Serwis tymczasowo niedostępny".
+```sql
+CREATE TABLE public.app_setup_config (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  db_type text NOT NULL DEFAULT 'postgres' CHECK (db_type IN ('postgres', 'supabase')),
+  is_initialized boolean NOT NULL DEFAULT false,
+  external_host text,
+  external_port integer,
+  external_db_name text,
+  supabase_url text,
+  initialized_at timestamptz,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+```
 
-**10. Ulepszenie dashboardu admina**
-Dodanie wykresu logowań w czasie (obok rejestracji), karty z użytkownikami online (sesje aktywne w ostatnich 15 min), wykres aktywności audit logów.
+RLS: odczyt dla authenticated, zapis tylko super_admin. Hasła/klucze przechowywane jako secrets (nie w tabeli).
 
-## Sugerowana kolejność implementacji
+Storage bucket `backups` — prywatny, dostęp super_admin.
 
-| Krok | Funkcja | Nakład pracy |
-|------|---------|-------------|
-| 1 | Breadcrumbs nawigacyjne | Mały |
-| 2 | Wyszukiwarka globalna (Cmd+K) | Średni |
-| 3 | Masowe akcje na użytkownikach | Średni |
-| 4 | Eksport danych użytkownika (RODO) | Mały |
-| 5 | Onboarding wizard | Średni |
-| 6 | Granularne uprawnienia | Duży |
-| 7 | Tryb konserwacji | Mały |
-| 8 | Webhooks / integracje | Duży |
+## Pliki do utworzenia/zmodyfikowania
 
-## Techniczne szczegóły
+| Plik | Akcja |
+|------|-------|
+| `supabase/functions/db-management/index.ts` | Nowy |
+| `src/pages/SetupWizardPage.tsx` | Nowy |
+| `src/hooks/useSetupCheck.ts` | Nowy |
+| `src/pages/admin/settings/DatabaseSettingsPage.tsx` | Nowy |
+| `src/App.tsx` | Dodanie tras `/setup` i `/admin/settings/database` |
+| `src/features/routing/route-config.ts` | Dodanie wpisu database |
+| `src/pages/admin/settings/AdminSettingsLayout.tsx` | Dodanie sekcji "Baza danych" w grupie System |
+| Migracja: tabela `app_setup_config` + bucket `backups` | Nowy |
 
-- **Breadcrumbs**: Komponent `src/components/ui/breadcrumb.tsx` istnieje — wymaga integracji w layoutach z parsowaniem `location.pathname`
-- **Command Palette**: `src/components/ui/command.tsx` istnieje — nowy komponent `GlobalSearch` z dialogiem, hookiem `useHotkeys` (Cmd+K) i listą tras/akcji
-- **Permissions**: Nowe tabele `permissions` i `role_permissions` + funkcja `has_permission()` security definer, migracja RLS
-- **RODO export**: Edge function zbierająca dane z `profiles`, `user_groups`, `audit_logs`, `notifications` i zwracająca JSON
-- **Masowe akcje**: Checkboxy w `AdminUsersPage`, toolbar z akcjami, batch update przez edge function (aby ominąć limit RLS per-row)
+## Detekcja pierwszego uruchomienia
+
+Hook `useSetupCheck` w `App.tsx` — wywołuje `db-management` z akcją `status`. Jeśli `initialized === false`, przekierowuje na `/setup`. Wynik cache'owany w sessionStorage.
+
+## Ograniczenia
+
+- Edge functions timeout ~60s — duże bazy wymagają paginowanego eksportu
+- Setup wizard zablokowany po inicjalizacji (nie można ponownie uruchomić bez resetu)
+- Sekrety połączenia (hasło Postgres / service role key Supabase) przechowywane jako secrets, nie w tabeli
 
