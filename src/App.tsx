@@ -7,6 +7,7 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { BrandingProvider } from "@/contexts/BrandingContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import SetupGuard from "@/components/SetupGuard";
 
 // Layouts
 import UserLayout from "@/layouts/UserLayout";
