@@ -108,6 +108,22 @@ export default function DatabaseSettingsPage() {
     URL.revokeObjectURL(url);
   }
 
+  async function handleDeleteBackup() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const { error } = await supabase.storage.from("backups").remove([deleteTarget]);
+      if (error) throw new Error(error.message);
+      toast.success("Backup usunięty");
+      setDeleteTarget(null);
+      loadBackups();
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   if (loading) return <LoadingState />;
 
   return (
