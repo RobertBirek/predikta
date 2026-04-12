@@ -48,14 +48,14 @@ Deno.serve(async (req) => {
     if (action === "test-connection") {
       const { db_type, host, port, database, username, password, ssl, supabase_url, service_role_key } = body;
 
+      if (db_type === "current") {
+        return jsonResponse({ success: true, message: "Aktualna baza danych jest już połączona." });
+      }
+
       if (db_type === "postgres") {
-        // We can't directly connect to external Postgres from Edge Functions
-        // but we can validate the parameters are present
         if (!host || !database || !username) {
           return jsonResponse({ success: false, error: "Brakuje wymaganych pól: host, database, username" }, 400);
         }
-        // Try connecting via a fetch to a hypothetical health endpoint
-        // For now, validate format and return success
         return jsonResponse({
           success: true,
           message: "Parametry połączenia PostgreSQL zweryfikowane. Pełne połączenie zostanie nawiązane podczas inicjalizacji.",
@@ -66,11 +66,9 @@ Deno.serve(async (req) => {
         if (!supabase_url || !service_role_key) {
           return jsonResponse({ success: false, error: "Brakuje wymaganych pól: URL i Service Role Key" }, 400);
         }
-        // Test Supabase connection by trying to list tables
         try {
           const extClient = createClient(supabase_url, service_role_key);
           const { error: testError } = await extClient.from("_test_connection").select("*").limit(1);
-          // Even a "relation does not exist" error means connection works
           if (testError && !testError.message.includes("does not exist") && !testError.message.includes("permission denied")) {
             return jsonResponse({ success: false, error: testError.message }, 400);
           }

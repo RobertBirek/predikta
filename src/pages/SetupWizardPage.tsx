@@ -8,10 +8,10 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { Database, Cloud, ArrowRight, ArrowLeft, CheckCircle2, Upload, Building2, Shield, Loader2 } from "lucide-react";
+import { Database, Cloud, Server, ArrowRight, ArrowLeft, CheckCircle2, Upload, Building2, Shield, Loader2 } from "lucide-react";
 
 type InstallMode = "new" | "restore" | null;
-type DbType = "postgres" | "supabase" | null;
+type DbType = "current" | "postgres" | "supabase" | null;
 
 export default function SetupWizardPage() {
   const navigate = useNavigate();
@@ -200,6 +200,7 @@ export default function SetupWizardPage() {
       case 0: return installMode !== null;
       case 1: return dbType !== null;
       case 2:
+        if (dbType === "current") return true;
         if (dbType === "postgres") return connectionTested;
         if (dbType === "supabase") return connectionTested;
         return false;
@@ -258,7 +259,24 @@ export default function SetupWizardPage() {
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-foreground">Wybór bazy danych</h2>
             <p className="text-muted-foreground">Gdzie będą przechowywane dane aplikacji?</p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Card
+                className={`cursor-pointer transition-all hover:border-primary ${dbType === "current" ? "border-primary ring-2 ring-primary/20" : ""}`}
+                onClick={() => { setDbType("current"); setConnectionTested(false); }}
+              >
+                <CardHeader className="pb-3">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 rounded-lg bg-primary/10"><Server className="h-6 w-6 text-primary" /></div>
+                    <div>
+                      <CardTitle className="text-base flex items-center gap-2">
+                        Aktualna baza
+                        <Badge variant="default" className="text-[10px] px-1.5 py-0">Zalecane</Badge>
+                      </CardTitle>
+                      <CardDescription>Użyj bieżącej bazy danych. Nie wymaga dodatkowej konfiguracji.</CardDescription>
+                    </div>
+                  </div>
+                </CardHeader>
+              </Card>
               <Card
                 className={`cursor-pointer transition-all hover:border-primary ${dbType === "postgres" ? "border-primary ring-2 ring-primary/20" : ""}`}
                 onClick={() => { setDbType("postgres"); setConnectionTested(false); }}
@@ -293,6 +311,29 @@ export default function SetupWizardPage() {
 
       // ── Step 2: Connection form ──
       case 2:
+        if (dbType === "current") {
+          return (
+            <div className="space-y-4">
+              <h2 className="text-xl font-semibold text-foreground">Połączenie z bazą danych</h2>
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 rounded-lg bg-primary/10"><Server className="h-6 w-6 text-primary" /></div>
+                    <div>
+                      <CardTitle className="text-base">Aktualna baza danych</CardTitle>
+                      <CardDescription>Połączenie jest już skonfigurowane. Możesz przejść dalej.</CardDescription>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <Badge variant="default" className="gap-1">
+                    <CheckCircle2 className="h-3 w-3" /> Połączono
+                  </Badge>
+                </CardContent>
+              </Card>
+            </div>
+          );
+        }
         return (
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-foreground">Konfiguracja połączenia</h2>

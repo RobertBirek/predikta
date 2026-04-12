@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
-import { Database, Cloud, Download, Upload, RefreshCw, Loader2, CheckCircle2, AlertTriangle, Trash2 } from "lucide-react";
+import { Database, Cloud, Server, Download, Upload, RefreshCw, Loader2, CheckCircle2, AlertTriangle, Trash2 } from "lucide-react";
 
 export default function DatabaseSettingsPage() {
   const [config, setConfig] = useState<any>(null);
@@ -133,7 +133,9 @@ export default function DatabaseSettingsPage() {
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              {config?.db_type === "supabase" ? (
+              {config?.db_type === "current" ? (
+                <Server className="h-5 w-5 text-primary" />
+              ) : config?.db_type === "supabase" ? (
                 <Cloud className="h-5 w-5 text-primary" />
               ) : (
                 <Database className="h-5 w-5 text-primary" />
@@ -141,7 +143,11 @@ export default function DatabaseSettingsPage() {
               <div>
                 <CardTitle className="text-base">Połączenie z bazą danych</CardTitle>
                 <CardDescription>
-                  {config?.db_type === "supabase" ? "Zewnętrzny projekt Supabase" : "Serwer PostgreSQL"}
+                  {config?.db_type === "current"
+                    ? "Aktualna baza (Lovable Cloud)"
+                    : config?.db_type === "supabase"
+                    ? "Zewnętrzny projekt Supabase"
+                    : "Serwer PostgreSQL"}
                 </CardDescription>
               </div>
             </div>
