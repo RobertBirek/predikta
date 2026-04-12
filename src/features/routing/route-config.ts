@@ -4,6 +4,7 @@ import {
   Building2,
   ClipboardList,
   Construction,
+  Database,
   FileText,
   FolderOpen,
   Info,
@@ -65,6 +66,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/settings/email-templates', label: 'Szablony email', icon: FileText, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Szablony email'] },
   { path: '/admin/settings/maintenance', label: 'Konserwacja', icon: Construction, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Konserwacja'] },
   { path: '/admin/settings/webhooks', label: 'Webhooks', icon: Webhook, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Webhooks'] },
+  { path: '/admin/settings/database', label: 'Baza danych', icon: Database, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Baza danych'] },
 ];
 
 export const getRouteMeta = (path: string) =>

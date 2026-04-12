@@ -11,6 +11,7 @@ const SETTINGS_SECTIONS: Record<string, { label: string; group: string }> = {
   '/admin/settings/email-templates': { label: 'Szablony email', group: 'Komunikacja' },
   '/admin/settings/maintenance': { label: 'Konserwacja', group: 'System' },
   '/admin/settings/webhooks': { label: 'Webhooks', group: 'System' },
+  '/admin/settings/database': { label: 'Baza danych', group: 'System' },
 };
 
 export default function AdminSettingsLayout() {
