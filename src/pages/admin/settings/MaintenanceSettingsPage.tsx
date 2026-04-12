@@ -7,9 +7,12 @@ import { Construction, Loader2, AlertTriangle, ShieldAlert } from 'lucide-react'
 import { useMaintenanceMode } from '@/hooks/useMaintenanceMode';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsField } from '@/features/shared/forms/SettingsField';
+import { SettingsHistoryList } from '@/features/shared/forms/SettingsHistoryList';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { StatusBadge } from '@/features/shared/ui/StatusBadge';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
+import { notifyAdmins } from '@/features/shared/helpers/notifyAdmins';
+import { supabase } from '@/integrations/supabase/client';
 
 export default function MaintenanceSettingsPage() {
   const { maintenance, loading, setMaintenanceMode } = useMaintenanceMode();
@@ -38,6 +41,17 @@ export default function MaintenanceSettingsPage() {
       toast.error('Nie udało się zapisać ustawień');
     } else {
       toast.success(enabled ? 'Tryb konserwacji włączony' : 'Tryb konserwacji wyłączony');
+
+      const { data: { user } } = await supabase.auth.getUser();
+      notifyAdmins({
+        title: enabled ? 'Tryb konserwacji włączony' : 'Tryb konserwacji wyłączony',
+        message: enabled
+          ? 'Użytkownicy zostali zablokowani. Tylko administratorzy mają dostęp.'
+          : 'Aplikacja jest ponownie dostępna dla wszystkich użytkowników.',
+        type: enabled ? 'warning' : 'success',
+        link: '/admin/settings/maintenance',
+        excludeUserId: user?.id,
+      });
     }
     setSaving(false);
     setConfirmOpen(false);
@@ -103,6 +117,8 @@ export default function MaintenanceSettingsPage() {
             Zapisz
           </Button>
       </SettingsSection>
+
+      <SettingsHistoryList keys={['maintenance_mode']} title="Historia zmian trybu konserwacji" />
 
       <ConfirmDialog
         open={confirmOpen}

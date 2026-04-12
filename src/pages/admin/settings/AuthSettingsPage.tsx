@@ -9,6 +9,7 @@ import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsHistoryList } from '@/features/shared/forms/SettingsHistoryList';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
+import { notifyAdmins } from '@/features/shared/helpers/notifyAdmins';
 
 type ProviderSafe = {
   id: string;
@@ -83,10 +84,19 @@ export default function AuthSettingsPage() {
     await auditSafe('settings.updated', {
       entityType: 'auth_provider',
       entityId: provider.id,
-      details: { provider_name: provider.provider_name, is_enabled: !provider.is_enabled },
+      details: { key: 'auth_provider', provider_name: provider.provider_name, is_enabled: !provider.is_enabled },
     });
     toast.success(`${provider.provider_name} ${!provider.is_enabled ? 'włączony' : 'wyłączony'}`);
     setConfirmProvider(null);
+
+    const { data: { user } } = await supabase.auth.getUser();
+    notifyAdmins({
+      title: `Zmiana metody logowania: ${provider.provider_name}`,
+      message: `Metoda "${provider.provider_name}" została ${!provider.is_enabled ? 'włączona' : 'wyłączona'}.`,
+      type: 'warning',
+      link: '/admin/settings/auth',
+      excludeUserId: user?.id,
+    });
   };
 
   const saveBooleanSetting = async (key: string, value: boolean, description: string) => {
@@ -144,6 +154,21 @@ export default function AuthSettingsPage() {
       toast.success(`Wymuszenie MFA dla wszystkich ${next ? 'włączone' : 'wyłączone'}`);
     }
     setConfirmMfa(null);
+
+    // Notify other admins about MFA change
+    const labels: Record<string, string> = {
+      mfa: `MFA ${next ? 'włączone' : 'wyłączone'}`,
+      enforceAdmins: `Wymuszenie MFA dla adminów ${next ? 'włączone' : 'wyłączone'}`,
+      enforceAll: `Wymuszenie MFA dla wszystkich ${next ? 'włączone' : 'wyłączone'}`,
+    };
+    const { data: { user } } = await supabase.auth.getUser();
+    notifyAdmins({
+      title: labels[type] || 'Zmiana ustawień MFA',
+      message: `Zmieniono ustawienie autoryzacji dwuskładnikowej.`,
+      type: 'warning',
+      link: '/admin/settings/auth',
+      excludeUserId: user?.id,
+    });
   };
 
   if (loading) {
@@ -228,7 +253,7 @@ export default function AuthSettingsPage() {
         </div>
       </SettingsSection>
 
-      <SettingsHistoryList keys={['mfa_enabled', 'mfa_enforced_for_admins', 'mfa_enforced_for_all']} />
+      <SettingsHistoryList keys={['mfa_enabled', 'mfa_enforced_for_admins', 'mfa_enforced_for_all', 'auth_provider']} />
 
       {/* Confirm: disable provider */}
       <ConfirmDialog
