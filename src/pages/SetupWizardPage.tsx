@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { Database, Cloud, Server, ArrowRight, ArrowLeft, CheckCircle2, Upload, Building2, Shield, Loader2 } from "lucide-react";
 
 type InstallMode = "new" | "restore" | null;
-type DbType = "current" | "postgres" | "supabase" | null;
+type DbType = "postgres" | "supabase" | null;
 
 export default function SetupWizardPage() {
   const navigate = useNavigate();
@@ -196,22 +196,18 @@ export default function SetupWizardPage() {
   }
 
   function getNextStep(current: number): number {
-    if (current === 0 && dbType === "current") return 3; // skip DB choice + connection
-    if (current === 1 && dbType === "current") return 3;
     return current + 1;
   }
 
   function getPrevStep(current: number): number {
-    if (current === 3 && dbType === "current") return 0; // go back to install mode
     return current - 1;
   }
 
   function canProceed(): boolean {
     switch (step) {
-      case 0: return installMode !== null && (dbType === "current" || installMode !== null);
+      case 0: return installMode !== null;
       case 1: return dbType !== null;
       case 2:
-        if (dbType === "current") return true;
         if (dbType === "postgres") return connectionTested;
         if (dbType === "supabase") return connectionTested;
         return false;
@@ -233,24 +229,7 @@ export default function SetupWizardPage() {
             <p className="text-muted-foreground">Wybierz jak chcesz rozpocząć.</p>
             <div className="grid grid-cols-1 gap-3">
               <Card
-                className={`cursor-pointer transition-all hover:border-primary ${installMode === "new" && dbType === "current" ? "border-primary ring-2 ring-primary/20" : ""}`}
-                onClick={() => { setInstallMode("new"); setDbType("current"); }}
-              >
-                <CardHeader className="py-4">
-                  <div className="flex items-center gap-4">
-                    <div className="p-2.5 rounded-lg bg-primary/10 shrink-0"><Server className="h-5 w-5 text-primary" /></div>
-                    <div className="flex-1 min-w-0">
-                      <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                        Aktualna baza danych
-                        <Badge variant="default" className="text-[10px] px-1.5 py-0 shrink-0">Zalecane</Badge>
-                      </CardTitle>
-                      <CardDescription className="text-xs mt-0.5">Użyj bieżącej bazy danych. Nie wymaga dodatkowej konfiguracji.</CardDescription>
-                    </div>
-                  </div>
-                </CardHeader>
-              </Card>
-              <Card
-                className={`cursor-pointer transition-all hover:border-primary ${installMode === "new" && dbType !== "current" ? "border-primary ring-2 ring-primary/20" : ""}`}
+                className={`cursor-pointer transition-all hover:border-primary ${installMode === "new" ? "border-primary ring-2 ring-primary/20" : ""}`}
                 onClick={() => { setInstallMode("new"); setDbType(null); }}
               >
                 <CardHeader className="py-4">

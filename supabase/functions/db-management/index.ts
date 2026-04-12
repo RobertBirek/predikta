@@ -34,14 +34,32 @@ Deno.serve(async (req) => {
         .limit(1)
         .maybeSingle();
 
-      if (error) {
-        return jsonResponse({ initialized: false, error: error.message });
+      if (!error && data?.is_initialized) {
+        return jsonResponse({ initialized: true, config: data });
       }
 
-      return jsonResponse({
-        initialized: data?.is_initialized ?? false,
-        config: data ?? null,
-      });
+      // Auto-detect: check if core tables are responsive
+      const { error: probeError } = await supabase
+        .from("profiles")
+        .select("id")
+        .limit(1);
+
+      if (!probeError) {
+        // DB is alive — auto-initialize config
+        const configPayload = {
+          db_type: "current",
+          is_initialized: true,
+          initialized_at: new Date().toISOString(),
+        };
+        if (data) {
+          await supabase.from("app_setup_config").update(configPayload).eq("id", data.id);
+        } else {
+          await supabase.from("app_setup_config").insert(configPayload);
+        }
+        return jsonResponse({ initialized: true, config: { ...data, ...configPayload } });
+      }
+
+      return jsonResponse({ initialized: false, config: data ?? null });
     }
 
     // ── test-connection ─────────────────────────────────────
