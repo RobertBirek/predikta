@@ -502,11 +502,11 @@ export default function SetupWizardPage() {
 
             {!executing && (
               <div className="flex justify-between mt-6 pt-4 border-t">
-                <Button variant="ghost" onClick={() => setStep((s) => s - 1)} disabled={step === 0}>
+                <Button variant="ghost" onClick={() => setStep((s) => getPrevStep(s))} disabled={step === 0}>
                   <ArrowLeft className="mr-2 h-4 w-4" /> Wstecz
                 </Button>
                 {step < 4 ? (
-                  <Button onClick={() => setStep((s) => s + 1)} disabled={!canProceed()}>
+                  <Button onClick={() => setStep((s) => getNextStep(s))} disabled={!canProceed()}>
                     Dalej <ArrowRight className="ml-2 h-4 w-4" />
                   </Button>
                 ) : (
