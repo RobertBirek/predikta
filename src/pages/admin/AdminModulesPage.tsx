@@ -4,8 +4,9 @@ import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { toast } from 'sonner';
-import { Settings2, Loader2 } from 'lucide-react';
+import { Settings2, Loader2, Info, Layers, Globe, Flag } from 'lucide-react';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { auditSafe } from '@/features/shared/helpers/audit';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
@@ -17,6 +18,9 @@ export default function AdminModulesPage() {
   const sortedModules = useMemo(() => {
     return [...modules].sort((a, b) => Number(b.is_core) - Number(a.is_core) || a.name.localeCompare(b.name));
   }, [modules]);
+
+  const enabledCount = modules.filter((m) => m.is_enabled).length;
+  const coreCount = modules.filter((m) => m.is_core).length;
 
   const toggleModule = async (moduleId: string, key: string, enabled: boolean, isCore: boolean) => {
     if (isCore && !enabled) {
@@ -51,6 +55,38 @@ export default function AdminModulesPage() {
         description="Zarządzanie widocznością modułów nawigacyjnych oraz placeholderami architektonicznymi."
       />
 
+      {/* Stats */}
+      <div className="grid gap-4 md:grid-cols-3">
+        <Card>
+          <CardContent className="pt-6 flex items-center gap-3">
+            <Layers className="h-8 w-8 text-primary" />
+            <div>
+              <p className="text-2xl font-bold">{modules.length}</p>
+              <p className="text-sm text-muted-foreground">Wszystkich modułów</p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6 flex items-center gap-3">
+            <Settings2 className="h-8 w-8 text-primary" />
+            <div>
+              <p className="text-2xl font-bold">{enabledCount}</p>
+              <p className="text-sm text-muted-foreground">Aktywnych</p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6 flex items-center gap-3">
+            <Info className="h-8 w-8 text-muted-foreground" />
+            <div>
+              <p className="text-2xl font-bold">{coreCount}</p>
+              <p className="text-sm text-muted-foreground">Rdzeniowych (stałych)</p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Active modules */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Settings2 className="h-5 w-5" /> Lista modułów</CardTitle>
@@ -81,6 +117,42 @@ export default function AdminModulesPage() {
           ))}
         </CardContent>
       </Card>
+
+      {/* Future extensions */}
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card className="border-dashed">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base"><Globe className="h-4 w-4" /> Workspaces</CardTitle>
+            <CardDescription>Przygotowane pod przyszłą architekturę multi-tenant</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Alert>
+              <Info className="h-4 w-4" />
+              <AlertDescription className="text-sm">
+                System jest architektonicznie gotowy na rozdzielenie danych per workspace.
+                Tabele <span className="font-mono text-xs">workspaces</span> i <span className="font-mono text-xs">workspace_memberships</span> istnieją jako placeholdery.
+                Aktywacja nastąpi w przyszłej wersji.
+              </AlertDescription>
+            </Alert>
+          </CardContent>
+        </Card>
+
+        <Card className="border-dashed">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base"><Flag className="h-4 w-4" /> Feature Flags</CardTitle>
+            <CardDescription>Gotowe do stopniowego rolloutu funkcji</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Alert>
+              <Info className="h-4 w-4" />
+              <AlertDescription className="text-sm">
+                Warstwa <span className="font-mono text-xs">feature_flags</span> pozwoli na kontrolowane uruchamianie nowych funkcji
+                bez konieczności przebudowy rdzenia. Interfejs zarządzania pojawi się w przyszłej wersji.
+              </AlertDescription>
+            </Alert>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }
