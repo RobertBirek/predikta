@@ -154,7 +154,21 @@ export default function AuthSettingsPage() {
       toast.success(`Wymuszenie MFA dla wszystkich ${next ? 'włączone' : 'wyłączone'}`);
     }
     setConfirmMfa(null);
-  };
+
+    // Notify other admins about MFA change
+    const labels: Record<string, string> = {
+      mfa: `MFA ${next ? 'włączone' : 'wyłączone'}`,
+      enforceAdmins: `Wymuszenie MFA dla adminów ${next ? 'włączone' : 'wyłączone'}`,
+      enforceAll: `Wymuszenie MFA dla wszystkich ${next ? 'włączone' : 'wyłączone'}`,
+    };
+    const { data: { user } } = await supabase.auth.getUser();
+    notifyAdmins({
+      title: labels[type] || 'Zmiana ustawień MFA',
+      message: `Zmieniono ustawienie autoryzacji dwuskładnikowej.`,
+      type: 'warning',
+      link: '/admin/settings/auth',
+      excludeUserId: user?.id,
+    });
 
   if (loading) {
     return <LoadingState title="Ładowanie ustawień autoryzacji" />;
