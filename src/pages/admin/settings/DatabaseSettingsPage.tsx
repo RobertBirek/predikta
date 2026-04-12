@@ -163,15 +163,26 @@ export default function DatabaseSettingsPage() {
         </CardHeader>
         {backups.length > 0 && (
           <CardContent>
-            <div className="space-y-2">
-              {backups.slice(0, 5).map((b) => (
-                <div key={b.name} className="flex items-center justify-between text-sm py-1.5 border-b last:border-0">
-                  <span className="font-mono text-xs text-muted-foreground">{b.name}</span>
-                  <Button variant="ghost" size="sm" onClick={() => downloadBackup(b.name)}>
-                    <Download className="h-3 w-3" />
-                  </Button>
-                </div>
-              ))}
+            <div className="space-y-1">
+              {backups.slice(0, 10).map((b) => {
+                const sizeKb = b.metadata?.size ? (b.metadata.size / 1024).toFixed(1) : null;
+                const created = b.created_at ? new Date(b.created_at).toLocaleString("pl-PL") : null;
+                return (
+                  <div key={b.name} className="flex items-center justify-between text-sm py-2 border-b last:border-0">
+                    <div className="flex flex-col gap-0.5 min-w-0 flex-1 mr-3">
+                      <span className="font-mono text-xs truncate">{b.name}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {created && <>{created}</>}
+                        {sizeKb && <> · {sizeKb} KB</>}
+                      </span>
+                    </div>
+                    <Button variant="outline" size="sm" onClick={() => downloadBackup(b.name)} className="shrink-0 gap-1.5">
+                      <Download className="h-3.5 w-3.5" />
+                      Pobierz
+                    </Button>
+                  </div>
+                );
+              })}
             </div>
           </CardContent>
         )}
