@@ -195,9 +195,20 @@ export default function SetupWizardPage() {
     }
   }
 
+  function getNextStep(current: number): number {
+    if (current === 0 && dbType === "current") return 3; // skip DB choice + connection
+    if (current === 1 && dbType === "current") return 3;
+    return current + 1;
+  }
+
+  function getPrevStep(current: number): number {
+    if (current === 3 && dbType === "current") return 0; // go back to install mode
+    return current - 1;
+  }
+
   function canProceed(): boolean {
     switch (step) {
-      case 0: return installMode !== null;
+      case 0: return installMode !== null && (dbType === "current" || installMode !== null);
       case 1: return dbType !== null;
       case 2:
         if (dbType === "current") return true;
@@ -220,24 +231,41 @@ export default function SetupWizardPage() {
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-foreground">Tryb instalacji</h2>
             <p className="text-muted-foreground">Wybierz jak chcesz rozpocząć.</p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <Card
-                className={`cursor-pointer transition-all hover:border-primary ${installMode === "new" ? "border-primary ring-2 ring-primary/20" : ""}`}
-                onClick={() => setInstallMode("new")}
+                className={`cursor-pointer transition-all hover:border-primary ${installMode === "new" && dbType === "current" ? "border-primary ring-2 ring-primary/20" : ""}`}
+                onClick={() => { setInstallMode("new"); setDbType("current"); }}
+              >
+                <CardHeader className="pb-3">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 rounded-lg bg-primary/10"><Server className="h-6 w-6 text-primary" /></div>
+                    <div>
+                      <CardTitle className="text-base flex items-center gap-2">
+                        Aktualna baza
+                        <Badge variant="default" className="text-[10px] px-1.5 py-0">Zalecane</Badge>
+                      </CardTitle>
+                      <CardDescription>Użyj bieżącej bazy danych. Nie wymaga dodatkowej konfiguracji.</CardDescription>
+                    </div>
+                  </div>
+                </CardHeader>
+              </Card>
+              <Card
+                className={`cursor-pointer transition-all hover:border-primary ${installMode === "new" && dbType !== "current" ? "border-primary ring-2 ring-primary/20" : ""}`}
+                onClick={() => { setInstallMode("new"); setDbType(null); }}
               >
                 <CardHeader className="pb-3">
                   <div className="flex items-center gap-3">
                     <div className="p-2 rounded-lg bg-primary/10"><Building2 className="h-6 w-6 text-primary" /></div>
                     <div>
                       <CardTitle className="text-base">Nowa instalacja</CardTitle>
-                      <CardDescription>Skonfiguruj aplikację od zera</CardDescription>
+                      <CardDescription>Skonfiguruj aplikację z zewnętrzną bazą danych</CardDescription>
                     </div>
                   </div>
                 </CardHeader>
               </Card>
               <Card
                 className={`cursor-pointer transition-all hover:border-primary ${installMode === "restore" ? "border-primary ring-2 ring-primary/20" : ""}`}
-                onClick={() => setInstallMode("restore")}
+                onClick={() => { setInstallMode("restore"); setDbType(null); }}
               >
                 <CardHeader className="pb-3">
                   <div className="flex items-center gap-3">
