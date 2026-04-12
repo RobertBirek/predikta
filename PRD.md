@@ -1,191 +1,114 @@
-## Nazwa produktu
-Core Admin Panel
+Projekt: Core Admin Panel
 
-## Typ produktu
-Platformowy rdzeń administracyjny dla przyszłych aplikacji SaaS.
+To jest uniwersalny, polskojęzyczny rdzeń administracyjny dla przyszłych aplikacji SaaS.
 
-## Cel produktu
-[Informacja od użytkownika] Projekt ma być wstępem dla przyszłych aplikacji.
+NAJWAŻNIEJSZA ZASADA
+Zachowuj obecny wygląd, układ, routing, nawigację i UX aplikacji, jeśli już istnieją. Nie przebudowuj layoutu ani flow bez wyraźnej prośby biznesowej. Zmiany wprowadzaj lokalnie i komponentowo. Priorytet: spójność istniejącego projektu ponad kreatywne przebudowy.
 
-[Rekomendacja] Celem produktu jest skrócenie czasu startu kolejnych projektów przez dostarczenie gotowych modułów wspólnych:
+PODZIAŁ RÓL
+Lovable odpowiada za:
+- produkt,
+- ekrany,
+- layout,
+- routing,
+- nawigację,
+- design system,
+- UI,
+- główne flow użytkownika.
+
+Codex odpowiada za:
+- logikę biznesową,
+- walidacje,
+- integracje,
+- Supabase Auth / DB / RLS / Storage / Edge Functions,
+- testy,
+- bugfixy,
+- bezpieczeństwo,
+- minimalny refactor techniczny.
+
+Codex nie może bez zgody:
+- zmieniać wyglądu,
+- zmieniać layoutu,
+- zmieniać routingu,
+- zmieniać nawigacji,
+- zmieniać nazw ekranów,
+- zmieniać design systemu,
+- przebudowywać flow użytkownika.
+
+CEL PRODUKTU
+Dostarczyć gotowy fundament dla kolejnych aplikacji z modułami:
 - auth,
 - onboarding,
 - profile,
-- role i permissions,
-- audit,
-- branding,
-- settings,
-- webhooki,
-- administracja użytkownikami.
-
-## Problem
-Nowe aplikacje bardzo często odtwarzają te same elementy:
-- logowanie,
-- profile,
-- uprawnienia,
-- dashboard admina,
-- konfigurację systemową,
-- audit log,
-- zarządzanie użytkownikami.
-
-To wydłuża czas dowiezienia produktu, zwiększa koszty i prowadzi do niespójnej jakości.
-
-## Główne grupy użytkowników
-
-### Super Admin
-Potrzebuje pełnej kontroli nad systemem i krytycznymi ustawieniami.
-
-### Admin
-Potrzebuje zarządzać użytkownikami, grupami, rolami i wybranymi obszarami systemu zgodnie z permissionami.
-
-### User
-Potrzebuje bezpiecznego dostępu do własnej strefy użytkownika.
-
-## Zakres MVP
-
-### Auth
-- login,
-- register,
-- forgot password,
-- reset password,
-- Google OAuth,
-- MFA/TOTP.
-
-### User Area
-- dashboard,
-- profile,
-- settings,
+- settings usera,
 - notifications,
 - logs,
-- about,
-- onboarding.
-
-### Admin Area
-- admin dashboard,
 - users,
-- user details,
 - groups,
 - roles i permissions,
 - audit log,
-- settings.
-
-### System Settings
-- company,
 - branding,
-- branding themes,
 - SMTP,
 - email templates,
 - auth providers,
 - registration settings,
 - maintenance mode,
-- webhooks.
+- webhooki.
 
-## Poza MVP
-- multi-tenant / workspaces,
-- feature flags,
-- impersonation,
-- enterprise SSO,
-- billing,
-- zaawansowane raporty,
-- rozbudowane observability.
+GRUPY UŻYTKOWNIKÓW
+- super_admin
+- admin
+- user
 
-## Nie robimy teraz
-- pełnej izolacji tenantów,
-- pełnego systemu billingowego,
-- publicznego API dla klientów zewnętrznych,
-- rozbudowanych workflow approval,
-- zaawansowanego CMS-a.
+ZAKRES MVP
+- login / register / forgot / reset
+- Google OAuth
+- MFA/TOTP
+- onboarding
+- user area
+- admin area
+- users
+- groups
+- roles i permissions
+- audit
+- settings
+- branding
+- webhooki
 
-## Główne reguły biznesowe
-- onboarding jest wymagany po pierwszym logowaniu,
-- user ma dostęp tylko do swoich danych,
-- admin działa w granicach permissions,
-- maintenance mode blokuje non-adminów,
-- sekrety nie są jawnie odczytywalne po zapisaniu,
-- zmiany users/roles/settings/webhooks/auth są audytowane,
-- nie można utracić ostatniego super_admina,
-- nie można wyłączyć wszystkich bezpiecznych ścieżek logowania.
+GŁÓWNE FLOW
+- gość loguje się lub rejestruje
+- nowy użytkownik przechodzi onboarding
+- user trafia do dashboardu
+- admin trafia do panelu admina
+- admin zarządza użytkownikami, grupami, rolami i settings
 
-## Statusy użytkownika
-Model startowy:
-- active,
-- inactive,
-- suspended,
-- invited,
-- deleted.
+ZASADY UI
+- cały interfejs po polsku
+- sidebar + breadcrumbs + command menu
+- spójny admin SaaS
+- reusable page structure
+- brak hardcoded kolorów
+- branding przez CSS variables
+- light/dark/system
 
-[Rekomendacja] Statusy powinny mieć jawne reguły przejść i skutków biznesowych.
+ZASADY NAWIGACJI
+- wyraźny podział user area i admin area
+- moduły bez dostępu ukryte
+- każda strona z czytelnym tytułem i opisem
+- nie buduj dead-end navigation
 
-## Kryteria akceptacji — Auth
-- użytkownik może się zalogować,
-- użytkownik może zarejestrować konto,
-- użytkownik może zresetować hasło,
-- onboarding uruchamia się po pierwszym logowaniu,
-- suspended user nie otrzymuje dostępu do aplikacji.
+ARCHITEKTURA PRODUKTU
+- modularna
+- gotowa do rozbudowy
+- MVP single-tenant, ale bez blokady pod future workspaces
 
-## Kryteria akceptacji — Users
-- admin widzi listę użytkowników zgodnie z permissionami,
-- admin może tworzyć i edytować użytkowników przez bezpieczny backend,
-- admin może zmieniać statusy użytkowników,
-- user details pokazuje role, grupy i podstawową aktywność,
-- bulk actions są walidowane.
+OCHRONA PROJEKTU
+Jeśli projekt już istnieje:
+- wygląd jest chroniony
+- układ jest chroniony
+- flow jest chronione
+- routing jest chroniony
+- design system jest chroniony
 
-## Kryteria akceptacji — Roles i Permissions
-- role i permissiony mają osobny model,
-- UI matrycy permissions działa,
-- backend sprawdza permissiony niezależnie od UI,
-- system blokuje krytyczne self-lockout.
-
-## Kryteria akceptacji — Audit
-- wszystkie krytyczne akcje zostawiają ślad w audit log,
-- log zawiera co najmniej aktora, akcję, encję i czas,
-- audit log nie jest edytowalny z UI.
-
-## Kryteria akceptacji — Settings
-- branding działa globalnie,
-- settings mają walidację,
-- sekrety są maskowane,
-- maintenance mode działa natychmiast,
-- auth providers nie pozwalają zostawić systemu bez sensownej ścieżki logowania.
-
-## Kryteria akceptacji — Webhooks
-- webhook można utworzyć i aktywować,
-- można wykonać test dispatch,
-- request jest podpisywany HMAC,
-- logi prób są zapisywane.
-
-## Miary sukcesu
-- projekt nadaje się do użycia jako baza dla kolejnych aplikacji,
-- podstawowe moduły administracyjne nie muszą być budowane od nowa,
-- krytyczne akcje mają audit trail,
-- dostęp jest kontrolowany przez role i permissions,
-- settings są konfigurowalne bez zmian w kodzie.
-
-## Ryzyka produktowe
-- zbyt szeroki zakres MVP,
-- zbyt techniczny UX dla adminów,
-- nieczytelne skutki zmian settings,
-- przeciążenie panelu funkcjami „na przyszłość”.
-
-## Ryzyka techniczne
-- luki między UI access a backend checks,
-- wyciek sekretów,
-- niespójny model permissions,
-- brak strategii seedów i migracji,
-- trudność rozbudowy do workspaces.
-
-## Otwarte decyzje
-- czy role pozostają enumem, czy przechodzą w przyszłości do pełnej tabeli,
-- czy grupy będą mieć znaczenie dostępu,
-- czy branding będzie kiedyś per workspace,
-- czy settings history jest obowiązkowe w MVP czy tuż po MVP,
-- czy panel admina ma mieć moduł `system_modules` już w pierwszej wersji.
-
-## Kierunek architektoniczny
-Budować produkt tak, aby nowe moduły mogły być dodawane przez:
-- nowy feature folder,
-- nowe permissiony,
-- nowy wpis w nawigacji,
-- nową tabelę domenową,
-- nowe guards i reusable components,
-bez przebudowy rdzenia.
+Domyślna zasada:
+nie przebudowuj, tylko doprecyzowuj i rozwijaj lokalnie.
