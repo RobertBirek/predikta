@@ -207,6 +207,7 @@ export default function BrandingSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [branding, setBranding] = useState<BrandingRow | null>(null);
+  const [confirmSave, setConfirmSave] = useState(false);
 
   useEffect(() => {
     const fetchData = async () => {
