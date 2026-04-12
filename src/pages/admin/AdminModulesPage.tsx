@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { Settings2, Loader2 } from 'lucide-react';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { auditSafe } from '@/features/shared/helpers/audit';
+import { PageHeader } from '@/features/shared/ui/PageHeader';
 
 export default function AdminModulesPage() {
   const { modules, loading } = useSystemModules();
@@ -24,7 +25,7 @@ export default function AdminModulesPage() {
     }
 
     setPendingKey(key);
-    const { error } = await supabase.from('system_modules').update({ is_enabled: enabled }).eq('id', moduleId);
+    const { error } = await (supabase.from('system_modules' as any).update({ is_enabled: enabled }).eq('id', moduleId) as any);
     if (error) {
       toast.error('Nie udało się zaktualizować modułu', { description: error.message });
     } else {
@@ -45,12 +46,10 @@ export default function AdminModulesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">Moduły systemowe</h1>
-        <p className="text-muted-foreground mt-1">
-          Zarządzanie widocznością modułów nawigacyjnych oraz placeholderami architektonicznymi.
-        </p>
-      </div>
+      <PageHeader
+        title="Moduły systemowe"
+        description="Zarządzanie widocznością modułów nawigacyjnych oraz placeholderami architektonicznymi."
+      />
 
       <Card>
         <CardHeader>

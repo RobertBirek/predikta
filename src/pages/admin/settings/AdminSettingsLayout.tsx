@@ -1,12 +1,13 @@
 import { Outlet } from "react-router-dom";
+import { PageHeader } from "@/features/shared/ui/PageHeader";
 
 export default function AdminSettingsLayout() {
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-foreground">Ustawienia</h1>
-        <p className="text-muted-foreground mt-1">Konfiguracja globalna aplikacji</p>
-      </div>
+      <PageHeader
+        title="Ustawienia"
+        description="Konfiguracja globalna aplikacji"
+      />
       <Outlet />
     </div>
   );

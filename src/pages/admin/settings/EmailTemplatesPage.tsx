@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -11,6 +10,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { Loader2, Pencil } from 'lucide-react';
+import { SettingsSection } from '@/features/shared/forms/SettingsSection';
+import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { EmptyState } from '@/features/shared/ui/states/EmptyState';
 
 type EmailTemplate = {
   id: string;
@@ -58,16 +60,14 @@ export default function EmailTemplatesPage() {
     else fetchTemplates();
   };
 
-  if (loading) return <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
+  if (loading) return <LoadingState title="Ładowanie szablonów email" />;
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Szablony email</CardTitle>
-          <CardDescription>Szablony systemowych wiadomości email</CardDescription>
-        </CardHeader>
-        <CardContent>
+      <SettingsSection title="Szablony email" description="Szablony systemowych wiadomości email">
+        {templates.length === 0 ? (
+          <EmptyState title="Brak szablonów" description="Nie skonfigurowano jeszcze żadnych szablonów email." />
+        ) : (
           <Table>
             <TableHeader>
               <TableRow>
@@ -96,8 +96,8 @@ export default function EmailTemplatesPage() {
               ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+        )}
+      </SettingsSection>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent className="max-w-2xl">

@@ -22,14 +22,32 @@ export function SettingsHistoryList({ keys, title = 'Historia zmian ustawień' }
 
   useEffect(() => {
     const fetchRows = async () => {
+      // Query audit_logs for settings changes instead of non-existent app_settings_history table
       const { data } = await supabase
-        .from('app_settings_history')
-        .select('id, setting_key, changed_at, old_value, new_value')
-        .in('setting_key', keys)
-        .order('changed_at', { ascending: false })
+        .from('audit_logs')
+        .select('id, action, created_at, details')
+        .eq('action', 'settings.updated')
+        .order('created_at', { ascending: false })
         .limit(10);
 
-      setRows((data || []) as HistoryRow[]);
+      const mapped: HistoryRow[] = (data || [])
+        .filter((row) => {
+          const details = row.details as Record<string, unknown> | null;
+          const key = details?.key as string | undefined;
+          return key && keys.includes(key);
+        })
+        .map((row) => {
+          const details = row.details as Record<string, unknown> | null;
+          return {
+            id: row.id,
+            setting_key: (details?.key as string) || '',
+            changed_at: row.created_at,
+            old_value: null,
+            new_value: details?.value ?? null,
+          };
+        });
+
+      setRows(mapped);
       setLoading(false);
     };
 
@@ -53,7 +71,7 @@ export function SettingsHistoryList({ keys, title = 'Historia zmian ustawień' }
               <div key={row.id} className="rounded border p-3 text-sm">
                 <div className="font-medium">{row.setting_key}</div>
                 <div className="text-xs text-muted-foreground">{new Date(row.changed_at).toLocaleString('pl-PL')}</div>
-                <div className="mt-1 text-xs text-muted-foreground">{JSON.stringify(row.old_value)} → {JSON.stringify(row.new_value)}</div>
+                <div className="mt-1 text-xs text-muted-foreground">Nowa wartość: {JSON.stringify(row.new_value)}</div>
               </div>
             ))}
           </div>

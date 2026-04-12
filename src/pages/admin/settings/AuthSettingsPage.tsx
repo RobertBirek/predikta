@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { AlertTriangle, Loader2, Shield } from 'lucide-react';
+import { AlertTriangle, Shield } from 'lucide-react';
 import { auditSafe } from '@/features/shared/helpers/audit';
+import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsHistoryList } from '@/features/shared/forms/SettingsHistoryList';
+import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 
 type ProviderSafe = {
   id: string;
@@ -131,71 +132,55 @@ export default function AuthSettingsPage() {
   };
 
   if (loading) {
-    return <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
+    return <LoadingState title="Ładowanie ustawień autoryzacji" />;
   }
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Metody logowania</CardTitle>
-          <CardDescription>Włącz lub wyłącz dostępne metody autoryzacji.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {providers.map((p) => (
-            <div key={p.id} className="flex items-center justify-between rounded-lg border p-4">
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium">{p.provider_name}</span>
-                  <Badge variant="secondary">{p.provider_type}</Badge>
-                </div>
-              </div>
-              <Switch checked={p.is_enabled} onCheckedChange={() => toggleProvider(p)} />
+      <SettingsSection title="Metody logowania" description="Włącz lub wyłącz dostępne metody autoryzacji.">
+        {providers.map((p) => (
+          <div key={p.id} className="flex items-center justify-between rounded-md border p-3">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-medium">{p.provider_name}</span>
+              <Badge variant="secondary" className="text-xs">{p.provider_type}</Badge>
             </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Shield className="h-5 w-5" />
-            MFA/TOTP
-          </CardTitle>
-          <CardDescription>
-            Zarządzaj dostępnością i wymuszeniem logowania dwuskładnikowego.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex items-center justify-between rounded-lg border p-4">
-            <div>
-              <p className="font-medium">Udostępnij MFA użytkownikom</p>
-              <p className="text-sm text-muted-foreground">Użytkownik może skonfigurować TOTP w zakładce profil.</p>
-            </div>
-            <Switch checked={mfaEnabled} onCheckedChange={toggleMfa} disabled={mfaLoading} />
+            <Switch checked={p.is_enabled} onCheckedChange={() => toggleProvider(p)} />
           </div>
+        ))}
+      </SettingsSection>
 
-          <div className="flex items-center justify-between rounded-lg border p-4">
-            <div>
-              <p className="font-medium">Wymuś MFA dla administratorów</p>
-              <p className="text-sm text-muted-foreground">Admin i super_admin bez MFA nie przejdzie route guarda.</p>
-            </div>
-            <Switch checked={enforceAdmins} onCheckedChange={toggleEnforceAdmins} disabled={mfaLoading || !mfaEnabled} />
+      <SettingsSection
+        title="MFA/TOTP"
+        description="Zarządzaj dostępnością i wymuszeniem logowania dwuskładnikowego."
+      >
+        <div className="flex items-center justify-between rounded-md border p-3">
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium flex items-center gap-1.5"><Shield className="h-3.5 w-3.5" />Udostępnij MFA użytkownikom</p>
+            <p className="text-xs text-muted-foreground">Użytkownik może skonfigurować TOTP w zakładce profil.</p>
           </div>
+          <Switch checked={mfaEnabled} onCheckedChange={toggleMfa} disabled={mfaLoading} />
+        </div>
 
-          <div className="flex items-center justify-between rounded-lg border p-4">
-            <div>
-              <p className="font-medium">Wymuś MFA dla wszystkich użytkowników</p>
-              <p className="text-sm text-muted-foreground">Każde konto bez TOTP zostanie skierowane do konfiguracji MFA.</p>
-            </div>
-            <Switch checked={enforceAll} onCheckedChange={toggleEnforceAll} disabled={mfaLoading || !mfaEnabled} />
+        <div className="flex items-center justify-between rounded-md border p-3">
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium">Wymuś MFA dla administratorów</p>
+            <p className="text-xs text-muted-foreground">Admin i super_admin bez MFA nie przejdzie route guarda.</p>
           </div>
+          <Switch checked={enforceAdmins} onCheckedChange={toggleEnforceAdmins} disabled={mfaLoading || !mfaEnabled} />
+        </div>
 
-          <div className="rounded-lg border border-amber-300/40 bg-amber-50/40 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-            <p className="flex items-start gap-2"><AlertTriangle className="mt-0.5 h-4 w-4" />Wymuszenie MFA może zablokować dostęp części użytkowników do czasu konfiguracji TOTP.</p>
+        <div className="flex items-center justify-between rounded-md border p-3">
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium">Wymuś MFA dla wszystkich użytkowników</p>
+            <p className="text-xs text-muted-foreground">Każde konto bez TOTP zostanie skierowane do konfiguracji MFA.</p>
           </div>
-        </CardContent>
-      </Card>
+          <Switch checked={enforceAll} onCheckedChange={toggleEnforceAll} disabled={mfaLoading || !mfaEnabled} />
+        </div>
+
+        <div className="rounded-lg border border-amber-300/40 bg-amber-50/40 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <p className="flex items-start gap-2"><AlertTriangle className="mt-0.5 h-4 w-4" />Wymuszenie MFA może zablokować dostęp części użytkowników do czasu konfiguracji TOTP.</p>
+        </div>
+      </SettingsSection>
 
       <SettingsHistoryList keys={['mfa_enabled', 'mfa_enforced_for_admins', 'mfa_enforced_for_all']} />
     </div>
