@@ -1,14 +1,17 @@
-## Cel dokumentu
-Opisać docelowy model danych MVP dla Core Admin Panel wraz z relacjami, ograniczeniami, regułami dostępu i kierunkiem migracji.
+# DB_SCHEMA.md
 
 ## Założenia globalne
-- `profiles.id` odpowiada `auth.users.id`.
-- RLS jest domyślnie aktywne.
-- Tabele domenowe mają `created_at` i `updated_at`, jeśli ma to sens biznesowy.
-- Dane wrażliwe nie wracają do klienta w jawnej postaci.
-- W MVP usunięcie użytkownika jest logical delete, nie hard delete.
+- `profiles.id = auth.users.id`
+- RLS domyślnie aktywne
+- logical delete dla użytkownika
+- sekrety nie wracają do klienta
+- settings krytyczne zapisują audit i najlepiej historię zmian
 
-## Enumy rekomendowane
+## Podział odpowiedzialności
+- model domeny i znaczenie encji: uzgodnione produktowo przez Lovable + PRD
+- techniczna implementacja tabel, indeksów, RLS i migracji: Codex
+
+## Enumy
 
 ### app_role
 - super_admin
@@ -33,37 +36,8 @@ Opisać docelowy model danych MVP dla Core Admin Panel wraz z relacjami, ogranic
 - warning
 - critical
 
-### preferred_theme
-- light
-- dark
-- system
-
-## Reguły statusów użytkownika
-
-### active
-- użytkownik może się logować,
-- konto działa normalnie.
-
-### inactive
-- konto istnieje,
-- logowanie może być blokowane lub ograniczone zgodnie z polityką systemu,
-- stan przejściowy lub administracyjny.
-
-### suspended
-- użytkownik nie powinien uzyskać dostępu do aplikacji,
-- stan ustawiany administracyjnie.
-
-### invited
-- konto utworzone, ale nieukończone lub oczekujące,
-- ograniczony lifecycle przed pełną aktywacją.
-
-### deleted
-- konto logicznie usunięte,
-- nie powinno pełnić aktywnej roli w systemie,
-- ślady w audit log pozostają.
-
-## Legalne przejścia statusów
-[Założenie robocze]
+## Reguły statusów
+Legalne przejścia:
 - invited -> active
 - active -> inactive
 - active -> suspended
@@ -74,22 +48,12 @@ Opisać docelowy model danych MVP dla Core Admin Panel wraz z relacjami, ogranic
 - inactive -> deleted
 - suspended -> deleted
 
-Nielegalne bez specjalnej logiki:
-- deleted -> active
-- deleted -> invited
-
 Każda zmiana statusu:
 - wymaga permission check,
 - wymaga audit log,
-- powinna mieć confirm dialog w UI.
+- nie może opierać się tylko na UI.
 
-## Tabele
-
-### profiles
-Cel:
-przechowywanie danych profilu użytkownika oraz flag systemowych związanych z kontem.
-
-Pola:
+## profiles
 - id uuid pk references auth.users(id)
 - first_name text
 - last_name text
@@ -111,10 +75,16 @@ Pola:
 - created_at timestamptz default now() not null
 - updated_at timestamptz default now() not null
 
-### user_roles
-Cel: przypisanie ról systemowych do użytkowników.
+Indeksy:
+- profiles_account_status_idx
+- profiles_last_login_at_idx
 
-Pola:
+RLS:
+- user czyta i edytuje tylko swój rekord w dozwolonym zakresie
+- admin czyta zgodnie z permissionami
+- statusy zmieniane tylko przez backend
+
+## user_roles
 - id uuid pk
 - user_id uuid not null references profiles(id)
 - role app_role not null
@@ -122,13 +92,10 @@ Pola:
 - assigned_at timestamptz default now() not null
 - created_at timestamptz default now() not null
 
-Constraints:
+Constraint:
 - unique(user_id, role)
 
-### permissions
-Cel: słownik granularnych uprawnień.
-
-Pola:
+## permissions
 - id uuid pk
 - code text unique not null
 - name text not null
@@ -137,19 +104,16 @@ Pola:
 - is_system boolean default true not null
 - created_at timestamptz default now() not null
 
-### role_permissions
-Cel: mapowanie rola -> permission.
-
-Pola:
+## role_permissions
 - id uuid pk
 - role app_role not null
 - permission_id uuid not null references permissions(id)
 - created_at timestamptz default now() not null
 
-### groups
-Cel: grupowanie użytkowników na potrzeby organizacyjne i przyszłych rozszerzeń.
+Constraint:
+- unique(role, permission_id)
 
-Pola:
+## groups
 - id uuid pk
 - name text not null
 - slug text unique not null
@@ -159,10 +123,7 @@ Pola:
 - created_at timestamptz default now() not null
 - updated_at timestamptz default now() not null
 
-### user_groups
-Cel: mapowanie użytkownik -> grupa.
-
-Pola:
+## user_groups
 - id uuid pk
 - user_id uuid not null references profiles(id)
 - group_id uuid not null references groups(id)
@@ -170,10 +131,10 @@ Pola:
 - assigned_at timestamptz default now() not null
 - created_at timestamptz default now() not null
 
-### audit_logs
-Cel: niezmienialny zapis krytycznych działań i zdarzeń administracyjnych.
+Constraint:
+- unique(user_id, group_id)
 
-Pola:
+## audit_logs
 - id uuid pk
 - actor_user_id uuid references profiles(id)
 - action text not null
@@ -186,10 +147,12 @@ Pola:
 - severity audit_severity default 'info' not null
 - created_at timestamptz default now() not null
 
-### notifications
-Cel: powiadomienia in-app per użytkownik.
+Zasady:
+- read-only z perspektywy UI
+- brak edycji
+- brak delete z UI
 
-Pola:
+## notifications
 - id uuid pk
 - user_id uuid not null references profiles(id)
 - title text not null
@@ -200,43 +163,163 @@ Pola:
 - read_at timestamptz
 - created_at timestamptz default now() not null
 
-### app_settings, branding_settings, branding_themes, auth_providers, registration_settings, smtp_settings, email_templates, webhook_events, webhooks, webhook_logs, system_modules, setting_history
-Pełnią role konfiguracyjne i integracyjne zgodnie z dokumentami `API.md`, `SECURITY.md`, `PLAN.md` i `PRD.md`.
+RLS:
+- user czyta tylko własne notifications
+- user oznacza jako przeczytane tylko własne
 
-## Relacje
-- profile 1:N user_roles
-- role N:M permissions przez role_permissions
-- profile N:M groups przez user_groups
-- profile 1:N notifications
-- profile 1:N audit_logs jako actor
-- profile 1:N audit_logs jako target_user
-- branding_settings N:1 branding_themes przez active_theme_id
-- webhooks 1:N webhook_logs
+## app_settings
+- key text pk
+- value_json jsonb
+- value_type text not null
+- is_public boolean default false not null
+- is_sensitive boolean default false not null
+- updated_by uuid references profiles(id)
+- updated_at timestamptz default now() not null
 
-## RLS policy outline per table
-- `profiles`: self read/update (zakres ograniczony), admin read/update z permissionami, statusy tylko backend.
-- `user_roles`, `role_permissions`, `permissions`: odczyt admin/super_admin, zapis tylko backend.
-- `groups`, `user_groups`: odczyt/zapis admin/super_admin z permissionami.
-- `notifications`: read/update tylko właściciel; create backend/admin/system helper.
-- `audit_logs`: read tylko uprawnieni admini; write system/backend; update/delete niedozwolone z UI.
-- settings i integracje: read/write tylko zgodnie z permissionami; wartości wrażliwe maskowane.
+## branding_settings
+- id uuid pk
+- company_name text
+- product_name text
+- support_email text
+- primary_color text
+- secondary_color text
+- accent_color text
+- surface_color text
+- logo_horizontal_url text
+- logo_square_url text
+- logo_dark_url text
+- favicon_url text
+- custom_css text
+- active_theme_id uuid references branding_themes(id)
+- dark_mode_enabled boolean default true not null
+- updated_by uuid references profiles(id)
+- updated_at timestamptz default now() not null
+
+Założenie:
+- jeden globalny rekord w MVP
+
+## branding_themes
+- id uuid pk
+- name text not null
+- description text
+- tokens_json jsonb not null
+- is_active boolean default false not null
+- is_system boolean default false not null
+- created_by uuid references profiles(id)
+- created_at timestamptz default now() not null
+- updated_at timestamptz default now() not null
+
+## auth_providers
+- provider_code text pk
+- is_enabled boolean default true not null
+- config_json jsonb
+- updated_by uuid references profiles(id)
+- updated_at timestamptz default now() not null
+
+Seed startowy:
+- email_password
+- google_oauth
+- mfa_totp
+
+## registration_settings
+- id uuid pk
+- self_signup_enabled boolean default true not null
+- email_verification_required boolean default true not null
+- default_role app_role default 'user' not null
+- invite_only_mode boolean default false not null
+- approved_domains_json jsonb
+- updated_by uuid references profiles(id)
+- updated_at timestamptz default now() not null
+
+## smtp_settings
+- id uuid pk
+- host text
+- port integer
+- username text
+- password_secret_ref text
+- sender_name text
+- sender_email text
+- reply_to_email text
+- is_enabled boolean default false not null
+- updated_by uuid references profiles(id)
+- updated_at timestamptz default now() not null
+
+Zasady:
+- hasło nie wraca do klienta
+- odczyt maskowany
+- test connection przez backend
+
+## email_templates
+- id uuid pk
+- code text unique not null
+- name text not null
+- subject text not null
+- html_body text not null
+- is_active boolean default true not null
+- updated_by uuid references profiles(id)
+- updated_at timestamptz default now() not null
+
+## webhook_events
+- code text pk
+- name text not null
+- description text
+- payload_schema_json jsonb
+- is_active boolean default true not null
+
+## webhooks
+- id uuid pk
+- name text not null
+- target_url text not null
+- secret_ref text
+- subscribed_events_json jsonb not null
+- is_active boolean default true not null
+- timeout_seconds integer default 10 not null
+- retry_count integer default 3 not null
+- created_by uuid references profiles(id)
+- created_at timestamptz default now() not null
+- updated_at timestamptz default now() not null
+
+## webhook_logs
+- id uuid pk
+- webhook_id uuid not null references webhooks(id)
+- event_code text not null references webhook_events(code)
+- request_headers_json jsonb
+- request_body_json jsonb
+- response_status integer
+- response_body_excerpt text
+- attempt_number integer not null
+- duration_ms integer
+- is_success boolean
+- created_at timestamptz default now() not null
+
+## system_modules
+- code text pk
+- name text not null
+- description text
+- route text
+- icon text
+- is_enabled boolean default true not null
+- required_permission text
+- sort_order integer default 0 not null
+- created_at timestamptz default now() not null
+- updated_at timestamptz default now() not null
+
+## setting_history
+- id uuid pk
+- setting_domain text not null
+- setting_key text not null
+- previous_value_json jsonb
+- new_value_json jsonb
+- changed_by uuid references profiles(id)
+- changed_at timestamptz default now() not null
 
 ## Seed data required
-- role startowe,
-- permissions,
-- role_permissions,
-- default registration settings,
-- default branding settings,
-- bazowe email templates,
-- webhook events,
-- system modules,
-- początkowy super_admin.
-
-## Kierunek migracji
-1. enumy,
-2. tabele podstawowe,
-3. relacje i indeksy,
-4. RLS,
-5. SQL helpers,
-6. seed data,
-7. edge-safe operacje i testy.
+- roles startowe
+- permissions
+- role_permissions
+- webhook_events
+- email_templates
+- system_modules
+- branding defaults
+- registration defaults
+- pierwszy super_admin
