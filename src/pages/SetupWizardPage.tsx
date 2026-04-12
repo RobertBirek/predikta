@@ -231,20 +231,20 @@ export default function SetupWizardPage() {
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-foreground">Tryb instalacji</h2>
             <p className="text-muted-foreground">Wybierz jak chcesz rozpocząć.</p>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 gap-3">
               <Card
                 className={`cursor-pointer transition-all hover:border-primary ${installMode === "new" && dbType === "current" ? "border-primary ring-2 ring-primary/20" : ""}`}
                 onClick={() => { setInstallMode("new"); setDbType("current"); }}
               >
-                <CardHeader className="pb-3">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-lg bg-primary/10"><Server className="h-6 w-6 text-primary" /></div>
-                    <div>
-                      <CardTitle className="text-base flex items-center gap-2">
-                        Aktualna baza
-                        <Badge variant="default" className="text-[10px] px-1.5 py-0">Zalecane</Badge>
+                <CardHeader className="py-4">
+                  <div className="flex items-center gap-4">
+                    <div className="p-2.5 rounded-lg bg-primary/10 shrink-0"><Server className="h-5 w-5 text-primary" /></div>
+                    <div className="flex-1 min-w-0">
+                      <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                        Aktualna baza danych
+                        <Badge variant="default" className="text-[10px] px-1.5 py-0 shrink-0">Zalecane</Badge>
                       </CardTitle>
-                      <CardDescription>Użyj bieżącej bazy danych. Nie wymaga dodatkowej konfiguracji.</CardDescription>
+                      <CardDescription className="text-xs mt-0.5">Użyj bieżącej bazy danych. Nie wymaga dodatkowej konfiguracji.</CardDescription>
                     </div>
                   </div>
                 </CardHeader>
@@ -253,12 +253,12 @@ export default function SetupWizardPage() {
                 className={`cursor-pointer transition-all hover:border-primary ${installMode === "new" && dbType !== "current" ? "border-primary ring-2 ring-primary/20" : ""}`}
                 onClick={() => { setInstallMode("new"); setDbType(null); }}
               >
-                <CardHeader className="pb-3">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-lg bg-primary/10"><Building2 className="h-6 w-6 text-primary" /></div>
-                    <div>
-                      <CardTitle className="text-base">Nowa instalacja</CardTitle>
-                      <CardDescription>Skonfiguruj aplikację z zewnętrzną bazą danych</CardDescription>
+                <CardHeader className="py-4">
+                  <div className="flex items-center gap-4">
+                    <div className="p-2.5 rounded-lg bg-primary/10 shrink-0"><Building2 className="h-5 w-5 text-primary" /></div>
+                    <div className="flex-1 min-w-0">
+                      <CardTitle className="text-sm font-semibold">Nowa instalacja</CardTitle>
+                      <CardDescription className="text-xs mt-0.5">Skonfiguruj aplikację z zewnętrzną bazą danych</CardDescription>
                     </div>
                   </div>
                 </CardHeader>
@@ -267,12 +267,12 @@ export default function SetupWizardPage() {
                 className={`cursor-pointer transition-all hover:border-primary ${installMode === "restore" ? "border-primary ring-2 ring-primary/20" : ""}`}
                 onClick={() => { setInstallMode("restore"); setDbType(null); }}
               >
-                <CardHeader className="pb-3">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-lg bg-primary/10"><Upload className="h-6 w-6 text-primary" /></div>
-                    <div>
-                      <CardTitle className="text-base">Przywróć z backupu</CardTitle>
-                      <CardDescription>Wgraj plik JSON z danymi</CardDescription>
+                <CardHeader className="py-4">
+                  <div className="flex items-center gap-4">
+                    <div className="p-2.5 rounded-lg bg-primary/10 shrink-0"><Upload className="h-5 w-5 text-primary" /></div>
+                    <div className="flex-1 min-w-0">
+                      <CardTitle className="text-sm font-semibold">Przywróć z backupu</CardTitle>
+                      <CardDescription className="text-xs mt-0.5">Wgraj plik JSON z danymi z poprzedniego eksportu</CardDescription>
                     </div>
                   </div>
                 </CardHeader>
