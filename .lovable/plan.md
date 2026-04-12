@@ -1,63 +1,51 @@
 
 
-# Plan: Dodanie opcji "Aktualna baza (Lovable Cloud)" w Setup Wizard
+# Plan: Auto-detekcja bazy i usunięcie "Aktualna baza" z wizarda
 
 ## Problem
 
-Setup wizard wymusza wybór zewnętrznej bazy danych, mimo że projekt już ma działającą bazę Lovable Cloud. Użytkownik powinien móc po prostu użyć aktualnej bazy bez konfigurowania czegokolwiek.
+Wizard pokazuje opcję "Aktualna baza danych", mimo że system powinien automatycznie wykryć działające połączenie i pominąć `/setup` całkowicie. Opcja ta jest zbędna.
 
 ## Rozwiązanie
 
-Dodać trzecią kartę wyboru w kroku 1a: **"Aktualna baza"** — domyślna, zalecana opcja, która pomija krok konfiguracji połączenia (bo połączenie już istnieje).
+1. Edge function `db-management` (akcja `status`) — oprócz sprawdzania `app_setup_config.is_initialized`, sprawdzi też czy kluczowe tabele istnieją i baza jest responsywna. Jeśli baza działa, ale nie ma rekordu `app_setup_config` — automatycznie go utworzy z `is_initialized: true` i zwróci `initialized: true`.
 
-### Krok 1a — karty wyboru (po zmianach)
+2. Usunięcie karty "Aktualna baza danych" z kroku 0 wizarda — zostaną tylko "Nowa instalacja" i "Przywróć z backupu".
+
+3. Usunięcie `dbType === "current"` z logiki nawigacji (skip steps, canProceed itp.).
+
+## Zmiany
+
+### `supabase/functions/db-management/index.ts` — akcja `status`
+
+Rozszerzyć logikę: jeśli `app_setup_config` nie istnieje lub `is_initialized === false`, wykonać test zasobów (np. zapytanie do `profiles`, `user_roles`). Jeśli tabele odpowiadają → auto-seed config z `is_initialized: true, db_type: 'current'` i zwrócić `initialized: true`.
 
 ```text
-┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐
-│  ★ Aktualna     │  │   PostgreSQL    │  │   Supabase      │
-│    baza         │  │   (zewnętrzny)  │  │   (zewnętrzny)  │
-│                 │  │                 │  │                 │
-│  Użyj bieżącej │  │  Własny serwer  │  │  Zewnętrzny     │
-│  bazy danych.   │  │  PostgreSQL.    │  │  projekt.       │
-│  Zalecane.      │  │                 │  │                 │
-└─────────────────┘  └─────────────────┘  └─────────────────┘
+status action:
+  1. Sprawdź app_setup_config → jeśli is_initialized=true → return initialized
+  2. Jeśli brak rekordu lub false:
+     a. Sprawdź czy tabela profiles istnieje (SELECT count(*) FROM profiles LIMIT 1)
+     b. Jeśli OK → INSERT/UPDATE app_setup_config(is_initialized=true, db_type='current')
+     c. Return initialized: true
+  3. Jeśli błąd → return not_initialized
 ```
-
-## Zmiany w kodzie
 
 ### `src/pages/SetupWizardPage.tsx`
 
-1. Rozszerzyć typ `DbType` o `"current"`: `type DbType = "current" | "postgres" | "supabase" | null`
-2. Dodać trzecią kartę w kroku wyboru bazy — ikona `Server`, opis "Użyj bieżącej bazy danych. Zalecane.", badge "Zalecane"
-3. Gdy `dbType === "current"` — pominąć krok konfiguracji połączenia i test connection (przejść od razu do kroku z danymi firmy / restore)
-4. W `seed` payload wysyłać `db_type: "current"` zamiast "postgres"/"supabase"
-
-### `supabase/functions/db-management/index.ts`
-
-1. W `test-connection` — jeśli `db_type === "current"`, zwrócić sukces natychmiast (baza już połączona)
-2. W `seed` — obsłużyć `db_type: "current"` tak samo jak obecne seedowanie (bo korzysta z wbudowanego klienta Supabase)
-
-### Migracja
-
-Zaktualizować CHECK constraint na kolumnie `db_type` w `app_setup_config`:
-```sql
-ALTER TABLE public.app_setup_config 
-  DROP CONSTRAINT IF EXISTS app_setup_config_db_type_check;
-ALTER TABLE public.app_setup_config 
-  ADD CONSTRAINT app_setup_config_db_type_check 
-  CHECK (db_type IN ('current', 'postgres', 'supabase'));
-```
+- Usunąć kartę "Aktualna baza danych" z kroku 0
+- Usunąć typ `"current"` z `DbType` — zostaje `"postgres" | "supabase" | null`
+- Usunąć warunki `dbType === "current"` z `getNextStep`, `getPrevStep`, `canProceed`
+- Krok 0: kliknięcie "Nowa instalacja" ustawia `installMode: "new"` i `dbType: null` (przechodzi do kroku 1 — wybór bazy)
+- Krok 0: kliknięcie "Przywróć z backupu" jak dotychczas
 
 ### `src/pages/admin/settings/DatabaseSettingsPage.tsx`
 
-Dodać obsługę wyświetlania `db_type = "current"` jako "Aktualna baza (Lovable Cloud)" w sekcji status połączenia.
+Bez zmian — `db_type: "current"` nadal będzie obsługiwany w wyświetlaniu (auto-zainicjalizowane bazy dostaną ten typ).
 
-## Pliki do zmodyfikowania
+## Pliki
 
 | Plik | Zmiana |
 |------|--------|
-| `src/pages/SetupWizardPage.tsx` | Nowy typ, trzecia karta, skip connection step |
-| `supabase/functions/db-management/index.ts` | Obsługa `db_type: "current"` |
-| `src/pages/admin/settings/DatabaseSettingsPage.tsx` | Wyświetlanie "Aktualna baza" |
-| Migracja SQL | Aktualizacja CHECK constraint |
+| `supabase/functions/db-management/index.ts` | Auto-detekcja w akcji `status` |
+| `src/pages/SetupWizardPage.tsx` | Usunięcie karty "Aktualna baza", cleanup `current` z flow |
 
