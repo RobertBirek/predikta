@@ -194,10 +194,15 @@ export default function DatabaseSettingsPage() {
                         {sizeKb && <> · {sizeKb} KB</>}
                       </span>
                     </div>
-                    <Button variant="outline" size="sm" onClick={() => downloadBackup(b.name)} className="shrink-0 gap-1.5">
-                      <Download className="h-3.5 w-3.5" />
-                      Pobierz
-                    </Button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button variant="outline" size="sm" onClick={() => downloadBackup(b.name)} className="gap-1.5">
+                        <Download className="h-3.5 w-3.5" />
+                        Pobierz
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setDeleteTarget(b.name)} className="text-destructive hover:text-destructive hover:bg-destructive/10">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
                   </div>
                 );
               })}
