@@ -1,16 +1,19 @@
 import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Search, ClipboardList, Download } from 'lucide-react';
+import { Search, Download } from 'lucide-react';
 import TablePagination from '@/components/admin/TablePagination';
 import { format } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import { Button } from '@/components/ui/button';
 import { exportAuditLogsToCsv } from '@/lib/csvExport';
+import { PageHeader } from '@/features/shared/ui/PageHeader';
+import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { EmptyState } from '@/features/shared/ui/states/EmptyState';
 
 type AuditLog = {
   id: string;
@@ -73,7 +76,6 @@ export default function AdminAuditLogPage() {
       if (!error && data) {
         setLogs(data as AuditLog[]);
 
-        // Fetch user info for all unique user_ids
         const userIds = [...new Set(data.map((l: any) => l.user_id))];
         if (userIds.length > 0) {
           const { data: profiles } = await supabase
@@ -148,19 +150,24 @@ export default function AdminAuditLogPage() {
   };
 
   if (loading) {
-    return <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
+    return <LoadingState title="Ładowanie logów aktywności" />;
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-foreground">Logi aktywności</h1>
-        <p className="text-muted-foreground mt-1">Historia działań w systemie ({filtered.length})</p>
-      </div>
+      <PageHeader
+        title="Logi aktywności"
+        description={`Historia działań w systemie (${filtered.length})`}
+        actions={
+          <Button variant="outline" size="sm" onClick={() => exportAuditLogsToCsv(filtered)}>
+            <Download className="h-4 w-4 mr-2" /> Eksport CSV
+          </Button>
+        }
+      />
 
       <Card>
-        <CardHeader>
-          <div className="flex items-center gap-4">
+        <CardContent className="pt-6">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center mb-4">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -179,17 +186,10 @@ export default function AdminAuditLogPage() {
                 ))}
               </SelectContent>
             </Select>
-            <Button variant="outline" onClick={() => exportAuditLogsToCsv(filtered)}>
-              <Download className="h-4 w-4 mr-2" /> Eksport CSV
-            </Button>
           </div>
-        </CardHeader>
-        <CardContent>
+
           {paginated.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-              <ClipboardList className="h-12 w-12 mb-3" />
-              <p>Brak logów aktywności</p>
-            </div>
+            <EmptyState title="Brak logów aktywności" description="Brak wyników dla wybranych filtrów." />
           ) : (
             <Table>
               <TableHeader>

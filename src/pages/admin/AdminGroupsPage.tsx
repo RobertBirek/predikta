@@ -14,6 +14,9 @@ import { Loader2, Plus, Pencil, Trash2, Search, Users, X } from 'lucide-react';
 import { createNotification } from '@/lib/notifications';
 import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
 import TablePagination from '@/components/admin/TablePagination';
+import { PageHeader } from '@/features/shared/ui/PageHeader';
+import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { EmptyState } from '@/features/shared/ui/states/EmptyState';
 
 type Group = { id: string; name: string; description: string | null; created_at: string; member_count: number };
 type GroupMember = { user_id: string; first_name: string; last_name: string; email: string; avatar_url: string | null };
@@ -83,24 +86,11 @@ export default function AdminGroupsPage() {
       result = [...result].sort((a, b) => {
         let valA: any, valB: any;
         switch (sortField) {
-          case 'name':
-            valA = a.name.toLowerCase();
-            valB = b.name.toLowerCase();
-            break;
-          case 'description':
-            valA = (a.description || '').toLowerCase();
-            valB = (b.description || '').toLowerCase();
-            break;
-          case 'member_count':
-            valA = a.member_count;
-            valB = b.member_count;
-            break;
-          case 'created_at':
-            valA = a.created_at;
-            valB = b.created_at;
-            break;
-          default:
-            return 0;
+          case 'name': valA = a.name.toLowerCase(); valB = b.name.toLowerCase(); break;
+          case 'description': valA = (a.description || '').toLowerCase(); valB = (b.description || '').toLowerCase(); break;
+          case 'member_count': valA = a.member_count; valB = b.member_count; break;
+          case 'created_at': valA = a.created_at; valB = b.created_at; break;
+          default: return 0;
         }
         if (valA < valB) return sortDir === 'asc' ? -1 : 1;
         if (valA > valB) return sortDir === 'asc' ? 1 : -1;
@@ -177,19 +167,19 @@ export default function AdminGroupsPage() {
     else { toast.success('Grupa usunięta'); fetchGroups(); }
   };
 
-  if (loading) return <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
+  if (loading) return <LoadingState title="Ładowanie grup" />;
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-foreground">Grupy</h1>
-          <p className="text-muted-foreground mt-1">Zarządzanie grupami użytkowników ({groups.length})</p>
-        </div>
-        <Button onClick={() => { setEditGroup(null); setForm({ name: '', description: '' }); setEditOpen(true); }}>
-          <Plus className="mr-2 h-4 w-4" /> Nowa grupa
-        </Button>
-      </div>
+      <PageHeader
+        title="Grupy"
+        description={`Zarządzanie grupami użytkowników (${groups.length})`}
+        actions={
+          <Button onClick={() => { setEditGroup(null); setForm({ name: '', description: '' }); setEditOpen(true); }}>
+            <Plus className="mr-2 h-4 w-4" /> Nowa grupa
+          </Button>
+        }
+      />
 
       <Card>
         <CardContent className="pt-6">
@@ -199,56 +189,61 @@ export default function AdminGroupsPage() {
               <Input placeholder="Szukaj grup..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-10" />
             </div>
           </div>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <SortableTableHead label="Nazwa" field="name" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
-                <SortableTableHead label="Opis" field="description" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
-                <SortableTableHead label="Członkowie" field="member_count" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
-                <SortableTableHead label="Data utworzenia" field="created_at" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
-                <TableHead className="w-24"></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {paginatedGroups.length === 0 ? (
-                <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">Brak grup</TableCell></TableRow>
-              ) : paginatedGroups.map((g) => (
-                <TableRow key={g.id}>
-                  <TableCell className="font-medium">{g.name}</TableCell>
-                  <TableCell className="text-muted-foreground">{g.description}</TableCell>
-                  <TableCell>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="gap-1.5 text-muted-foreground hover:text-foreground"
-                      onClick={() => handleShowMembers(g)}
-                    >
-                      <Users className="h-3.5 w-3.5" />
-                      {g.member_count}
-                    </Button>
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{new Date(g.created_at).toLocaleDateString('pl-PL')}</TableCell>
-                  <TableCell>
-                    <div className="flex gap-1">
-                      <Button variant="ghost" size="icon" onClick={() => { setEditGroup(g); setForm({ name: g.name, description: g.description || '' }); setEditOpen(true); }}>
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" onClick={() => setConfirmDeleteGroup(g)}>
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          <TablePagination
-            page={page}
-            pageSize={pageSize}
-            totalItems={filteredGroups.length}
-            onPageChange={setPage}
-            onPageSizeChange={setPageSize}
-          />
+
+          {filteredGroups.length === 0 ? (
+            <EmptyState title="Brak grup" description="Nie znaleziono żadnych grup użytkowników." />
+          ) : (
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <SortableTableHead label="Nazwa" field="name" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
+                    <SortableTableHead label="Opis" field="description" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
+                    <SortableTableHead label="Członkowie" field="member_count" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
+                    <SortableTableHead label="Data utworzenia" field="created_at" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
+                    <TableHead className="w-24"></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {paginatedGroups.map((g) => (
+                    <TableRow key={g.id}>
+                      <TableCell className="font-medium">{g.name}</TableCell>
+                      <TableCell className="text-muted-foreground">{g.description || '—'}</TableCell>
+                      <TableCell>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="gap-1.5 text-muted-foreground hover:text-foreground"
+                          onClick={() => handleShowMembers(g)}
+                        >
+                          <Users className="h-3.5 w-3.5" />
+                          {g.member_count}
+                        </Button>
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{new Date(g.created_at).toLocaleDateString('pl-PL')}</TableCell>
+                      <TableCell>
+                        <div className="flex gap-1">
+                          <Button variant="ghost" size="icon" onClick={() => { setEditGroup(g); setForm({ name: g.name, description: g.description || '' }); setEditOpen(true); }}>
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                          <Button variant="ghost" size="icon" onClick={() => setConfirmDeleteGroup(g)}>
+                            <Trash2 className="h-4 w-4 text-destructive" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              <TablePagination
+                page={page}
+                pageSize={pageSize}
+                totalItems={filteredGroups.length}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+              />
+            </>
+          )}
         </CardContent>
       </Card>
 
@@ -290,7 +285,7 @@ export default function AdminGroupsPage() {
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
             ) : members.length === 0 ? (
-              <p className="text-center text-muted-foreground py-8">Brak członków w tej grupie</p>
+              <EmptyState title="Brak członków" description="Ta grupa nie ma jeszcze żadnych członków." />
             ) : (
               <div className="space-y-2">
                 {members.map((m) => (

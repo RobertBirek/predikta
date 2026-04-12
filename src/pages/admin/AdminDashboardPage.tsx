@@ -3,12 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { adminUsersApi, type AdminUser } from '@/lib/adminUsersApi';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Users, FolderOpen, Shield, Loader2, ClipboardList, TrendingUp, Activity, UserPlus, Boxes, Flag, Workflow } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, AreaChart, Area } from 'recharts';
+import { Users, FolderOpen, Shield, ClipboardList, TrendingUp, Activity, UserPlus } from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
 import { format, subMonths, subDays, startOfMonth, startOfDay, isAfter } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
+import { PageHeader } from '@/features/shared/ui/PageHeader';
+import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 
 const ROLE_COLORS = ['hsl(var(--primary))', 'hsl(var(--secondary))', 'hsl(var(--muted-foreground))', 'hsl(var(--destructive))'];
 
@@ -21,9 +23,6 @@ export default function AdminDashboardPage() {
   const [auditCount, setAuditCount] = useState<number | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [groupStats, setGroupStats] = useState<{ name: string; members: number }[]>([]);
-  const [moduleCount, setModuleCount] = useState<number>(0);
-  const [featureFlagCount, setFeatureFlagCount] = useState<number>(0);
-  const [workspaceCount, setWorkspaceCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -38,14 +37,7 @@ export default function AdminDashboardPage() {
 
       const { count: ac } = await supabase.from('audit_logs').select('*', { count: 'exact', head: true });
       setAuditCount(ac || 0);
-      const { count: mc } = await supabase.from('system_modules').select('*', { count: 'exact', head: true });
-      setModuleCount(mc || 0);
-      const { count: fc } = await supabase.from('feature_flags').select('*', { count: 'exact', head: true });
-      setFeatureFlagCount(fc || 0);
-      const { count: wc } = await supabase.from('workspaces').select('*', { count: 'exact', head: true });
-      setWorkspaceCount(wc || 0);
 
-      // Fetch recent audit logs for activity chart (last 30 days)
       const thirtyDaysAgo = subDays(new Date(), 30).toISOString();
       const { data: logs } = await supabase
         .from('audit_logs')
@@ -54,7 +46,6 @@ export default function AdminDashboardPage() {
         .order('created_at', { ascending: true });
       setAuditLogs(logs || []);
 
-      // Fetch group membership counts
       const { data: groups } = await supabase.from('groups').select('id, name');
       if (groups && groups.length > 0) {
         const stats = await Promise.all(
@@ -71,7 +62,6 @@ export default function AdminDashboardPage() {
     fetchAll();
   }, []);
 
-  // Registration chart data (last 6 months)
   const registrationData = useMemo(() => {
     const months: { month: string; count: number }[] = [];
     for (let i = 5; i >= 0; i--) {
@@ -86,7 +76,6 @@ export default function AdminDashboardPage() {
     return months;
   }, [users]);
 
-  // Activity chart (last 14 days)
   const activityData = useMemo(() => {
     const days: { day: string; events: number }[] = [];
     for (let i = 13; i >= 0; i--) {
@@ -101,7 +90,6 @@ export default function AdminDashboardPage() {
     return days;
   }, [auditLogs]);
 
-  // Action type breakdown
   const actionBreakdown = useMemo(() => {
     const counts: Record<string, number> = {};
     auditLogs.forEach(l => { counts[l.action] = (counts[l.action] || 0) + 1; });
@@ -111,37 +99,35 @@ export default function AdminDashboardPage() {
       .slice(0, 6);
   }, [auditLogs]);
 
-  // Role distribution
   const roleData = useMemo(() => {
     const counts: Record<string, number> = {};
     users.forEach(u => u.roles.forEach(r => { counts[r] = (counts[r] || 0) + 1; }));
     return Object.entries(counts).map(([name, value]) => ({ name, value }));
   }, [users]);
 
-  // Recent users (last 5)
   const recentUsers = useMemo(() => {
     return [...users].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, 5);
   }, [users]);
 
-  // New users today
   const newUsersToday = useMemo(() => {
     const todayStart = startOfDay(new Date());
     return users.filter(u => isAfter(new Date(u.created_at), todayStart)).length;
   }, [users]);
 
   if (loading) {
-    return <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
+    return <LoadingState title="Ładowanie panelu administracyjnego" />;
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-foreground">Panel administracyjny</h1>
-        <p className="text-muted-foreground mt-1">Przegląd systemu</p>
-      </div>
+      <PageHeader
+        title="Panel administracyjny"
+        description="Przegląd systemu"
+        showBreadcrumbs={false}
+      />
 
       {/* Summary cards */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-8">
+      <div className="grid gap-4 grid-cols-2 lg:grid-cols-5">
         <Card className="cursor-pointer hover:bg-muted/50 transition-colors" onClick={() => navigate('/admin/users')}>
           <CardHeader className="flex flex-row items-center gap-3 pb-2">
             <Users className="h-5 w-5 text-muted-foreground" />
@@ -195,27 +181,6 @@ export default function AdminDashboardPage() {
             <p className="text-2xl font-bold">{auditCount}</p>
             <p className="text-xs text-muted-foreground">Zdarzeń w systemie</p>
           </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center gap-3 pb-2">
-            <Boxes className="h-5 w-5 text-muted-foreground" />
-            <CardTitle className="text-sm font-medium">Moduły</CardTitle>
-          </CardHeader>
-          <CardContent><p className="text-2xl font-bold">{moduleCount}</p><p className="text-xs text-muted-foreground">Zarejestrowane systemowo</p></CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center gap-3 pb-2">
-            <Flag className="h-5 w-5 text-muted-foreground" />
-            <CardTitle className="text-sm font-medium">Feature flags</CardTitle>
-          </CardHeader>
-          <CardContent><p className="text-2xl font-bold">{featureFlagCount}</p><p className="text-xs text-muted-foreground">Placeholder rolloutów</p></CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center gap-3 pb-2">
-            <Workflow className="h-5 w-5 text-muted-foreground" />
-            <CardTitle className="text-sm font-medium">Workspaces</CardTitle>
-          </CardHeader>
-          <CardContent><p className="text-2xl font-bold">{workspaceCount}</p><p className="text-xs text-muted-foreground">Placeholder multi-tenant</p></CardContent>
         </Card>
       </div>
 
@@ -365,7 +330,7 @@ export default function AdminDashboardPage() {
           ) : (
             <div className="space-y-3">
               {recentUsers.map(u => (
-                <div key={u.id} className="flex items-center gap-3">
+                <div key={u.id} className="flex items-center gap-3 cursor-pointer hover:bg-muted/50 rounded-md p-2 -mx-2 transition-colors" onClick={() => navigate(`/admin/users/${u.id}`)}>
                   <Avatar className="h-8 w-8">
                     <AvatarImage src={u.profile?.avatar_url || undefined} />
                     <AvatarFallback className="text-xs">

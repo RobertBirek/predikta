@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import { Loader2, Save } from 'lucide-react';
+import { SettingsSection } from '@/features/shared/forms/SettingsSection';
+import { SettingsField } from '@/features/shared/forms/SettingsField';
+import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 
 type RegSettings = {
   id: string;
@@ -46,41 +47,43 @@ export default function RegistrationSettingsPage() {
     else toast.success('Ustawienia zapisane');
   };
 
-  if (loading) return <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
+  if (loading) return <LoadingState title="Ładowanie ustawień rejestracji" />;
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Metody rejestracji</CardTitle>
-          <CardDescription>Konfiguruj dostępne sposoby tworzenia kont</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="flex items-center justify-between">
-            <div><Label>Samodzielna rejestracja</Label><p className="text-sm text-muted-foreground">Użytkownicy mogą sami tworzyć konta</p></div>
-            <Switch checked={settings?.allow_self_signup} onCheckedChange={(v) => setSettings(s => s ? { ...s, allow_self_signup: v } : s)} />
+      <SettingsSection title="Metody rejestracji" description="Konfiguruj dostępne sposoby tworzenia kont">
+        <div className="flex items-center justify-between rounded-md border p-3">
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium">Samodzielna rejestracja</p>
+            <p className="text-xs text-muted-foreground">Użytkownicy mogą sami tworzyć konta</p>
           </div>
-          <div className="flex items-center justify-between">
-            <div><Label>Tworzenie przez admina</Label><p className="text-sm text-muted-foreground">Admin może tworzyć konta użytkowników</p></div>
-            <Switch checked={settings?.allow_admin_creation} onCheckedChange={(v) => setSettings(s => s ? { ...s, allow_admin_creation: v } : s)} />
+          <Switch checked={settings?.allow_self_signup} onCheckedChange={(v) => setSettings(s => s ? { ...s, allow_self_signup: v } : s)} />
+        </div>
+        <div className="flex items-center justify-between rounded-md border p-3">
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium">Tworzenie przez admina</p>
+            <p className="text-xs text-muted-foreground">Admin może tworzyć konta użytkowników</p>
           </div>
-          <div className="flex items-center justify-between">
-            <div><Label>Zaproszenia email</Label><p className="text-sm text-muted-foreground">Wysyłanie zaproszeń na email</p></div>
-            <Switch checked={settings?.allow_email_invitation} onCheckedChange={(v) => setSettings(s => s ? { ...s, allow_email_invitation: v } : s)} />
+          <Switch checked={settings?.allow_admin_creation} onCheckedChange={(v) => setSettings(s => s ? { ...s, allow_admin_creation: v } : s)} />
+        </div>
+        <div className="flex items-center justify-between rounded-md border p-3">
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium">Zaproszenia email</p>
+            <p className="text-xs text-muted-foreground">Wysyłanie zaproszeń na email</p>
           </div>
-          <div className="flex items-center justify-between">
-            <div><Label>Weryfikacja email</Label><p className="text-sm text-muted-foreground">Wymagaj potwierdzenia adresu email</p></div>
-            <Switch checked={settings?.require_email_verification} onCheckedChange={(v) => setSettings(s => s ? { ...s, require_email_verification: v } : s)} />
+          <Switch checked={settings?.allow_email_invitation} onCheckedChange={(v) => setSettings(s => s ? { ...s, allow_email_invitation: v } : s)} />
+        </div>
+        <div className="flex items-center justify-between rounded-md border p-3">
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium">Weryfikacja email</p>
+            <p className="text-xs text-muted-foreground">Wymagaj potwierdzenia adresu email</p>
           </div>
-        </CardContent>
-      </Card>
+          <Switch checked={settings?.require_email_verification} onCheckedChange={(v) => setSettings(s => s ? { ...s, require_email_verification: v } : s)} />
+        </div>
+      </SettingsSection>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Domyślna rola</CardTitle>
-          <CardDescription>Rola przypisywana nowym użytkownikom</CardDescription>
-        </CardHeader>
-        <CardContent>
+      <SettingsSection title="Domyślna rola" description="Rola przypisywana nowym użytkownikom">
+        <SettingsField id="default-role" label="Rola">
           <Select value={settings?.default_role || 'user'} onValueChange={(v) => setSettings(s => s ? { ...s, default_role: v } : s)}>
             <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -88,8 +91,8 @@ export default function RegistrationSettingsPage() {
               <SelectItem value="admin">Admin</SelectItem>
             </SelectContent>
           </Select>
-        </CardContent>
-      </Card>
+        </SettingsField>
+      </SettingsSection>
 
       <Button onClick={handleSave} disabled={saving}>
         {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
