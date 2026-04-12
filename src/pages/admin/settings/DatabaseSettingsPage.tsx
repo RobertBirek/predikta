@@ -268,6 +268,16 @@ export default function DatabaseSettingsPage() {
         onConfirm={handleSeed}
         loading={seeding}
       />
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
+        title="Usunąć backup?"
+        description={`Plik "${deleteTarget}" zostanie trwale usunięty. Tej operacji nie można cofnąć.`}
+        onConfirm={handleDeleteBackup}
+        loading={deleting}
+        confirmLabel="Usuń"
+      />
     </div>
   );
 }
