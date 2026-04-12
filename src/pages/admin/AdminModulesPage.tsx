@@ -25,7 +25,7 @@ export default function AdminModulesPage() {
     }
 
     setPendingKey(key);
-    const { error } = await supabase.from('system_modules').update({ is_enabled: enabled }).eq('id', moduleId);
+    const { error } = await (supabase.from('system_modules' as any).update({ is_enabled: enabled }).eq('id', moduleId) as any);
     if (error) {
       toast.error('Nie udało się zaktualizować modułu', { description: error.message });
     } else {

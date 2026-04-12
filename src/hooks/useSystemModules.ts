@@ -18,10 +18,10 @@ export function useSystemModules() {
 
   useEffect(() => {
     const fetchModules = async () => {
-      const { data } = await supabase
-        .from('system_modules')
+      const { data } = await (supabase
+        .from('system_modules' as any)
         .select('id, key, name, description, nav_section, route_path, is_enabled, is_core')
-        .order('sort_order', { ascending: true });
+        .order('sort_order', { ascending: true }) as any);
 
       setModules((data as SystemModule[]) || []);
       setLoading(false);
