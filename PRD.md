@@ -1,114 +1,145 @@
-Projekt: Core Admin Panel
+# PRD.md
 
-To jest uniwersalny, polskojęzyczny rdzeń administracyjny dla przyszłych aplikacji SaaS.
+## Nazwa produktu
+Core Admin Panel
 
-NAJWAŻNIEJSZA ZASADA
-Zachowuj obecny wygląd, układ, routing, nawigację i UX aplikacji, jeśli już istnieją. Nie przebudowuj layoutu ani flow bez wyraźnej prośby biznesowej. Zmiany wprowadzaj lokalnie i komponentowo. Priorytet: spójność istniejącego projektu ponad kreatywne przebudowy.
+## Typ produktu
+Platformowy rdzeń administracyjny dla przyszłych aplikacji SaaS.
 
-PODZIAŁ RÓL
-Lovable odpowiada za:
-- produkt,
-- ekrany,
-- layout,
-- routing,
-- nawigację,
-- design system,
-- UI,
-- główne flow użytkownika.
+## Cel produktu
+Dostarczyć gotowy fundament z auth, profile, onboardingiem, RBAC, settings, brandingiem, audytem i adminem, aby kolejne aplikacje nie musiały budować tych elementów od zera.
 
-Codex odpowiada za:
-- logikę biznesową,
-- walidacje,
-- integracje,
-- Supabase Auth / DB / RLS / Storage / Edge Functions,
-- testy,
-- bugfixy,
-- bezpieczeństwo,
-- minimalny refactor techniczny.
-
-Codex nie może bez zgody:
-- zmieniać wyglądu,
-- zmieniać layoutu,
-- zmieniać routingu,
-- zmieniać nawigacji,
-- zmieniać nazw ekranów,
-- zmieniać design systemu,
-- przebudowywać flow użytkownika.
-
-CEL PRODUKTU
-Dostarczyć gotowy fundament dla kolejnych aplikacji z modułami:
-- auth,
-- onboarding,
+## Problem
+Nowe aplikacje powtarzają te same moduły operacyjne:
+- logowanie,
 - profile,
-- settings usera,
-- notifications,
-- logs,
-- users,
-- groups,
-- roles i permissions,
-- audit log,
-- branding,
-- SMTP,
-- email templates,
-- auth providers,
-- registration settings,
-- maintenance mode,
-- webhooki.
+- role,
+- audit,
+- settings,
+- zarządzanie użytkownikami.
 
-GRUPY UŻYTKOWNIKÓW
-- super_admin
-- admin
-- user
+To wydłuża development i zwiększa niespójność.
 
-ZAKRES MVP
-- login / register / forgot / reset
+## Główne grupy użytkowników
+
+### Super Admin
+Pełna kontrola nad systemem, settings, auth, bezpieczeństwem i webhookami.
+
+### Admin
+Zarządzanie użytkownikami, grupami, rolami i wybranymi obszarami systemu zgodnie z permissionami.
+
+### User
+Dostęp tylko do własnej strefy użytkownika.
+
+## Zakres MVP
+
+### Auth
+- login
+- register
+- forgot password
+- reset password
 - Google OAuth
 - MFA/TOTP
+
+### User Area
+- dashboard
+- profile
+- settings
+- notifications
+- logs
+- about
 - onboarding
-- user area
-- admin area
+
+### Admin Area
+- admin dashboard
 - users
+- user details
 - groups
 - roles i permissions
-- audit
-- settings
+- audit log
+- system settings
+
+### System Settings
+- company
 - branding
-- webhooki
+- branding themes
+- SMTP
+- email templates
+- auth providers
+- registration settings
+- maintenance mode
+- webhooks
 
-GŁÓWNE FLOW
-- gość loguje się lub rejestruje
-- nowy użytkownik przechodzi onboarding
-- user trafia do dashboardu
-- admin trafia do panelu admina
-- admin zarządza użytkownikami, grupami, rolami i settings
+## Poza MVP
+- multi-tenant / workspaces
+- feature flags
+- impersonation
+- enterprise SSO
+- billing
+- advanced analytics
 
-ZASADY UI
-- cały interfejs po polsku
-- sidebar + breadcrumbs + command menu
-- spójny admin SaaS
-- reusable page structure
-- brak hardcoded kolorów
-- branding przez CSS variables
-- light/dark/system
+## Nie robimy teraz
+- pełnego multi-tenant
+- pełnego billing
+- support impersonation
+- publicznego API dla klientów zewnętrznych
+- enterprise IAM
 
-ZASADY NAWIGACJI
-- wyraźny podział user area i admin area
-- moduły bez dostępu ukryte
-- każda strona z czytelnym tytułem i opisem
-- nie buduj dead-end navigation
+## Statusy użytkownika
+- active
+- inactive
+- suspended
+- invited
+- deleted
 
-ARCHITEKTURA PRODUKTU
-- modularna
-- gotowa do rozbudowy
-- MVP single-tenant, ale bez blokady pod future workspaces
+## Główne reguły biznesowe
+- onboarding jest wymagany po pierwszym logowaniu,
+- user ma dostęp tylko do własnych danych,
+- admin działa w granicach permissionów,
+- maintenance mode blokuje non-adminów,
+- sekrety nie są odczytywalne po zapisaniu,
+- zmiany krytyczne są audytowane,
+- nie można utracić ostatniego super_admina,
+- nie można wyłączyć wszystkich bezpiecznych ścieżek logowania.
 
-OCHRONA PROJEKTU
-Jeśli projekt już istnieje:
-- wygląd jest chroniony
-- układ jest chroniony
-- flow jest chronione
-- routing jest chroniony
-- design system jest chroniony
+## Kryteria sukcesu
+- projekt nadaje się do użycia jako starter dla nowych aplikacji,
+- auth i RBAC działają stabilnie,
+- settings są bezpieczne i konfigurowalne,
+- admin potrafi zarządzać użytkownikami bez ingerencji w kod,
+- UI jest spójne i rozwijalne.
 
-Domyślna zasada:
-nie przebudowuj, tylko doprecyzowuj i rozwijaj lokalnie.
+## Kontrakt Lovable / Codex
+
+### Lovable
+- produkt
+- UI
+- ekrany
+- układ
+- nawigacja
+- design system
+- flow
+
+### Codex
+- implementacja logiki
+- integracje
+- walidacje
+- bezpieczeństwo
+- testy
+- backend contracts
+
+### Ograniczenie
+Codex nie zmienia UX, układu, routingu i design systemu bez wyraźnej zgody.
+
+## Ryzyka produktowe
+- zbyt szeroki MVP,
+- zbyt skomplikowany panel na starcie,
+- nieczytelne ustawienia krytyczne,
+- chaos w permissions.
+
+## Ryzyka techniczne
+- niespójność UI guards i backend checks,
+- wyciek sekretów,
+- błędne RLS,
+- self-lockout admina,
+- późniejsza trudność rozbudowy pod workspaces.
