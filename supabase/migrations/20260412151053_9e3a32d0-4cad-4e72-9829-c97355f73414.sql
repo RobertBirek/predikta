@@ -1,0 +1,2 @@
+ALTER TABLE public.app_setup_config DROP CONSTRAINT IF EXISTS app_setup_config_db_type_check;
+ALTER TABLE public.app_setup_config ADD CONSTRAINT app_setup_config_db_type_check CHECK (db_type IN ('current', 'postgres', 'supabase'));
