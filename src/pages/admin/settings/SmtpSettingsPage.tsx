@@ -5,11 +5,12 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { AlertTriangle, Loader2, Save, TestTube } from 'lucide-react';
+import { AlertTriangle, Loader2, Save, TestTube, ShieldAlert } from 'lucide-react';
 import { auditSafe } from '@/features/shared/helpers/audit';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsField } from '@/features/shared/forms/SettingsField';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 
 type SmtpSafe = {
   id: string;
@@ -28,6 +29,7 @@ export default function SmtpSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [confirmSave, setConfirmSave] = useState(false);
 
   useEffect(() => {
     const fetch = async () => {
@@ -40,7 +42,7 @@ export default function SmtpSettingsPage() {
     fetch();
   }, []);
 
-  const handleSave = async () => {
+  const handleSave = () => {
     if (!smtp) return;
 
     if (smtp.is_active) {
@@ -54,6 +56,11 @@ export default function SmtpSettingsPage() {
       }
     }
 
+    setConfirmSave(true);
+  };
+
+  const executeSave = async () => {
+    if (!smtp) return;
     setSaving(true);
     const { error } = await supabase.rpc('update_smtp_settings', {
       _id: smtp.id,
@@ -67,6 +74,7 @@ export default function SmtpSettingsPage() {
       _is_active: smtp.is_active,
     });
     setSaving(false);
+    setConfirmSave(false);
     if (error) {
       toast.error('Nie udało się zapisać ustawień SMTP', { description: error.message });
     } else {
@@ -140,6 +148,15 @@ export default function SmtpSettingsPage() {
             </SelectContent>
           </Select>
         </SettingsField>
+
+        {smtp?.encryption_type === 'none' && (
+          <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive dark:border-destructive/30">
+            <div className="flex items-start gap-2">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+              <p className="font-medium">Brak szyfrowania — dane logowania SMTP będą przesyłane jawnym tekstem. Używaj tylko w środowisku testowym.</p>
+            </div>
+          </div>
+        )}
       </SettingsSection>
 
       <SettingsSection title="Nadawca" description="Dane wyświetlane jako nadawca emaili">
@@ -155,8 +172,11 @@ export default function SmtpSettingsPage() {
 
       <div className="rounded-lg border border-amber-300/40 bg-amber-50/40 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
         <div className="flex items-start gap-2">
-          <AlertTriangle className="h-4 w-4 mt-0.5" />
-          <p>Zmiana SMTP wpływa na reset hasła, zaproszenia i wszystkie e‑maile systemowe. Test połączenia wykonaj po każdym zapisie.</p>
+          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+          <div>
+            <p className="font-medium">Zmiana SMTP wpływa na cały system</p>
+            <p className="text-xs mt-0.5 opacity-80">Reset hasła, zaproszenia i wszystkie e‑maile systemowe będą wysyłane przez tę konfigurację. Wykonaj test połączenia po każdym zapisie.</p>
+          </div>
         </div>
       </div>
 
@@ -169,6 +189,17 @@ export default function SmtpSettingsPage() {
           {testing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <TestTube className="mr-2 h-4 w-4" />} Test połączenia
         </Button>
       </div>
+
+      <ConfirmDialog
+        open={confirmSave}
+        onOpenChange={setConfirmSave}
+        title="Zapisać konfigurację SMTP?"
+        description="Zmiana konfiguracji SMTP wpłynie na wysyłanie wszystkich emaili systemowych: reset hasła, zaproszenia, powiadomienia. Błędna konfiguracja może uniemożliwić wysyłanie emaili."
+        confirmLabel="Zapisz SMTP"
+        confirmVariant="default"
+        loading={saving}
+        onConfirm={executeSave}
+      />
     </div>
   );
 }

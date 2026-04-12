@@ -3,25 +3,35 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
-import { Construction, Loader2 } from 'lucide-react';
+import { Construction, Loader2, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { useMaintenanceMode } from '@/hooks/useMaintenanceMode';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsField } from '@/features/shared/forms/SettingsField';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { StatusBadge } from '@/features/shared/ui/StatusBadge';
+import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 
 export default function MaintenanceSettingsPage() {
   const { maintenance, loading, setMaintenanceMode } = useMaintenanceMode();
   const [enabled, setEnabled] = useState(false);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   useEffect(() => {
     setEnabled(maintenance.enabled);
     setMessage(maintenance.message || '');
   }, [maintenance]);
 
-  const handleSave = async () => {
+  const handleSave = () => {
+    if (enabled && !maintenance.enabled) {
+      setConfirmOpen(true);
+      return;
+    }
+    executeSave();
+  };
+
+  const executeSave = async () => {
     setSaving(true);
     const { error } = await setMaintenanceMode(enabled, message);
     if (error) {
@@ -30,6 +40,7 @@ export default function MaintenanceSettingsPage() {
       toast.success(enabled ? 'Tryb konserwacji włączony' : 'Tryb konserwacji wyłączony');
     }
     setSaving(false);
+    setConfirmOpen(false);
   };
 
   if (loading) {
@@ -58,6 +69,18 @@ export default function MaintenanceSettingsPage() {
             />
           </div>
 
+          {enabled && (
+            <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive dark:border-destructive/30 dark:text-destructive">
+              <div className="flex items-start gap-2">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <p className="font-medium">Tryb konserwacji zablokuje dostęp</p>
+                  <p className="text-xs mt-0.5 opacity-80">Wszyscy użytkownicy bez roli administratora zostaną natychmiast przekierowani na stronę serwisową. Administratorzy zachowają pełny dostęp.</p>
+                </div>
+              </div>
+            </div>
+          )}
+
           <SettingsField id="maintenance-msg" label="Komunikat dla użytkowników (opcjonalny)">
             <Textarea
               id="maintenance-msg"
@@ -68,11 +91,29 @@ export default function MaintenanceSettingsPage() {
             />
           </SettingsField>
 
+          <div className="rounded-lg border border-amber-300/40 bg-amber-50/40 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>Administratorzy nigdy nie są blokowani przez tryb konserwacji i mogą go wyłączyć w każdej chwili.</p>
+            </div>
+          </div>
+
           <Button onClick={handleSave} disabled={saving}>
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Zapisz
           </Button>
       </SettingsSection>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Włączyć tryb konserwacji?"
+        description="Wszyscy użytkownicy (poza administratorami) zostaną natychmiast zablokowani i przekierowani na stronę serwisową. Czy na pewno chcesz kontynuować?"
+        confirmLabel="Włącz konserwację"
+        confirmVariant="destructive"
+        loading={saving}
+        onConfirm={executeSave}
+      />
     </div>
   );
 }
