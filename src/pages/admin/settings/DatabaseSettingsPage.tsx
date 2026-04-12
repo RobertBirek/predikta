@@ -21,6 +21,8 @@ export default function DatabaseSettingsPage() {
   const [showSeedConfirm, setShowSeedConfirm] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [backups, setBackups] = useState<any[]>([]);
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     loadConfig();
