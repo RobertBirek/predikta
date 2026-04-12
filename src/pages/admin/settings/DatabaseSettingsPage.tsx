@@ -69,7 +69,7 @@ export default function DatabaseSettingsPage() {
         body: { action: "import-data", backup_data: backupData },
       });
       if (error) throw new Error(error.message);
-      toast.success("Dane przywrócone pomyślnie");
+      toast.success(`Przywrócono ${data.tablesRestored} tabel, ${data.totalRows} rekordów`);
       setBackupFile(null);
       setShowRestoreConfirm(false);
       loadConfig();
