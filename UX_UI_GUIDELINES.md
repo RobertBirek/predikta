@@ -1,23 +1,41 @@
-## Cel dokumentu
-Zapewnić spójny, skalowalny i bezpieczny UX dla Core Admin Panel.
+# UX_UI_GUIDELINES.md
+
+## Cel
+Zapewnić spójny, skalowalny i przewidywalny UX dla Core Admin Panel.
+
+## Zasada nadrzędna
+Jeśli projekt został już ułożony w Lovable, obecny wygląd, układ, routing i flow są chronione. Zmiany należy wprowadzać lokalnie i komponentowo, bez nieuzgodnionej przebudowy.
 
 ## Charakter interfejsu
 - profesjonalny
-- czytelny
-- spokojny wizualnie
 - nowoczesny
+- spokojny wizualnie
 - enterprise-light
 - polskojęzyczny
 
-## Zasady nadrzędne
-- użytkownik zawsze powinien wiedzieć, gdzie jest,
-- administrator powinien rozumieć skutki swoich działań,
-- podobne zadania powinny wyglądać podobnie,
-- krytyczne akcje powinny być trudne do wykonania przypadkiem,
-- nowe moduły powinny dać się zbudować na tym samym wzorcu.
+## Co kontroluje Lovable
+- layout
+- routing
+- nawigację
+- strukturę stron
+- układ sekcji
+- wizualny standard komponentów
+- ogólną kompozycję dashboardów i settings
+
+## Czego nie zmienia Codex bez zgody
+- sidebar
+- breadcrumbs
+- page layout
+- nazwy ekranów
+- kolejność sekcji
+- design system
+- spacing
+- typografia
+- kolorystyka
+- flow użytkownika
 
 ## Kontrakt reusable infrastructure
-Każdy nowy moduł admina powinien używać, o ile to uzasadnione:
+Każdy nowy moduł powinien używać:
 - PageHeader
 - DataTable
 - ConfirmDialog
@@ -28,32 +46,77 @@ Każdy nowy moduł admina powinien używać, o ile to uzasadnione:
 - ErrorState
 
 ## Struktura strony
-Każda strona wewnętrzna powinna zawierać:
+Każda strona wewnętrzna powinna mieć:
 - tytuł,
-- krótki opis,
+- opis celu strony,
 - breadcrumbs,
-- toolbar z główną akcją i akcjami pomocniczymi,
-- główny obszar treści,
-- jawne stany loading/empty/error.
+- toolbar z głównymi akcjami,
+- obszar główny,
+- stany loading / empty / error.
 
 ## Nawigacja
-- lewy sidebar z logicznymi grupami modułów,
+- lewy sidebar z grupami modułów,
 - możliwość zwijania sidebara,
-- breadcrumbs na każdej stronie wewnętrznej,
+- breadcrumbs na stronach wewnętrznych,
 - command menu / Ctrl+K,
-- czytelne oddzielenie strefy user i admin,
-- ukrywanie modułów bez dostępu zamiast prowadzenia do dead-endów.
+- wyraźny podział user area i admin area.
 
 ## Tabele
-Wspólny standard dla list administracyjnych:
-- wyszukiwarka,
-- filtry,
-- sortowanie,
-- paginacja,
-- bulk actions,
-- badge statusów,
-- czytelne akcje w wierszu,
-- możliwość wejścia do szczegółów.
+Wspólny standard:
+- search
+- filters
+- sort
+- pagination
+- bulk actions
+- status badges
+- row actions
+- przejście do szczegółów
 
-## Oczekiwany efekt
-Interfejs powinien wyglądać jak dojrzały panel administracyjny, który da się skalować na kolejne moduły bez utraty spójności.
+## Formularze
+- sekcje logicznie pogrupowane,
+- jasne etykiety po polsku,
+- helper text przy polach krytycznych,
+- inline validation,
+- przewidywalny układ przycisków.
+
+## Akcje krytyczne
+Akcje takie jak:
+- usunięcie użytkownika,
+- zmiana statusu użytkownika,
+- zmiana ról,
+- zmiana permissions,
+- zmiana auth providers,
+- zmiana SMTP,
+- włączenie maintenance mode,
+- aktywacja motywu,
+- test dispatch webhooka
+
+muszą mieć:
+- confirm dialog,
+- opis skutku,
+- success/error feedback.
+
+## Statusy
+Ujednolicony wzorzec badge:
+- active
+- inactive
+- suspended
+- invited
+- deleted
+- maintenance on/off
+- webhook success/failure
+- notification read/unread
+
+## Branding i theming
+- wszystkie kolory przez CSS variables,
+- brak hardcoded kolorów,
+- aktywny theme wpływa globalnie,
+- logotypy i favicon są elementem konfiguracji,
+- komponenty wspierają light/dark/system.
+
+## Dostępność
+- focus states,
+- kontrast,
+- obsługa klawiatury,
+- jasna hierarchia nagłówków,
+- aria tam, gdzie potrzebne.
