@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, Bell, ClipboardList, FolderOpen, Shield, User, Mail, Phone, Building2, Calendar } from 'lucide-react';
+import { ArrowLeft, Bell, ClipboardList, FolderOpen, Shield, User, Mail, Phone, Building2, Calendar, Key, Settings } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { EmptyState } from '@/features/shared/ui/states/EmptyState';
@@ -106,6 +106,8 @@ export default function AdminUserDetailsPage() {
           <TabsTrigger value="profile" className="gap-1.5"><User className="h-3.5 w-3.5" /> Profil</TabsTrigger>
           <TabsTrigger value="activity" className="gap-1.5"><ClipboardList className="h-3.5 w-3.5" /> Aktywność</TabsTrigger>
           <TabsTrigger value="notifications" className="gap-1.5"><Bell className="h-3.5 w-3.5" /> Powiadomienia</TabsTrigger>
+          <TabsTrigger value="permissions" className="gap-1.5" disabled><Key className="h-3.5 w-3.5" /> Uprawnienia</TabsTrigger>
+          <TabsTrigger value="settings" className="gap-1.5" disabled><Settings className="h-3.5 w-3.5" /> Ustawienia</TabsTrigger>
         </TabsList>
 
         <TabsContent value="profile">
@@ -149,12 +151,44 @@ export default function AdminUserDetailsPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Adres</span>
-                  <span>—</span>
+                  <span>{user.profile?.address || '—'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Miasto</span>
-                  <span>—</span>
+                  <span>{user.profile?.city || '—'}</span>
                 </div>
+              </CardContent>
+            </Card>
+
+            {/* Groups card */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2"><FolderOpen className="h-4 w-4" /> Grupy</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {user.groups.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Użytkownik nie należy do żadnej grupy.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {user.groups.map((g) => <Badge key={g.id} variant="outline">{g.name}</Badge>)}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Roles card */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2"><Shield className="h-4 w-4" /> Role</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {user.roles.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Brak przypisanych ról.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {user.roles.map((role) => <Badge key={role} variant="secondary">{role}</Badge>)}
+                  </div>
+                )}
               </CardContent>
             </Card>
           </div>
@@ -218,6 +252,14 @@ export default function AdminUserDetailsPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* Placeholder tabs — content will come in future versions */}
+        <TabsContent value="permissions">
+          <EmptyState title="Uprawnienia użytkownika" description="Widok szczegółowych uprawnień zostanie dodany w przyszłej wersji." />
+        </TabsContent>
+        <TabsContent value="settings">
+          <EmptyState title="Ustawienia użytkownika" description="Zarządzanie indywidualnymi ustawieniami użytkownika pojawi się w przyszłej wersji." />
         </TabsContent>
       </Tabs>
     </div>

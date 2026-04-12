@@ -2,9 +2,15 @@ import { useMemo } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { Info, Link2, Server, Sparkles, Users } from 'lucide-react';
+import { Info, Link2, Server, Sparkles, Users, GitBranch, Shield, Globe, Flag, Layers } from 'lucide-react';
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION ?? '1.2.0';
+
+const CHANGELOG = [
+  { version: '1.2.0', date: '2026-04', items: ['Audit trail na stronach ustawień krytycznych', 'Powiadomienia in-app dla adminów przy zmianach krytycznych', 'Wzmocnione ostrzeżenia i confirm dialogi', 'Dopracowanie UX formularzy settings'] },
+  { version: '1.1.0', date: '2026-03', items: ['Matryca ról i uprawnień', 'Moduły systemowe z przełącznikami', 'Branding z motywami kolorystycznymi', 'Webhooks z logami dostarczeń'] },
+  { version: '1.0.0', date: '2026-02', items: ['MVP Core Admin Panel', 'Auth z Google OAuth i MFA/TOTP', 'Zarządzanie użytkownikami, grupami, rolami', 'SMTP, szablony email, maintenance mode'] },
+];
 
 const SYSTEM_LINKS = [
   { label: 'Dokumentacja API', href: '/API.md' },
@@ -12,55 +18,96 @@ const SYSTEM_LINKS = [
   { label: 'UX/UI Guidelines', href: '/UX_UI_GUIDELINES.md' },
 ];
 
+const ARCHITECTURE_MODULES = [
+  { icon: Users, label: 'Użytkownicy i Role', status: 'active' as const },
+  { icon: Shield, label: 'Uprawnienia (RBAC)', status: 'active' as const },
+  { icon: Layers, label: 'Moduły systemowe', status: 'active' as const },
+  { icon: Globe, label: 'Workspaces (multi-tenant)', status: 'planned' as const },
+  { icon: Flag, label: 'Feature Flags', status: 'planned' as const },
+];
+
 export default function AboutPage() {
-  const envData = useMemo(() => {
-    return {
-      mode: import.meta.env.MODE,
-      baseUrl: import.meta.env.BASE_URL,
-      supabaseUrl: import.meta.env.VITE_SUPABASE_URL ?? 'Nie skonfigurowano',
-    };
-  }, []);
+  const envData = useMemo(() => ({
+    mode: import.meta.env.MODE,
+    baseUrl: import.meta.env.BASE_URL,
+  }), []);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl font-bold">O aplikacji</h1>
-        <p className="text-muted-foreground text-sm">Wersja, środowisko i informacje platformowe</p>
+        <p className="text-muted-foreground text-sm">Wersja, architektura i historia zmian</p>
       </div>
 
+      {/* Build info */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Info className="h-5 w-5" /> Informacje o buildzie</CardTitle>
         </CardHeader>
-        <CardContent className="grid md:grid-cols-2 gap-4 text-sm">
-          <p><span className="text-muted-foreground">Wersja:</span> <span className="font-mono">{APP_VERSION}</span></p>
-          <p><span className="text-muted-foreground">Tryb:</span> <Badge variant="outline">{envData.mode}</Badge></p>
-          <p><span className="text-muted-foreground">Base URL:</span> <span className="font-mono">{envData.baseUrl}</span></p>
-          <p><span className="text-muted-foreground">Supabase:</span> <span className="font-mono text-xs break-all">{envData.supabaseUrl}</span></p>
+        <CardContent className="grid md:grid-cols-3 gap-4 text-sm">
+          <div>
+            <p className="text-muted-foreground text-xs mb-1">Wersja</p>
+            <p className="font-mono font-semibold text-lg">{APP_VERSION}</p>
+          </div>
+          <div>
+            <p className="text-muted-foreground text-xs mb-1">Tryb</p>
+            <Badge variant="outline" className="text-sm">{envData.mode}</Badge>
+          </div>
+          <div>
+            <p className="text-muted-foreground text-xs mb-1">Base URL</p>
+            <p className="font-mono">{envData.baseUrl}</p>
+          </div>
         </CardContent>
       </Card>
 
+      {/* Architecture modules */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5" /> Placeholder: Workspaces / Multi-tenant</CardTitle>
-          <CardDescription>Aktualny MVP działa single-tenant. Model danych jest przygotowany pod rozszerzenie.</CardDescription>
+          <CardTitle className="flex items-center gap-2"><Layers className="h-5 w-5" /> Architektura modułowa</CardTitle>
+          <CardDescription>Przegląd modułów systemu i ich statusu wdrożenia</CardDescription>
         </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          Dodano techniczny placeholder tabel: <span className="font-mono">workspaces</span> i <span className="font-mono">workspace_memberships</span>,
-          bez wymuszania zmian w aktualnych przepływach MVP.
+        <CardContent>
+          <div className="space-y-2">
+            {ARCHITECTURE_MODULES.map((mod) => (
+              <div key={mod.label} className="flex items-center justify-between rounded-md border p-3">
+                <div className="flex items-center gap-3">
+                  <mod.icon className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-sm font-medium">{mod.label}</span>
+                </div>
+                <Badge variant={mod.status === 'active' ? 'default' : 'outline'}>
+                  {mod.status === 'active' ? 'Aktywny' : 'Planowany'}
+                </Badge>
+              </div>
+            ))}
+          </div>
         </CardContent>
       </Card>
 
+      {/* Changelog */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Sparkles className="h-5 w-5" /> Placeholder: Feature Flags</CardTitle>
-          <CardDescription>Flagi są gotowe do stopniowego rolloutu funkcji bez przebudowy rdzenia.</CardDescription>
+          <CardTitle className="flex items-center gap-2"><GitBranch className="h-5 w-5" /> Historia zmian</CardTitle>
+          <CardDescription>Najważniejsze zmiany w kolejnych wersjach systemu</CardDescription>
         </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          Warstwa <span className="font-mono">feature_flags</span> została dodana jako placeholder architektoniczny dla przyszłych modułów.
+        <CardContent className="space-y-6">
+          {CHANGELOG.map((release, idx) => (
+            <div key={release.version}>
+              <div className="flex items-center gap-3 mb-2">
+                <Badge variant={idx === 0 ? 'default' : 'secondary'} className="font-mono">v{release.version}</Badge>
+                <span className="text-sm text-muted-foreground">{release.date}</span>
+              </div>
+              <ul className="list-disc list-inside space-y-1 text-sm text-muted-foreground ml-2">
+                {release.items.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+              {idx < CHANGELOG.length - 1 && <Separator className="mt-4" />}
+            </div>
+          ))}
         </CardContent>
       </Card>
 
+      {/* System links */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Server className="h-5 w-5" /> Linki systemowe</CardTitle>
