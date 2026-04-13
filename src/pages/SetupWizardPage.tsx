@@ -403,7 +403,7 @@ export default function SetupWizardPage() {
             <p className="text-muted-foreground text-sm">Wybierz skąd załadować dane do nowej bazy.</p>
 
             <div className="grid grid-cols-1 gap-3">
-              {/* Default data */}
+              {/* Default data (seed) */}
               <Card
                 className={`cursor-pointer transition-all hover:border-primary ${dataSource === "default" ? "border-primary ring-2 ring-primary/20" : ""}`}
                 onClick={() => { setDataSource("default"); setBackupFile(null); setSelectedBackup(null); }}
@@ -411,9 +411,12 @@ export default function SetupWizardPage() {
                 <CardHeader className="py-3">
                   <div className="flex items-center gap-3">
                     <div className="p-2 rounded-lg bg-primary/10"><Database className="h-5 w-5 text-primary" /></div>
-                    <div>
-                      <CardTitle className="text-sm font-semibold">Dane domyślne</CardTitle>
-                      <CardDescription className="text-xs">Standardowe uprawnienia, ustawienia i konfiguracja</CardDescription>
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2">
+                        <CardTitle className="text-sm font-semibold">Dane domyślne</CardTitle>
+                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Minimalny zestaw</Badge>
+                      </div>
+                      <CardDescription className="text-xs mt-0.5">Podstawowe uprawnienia i konfiguracja. Brak danych użytkowników.</CardDescription>
                     </div>
                   </div>
                 </CardHeader>
