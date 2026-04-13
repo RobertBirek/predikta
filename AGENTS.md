@@ -125,3 +125,40 @@ Każda większa zmiana powinna odpowiadać na pytania:
 4. Czy zasady permissions są zachowane?
 5. Czy działanie jest audytowane?
 6. Czy zmiana jest minimalna i uzasadniona?
+
+## Runtime Bootstrap, Backupy i Migracje DB
+
+### Lovable odpowiada za
+- setup wizard UX,
+- ekrany konfiguracji bazy danych,
+- ekran listy backupów,
+- ekran restore flow,
+- ekran migracji,
+- potwierdzenia, ostrzeżenia i czytelność flow krytycznych.
+
+### Codex odpowiada za
+- runtime bootstrap API,
+- zapis aktywnej konfiguracji runtime poza DB,
+- backup manager,
+- restore manager,
+- migration manager,
+- integrację z dump/restore,
+- zgodność wersji backup ↔ aplikacja,
+- bezpieczeństwo sekretów,
+- testy edge case’ów.
+
+### Twarde zakazy dla Codex
+Codex nie może bez zgody:
+- przebudować setup wizarda zaprojektowanego przez Lovable,
+- zmieniać kolejności kroków UX,
+- zmieniać layoutu settings,
+- zmieniać struktury ekranów i nawigacji.
+
+### Dodatkowe Definition of Done dla operacji DB
+Zmiana jest gotowa, gdy:
+- backend waliduje połączenie i zgodność wersji,
+- sekrety nie wracają do klienta,
+- backup zawiera manifest wersji,
+- restore ma preflight i audit log,
+- migracja ma preflight, cutover i post-check,
+- UI nie zostało przebudowane poza uzgodnionym zakresem.
