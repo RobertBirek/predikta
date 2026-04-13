@@ -323,3 +323,99 @@ Zasady:
 - branding defaults
 - registration defaults
 - pierwszy super_admin
+
+## encje dla operacji DB
+
+### app_releases
+Cel:
+rejestrowanie wersji aplikacji i wersji schematu zgodnych z backupami.
+
+Pola:
+- id uuid pk
+- app_version text not null
+- db_schema_version text not null
+- backup_format_version text not null
+- git_commit text
+- created_at timestamptz default now() not null
+
+### backup_catalog
+Cel:
+katalog backupów widocznych w aplikacji.
+
+Pola:
+- id uuid pk
+- backup_key text unique not null
+- label text not null
+- backup_type text not null
+- storage_path text not null
+- manifest_json jsonb not null
+- app_version text not null
+- db_schema_version text not null
+- source_kind text not null
+- includes_roles boolean default true not null
+- includes_schema boolean default true not null
+- includes_data boolean default true not null
+- includes_storage boolean default false not null
+- is_default_template boolean default false not null
+- checksum_sha256 text
+- size_bytes bigint
+- created_by uuid references profiles(id)
+- created_at timestamptz default now() not null
+
+### restore_jobs
+Cel:
+śledzenie restore operacji.
+
+Pola:
+- id uuid pk
+- backup_id uuid not null references backup_catalog(id)
+- target_profile_id uuid
+- mode text not null
+- status text not null
+- preflight_result_json jsonb
+- result_json jsonb
+- requested_by uuid references profiles(id)
+- requested_at timestamptz default now() not null
+- started_at timestamptz
+- finished_at timestamptz
+
+### migration_jobs
+Cel:
+śledzenie migracji do nowej bazy.
+
+Pola:
+- id uuid pk
+- source_profile_ref text not null
+- target_profile_ref text not null
+- source_kind text not null
+- target_kind text not null
+- freeze_writes boolean default true not null
+- includes_storage boolean default true not null
+- status text not null
+- preflight_result_json jsonb
+- cutover_result_json jsonb
+- requested_by uuid references profiles(id)
+- requested_at timestamptz default now() not null
+- started_at timestamptz
+- finished_at timestamptz
+
+### connection_profiles_meta
+Cel:
+metadane profili połączeń widoczne w UI.
+
+Pola:
+- id uuid pk
+- label text not null
+- kind text not null
+- supabase_url text
+- project_ref text
+- db_host text
+- db_name text
+- is_active boolean default false not null
+- is_system boolean default false not null
+- created_at timestamptz default now() not null
+- updated_at timestamptz default now() not null
+
+Uwaga:
+sekrety połączeń nie powinny być przechowywane tutaj jako źródło prawdy.
+Aktywny runtime config powinien być trzymany poza DB.
