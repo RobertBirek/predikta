@@ -143,3 +143,29 @@ Codex nie zmienia UX, układu, routingu i design systemu bez wyraźnej zgody.
 - błędne RLS,
 - self-lockout admina,
 - późniejsza trudność rozbudowy pod workspaces.
+
+## Zarządzanie bazą danych
+
+### Cel
+Dodać operacyjne zarządzanie połączeniem z Supabase, backupami, restore i migracją do innej bazy Supabase lub self-hosted Supabase.
+
+### Zakres
+- setup wizard przy pierwszym uruchomieniu lub przy błędnej konfiguracji runtime DB,
+- backup / restore center,
+- wersjonowanie backupów po app_version i db_schema_version,
+- migracja do innego projektu Supabase,
+- migracja do self-hosted Supabase.
+
+### Reguły biznesowe
+- aplikacja nie uruchamia głównego UI, jeśli runtime DB nie jest poprawnie skonfigurowane,
+- backup jest wersjonowanym artefaktem aplikacji,
+- backup domyślny jest przypisywany do wersji lub zakresu wersji aplikacji,
+- restore bez zgodności wersji wymaga jawnego ostrzeżenia lub blokady,
+- migracja do innej bazy jest procesem jobowym z preflight check.
+
+### Kryteria akceptacji
+- przy braku konfiguracji uruchamia się setup wizard,
+- przy poprawnej konfiguracji aplikacja uruchamia się normalnie,
+- administrator widzi listę backupów i może wykonać create, restore, delete, download, set_default,
+- setup wizard widzi backupi kompatybilne z aktualną wersją aplikacji,
+- migracja do innej bazy przechodzi przez walidację i status joba.
