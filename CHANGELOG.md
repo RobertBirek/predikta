@@ -33,3 +33,17 @@
 - settings
 - webhooks
 - hardening
+
+## [0.1.1-alpha] - Unreleased
+
+### Added
+- projekt modułu Runtime Bootstrap dla konfiguracji połączenia z Supabase,
+- projekt setup wizarda uruchamianego przy braku poprawnej konfiguracji DB,
+- projekt Backup / Restore Manager z wersjonowaniem backupów,
+- projekt DB Migration Manager dla migracji do managed i self-hosted Supabase,
+- model backup compatibility oparty o app_version i db_schema_version.
+
+### Security
+- dodano zasady maskowania runtime connection secrets,
+- dodano preflight i compatibility checks dla restore i migracji,
+- dodano wymagania audit log dla operacji DB.
