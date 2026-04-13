@@ -188,3 +188,66 @@ Zasady:
 - settings.registration_updated
 - settings.maintenance_toggled
 - webhook.test_dispatched
+
+## Runtime Bootstrap API
+
+### GET /api/bootstrap/status
+Cel:
+sprawdzić, czy aplikacja ma poprawną aktywną konfigurację DB.
+
+Response:
+- ready
+- needs_setup
+- invalid_config
+- incompatible_version
+
+### POST /api/bootstrap/test-connection
+Cel:
+przetestować dane połączenia podane w wizardzie.
+
+Input:
+- supabase_url
+- anon_key
+- service_role_key
+- db_url
+- kind
+
+Output:
+- api_ok
+- db_ok
+- schema_version
+- issues[]
+
+### POST /api/bootstrap/initialize
+Cel:
+zainicjalizować runtime połączenie i dane aplikacji.
+
+Tryby:
+- seed_default
+- restore_backup
+- attach_existing
+
+## Backup API
+
+### POST /api/backups/create
+### GET /api/backups
+### GET /api/backups/:id
+### DELETE /api/backups/:id
+### POST /api/backups/:id/restore
+### POST /api/backups/:id/set-default
+### GET /api/backups/:id/download
+
+## Migration API
+
+### GET /api/migrations/profiles
+### POST /api/migrations/profiles/test
+### POST /api/migrations/start
+### GET /api/migrations/jobs
+### GET /api/migrations/jobs/:id
+### POST /api/migrations/jobs/:id/cutover
+
+## Zasady
+- wszystkie operacje backup/restore/migration są admin-only,
+- wszystkie są auditowane,
+- restore i migration muszą mieć preflight,
+- sekrety nigdy nie wracają do klienta.
