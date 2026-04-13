@@ -52,3 +52,33 @@ Minimalne środowiska:
 - maintenance mode,
 - webhook test dispatch,
 - SMTP test connection.
+
+## Dodatkowe wymagania infrastrukturalne
+
+### Runtime Control Plane
+Do obsługi setup wizard, backupów i migracji wymagane są:
+- serwerowy runtime config,
+- persistent volume na backupy,
+- backend/worker do operacji dump/restore,
+- endpointy operacyjne `/api/bootstrap/*`, `/api/backups/*`, `/api/migrations/*`.
+
+### Persistent storage
+Minimalnie:
+- katalog na backupy,
+- katalog tymczasowy na restore/migration jobs,
+- rotacja i monitoring miejsca.
+
+### Operacyjny rollout
+Przed włączeniem funkcji backup/restore:
+- przetestować create backup,
+- przetestować restore do testowej bazy,
+- przetestować listę backupów w setup wizard,
+- przetestować zgodność app_version i db_schema_version.
+
+### Migracja do self-hosted
+Dodatkowo należy osobno zaplanować:
+- storage objects,
+- edge functions,
+- auth provider settings,
+- SMTP / env config,
+- redirect URLs dla OAuth.
