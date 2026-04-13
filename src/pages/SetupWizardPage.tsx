@@ -581,13 +581,32 @@ export default function SetupWizardPage() {
                 {installMode !== "connect" && (
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Źródło danych:</span>
-                    <span className="font-medium">
-                      {dataSource === "default" ? "Dane domyślne" : dataSource === "upload" ? backupFile?.name : selectedBackup}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium">
+                        {dataSource === "default" ? "Dane domyślne" : dataSource === "upload" ? backupFile?.name : selectedBackup}
+                      </span>
+                      {dataSource === "default" && <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Seed</Badge>}
+                      {(dataSource === "upload" || dataSource === "backup-list") && <Badge variant="default" className="text-[10px] px-1.5 py-0">Restore</Badge>}
+                    </div>
                   </div>
                 )}
               </CardContent>
             </Card>
+
+            {/* Auth warning for backup/restore */}
+            {installMode !== "connect" && dataSource !== "default" && dataSource !== null && (
+              <Card className="border-amber-500/50 bg-amber-50/50 dark:bg-amber-950/20">
+                <CardContent className="flex items-start gap-3 pt-4 pb-3">
+                  <Shield className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-medium text-sm text-amber-700 dark:text-amber-300">Uwaga — sesje użytkowników</p>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      Po instalacji z backupu konta użytkowników nie będą automatycznie aktywne — wymagane ponowne logowanie.
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
 
             {/* Company name (only for new install with defaults) */}
             {installMode === "new" && dataSource === "default" && (
