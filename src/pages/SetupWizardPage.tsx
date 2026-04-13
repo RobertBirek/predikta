@@ -440,14 +440,25 @@ export default function SetupWizardPage() {
                   <CardContent className="pt-0 pb-3">
                     <div className="space-y-2">
                       <Input type="file" accept=".json" onChange={handleBackupFileChange} />
-                      {backupFile && (
+                    {backupFile && (
+                      <div className="space-y-2">
                         <Badge variant="secondary" className="gap-1">
                           <FileJson className="h-3 w-3" />
                           {backupFile.name} ({(backupFile.size / 1024).toFixed(1)} KB)
                         </Badge>
-                      )}
-                    </div>
-                  </CardContent>
+                        {/* Preflight for uploaded file */}
+                        <div className="bg-muted/50 rounded-md p-2 text-xs space-y-1">
+                          <div className="flex justify-between"><span className="text-muted-foreground">Plik:</span><span className="font-mono">{backupFile.name}</span></div>
+                          <div className="flex justify-between"><span className="text-muted-foreground">Rozmiar:</span><span>{(backupFile.size / 1024).toFixed(1)} KB</span></div>
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Metadane:</span>
+                            <Badge variant="secondary" className="text-[10px] px-1.5 py-0">{backupFile.name.includes("_meta") ? "Zawiera _meta" : "Brak _meta"}</Badge>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
                 )}
               </Card>
 
