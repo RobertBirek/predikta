@@ -1,0 +1,1359 @@
+﻿import { randomUUID } from "node:crypto";
+import { access, copyFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { RuntimeConfigStore } from "../bootstrap/runtime-config-store";
+import type { BootstrapConnectionInput } from "../bootstrap/types";
+import {
+  BACKUP_ARTIFACTS_DIR,
+  BACKUP_FORMAT_VERSION,
+  BACKUP_UPLOADS_DIR,
+  CHECKSUMS_FILE,
+  DEFAULT_BACKUPS_ROOT,
+  MANIFEST_FILE,
+  MIGRATION_HISTORY_DIR,
+  MIGRATION_INDEX_FILE,
+  STORAGE_ARCHIVE_FILE,
+  STORAGE_MANIFEST_FILE,
+} from "./constants";
+import { runCommand } from "./command";
+import { ApiError } from "./errors";
+import { evaluatePreflightChecks, isExactVersionCompatible } from "./preflight";
+import type {
+  BackupCatalogRow,
+  BackupListItem,
+  BackupManifest,
+  BackupPreflightResult,
+  RestoreJobRow,
+  StorageManifest,
+  UploadMetadata,
+} from "./types";
+import { REQUIRED_BACKUP_FILES } from "./types";
+import {
+  ensureDir,
+  generateBackupKey,
+  joinStoragePath,
+  nowIso,
+  readJsonFile,
+  resolveWithinRoot,
+  sha256File,
+} from "./utils";
+
+type CreateBackupInput = {
+  actorUserId: string;
+  appVersion: string;
+  currentSchemaVersion: string | null;
+  label?: string;
+  sourceKind?: string;
+  serviceClient: SupabaseClient;
+};
+
+type RestoreRequestInput = {
+  actorUserId: string;
+  appVersion: string;
+  currentSchemaVersion: string | null;
+  backupId: string;
+  confirmDestructive: boolean;
+  serviceClient: SupabaseClient;
+};
+
+type RestoreUploadRequestInput = {
+  actorUserId: string;
+  appVersion: string;
+  currentSchemaVersion: string | null;
+  uploadId: string;
+  confirmDestructive: boolean;
+  serviceClient: SupabaseClient;
+};
+
+type ListBackupsInput = {
+  appVersion: string;
+  currentSchemaVersion: string | null;
+  serviceClient: SupabaseClient;
+};
+
+type BackupDetailsInput = {
+  backupId: string;
+  appVersion: string;
+  currentSchemaVersion: string | null;
+  serviceClient: SupabaseClient;
+};
+
+type DeleteBackupInput = {
+  backupId: string;
+  actorUserId: string;
+  serviceClient: SupabaseClient;
+};
+
+type SetDefaultInput = {
+  backupId: string;
+  actorUserId: string;
+  appVersion: string;
+  currentSchemaVersion: string | null;
+  serviceClient: SupabaseClient;
+};
+
+type GetJobInput = {
+  jobId: string;
+  serviceClient: SupabaseClient;
+};
+
+type UploadArchiveInput = {
+  actorUserId: string;
+  appVersion: string;
+  currentSchemaVersion: string | null;
+  fileName: string;
+  archiveBuffer: Buffer;
+  serviceClient: SupabaseClient;
+};
+
+type PreflightContext = {
+  appVersion: string;
+  currentSchemaVersion: string | null;
+};
+
+type PreflightInspection = {
+  preflight: BackupPreflightResult;
+  manifest: BackupManifest | null;
+};
+
+type RestoreExecutionInput = {
+  jobId: string;
+  backupId: string;
+  archivePath: string;
+  requestedBy: string;
+  serviceClient: SupabaseClient;
+};
+
+type StorageExportResult = {
+  manifest: StorageManifest;
+  buckets: string[];
+};
+
+type BackupArtifact = {
+  archivePath: string;
+  manifest: BackupManifest;
+  checksum: string;
+  sizeBytes: number;
+};
+
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function safeRm(path: string): Promise<void> {
+  await rm(path, { recursive: true, force: true });
+}
+
+function getBackupsRootPath(): string {
+  const configured = process.env.BACKUP_STORAGE_ROOT?.trim() || DEFAULT_BACKUPS_ROOT;
+  return resolve(process.cwd(), configured);
+}
+
+function getArtifactsRoot(root: string): string {
+  return resolve(root, BACKUP_ARTIFACTS_DIR);
+}
+
+function getUploadsRoot(root: string): string {
+  return resolve(root, BACKUP_UPLOADS_DIR);
+}
+
+function getBackupDsn(): string {
+  const dsn = process.env.BACKUP_PG_DSN?.trim() || process.env.BACKUP_DB_URL?.trim();
+  if (!dsn) {
+    throw new ApiError(
+      500,
+      "backup_dsn_missing",
+      "Brak BACKUP_PG_DSN/BACKUP_DB_URL. Skonfiguruj DSN PostgreSQL dla backup/restore managera.",
+    );
+  }
+
+  return dsn;
+}
+
+function ensureBoolean(value: unknown): boolean {
+  return value === true;
+}
+
+function toStringOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+function mapCatalogRow(row: Record<string, unknown>): BackupCatalogRow {
+  return {
+    id: String(row.id),
+    backup_key: String(row.backup_key),
+    label: String(row.label),
+    backup_type: String(row.backup_type),
+    storage_path: String(row.storage_path),
+    manifest_json: (row.manifest_json ?? {}) as BackupManifest,
+    app_version: String(row.app_version),
+    db_schema_version: String(row.db_schema_version),
+    source_kind: String(row.source_kind),
+    includes_roles: ensureBoolean(row.includes_roles),
+    includes_schema: ensureBoolean(row.includes_schema),
+    includes_data: ensureBoolean(row.includes_data),
+    includes_storage: ensureBoolean(row.includes_storage),
+    is_default_template: ensureBoolean(row.is_default_template),
+    checksum_sha256: toStringOrNull(row.checksum_sha256),
+    size_bytes: typeof row.size_bytes === "number" ? row.size_bytes : null,
+    created_by: toStringOrNull(row.created_by),
+    created_at: String(row.created_at),
+  };
+}
+
+function mapRestoreJobRow(row: Record<string, unknown>): RestoreJobRow {
+  return {
+    id: String(row.id),
+    backup_id: String(row.backup_id),
+    mode: String(row.mode),
+    status: String(row.status) as RestoreJobRow["status"],
+    preflight_result_json: (row.preflight_result_json ?? null) as RestoreJobRow["preflight_result_json"],
+    result_json: (row.result_json ?? null) as RestoreJobRow["result_json"],
+    requested_by: String(row.requested_by),
+    requested_at: String(row.requested_at),
+    started_at: toStringOrNull(row.started_at),
+    finished_at: toStringOrNull(row.finished_at),
+  };
+}
+
+function createDefaultPreflight(context: PreflightContext): BackupPreflightResult {
+  return {
+    compatible: false,
+    app_version_compatible: false,
+    schema_version_compatible: false,
+    required_files_present: false,
+    checksums_valid: false,
+    destructive_warning: "Restore jest operacją destrukcyjną i nadpisuje istniejące dane.",
+    backup_app_version: null,
+    backup_schema_version: null,
+    current_app_version: context.appVersion,
+    current_schema_version: context.currentSchemaVersion,
+    missing_files: [],
+    checksum_errors: [],
+    warnings: [],
+    errors: [],
+  };
+}
+
+async function createMigrationHistorySnapshot(outputRoot: string): Promise<{ count: number }> {
+  const migrationsRoot = resolve(process.cwd(), "supabase", "migrations");
+  const outputDir = resolve(outputRoot, MIGRATION_HISTORY_DIR);
+  await ensureDir(outputDir);
+
+  const entries: Array<{ file: string; checksum_sha256: string }> = [];
+
+  try {
+    const files = await readdir(migrationsRoot, { withFileTypes: true });
+    const sqlFiles = files
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".sql"))
+      .map((entry) => entry.name)
+      .sort();
+
+    for (const fileName of sqlFiles) {
+      const sourcePath = resolve(migrationsRoot, fileName);
+      const targetPath = resolve(outputDir, fileName);
+      await copyFile(sourcePath, targetPath);
+
+      entries.push({
+        file: fileName,
+        checksum_sha256: await sha256File(targetPath),
+      });
+    }
+  } catch {
+    // no-op; index stays empty
+  }
+
+  const indexPayload = {
+    created_at: nowIso(),
+    migrations: entries,
+  };
+
+  await writeFile(resolve(outputRoot, MIGRATION_INDEX_FILE), JSON.stringify(indexPayload, null, 2), "utf8");
+
+  return {
+    count: entries.length,
+  };
+}
+
+async function listBucketObjects(serviceClient: SupabaseClient, bucket: string): Promise<StorageManifest["buckets"][number]["objects"]> {
+  const discovered: StorageManifest["buckets"][number]["objects"] = [];
+  const queue: string[] = [""];
+
+  while (queue.length > 0) {
+    const prefix = queue.shift() ?? "";
+    let offset = 0;
+
+    while (true) {
+      const { data, error } = await serviceClient.storage.from(bucket).list(prefix, {
+        limit: 100,
+        offset,
+        sortBy: { column: "name", order: "asc" },
+      });
+
+      if (error) {
+        throw new ApiError(500, "storage_list_failed", `Nie udało się pobrać listy obiektów ${bucket}/${prefix}: ${error.message}`);
+      }
+
+      const items = (data ?? []) as Array<Record<string, unknown>>;
+      for (const item of items) {
+        const name = typeof item.name === "string" ? item.name : null;
+        if (!name) {
+          continue;
+        }
+
+        const fullPath = joinStoragePath(prefix, name);
+        const hasId = typeof item.id === "string" && item.id.length > 0;
+
+        if (hasId) {
+          const metadata = item.metadata as Record<string, unknown> | null | undefined;
+          discovered.push({
+            path: fullPath,
+            size_bytes: typeof metadata?.size === "number" ? metadata.size : null,
+            mime_type: typeof metadata?.mimetype === "string" ? metadata.mimetype : null,
+            last_modified: typeof item.updated_at === "string" ? item.updated_at : null,
+            etag: typeof metadata?.eTag === "string" ? metadata.eTag : null,
+          });
+        } else {
+          queue.push(fullPath);
+        }
+      }
+
+      if (items.length < 100) {
+        break;
+      }
+      offset += 100;
+    }
+  }
+
+  return discovered;
+}
+
+async function exportStorageObjects(serviceClient: SupabaseClient, outputRoot: string): Promise<StorageExportResult> {
+  const storageRoot = resolve(outputRoot, "storage-files");
+  await ensureDir(storageRoot);
+
+  const { data: buckets, error: bucketsError } = await serviceClient.storage.listBuckets();
+  if (bucketsError) {
+    throw new ApiError(500, "storage_list_buckets_failed", `Nie udało się pobrać listy bucketów: ${bucketsError.message}`);
+  }
+
+  const bucketNames = (buckets ?? [])
+    .map((bucket: { id?: string | null; name?: string | null }) => bucket.id || bucket.name)
+    .filter((name: string | null | undefined): name is string => Boolean(name))
+    .filter((name) => name !== "backups")
+    .sort();
+
+  const manifest: StorageManifest = {
+    buckets: [],
+    total_objects: 0,
+  };
+
+  for (const bucket of bucketNames) {
+    const objects = await listBucketObjects(serviceClient, bucket);
+    const bucketFolder = resolve(storageRoot, bucket);
+    await ensureDir(bucketFolder);
+
+    for (const objectInfo of objects) {
+      const localPath = resolve(bucketFolder, objectInfo.path);
+      await ensureDir(dirname(localPath));
+
+      const { data: fileBlob, error: downloadError } = await serviceClient.storage.from(bucket).download(objectInfo.path);
+      if (downloadError) {
+        throw new ApiError(
+          500,
+          "storage_download_failed",
+          `Nie udało się pobrać obiektu ${bucket}/${objectInfo.path}: ${downloadError.message}`,
+        );
+      }
+
+      const buffer = Buffer.from(await fileBlob.arrayBuffer());
+      await writeFile(localPath, buffer);
+    }
+
+    manifest.buckets.push({
+      bucket,
+      object_count: objects.length,
+      objects,
+    });
+
+    manifest.total_objects += objects.length;
+  }
+
+  await writeFile(resolve(outputRoot, STORAGE_MANIFEST_FILE), JSON.stringify(manifest, null, 2), "utf8");
+
+  await runCommand({
+    command: "tar",
+    args: ["-czf", resolve(outputRoot, STORAGE_ARCHIVE_FILE), "-C", storageRoot, "."],
+  });
+
+  return {
+    manifest,
+    buckets: bucketNames,
+  };
+}
+
+async function createBackupArtifact(
+  input: CreateBackupInput & { backupsRoot: string },
+): Promise<BackupArtifact> {
+  const backupKey = generateBackupKey(input.label);
+  const root = resolve(input.backupsRoot);
+  const artifactsRoot = getArtifactsRoot(root);
+  await ensureDir(artifactsRoot);
+
+  const workDir = await mkdtemp(join(tmpdir(), "backup-create-"));
+  try {
+    const payloadDir = resolve(workDir, "payload");
+    await ensureDir(payloadDir);
+
+    const dsn = getBackupDsn();
+
+    const rolesPath = resolve(payloadDir, "roles.sql");
+    const schemaPath = resolve(payloadDir, "schema.sql");
+    const dataPath = resolve(payloadDir, "data.sql");
+
+    await runCommand({
+      command: "pg_dumpall",
+      args: ["--roles-only", `--dbname=${dsn}`, `--file=${rolesPath}`],
+    });
+
+    await runCommand({
+      command: "pg_dump",
+      args: ["--schema-only", `--dbname=${dsn}`, `--file=${schemaPath}`],
+    });
+
+    await runCommand({
+      command: "pg_dump",
+      args: ["--data-only", `--dbname=${dsn}`, `--file=${dataPath}`],
+    });
+
+    const migrationHistory = await createMigrationHistorySnapshot(payloadDir);
+    const storageExport = await exportStorageObjects(input.serviceClient, payloadDir);
+
+    const manifest: BackupManifest = {
+      backup_format_version: BACKUP_FORMAT_VERSION,
+      backup_key: backupKey,
+      label: input.label?.trim() || backupKey,
+      app_version: input.appVersion,
+      db_schema_version: input.currentSchemaVersion ?? "unknown",
+      source_kind: input.sourceKind ?? "runtime",
+      created_at: nowIso(),
+      includes_roles: true,
+      includes_schema: true,
+      includes_data: true,
+      includes_storage: true,
+      storage_bucket_scope: "all_except_backups",
+      required_files: [...REQUIRED_BACKUP_FILES, MIGRATION_INDEX_FILE],
+      checksums: {
+        file: CHECKSUMS_FILE,
+        algorithm: "sha256",
+      },
+      migration_history: {
+        count: migrationHistory.count,
+        index_file: "migration-history/index.json",
+      },
+      storage: {
+        archive_file: "storage.tar.gz",
+        manifest_file: "storage-manifest.json",
+        buckets: storageExport.buckets,
+        object_count: storageExport.manifest.total_objects,
+      },
+    };
+
+    await writeFile(resolve(payloadDir, MANIFEST_FILE), JSON.stringify(manifest, null, 2), "utf8");
+
+    const checksumEntries: Array<{ path: string; sha256: string }> = [];
+    const filesToChecksum = [
+      MANIFEST_FILE,
+      "roles.sql",
+      "schema.sql",
+      "data.sql",
+      STORAGE_ARCHIVE_FILE,
+      STORAGE_MANIFEST_FILE,
+      MIGRATION_INDEX_FILE,
+    ];
+
+    for (const filePath of filesToChecksum) {
+      checksumEntries.push({
+        path: filePath,
+        sha256: await sha256File(resolve(payloadDir, filePath)),
+      });
+    }
+
+    await writeFile(resolve(payloadDir, CHECKSUMS_FILE), JSON.stringify({ algorithm: "sha256", files: checksumEntries }, null, 2), "utf8");
+
+    const archivePath = resolve(artifactsRoot, `${backupKey}.tar.gz`);
+    await runCommand({
+      command: "tar",
+      args: ["-czf", archivePath, "-C", payloadDir, "."],
+    });
+
+    const archiveChecksum = await sha256File(archivePath);
+    const archiveStat = await stat(archivePath);
+
+    return {
+      archivePath,
+      manifest,
+      checksum: archiveChecksum,
+      sizeBytes: archiveStat.size,
+    };
+  } finally {
+    await safeRm(workDir);
+  }
+}
+
+async function runBackupPreflight(archivePath: string, context: PreflightContext): Promise<PreflightInspection> {
+  const preflight = createDefaultPreflight(context);
+  const workDir = await mkdtemp(join(tmpdir(), "backup-preflight-"));
+
+  let manifest: BackupManifest | null = null;
+
+  try {
+    await runCommand({
+      command: "tar",
+      args: ["-xzf", archivePath, "-C", workDir],
+    });
+
+    const missingFiles: string[] = [];
+    for (const requiredFile of [...REQUIRED_BACKUP_FILES, MIGRATION_INDEX_FILE]) {
+      const requiredPath = resolve(workDir, requiredFile);
+      if (!(await pathExists(requiredPath))) {
+        missingFiles.push(requiredFile);
+      }
+    }
+
+    preflight.required_files_present = missingFiles.length === 0;
+    preflight.missing_files = missingFiles;
+    if (missingFiles.length > 0) {
+      preflight.errors.push(`Brak wymaganych plików backupu: ${missingFiles.join(", ")}.`);
+    }
+
+    const manifestPath = resolve(workDir, MANIFEST_FILE);
+    if (await pathExists(manifestPath)) {
+      try {
+        manifest = await readJsonFile<BackupManifest>(manifestPath);
+        preflight.backup_app_version = manifest.app_version;
+        preflight.backup_schema_version = manifest.db_schema_version;
+
+        preflight.app_version_compatible = manifest.app_version === context.appVersion;
+        preflight.schema_version_compatible = context.currentSchemaVersion !== null
+          ? manifest.db_schema_version === context.currentSchemaVersion
+          : false;
+
+        if (!preflight.app_version_compatible) {
+          preflight.errors.push(
+            `Niezgodna app_version backupu (${manifest.app_version}) względem aktualnej (${context.appVersion}).`,
+          );
+        }
+
+        if (!preflight.schema_version_compatible) {
+          preflight.errors.push(
+            `Niezgodna db_schema_version backupu (${manifest.db_schema_version}) względem aktualnej (${context.currentSchemaVersion ?? "brak"}).`,
+          );
+        }
+      } catch {
+        preflight.errors.push("Nie udało się odczytać manifest.json.");
+      }
+    } else {
+      preflight.errors.push("Brak manifest.json.");
+    }
+
+    const checksumsPath = resolve(workDir, CHECKSUMS_FILE);
+    if (await pathExists(checksumsPath)) {
+      const checksums = await readJsonFile<{ files?: Array<{ path: string; sha256: string }> }>(checksumsPath);
+      const checksumErrors: string[] = [];
+
+      for (const entry of checksums.files ?? []) {
+        const filePath = resolve(workDir, entry.path);
+        if (!(await pathExists(filePath))) {
+          checksumErrors.push(`Brak pliku do walidacji checksum: ${entry.path}`);
+          continue;
+        }
+
+        const actual = await sha256File(filePath);
+        if (actual !== entry.sha256) {
+          checksumErrors.push(`Checksum mismatch: ${entry.path}`);
+        }
+      }
+
+      preflight.checksum_errors = checksumErrors;
+      preflight.checksums_valid = checksumErrors.length === 0;
+      if (checksumErrors.length > 0) {
+        preflight.errors.push("Walidacja checksums zakończona błędem.");
+      }
+    } else {
+      preflight.checksum_errors = ["Brak checksums.json."];
+      preflight.checksums_valid = false;
+      preflight.errors.push("Brak checksums.json.");
+    }
+
+    const evaluation = evaluatePreflightChecks({
+      manifest,
+      context,
+      missingFiles: preflight.missing_files,
+      checksumErrors: preflight.checksum_errors,
+    });
+
+    preflight.app_version_compatible = evaluation.app_version_compatible;
+    preflight.schema_version_compatible = evaluation.schema_version_compatible;
+    preflight.required_files_present = evaluation.required_files_present;
+    preflight.checksums_valid = evaluation.checksums_valid;
+    preflight.compatible = evaluation.compatible;
+    preflight.errors = Array.from(new Set([...preflight.errors, ...evaluation.errors]));
+
+    if (!preflight.compatible) {
+      preflight.warnings.push("Preflight restore wykrył niezgodności i restore zostanie zablokowany.");
+    }
+
+    if (!context.currentSchemaVersion) {
+      preflight.warnings.push("Aktualna db_schema_version nie została wykryta z runtime DB.");
+    }
+
+    return {
+      preflight,
+      manifest,
+    };
+  } finally {
+    await safeRm(workDir);
+  }
+}
+
+async function writeAuditLog(input: {
+  serviceClient: SupabaseClient;
+  actorUserId: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  details: Record<string, unknown>;
+  req?: IncomingMessage;
+}): Promise<void> {
+  const ipAddress = typeof input.req?.socket?.remoteAddress === "string" ? input.req.socket.remoteAddress : null;
+  const userAgent = typeof input.req?.headers["user-agent"] === "string" ? input.req.headers["user-agent"] : null;
+
+  const { error } = await input.serviceClient.from("audit_logs").insert({
+    user_id: input.actorUserId,
+    action: input.action,
+    entity_type: input.entityType,
+    entity_id: input.entityId,
+    details: {
+      ...input.details,
+      user_agent: userAgent,
+    },
+    ip_address: ipAddress,
+  });
+
+  if (error) {
+    throw new ApiError(500, "audit_write_failed", `Nie udało się zapisać audit log: ${error.message}`);
+  }
+}
+
+async function ensureAppRelease(serviceClient: SupabaseClient, release: {
+  appVersion: string;
+  dbSchemaVersion: string;
+}): Promise<void> {
+  const { data: existing, error: existingError } = await serviceClient
+    .from("app_releases")
+    .select("id")
+    .eq("app_version", release.appVersion)
+    .eq("db_schema_version", release.dbSchemaVersion)
+    .limit(1)
+    .maybeSingle();
+
+  if (existingError) {
+    throw new ApiError(500, "app_release_read_failed", `Nie udało się odczytać app_releases: ${existingError.message}`);
+  }
+
+  if (existing?.id) {
+    return;
+  }
+
+  const { error } = await serviceClient.from("app_releases").insert({
+    app_version: release.appVersion,
+    db_schema_version: release.dbSchemaVersion,
+    backup_format_version: BACKUP_FORMAT_VERSION,
+    git_commit: process.env.GIT_COMMIT_SHA ?? null,
+  });
+
+  if (error) {
+    throw new ApiError(500, "app_release_insert_failed", `Nie udało się zapisać app_releases: ${error.message}`);
+  }
+}
+
+async function fetchCatalogRow(serviceClient: SupabaseClient, backupId: string): Promise<BackupCatalogRow> {
+  const { data, error } = await serviceClient
+    .from("backup_catalog")
+    .select("*")
+    .eq("id", backupId)
+    .maybeSingle();
+
+  if (error) {
+    throw new ApiError(500, "backup_catalog_read_failed", `Nie udało się odczytać backup_catalog: ${error.message}`);
+  }
+
+  if (!data) {
+    throw new ApiError(404, "backup_not_found", "Nie znaleziono wskazanego backupu.");
+  }
+
+  return mapCatalogRow(data as Record<string, unknown>);
+}
+
+export class BackupsService {
+  private readonly backupsRoot: string;
+  private readonly runningJobs = new Map<string, Promise<void>>();
+
+  constructor(backupsRoot = getBackupsRootPath()) {
+    this.backupsRoot = resolve(backupsRoot);
+  }
+
+  private async ensureRoots(): Promise<void> {
+    await ensureDir(this.backupsRoot);
+    await ensureDir(getArtifactsRoot(this.backupsRoot));
+    await ensureDir(getUploadsRoot(this.backupsRoot));
+  }
+
+  async createBackup(input: CreateBackupInput, req?: IncomingMessage): Promise<{ backup: BackupCatalogRow }> {
+    await this.ensureRoots();
+
+    if (!input.currentSchemaVersion) {
+      throw new ApiError(409, "schema_version_missing", "Brak aktywnej db_schema_version. Nie można utworzyć wersjonowanego backupu.");
+    }
+
+    const artifact = await createBackupArtifact({
+      ...input,
+      backupsRoot: this.backupsRoot,
+    });
+
+    await ensureAppRelease(input.serviceClient, {
+      appVersion: input.appVersion,
+      dbSchemaVersion: input.currentSchemaVersion,
+    });
+
+    const { data, error } = await input.serviceClient
+      .from("backup_catalog")
+      .insert({
+        backup_key: artifact.manifest.backup_key,
+        label: artifact.manifest.label,
+        backup_type: "full",
+        storage_path: artifact.archivePath,
+        manifest_json: artifact.manifest,
+        app_version: artifact.manifest.app_version,
+        db_schema_version: artifact.manifest.db_schema_version,
+        source_kind: artifact.manifest.source_kind,
+        includes_roles: artifact.manifest.includes_roles,
+        includes_schema: artifact.manifest.includes_schema,
+        includes_data: artifact.manifest.includes_data,
+        includes_storage: artifact.manifest.includes_storage,
+        is_default_template: false,
+        checksum_sha256: artifact.checksum,
+        size_bytes: artifact.sizeBytes,
+        created_by: input.actorUserId,
+      })
+      .select("*")
+      .single();
+
+    if (error) {
+      throw new ApiError(500, "backup_catalog_insert_failed", `Nie udało się zapisać backup_catalog: ${error.message}`);
+    }
+
+    const backup = mapCatalogRow(data as Record<string, unknown>);
+
+    await writeAuditLog({
+      serviceClient: input.serviceClient,
+      actorUserId: input.actorUserId,
+      action: "backup.created",
+      entityType: "backup",
+      entityId: backup.id,
+      details: {
+        backup_key: backup.backup_key,
+        app_version: backup.app_version,
+        db_schema_version: backup.db_schema_version,
+      },
+      req,
+    });
+
+    return { backup };
+  }
+
+  async listBackups(input: ListBackupsInput): Promise<{ backups: BackupListItem[] }> {
+    const { data, error } = await input.serviceClient
+      .from("backup_catalog")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      throw new ApiError(500, "backup_catalog_list_failed", `Nie udało się pobrać listy backupów: ${error.message}`);
+    }
+
+    const backups: BackupListItem[] = (data ?? []).map((row) => {
+      const mapped = mapCatalogRow(row as Record<string, unknown>);
+      return {
+        id: mapped.id,
+        backup_key: mapped.backup_key,
+        label: mapped.label,
+        created_at: mapped.created_at,
+        size_bytes: mapped.size_bytes,
+        is_default_template: mapped.is_default_template,
+        app_version: mapped.app_version,
+        db_schema_version: mapped.db_schema_version,
+        compatibility: isExactVersionCompatible(mapped.app_version, mapped.db_schema_version, {
+          appVersion: input.appVersion,
+          currentSchemaVersion: input.currentSchemaVersion,
+        })
+          ? "compatible"
+          : "incompatible",
+      };
+    });
+
+    return { backups };
+  }
+
+  async getBackupDetails(input: BackupDetailsInput): Promise<{ backup: BackupCatalogRow; preflight: BackupPreflightResult }> {
+    const backup = await fetchCatalogRow(input.serviceClient, input.backupId);
+    const archivePath = resolveWithinRoot(this.backupsRoot, backup.storage_path);
+
+    const inspection = await runBackupPreflight(archivePath, {
+      appVersion: input.appVersion,
+      currentSchemaVersion: input.currentSchemaVersion,
+    });
+
+    return {
+      backup,
+      preflight: inspection.preflight,
+    };
+  }
+
+  async deleteBackup(input: DeleteBackupInput, req?: IncomingMessage): Promise<void> {
+    const backup = await fetchCatalogRow(input.serviceClient, input.backupId);
+    const archivePath = resolveWithinRoot(this.backupsRoot, backup.storage_path);
+
+    await safeRm(archivePath);
+
+    const { error } = await input.serviceClient
+      .from("backup_catalog")
+      .delete()
+      .eq("id", backup.id);
+
+    if (error) {
+      throw new ApiError(500, "backup_catalog_delete_failed", `Nie udało się usunąć backupu z katalogu: ${error.message}`);
+    }
+
+    await writeAuditLog({
+      serviceClient: input.serviceClient,
+      actorUserId: input.actorUserId,
+      action: "backup.deleted",
+      entityType: "backup",
+      entityId: backup.id,
+      details: { backup_key: backup.backup_key },
+      req,
+    });
+  }
+
+  async streamBackupDownload(input: {
+    backupId: string;
+    actorUserId: string;
+    serviceClient: SupabaseClient;
+    res: ServerResponse;
+    req?: IncomingMessage;
+  }): Promise<void> {
+    const backup = await fetchCatalogRow(input.serviceClient, input.backupId);
+    const archivePath = resolveWithinRoot(this.backupsRoot, backup.storage_path);
+    const info = await stat(archivePath);
+
+    input.res.statusCode = 200;
+    input.res.setHeader("Content-Type", "application/gzip");
+    input.res.setHeader("Content-Length", String(info.size));
+    input.res.setHeader("Content-Disposition", `attachment; filename=\"${basename(archivePath)}\"`);
+
+    await new Promise<void>((resolvePromise, rejectPromise) => {
+      const stream = createReadStream(archivePath);
+      stream.on("error", rejectPromise);
+      stream.on("end", resolvePromise);
+      stream.pipe(input.res);
+    });
+
+    await writeAuditLog({
+      serviceClient: input.serviceClient,
+      actorUserId: input.actorUserId,
+      action: "backup.downloaded",
+      entityType: "backup",
+      entityId: backup.id,
+      details: { backup_key: backup.backup_key },
+      req: input.req,
+    });
+  }
+
+  async setDefaultTemplate(input: SetDefaultInput, req?: IncomingMessage): Promise<{ backup: BackupCatalogRow }> {
+    if (!input.currentSchemaVersion) {
+      throw new ApiError(409, "schema_version_missing", "Brak aktywnej db_schema_version. Nie można ustawić domyślnego template backupu.");
+    }
+
+    const backup = await fetchCatalogRow(input.serviceClient, input.backupId);
+
+    if (!isExactVersionCompatible(backup.app_version, backup.db_schema_version, {
+      appVersion: input.appVersion,
+      currentSchemaVersion: input.currentSchemaVersion,
+    })) {
+      throw new ApiError(
+        409,
+        "backup_version_incompatible",
+        "set_default jest dozwolone tylko dla backupów zgodnych z aktualną app_version i db_schema_version.",
+      );
+    }
+
+    const { error: clearError } = await input.serviceClient
+      .from("backup_catalog")
+      .update({ is_default_template: false })
+      .eq("app_version", backup.app_version)
+      .eq("db_schema_version", backup.db_schema_version);
+
+    if (clearError) {
+      throw new ApiError(500, "backup_default_clear_failed", `Nie udało się wyczyścić domyślnych template: ${clearError.message}`);
+    }
+
+    const { data, error } = await input.serviceClient
+      .from("backup_catalog")
+      .update({ is_default_template: true })
+      .eq("id", backup.id)
+      .select("*")
+      .single();
+
+    if (error) {
+      throw new ApiError(500, "backup_default_set_failed", `Nie udało się ustawić domyślnego template: ${error.message}`);
+    }
+
+    const updated = mapCatalogRow(data as Record<string, unknown>);
+
+    await writeAuditLog({
+      serviceClient: input.serviceClient,
+      actorUserId: input.actorUserId,
+      action: "backup.default_set",
+      entityType: "backup",
+      entityId: updated.id,
+      details: {
+        backup_key: updated.backup_key,
+        app_version: updated.app_version,
+        db_schema_version: updated.db_schema_version,
+      },
+      req,
+    });
+
+    return { backup: updated };
+  }
+
+  async requestRestore(input: RestoreRequestInput, req?: IncomingMessage): Promise<{ job: RestoreJobRow; preflight: BackupPreflightResult }> {
+    if (!input.confirmDestructive) {
+      throw new ApiError(400, "destructive_confirm_required", "Restore wymaga confirm_destructive=true.");
+    }
+
+    const backup = await fetchCatalogRow(input.serviceClient, input.backupId);
+    const archivePath = resolveWithinRoot(this.backupsRoot, backup.storage_path);
+
+    const inspection = await runBackupPreflight(archivePath, {
+      appVersion: input.appVersion,
+      currentSchemaVersion: input.currentSchemaVersion,
+    });
+
+    const { data, error } = await input.serviceClient
+      .from("restore_jobs")
+      .insert({
+        backup_id: backup.id,
+        mode: "backend_worker",
+        status: inspection.preflight.compatible ? "queued" : "failed",
+        preflight_result_json: inspection.preflight,
+        result_json: inspection.preflight.compatible
+          ? { logs: ["Job dodany do kolejki restore."] }
+          : { logs: ["Restore zablokowany przez preflight."], error: inspection.preflight.errors.join(" | ") },
+        requested_by: input.actorUserId,
+      })
+      .select("*")
+      .single();
+
+    if (error) {
+      throw new ApiError(500, "restore_job_insert_failed", `Nie udało się utworzyć restore joba: ${error.message}`);
+    }
+
+    const job = mapRestoreJobRow(data as Record<string, unknown>);
+
+    await writeAuditLog({
+      serviceClient: input.serviceClient,
+      actorUserId: input.actorUserId,
+      action: "backup.restore_requested",
+      entityType: "restore_job",
+      entityId: job.id,
+      details: {
+        backup_id: backup.id,
+        backup_key: backup.backup_key,
+        preflight_compatible: inspection.preflight.compatible,
+      },
+      req,
+    });
+
+    if (inspection.preflight.compatible) {
+      this.enqueueRestore({
+        jobId: job.id,
+        backupId: backup.id,
+        archivePath,
+        requestedBy: input.actorUserId,
+        serviceClient: input.serviceClient,
+      });
+    }
+
+    return {
+      job,
+      preflight: inspection.preflight,
+    };
+  }
+
+  async getRestoreJob(input: GetJobInput): Promise<{ job: RestoreJobRow }> {
+    const { data, error } = await input.serviceClient
+      .from("restore_jobs")
+      .select("*")
+      .eq("id", input.jobId)
+      .maybeSingle();
+
+    if (error) {
+      throw new ApiError(500, "restore_job_read_failed", `Nie udało się odczytać restore joba: ${error.message}`);
+    }
+
+    if (!data) {
+      throw new ApiError(404, "restore_job_not_found", "Nie znaleziono restore joba.");
+    }
+
+    return {
+      job: mapRestoreJobRow(data as Record<string, unknown>),
+    };
+  }
+
+  async uploadArchive(input: UploadArchiveInput): Promise<{ upload: UploadMetadata }> {
+    await this.ensureRoots();
+
+    const uploadId = randomUUID();
+    const uploadRoot = resolve(getUploadsRoot(this.backupsRoot), uploadId);
+    await ensureDir(uploadRoot);
+
+    const fileName = input.fileName.trim() || `${uploadId}.tar.gz`;
+    const safeFileName = fileName.replace(/[^A-Za-z0-9._-]/g, "_");
+    const archivePath = resolve(uploadRoot, safeFileName);
+
+    await writeFile(archivePath, input.archiveBuffer);
+
+    const inspection = await runBackupPreflight(archivePath, {
+      appVersion: input.appVersion,
+      currentSchemaVersion: input.currentSchemaVersion,
+    });
+
+    let backupId: string | null = null;
+
+    if (inspection.manifest && inspection.preflight.required_files_present) {
+      const archiveChecksum = await sha256File(archivePath);
+      const archiveInfo = await stat(archivePath);
+
+      const { data, error } = await input.serviceClient
+        .from("backup_catalog")
+        .insert({
+          backup_key: inspection.manifest.backup_key || generateBackupKey(inspection.manifest.label),
+          label: inspection.manifest.label,
+          backup_type: "full",
+          storage_path: archivePath,
+          manifest_json: inspection.manifest,
+          app_version: inspection.manifest.app_version,
+          db_schema_version: inspection.manifest.db_schema_version,
+          source_kind: "uploaded_archive",
+          includes_roles: inspection.manifest.includes_roles,
+          includes_schema: inspection.manifest.includes_schema,
+          includes_data: inspection.manifest.includes_data,
+          includes_storage: inspection.manifest.includes_storage,
+          is_default_template: false,
+          checksum_sha256: archiveChecksum,
+          size_bytes: archiveInfo.size,
+          created_by: input.actorUserId,
+        })
+        .select("id")
+        .single();
+
+      if (error) {
+        throw new ApiError(500, "upload_catalog_insert_failed", `Nie udało się zapisać uploadu w backup_catalog: ${error.message}`);
+      }
+
+      backupId = String((data as { id: string }).id);
+    }
+
+    const metadata: UploadMetadata = {
+      upload_id: uploadId,
+      file_name: safeFileName,
+      archive_path: archivePath,
+      created_at: nowIso(),
+      uploaded_by: input.actorUserId,
+      preflight: inspection.preflight,
+      backup_id: backupId,
+    };
+
+    await writeFile(resolve(uploadRoot, "upload-metadata.json"), JSON.stringify(metadata, null, 2), "utf8");
+
+    return { upload: metadata };
+  }
+
+  async requestRestoreFromUpload(input: RestoreUploadRequestInput, req?: IncomingMessage): Promise<{ job: RestoreJobRow; preflight: BackupPreflightResult }> {
+    if (!input.confirmDestructive) {
+      throw new ApiError(400, "destructive_confirm_required", "Restore wymaga confirm_destructive=true.");
+    }
+
+    const uploadRoot = resolve(getUploadsRoot(this.backupsRoot), input.uploadId);
+    const metadataPath = resolve(uploadRoot, "upload-metadata.json");
+
+    if (!(await pathExists(metadataPath))) {
+      throw new ApiError(404, "upload_not_found", "Nie znaleziono uploadu backupu.");
+    }
+
+    const metadata = await readJsonFile<UploadMetadata>(metadataPath);
+
+    if (!metadata.backup_id) {
+      throw new ApiError(409, "upload_not_restorable", "Upload nie przeszedł preflight i nie może być przywrócony.");
+    }
+
+    const archivePath = resolveWithinRoot(this.backupsRoot, metadata.archive_path);
+
+    const inspection = await runBackupPreflight(archivePath, {
+      appVersion: input.appVersion,
+      currentSchemaVersion: input.currentSchemaVersion,
+    });
+
+    const { data, error } = await input.serviceClient
+      .from("restore_jobs")
+      .insert({
+        backup_id: metadata.backup_id,
+        mode: "backend_worker",
+        status: inspection.preflight.compatible ? "queued" : "failed",
+        preflight_result_json: inspection.preflight,
+        result_json: inspection.preflight.compatible
+          ? { logs: ["Job dodany do kolejki restore (upload)."] }
+          : { logs: ["Restore z uploadu zablokowany przez preflight."], error: inspection.preflight.errors.join(" | ") },
+        requested_by: input.actorUserId,
+      })
+      .select("*")
+      .single();
+
+    if (error) {
+      throw new ApiError(500, "restore_upload_job_insert_failed", `Nie udało się utworzyć joba restore z uploadu: ${error.message}`);
+    }
+
+    const job = mapRestoreJobRow(data as Record<string, unknown>);
+
+    await writeAuditLog({
+      serviceClient: input.serviceClient,
+      actorUserId: input.actorUserId,
+      action: "backup.restore_requested",
+      entityType: "restore_job",
+      entityId: job.id,
+      details: {
+        upload_id: input.uploadId,
+        backup_id: metadata.backup_id,
+        preflight_compatible: inspection.preflight.compatible,
+      },
+      req,
+    });
+
+    if (inspection.preflight.compatible) {
+      this.enqueueRestore({
+        jobId: job.id,
+        backupId: metadata.backup_id,
+        archivePath,
+        requestedBy: input.actorUserId,
+        serviceClient: input.serviceClient,
+      });
+    }
+
+    return {
+      job,
+      preflight: inspection.preflight,
+    };
+  }
+
+  private enqueueRestore(input: RestoreExecutionInput): void {
+    if (this.runningJobs.has(input.jobId)) {
+      return;
+    }
+
+    const execution = this.executeRestore(input)
+      .catch(() => {
+        // errors handled in executeRestore
+      })
+      .finally(() => {
+        this.runningJobs.delete(input.jobId);
+      });
+
+    this.runningJobs.set(input.jobId, execution);
+  }
+
+  private async updateRestoreJob(serviceClient: SupabaseClient, jobId: string, payload: Record<string, unknown>): Promise<void> {
+    const { error } = await serviceClient.from("restore_jobs").update(payload).eq("id", jobId);
+    if (error) {
+      throw new ApiError(500, "restore_job_update_failed", `Nie udało się zaktualizować restore joba: ${error.message}`);
+    }
+  }
+
+  private async executeRestore(input: RestoreExecutionInput): Promise<void> {
+    const logs: string[] = [];
+    const dsn = getBackupDsn();
+    const workDir = await mkdtemp(join(tmpdir(), "backup-restore-"));
+
+    try {
+      await this.updateRestoreJob(input.serviceClient, input.jobId, {
+        status: "running",
+        started_at: nowIso(),
+        result_json: { logs: ["Rozpoczęto restore."] },
+      });
+
+      const extractDir = resolve(workDir, "restore-payload");
+      await ensureDir(extractDir);
+
+      await runCommand({
+        command: "tar",
+        args: ["-xzf", input.archivePath, "-C", extractDir],
+      });
+      logs.push("Wypakowano archiwum backupu.");
+
+      for (const fileName of ["roles.sql", "schema.sql", "data.sql"]) {
+        await runCommand({
+          command: "psql",
+          args: ["--dbname", dsn, "-v", "ON_ERROR_STOP=1", "-f", resolve(extractDir, fileName)],
+        });
+        logs.push(`Przywrócono ${fileName}.`);
+      }
+
+      await this.restoreStorage(input.serviceClient, extractDir, logs);
+
+      await this.updateRestoreJob(input.serviceClient, input.jobId, {
+        status: "succeeded",
+        finished_at: nowIso(),
+        result_json: { logs },
+      });
+
+      await writeAuditLog({
+        serviceClient: input.serviceClient,
+        actorUserId: input.requestedBy,
+        action: "backup.restore_finished",
+        entityType: "restore_job",
+        entityId: input.jobId,
+        details: { backup_id: input.backupId, status: "succeeded" },
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Nieznany błąd restore.";
+      logs.push(`Błąd restore: ${message}`);
+
+      try {
+        await this.updateRestoreJob(input.serviceClient, input.jobId, {
+          status: "failed",
+          finished_at: nowIso(),
+          result_json: { logs, error: message },
+        });
+      } catch {
+        // ignored
+      }
+
+      try {
+        await writeAuditLog({
+          serviceClient: input.serviceClient,
+          actorUserId: input.requestedBy,
+          action: "backup.restore_failed",
+          entityType: "restore_job",
+          entityId: input.jobId,
+          details: { backup_id: input.backupId, status: "failed", error: message },
+        });
+      } catch {
+        // ignored
+      }
+    } finally {
+      await safeRm(workDir);
+    }
+  }
+
+  private async restoreStorage(serviceClient: SupabaseClient, extractDir: string, logs: string[]): Promise<void> {
+    const storageManifestPath = resolve(extractDir, STORAGE_MANIFEST_FILE);
+    const storageArchivePath = resolve(extractDir, STORAGE_ARCHIVE_FILE);
+
+    if (!(await pathExists(storageManifestPath)) || !(await pathExists(storageArchivePath))) {
+      logs.push("Pominięto restore storage: brak storage-manifest.json lub storage.tar.gz.");
+      return;
+    }
+
+    const manifest = await readJsonFile<StorageManifest>(storageManifestPath);
+    const restoreRoot = resolve(extractDir, "storage-restore-files");
+    await ensureDir(restoreRoot);
+
+    await runCommand({
+      command: "tar",
+      args: ["-xzf", storageArchivePath, "-C", restoreRoot],
+    });
+
+    const { data: existingBuckets, error: bucketsError } = await serviceClient.storage.listBuckets();
+    if (bucketsError) {
+      throw new ApiError(500, "restore_storage_buckets_failed", `Nie udało się pobrać bucketów: ${bucketsError.message}`);
+    }
+
+    const knownBuckets = new Set(
+      (existingBuckets ?? [])
+        .map((bucket: { id?: string | null; name?: string | null }) => bucket.id || bucket.name)
+        .filter((value: string | null | undefined): value is string => Boolean(value)),
+    );
+
+    for (const bucketData of manifest.buckets) {
+      if (!knownBuckets.has(bucketData.bucket)) {
+        const { error: createError } = await serviceClient.storage.createBucket(bucketData.bucket, { public: false });
+        if (createError && !createError.message.toLowerCase().includes("already exists")) {
+          throw new ApiError(500, "restore_storage_bucket_create_failed", `Nie udało się utworzyć bucketu ${bucketData.bucket}: ${createError.message}`);
+        }
+        knownBuckets.add(bucketData.bucket);
+      }
+
+      for (const objectInfo of bucketData.objects) {
+        const sourcePath = resolve(restoreRoot, bucketData.bucket, objectInfo.path);
+        if (!(await pathExists(sourcePath))) {
+          continue;
+        }
+
+        const content = await readFile(sourcePath);
+        const { error: uploadError } = await serviceClient.storage.from(bucketData.bucket).upload(objectInfo.path, content, {
+          upsert: true,
+          contentType: objectInfo.mime_type ?? undefined,
+        });
+
+        if (uploadError) {
+          throw new ApiError(
+            500,
+            "restore_storage_upload_failed",
+            `Nie udało się przywrócić obiektu ${bucketData.bucket}/${objectInfo.path}: ${uploadError.message}`,
+          );
+        }
+      }
+    }
+
+    logs.push(`Przywrócono storage (${manifest.total_objects} obiektów).`);
+  }
+
+  async resolveRuntimeConnectionForBootstrap(input: {
+    connection: BootstrapConnectionInput;
+    schemaVersion: string | null;
+  }): Promise<void> {
+    const store = new RuntimeConfigStore();
+
+    await store.save({
+      initialized_at: nowIso(),
+      initialization_mode: "attach_existing",
+      supabase_url: input.connection.supabase_url,
+      anon_key: input.connection.anon_key,
+      service_role_key: input.connection.service_role_key,
+      schema_version: input.schemaVersion,
+    });
+  }
+}

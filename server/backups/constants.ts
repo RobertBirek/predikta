@@ -1,0 +1,11 @@
+﻿export const BACKUP_FORMAT_VERSION = "1.0.0";
+export const DEFAULT_BACKUPS_ROOT = ".runtime/backups";
+export const BACKUP_ARTIFACTS_DIR = "artifacts";
+export const BACKUP_UPLOADS_DIR = "uploads";
+export const REQUIRED_SQL_FILES = ["roles.sql", "schema.sql", "data.sql"] as const;
+export const STORAGE_ARCHIVE_FILE = "storage.tar.gz";
+export const STORAGE_MANIFEST_FILE = "storage-manifest.json";
+export const CHECKSUMS_FILE = "checksums.json";
+export const MANIFEST_FILE = "manifest.json";
+export const MIGRATION_HISTORY_DIR = "migration-history";
+export const MIGRATION_INDEX_FILE = "migration-history/index.json";

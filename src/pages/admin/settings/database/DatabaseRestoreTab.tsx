@@ -11,29 +11,23 @@ import {
 } from "lucide-react";
 
 type BackupFile = {
+  id: string;
   name: string;
-  created_at?: string;
-  metadata?: { size?: number };
+  created_at: string;
+  size_bytes: number | null;
+  compatibility: "compatible" | "incompatible";
 };
 
 type DatabaseRestoreTabProps = {
   backups: BackupFile[];
-  onRestore: (source: { type: "file"; file: File } | { type: "backup"; name: string }) => Promise<void>;
+  onRestore: (source: { type: "file"; file: File } | { type: "backup"; id: string }) => Promise<void>;
   restoring: boolean;
   restoreLogs: string[];
   restoreProgress: number;
 };
 
-// Placeholder compatibility logic
-function getCompatibility(name: string): "compatible" | "migration" | "incompatible" {
-  if (name.includes("incompatible")) return "incompatible";
-  if (name.includes("migrate")) return "migration";
-  return "compatible";
-}
-
 const COMPATIBILITY_CONFIG = {
   compatible: { label: "Zgodny", variant: "default" as const, className: "bg-emerald-600 hover:bg-emerald-600" },
-  migration: { label: "Wymaga migracji", variant: "secondary" as const, className: "bg-amber-500 text-white hover:bg-amber-500" },
   incompatible: { label: "Niezgodny", variant: "destructive" as const, className: "" },
 };
 
@@ -81,8 +75,8 @@ export function DatabaseRestoreTab({
     }
   }
 
-  function selectBackup(name: string) {
-    setSelectedBackup(name);
+  function selectBackup(id: string) {
+    setSelectedBackup(id);
     setSource("backup");
     setUploadedFile(null);
   }
@@ -91,26 +85,27 @@ export function DatabaseRestoreTab({
     if (source === "file" && uploadedFile) {
       await onRestore({ type: "file", file: uploadedFile });
     } else if (source === "backup" && selectedBackup) {
-      await onRestore({ type: "backup", name: selectedBackup });
+      await onRestore({ type: "backup", id: selectedBackup });
     }
     setShowConfirm(false);
   }
 
   const canRestore = (source === "file" && uploadedFile) || (source === "backup" && selectedBackup);
-  const selectedName = source === "file" ? uploadedFile?.name : selectedBackup;
-  const compatibility = selectedName ? getCompatibility(selectedName) : null;
+  const selectedBackupData = source === "backup" ? backups.find((item) => item.id === selectedBackup) ?? null : null;
+  const selectedName = source === "file" ? uploadedFile?.name : selectedBackupData?.name;
+  const compatibility = source === "file"
+    ? ("compatible" as const)
+    : selectedBackupData?.compatibility ?? null;
 
-  // Job status timeline during restore
   if (restoring) {
     return (
       <div className="space-y-4">
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Przywracanie danych</CardTitle>
-            <CardDescription>Trwa przywracanie — nie zamykaj przeglądarki.</CardDescription>
+            <CardDescription>Trwa przywracanie - nie zamykaj przeglądarki.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
-            {/* Timeline */}
             <div className="space-y-0">
               {RESTORE_STAGES.map((stage, idx) => {
                 const status = getStageStatus(restoreProgress, idx);
@@ -130,7 +125,6 @@ export function DatabaseRestoreTab({
               })}
             </div>
 
-            {/* Logs */}
             <div className="bg-muted rounded-lg p-4 max-h-48 overflow-y-auto space-y-1 font-mono text-xs">
               {restoreLogs.map((log, i) => (
                 <div key={i} className="text-muted-foreground">{log}</div>
@@ -144,7 +138,6 @@ export function DatabaseRestoreTab({
 
   return (
     <div className="space-y-4">
-      {/* Destructive warning */}
       <Card className="border-destructive/50">
         <CardContent className="flex items-start gap-3 pt-4">
           <AlertTriangle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
@@ -157,7 +150,6 @@ export function DatabaseRestoreTab({
         </CardContent>
       </Card>
 
-      {/* Scope info: what restore includes & excludes */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card>
           <CardHeader className="pb-2">
@@ -171,6 +163,7 @@ export function DatabaseRestoreTab({
               { icon: Key, label: "Uprawnienia i role" },
               { icon: Users, label: "Profile użytkowników i grupy" },
               { icon: Shield, label: "Reguły rejestracji" },
+              { icon: HardDrive, label: "Pliki storage (poza bucketem backups)" },
             ].map(({ icon: Icon, label }) => (
               <div key={label} className="flex items-center gap-2">
                 <Icon className="h-3.5 w-3.5 text-primary shrink-0" />
@@ -187,7 +180,6 @@ export function DatabaseRestoreTab({
           </CardHeader>
           <CardContent className="space-y-1.5 text-sm text-muted-foreground">
             {[
-              { icon: HardDrive, label: "Pliki w storage (awatary, logotypy)" },
               { icon: Key, label: "Hasła użytkowników" },
               { icon: Clock, label: "Tokeny sesji i aktywne sesje" },
               { icon: Mail, label: "Konfiguracja SMTP (hasło)" },
@@ -201,7 +193,6 @@ export function DatabaseRestoreTab({
         </Card>
       </div>
 
-      {/* Auth warning */}
       <Card className="border-amber-500/50 bg-amber-50/50 dark:bg-amber-950/20">
         <CardContent className="flex items-start gap-3 pt-4">
           <Users className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
@@ -214,7 +205,6 @@ export function DatabaseRestoreTab({
         </CardContent>
       </Card>
 
-      {/* Upload file */}
       <Card className={source === "file" ? "border-primary ring-1 ring-primary/20" : ""}>
         <CardHeader className="pb-3">
           <div className="flex items-center gap-3">
@@ -223,14 +213,14 @@ export function DatabaseRestoreTab({
             </div>
             <div>
               <CardTitle className="text-base">Wgraj plik backupu</CardTitle>
-              <CardDescription>Prześlij plik JSON z poprzedniego eksportu</CardDescription>
+              <CardDescription>Prześlij archiwum backupu (.tar.gz)</CardDescription>
             </div>
           </div>
         </CardHeader>
         <CardContent>
           <div className="space-y-2">
-            <Label htmlFor="restore-file">Plik backupu (.json)</Label>
-            <Input id="restore-file" type="file" accept=".json" onChange={handleFileChange} />
+            <Label htmlFor="restore-file">Plik backupu (.tar.gz / .tgz)</Label>
+            <Input id="restore-file" type="file" accept=".tar.gz,.tgz,application/gzip,application/x-gzip" onChange={handleFileChange} />
             {uploadedFile && (
               <Badge variant="secondary" className="gap-1">
                 <FileJson className="h-3 w-3" />
@@ -241,7 +231,6 @@ export function DatabaseRestoreTab({
         </CardContent>
       </Card>
 
-      {/* Select from list */}
       {backups.length > 0 && (
         <Card className={source === "backup" ? "border-primary ring-1 ring-primary/20" : ""}>
           <CardHeader className="pb-3">
@@ -258,23 +247,23 @@ export function DatabaseRestoreTab({
           <CardContent>
             <div className="space-y-1.5 max-h-48 overflow-y-auto">
               {backups.map((b) => {
-                const compat = getCompatibility(b.name);
+                const compat = b.compatibility;
                 const cfg = COMPATIBILITY_CONFIG[compat];
                 return (
                   <div
-                    key={b.name}
+                    key={b.id}
                     className={`flex items-center justify-between p-2.5 rounded-md text-sm cursor-pointer transition-colors ${
-                      selectedBackup === b.name
+                      selectedBackup === b.id
                         ? "bg-primary/10 border border-primary/30"
                         : "hover:bg-muted border border-transparent"
                     }`}
-                    onClick={() => selectBackup(b.name)}
+                    onClick={() => selectBackup(b.id)}
                   >
                     <span className="font-mono text-xs truncate flex-1 mr-3">{b.name}</span>
                     <div className="flex items-center gap-2 shrink-0">
                       <Badge variant={cfg.variant} className={`text-[10px] px-1.5 py-0 ${cfg.className}`}>{cfg.label}</Badge>
                       <span className="text-xs text-muted-foreground">
-                        {b.created_at ? new Date(b.created_at).toLocaleString("pl-PL") : ""}
+                        {new Date(b.created_at).toLocaleString("pl-PL")}
                       </span>
                     </div>
                   </div>
@@ -285,7 +274,6 @@ export function DatabaseRestoreTab({
         </Card>
       )}
 
-      {/* Preflight summary */}
       {canRestore && selectedName && (
         <Card className="bg-muted/50">
           <CardHeader className="pb-2">
@@ -305,16 +293,17 @@ export function DatabaseRestoreTab({
                 <>
                   <span className="text-muted-foreground">Data:</span>
                   <span className="font-medium">
-                    {backups.find(b => b.name === selectedBackup)?.created_at
-                      ? new Date(backups.find(b => b.name === selectedBackup)!.created_at!).toLocaleString("pl-PL")
-                      : "—"}
+                    {selectedBackupData ? new Date(selectedBackupData.created_at).toLocaleString("pl-PL") : "—"}
                   </span>
                 </>
               )}
               <span className="text-muted-foreground">Zgodność:</span>
               <span>
-                <Badge variant={COMPATIBILITY_CONFIG[compatibility!].variant} className={`text-[10px] px-1.5 py-0 ${COMPATIBILITY_CONFIG[compatibility!].className}`}>
-                  {COMPATIBILITY_CONFIG[compatibility!].label}
+                <Badge
+                  variant={compatibility ? COMPATIBILITY_CONFIG[compatibility].variant : "secondary"}
+                  className={`text-[10px] px-1.5 py-0 ${compatibility ? COMPATIBILITY_CONFIG[compatibility].className : ""}`}
+                >
+                  {compatibility ? COMPATIBILITY_CONFIG[compatibility].label : "—"}
                 </Badge>
               </span>
             </div>
@@ -322,7 +311,6 @@ export function DatabaseRestoreTab({
         </Card>
       )}
 
-      {/* Restore button */}
       <div className="flex justify-end">
         <Button
           variant="destructive"
@@ -337,7 +325,7 @@ export function DatabaseRestoreTab({
         open={showConfirm}
         onOpenChange={setShowConfirm}
         title="Przywrócić dane z backupu?"
-        description="Ta operacja nadpisze istniejące dane w bazie, w tym konfigurację, uprawnienia, profile i grupy. Aktywne sesje użytkowników mogą zostać unieważnione — użytkownicy będą musieli zalogować się ponownie. Upewnij się, że posiadasz aktualną kopię zapasową obecnych danych."
+        description="Ta operacja nadpisze istniejące dane w bazie, w tym konfigurację, uprawnienia, profile i grupy. Aktywne sesje użytkowników mogą zostać unieważnione - użytkownicy będą musieli zalogować się ponownie. Upewnij się, że posiadasz aktualną kopię zapasową obecnych danych."
         onConfirm={handleConfirm}
         loading={restoring}
         confirmLabel="Przywróć"
@@ -345,3 +333,4 @@ export function DatabaseRestoreTab({
     </div>
   );
 }
+

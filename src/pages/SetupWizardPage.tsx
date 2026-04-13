@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { createClient } from "@supabase/supabase-js";
-import { configureSupabaseClient, supabase } from "@/integrations/supabase/client";
+import { configureSupabaseClient } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { SetupStepper, type StepDef } from "@/components/SetupStepper";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
@@ -17,12 +17,23 @@ import {
   type InitializeMode,
 } from "@/lib/bootstrapApi";
 import {
+  getRestoreJob,
+  listBackups,
+  startRestore,
+  startRestoreFromUpload,
+  uploadBackupArchive,
+  type BackupListItem,
+  type BackupPreflightResult,
+} from "@/lib/backupsApi";
+import {
   Cloud, Server, ArrowRight, ArrowLeft, CheckCircle2, Upload, Building2,
   Shield, Loader2, XCircle, Database, Link, FileJson,
 } from "lucide-react";
 
 type InstallMode = "new" | "restore" | "connect" | null;
 type SupabaseType = "cloud" | "selfhosted" | null;
+const RESTORE_POLL_INTERVAL_MS = 1500;
+const RESTORE_POLL_TIMEOUT_MS = 10 * 60 * 1000;
 
 const WIZARD_STEPS: StepDef[] = [
   { id: "mode", label: "Tryb" },
@@ -54,7 +65,7 @@ export default function SetupWizardPage() {
   const [dataSource, setDataSource] = useState<"default" | "backup-list" | "upload" | null>(null);
   const [backupFile, setBackupFile] = useState<File | null>(null);
   const [selectedBackup, setSelectedBackup] = useState<string | null>(null);
-  const [availableBackups, setAvailableBackups] = useState<any[]>([]);
+  const [availableBackups, setAvailableBackups] = useState<BackupListItem[]>([]);
   const [loadingBackups, setLoadingBackups] = useState(false);
 
   // Admin
@@ -77,13 +88,10 @@ export default function SetupWizardPage() {
   async function loadBackups() {
     setLoadingBackups(true);
     try {
-      const { data } = await supabase.storage.from("backups").list("", {
-        limit: 50,
-        sortBy: { column: "created_at", order: "desc" },
-      });
-      setAvailableBackups(data ?? []);
+      const { backups } = await listBackups();
+      setAvailableBackups(backups);
     } catch {
-      // ignore
+      setAvailableBackups([]);
     } finally {
       setLoadingBackups(false);
     }
@@ -115,6 +123,48 @@ export default function SetupWizardPage() {
     } finally {
       setTestingConnection(false);
     }
+  }
+
+  function getPreflightErrorMessage(preflight: BackupPreflightResult): string {
+    if (preflight.errors.length > 0) {
+      return preflight.errors.join(" ");
+    }
+
+    if (preflight.missing_files.length > 0) {
+      return `Brak wymaganych plików: ${preflight.missing_files.join(", ")}`;
+    }
+
+    if (preflight.checksum_errors.length > 0) {
+      return `Błędy checksum: ${preflight.checksum_errors.join(", ")}`;
+    }
+
+    return "Restore zablokowany przez preflight.";
+  }
+
+  async function waitForRestoreJob(jobId: string, accessToken: string): Promise<void> {
+    const startedAt = Date.now();
+
+    while (Date.now() - startedAt < RESTORE_POLL_TIMEOUT_MS) {
+      const { job } = await getRestoreJob(jobId, { accessToken });
+      const jobLogs = job.result_json?.logs ?? [];
+      if (jobLogs.length > 0) {
+        setLogs(jobLogs);
+      }
+
+      if (job.status === "queued") {
+        setProgress(80);
+      } else if (job.status === "running") {
+        setProgress(90);
+      } else if (job.status === "succeeded") {
+        return;
+      } else if (job.status === "failed") {
+        throw new Error(job.result_json?.error || "Restore zakończony błędem.");
+      }
+
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, RESTORE_POLL_INTERVAL_MS));
+    }
+
+    throw new Error("Przekroczono czas oczekiwania na restore job.");
   }
 
   async function executeSetup() {
@@ -150,33 +200,12 @@ export default function SetupWizardPage() {
       setLogs((items) => [...items, "Konto administratora utworzone."]);
       setProgress(40);
 
-      let mode: InitializeMode;
-      let backupData: Record<string, unknown> | undefined;
-
-      if (installMode === "connect") {
-        mode = "attach_existing";
-      } else if (dataSource === "default") {
-        mode = "seed_default";
-      } else {
-        mode = "restore_backup";
-
-        if (dataSource === "upload" && backupFile) {
-          setLogs((items) => [...items, "Wczytywanie backupu z pliku..."]);
-          const text = await backupFile.text();
-          backupData = JSON.parse(text) as Record<string, unknown>;
-        } else if (dataSource === "backup-list" && selectedBackup) {
-          setLogs((items) => [...items, `Pobieranie backupu: ${selectedBackup}...`]);
-          const { data: fileData, error: downloadError } = await supabase.storage.from("backups").download(selectedBackup);
-          if (downloadError) {
-            throw new Error(downloadError.message);
-          }
-
-          const text = await fileData.text();
-          backupData = JSON.parse(text) as Record<string, unknown>;
-        } else {
-          throw new Error("Wybierz źródło backupu.");
-        }
-      }
+      const mode: InitializeMode =
+        installMode === "connect"
+          ? "attach_existing"
+          : dataSource === "default"
+            ? "seed_default"
+            : "attach_existing";
 
       setLogs((items) => [...items, "Uruchamianie backendowej inicjalizacji..."]);
       setProgress(70);
@@ -190,7 +219,6 @@ export default function SetupWizardPage() {
         },
         company_name: companyName || "Moja Aplikacja",
         admin_user_id: signUpData.user.id,
-        backup_data: backupData,
       });
 
       if (!initializeResult.success) {
@@ -198,12 +226,66 @@ export default function SetupWizardPage() {
       }
 
       setLogs((items) => [...items, "Runtime bootstrap zakończony pomyślnie."]);
-      setProgress(90);
+      setProgress(75);
 
       configureSupabaseClient({
         supabaseUrl: normalizedUrl,
         supabasePublishableKey: normalizedAnonKey,
       });
+
+      if (installMode !== "connect" && dataSource && dataSource !== "default") {
+        setLogs((items) => [...items, "Logowanie konta administratora do restore..."]);
+        const { data: signInData, error: signInError } = await targetClient.auth.signInWithPassword({
+          email: adminEmail,
+          password: adminPassword,
+        });
+
+        if (signInError || !signInData.session?.access_token) {
+          throw new Error(signInError?.message || "Nie udało się uzyskać tokenu do restore.");
+        }
+
+        const accessToken = signInData.session.access_token;
+        let restoreJobId: string | null = null;
+
+        if (dataSource === "upload") {
+          if (!backupFile) {
+            throw new Error("Wybierz plik archiwum backupu.");
+          }
+
+          setLogs((items) => [...items, "Wgrywanie archiwum backupu..."]);
+          const { upload } = await uploadBackupArchive(backupFile, { accessToken });
+          if (!upload.preflight.compatible) {
+            throw new Error(getPreflightErrorMessage(upload.preflight));
+          }
+
+          setLogs((items) => [...items, "Uruchamianie restore joba z uploadu..."]);
+          const { job, preflight } = await startRestoreFromUpload(upload.upload_id, { accessToken });
+          if (!preflight.compatible) {
+            throw new Error(getPreflightErrorMessage(preflight));
+          }
+
+          restoreJobId = job.id;
+        } else if (dataSource === "backup-list") {
+          if (!selectedBackup) {
+            throw new Error("Wybierz backup z listy.");
+          }
+
+          setLogs((items) => [...items, "Uruchamianie restore joba..."]);
+          const { job, preflight } = await startRestore(selectedBackup, { accessToken });
+          if (!preflight.compatible) {
+            throw new Error(getPreflightErrorMessage(preflight));
+          }
+
+          restoreJobId = job.id;
+        }
+
+        if (!restoreJobId) {
+          throw new Error("Nie udało się utworzyć restore joba.");
+        }
+
+        await waitForRestoreJob(restoreJobId, accessToken);
+        setLogs((items) => [...items, "Restore job zakończony pomyślnie."]);
+      }
 
       await targetClient.auth.signOut();
 
@@ -215,12 +297,12 @@ export default function SetupWizardPage() {
       setExecuting(false);
     }
   }
-
   function handleBackupFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (file) {
-      if (!file.name.endsWith(".json")) {
-        toast.error("Plik musi być w formacie JSON");
+      const normalizedName = file.name.toLowerCase();
+      if (!normalizedName.endsWith(".tar.gz") && !normalizedName.endsWith(".tgz")) {
+        toast.error("Plik musi być archiwum .tar.gz lub .tgz");
         return;
       }
       setBackupFile(file);
@@ -456,14 +538,14 @@ export default function SetupWizardPage() {
                     <div className="p-2 rounded-lg bg-primary/10"><Upload className="h-5 w-5 text-primary" /></div>
                     <div>
                       <CardTitle className="text-sm font-semibold">Wgraj plik backupu</CardTitle>
-                      <CardDescription className="text-xs">Prześlij plik JSON z poprzedniego eksportu</CardDescription>
+                      <CardDescription className="text-xs">Prześlij archiwum backupu (.tar.gz)</CardDescription>
                     </div>
                   </div>
                 </CardHeader>
                 {dataSource === "upload" && (
                   <CardContent className="pt-0 pb-3">
                     <div className="space-y-2">
-                      <Input type="file" accept=".json" onChange={handleBackupFileChange} />
+                      <Input type="file" accept=".tar.gz,.tgz,application/gzip,application/x-gzip" onChange={handleBackupFileChange} />
                     {backupFile && (
                       <div className="space-y-2">
                         <Badge variant="secondary" className="gap-1">
@@ -476,7 +558,7 @@ export default function SetupWizardPage() {
                           <div className="flex justify-between"><span className="text-muted-foreground">Rozmiar:</span><span>{(backupFile.size / 1024).toFixed(1)} KB</span></div>
                           <div className="flex justify-between">
                             <span className="text-muted-foreground">Metadane:</span>
-                            <Badge variant="secondary" className="text-[10px] px-1.5 py-0">{backupFile.name.includes("_meta") ? "Zawiera _meta" : "Brak _meta"}</Badge>
+                            <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Archiwum restore</Badge>
                           </div>
                         </div>
                       </div>
@@ -512,17 +594,22 @@ export default function SetupWizardPage() {
                       <div className="space-y-1 max-h-40 overflow-y-auto">
                         {availableBackups.map((b) => (
                           <div
-                            key={b.name}
+                            key={b.id}
                             className={`flex items-center justify-between p-2 rounded-md text-sm cursor-pointer transition-colors ${
-                              selectedBackup === b.name
+                              selectedBackup === b.id
                                 ? "bg-primary/10 border border-primary/30"
                                 : "hover:bg-muted border border-transparent"
                             }`}
-                            onClick={(e) => { e.stopPropagation(); setSelectedBackup(b.name); }}
+                            onClick={(e) => { e.stopPropagation(); setSelectedBackup(b.id); }}
                           >
-                            <span className="font-mono text-xs truncate flex-1 mr-2">{b.name}</span>
+                            <span className="font-mono text-xs truncate flex-1 mr-2">{b.label || b.backup_key}</span>
                             <div className="flex items-center gap-2 shrink-0">
-                              <Badge variant="default" className="text-[10px] px-1.5 py-0 bg-emerald-600 hover:bg-emerald-600 text-white border-transparent">Zgodny</Badge>
+                              <Badge
+                                variant={b.compatibility === "compatible" ? "default" : "destructive"}
+                                className={b.compatibility === "compatible" ? "text-[10px] px-1.5 py-0 bg-emerald-600 hover:bg-emerald-600 text-white border-transparent" : "text-[10px] px-1.5 py-0"}
+                              >
+                                {b.compatibility === "compatible" ? "Zgodny" : "Niezgodny"}
+                              </Badge>
                               <span className="text-xs text-muted-foreground">
                                 {b.created_at ? new Date(b.created_at).toLocaleString("pl-PL") : ""}
                               </span>
@@ -561,7 +648,7 @@ export default function SetupWizardPage() {
                         ["Audit log", false, true, true],
                         ["Dane branding", true, true, true],
                         ["Hasła użytkowników", false, false, false],
-                        ["Pliki storage", false, false, false],
+                        ["Pliki storage", false, true, true],
                       ].map(([label, seed, backup, full]) => (
                         <tr key={label as string} className="border-b last:border-0">
                           <td className="py-1.5 pr-3 text-muted-foreground">{label as string}</td>
@@ -611,7 +698,13 @@ export default function SetupWizardPage() {
                     <span className="text-muted-foreground">Źródło danych:</span>
                     <div className="flex items-center gap-2">
                       <span className="font-medium">
-                        {dataSource === "default" ? "Dane domyślne" : dataSource === "upload" ? backupFile?.name : selectedBackup}
+                        {dataSource === "default"
+                          ? "Dane domyślne"
+                          : dataSource === "upload"
+                            ? backupFile?.name
+                            : (availableBackups.find((backup) => backup.id === selectedBackup)?.label
+                              || availableBackups.find((backup) => backup.id === selectedBackup)?.backup_key
+                              || selectedBackup)}
                       </span>
                       {dataSource === "default" && <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Seed</Badge>}
                       {(dataSource === "upload" || dataSource === "backup-list") && <Badge variant="default" className="text-[10px] px-1.5 py-0">Restore</Badge>}

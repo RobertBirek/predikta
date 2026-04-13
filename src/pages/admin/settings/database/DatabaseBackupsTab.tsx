@@ -9,9 +9,14 @@ import { Table, TableHeader, TableHead, TableRow, TableBody, TableCell } from "@
 import { Download, Trash2, Plus, Loader2, Star, Database } from "lucide-react";
 
 type BackupFile = {
+  id: string;
   name: string;
-  created_at?: string;
-  metadata?: { size?: number };
+  created_at: string;
+  size_bytes: number | null;
+  app_version: string;
+  db_schema_version: string;
+  compatibility: "compatible" | "incompatible";
+  is_default_template: boolean;
 };
 
 type DatabaseBackupsTabProps = {
@@ -19,11 +24,11 @@ type DatabaseBackupsTabProps = {
   loading: boolean;
   onExport: () => Promise<void>;
   exporting: boolean;
-  onDownload: (name: string) => void;
-  onDelete: (name: string) => Promise<void>;
-  onRestore: (name: string) => void;
-  defaultBackup?: string | null;
-  onSetDefault?: (name: string) => void;
+  onDownload: (id: string) => void;
+  onDelete: (id: string) => Promise<void>;
+  onRestore: (id: string) => void;
+  defaultBackupId?: string | null;
+  onSetDefault?: (id: string) => void;
 };
 
 export function DatabaseBackupsTab({
@@ -34,10 +39,10 @@ export function DatabaseBackupsTab({
   onDownload,
   onDelete,
   onRestore,
-  defaultBackup,
+  defaultBackupId,
   onSetDefault,
 }: DatabaseBackupsTabProps) {
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BackupFile | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [selectedBackup, setSelectedBackup] = useState<BackupFile | null>(null);
 
@@ -45,7 +50,7 @@ export function DatabaseBackupsTab({
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await onDelete(deleteTarget);
+      await onDelete(deleteTarget.id);
       setDeleteTarget(null);
     } finally {
       setDeleting(false);
@@ -92,13 +97,13 @@ export function DatabaseBackupsTab({
             </TableHeader>
             <TableBody>
               {backups.map((b) => {
-                const sizeKb = b.metadata?.size ? (b.metadata.size / 1024).toFixed(1) : "—";
-                const created = b.created_at ? new Date(b.created_at).toLocaleString("pl-PL") : "—";
-                const isDefault = defaultBackup === b.name;
+                const sizeKb = b.size_bytes ? (b.size_bytes / 1024).toFixed(1) : "—";
+                const created = new Date(b.created_at).toLocaleString("pl-PL");
+                const isDefault = defaultBackupId === b.id || b.is_default_template;
 
                 return (
                   <TableRow
-                    key={b.name}
+                    key={b.id}
                     className="cursor-pointer"
                     onClick={() => setSelectedBackup(b)}
                   >
@@ -112,14 +117,14 @@ export function DatabaseBackupsTab({
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                        <Button variant="ghost" size="sm" onClick={() => onDownload(b.name)} title="Pobierz">
+                        <Button variant="ghost" size="sm" onClick={() => onDownload(b.id)} title="Pobierz">
                           <Download className="h-3.5 w-3.5" />
                         </Button>
                         <Button
                           variant="ghost"
                           size="sm"
                           className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => setDeleteTarget(b.name)}
+                          onClick={() => setDeleteTarget(b)}
                           title="Usuń"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -140,16 +145,20 @@ export function DatabaseBackupsTab({
         onOpenChange={(open) => { if (!open) setSelectedBackup(null); }}
         onDownload={onDownload}
         onRestore={onRestore}
-        onDelete={(name) => { setSelectedBackup(null); setDeleteTarget(name); }}
-        onSetDefault={(name) => { onSetDefault?.(name); setSelectedBackup(null); }}
-        defaultBackup={defaultBackup}
+        onDelete={(id) => {
+          const target = backups.find((item) => item.id === id) ?? null;
+          setSelectedBackup(null);
+          setDeleteTarget(target);
+        }}
+        onSetDefault={(id) => { onSetDefault?.(id); setSelectedBackup(null); }}
+        defaultBackupId={defaultBackupId}
       />
 
       <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
         title="Usunąć kopię zapasową?"
-        description={`Plik "${deleteTarget}" zostanie trwale usunięty. Tej operacji nie można cofnąć.`}
+        description={`Plik "${deleteTarget?.name ?? ""}" zostanie trwale usunięty. Tej operacji nie można cofnąć.`}
         onConfirm={handleDelete}
         loading={deleting}
         confirmLabel="Usuń"

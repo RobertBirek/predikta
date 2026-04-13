@@ -5,32 +5,31 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Download, Trash2, RotateCcw, Star, AlertTriangle } from "lucide-react";
 
 type BackupFile = {
+  id: string;
   name: string;
-  created_at?: string;
-  metadata?: { size?: number };
+  created_at: string;
+  size_bytes: number | null;
+  app_version: string;
+  db_schema_version: string;
+  compatibility: "compatible" | "incompatible";
+  is_default_template: boolean;
+  table_count?: number | null;
+  row_count?: number | null;
 };
 
 type BackupDetailsSheetProps = {
   backup: BackupFile | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onDownload: (name: string) => void;
-  onRestore: (name: string) => void;
-  onDelete: (name: string) => void;
-  onSetDefault: (name: string) => void;
-  defaultBackup?: string | null;
+  onDownload: (id: string) => void;
+  onRestore: (id: string) => void;
+  onDelete: (id: string) => void;
+  onSetDefault: (id: string) => void;
+  defaultBackupId?: string | null;
 };
-
-// Placeholder compatibility
-function getCompatibility(_name: string): "compatible" | "migration" | "incompatible" {
-  if (_name.includes("incompatible")) return "incompatible";
-  if (_name.includes("migrate")) return "migration";
-  return "compatible";
-}
 
 const COMPAT_STYLES = {
   compatible: { label: "Zgodny", className: "bg-emerald-600 hover:bg-emerald-600 text-white border-transparent" },
-  migration: { label: "Wymaga migracji", className: "bg-amber-500 hover:bg-amber-500 text-white border-transparent" },
   incompatible: { label: "Niezgodny", className: "bg-destructive hover:bg-destructive text-destructive-foreground border-transparent" },
 };
 
@@ -42,14 +41,14 @@ export function BackupDetailsSheet({
   onRestore,
   onDelete,
   onSetDefault,
-  defaultBackup,
+  defaultBackupId,
 }: BackupDetailsSheetProps) {
   if (!backup) return null;
 
-  const sizeKb = backup.metadata?.size ? (backup.metadata.size / 1024).toFixed(1) : "—";
-  const created = backup.created_at ? new Date(backup.created_at).toLocaleString("pl-PL") : "—";
-  const isDefault = defaultBackup === backup.name;
-  const compat = getCompatibility(backup.name);
+  const sizeKb = backup.size_bytes ? (backup.size_bytes / 1024).toFixed(1) : "—";
+  const created = new Date(backup.created_at).toLocaleString("pl-PL");
+  const isDefault = defaultBackupId === backup.id || backup.is_default_template;
+  const compat = backup.compatibility;
   const compatCfg = COMPAT_STYLES[compat];
 
   return (
@@ -86,24 +85,24 @@ export function BackupDetailsSheet({
           </div>
 
           {/* Extended metadata (placeholders) */}
-          <div className="grid grid-cols-2 gap-4 text-sm border-t pt-4">
-            <div>
-              <p className="text-muted-foreground text-xs mb-1">Wersja aplikacji</p>
-              <p className="font-medium font-mono text-xs">0.1.0</p>
+            <div className="grid grid-cols-2 gap-4 text-sm border-t pt-4">
+              <div>
+                <p className="text-muted-foreground text-xs mb-1">Wersja aplikacji</p>
+                <p className="font-medium font-mono text-xs">{backup.app_version}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground text-xs mb-1">Wersja schematu</p>
+                <p className="font-medium font-mono text-xs">{backup.db_schema_version}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground text-xs mb-1">Liczba tabel</p>
+                <p className="font-medium">{backup.table_count ?? "—"}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground text-xs mb-1">Liczba rekordów</p>
+                <p className="font-medium">{backup.row_count ?? "—"}</p>
+              </div>
             </div>
-            <div>
-              <p className="text-muted-foreground text-xs mb-1">Wersja schematu</p>
-              <p className="font-medium font-mono text-xs">1</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground text-xs mb-1">Liczba tabel</p>
-              <p className="font-medium">—</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground text-xs mb-1">Liczba rekordów</p>
-              <p className="font-medium">—</p>
-            </div>
-          </div>
 
           {/* Warning if incompatible */}
           {compat === "incompatible" && (
@@ -116,37 +115,27 @@ export function BackupDetailsSheet({
               </CardContent>
             </Card>
           )}
-          {compat === "migration" && (
-            <Card className="border-amber-500/50">
-              <CardContent className="flex items-start gap-2 pt-3 pb-3">
-                <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
-                <p className="text-xs text-amber-700 dark:text-amber-300">
-                  Ten backup wymaga migracji schematu przed przywróceniem. Proces migracji zostanie uruchomiony automatycznie.
-                </p>
-              </CardContent>
-            </Card>
-          )}
 
           {/* Actions */}
           <div className="border-t pt-4 space-y-2">
-            <Button variant="outline" size="sm" className="w-full justify-start gap-2" onClick={() => onDownload(backup.name)}>
+            <Button variant="outline" size="sm" className="w-full justify-start gap-2" onClick={() => onDownload(backup.id)}>
               <Download className="h-4 w-4" /> Pobierz plik
             </Button>
             <Button
               variant="outline"
               size="sm"
               className="w-full justify-start gap-2"
-              onClick={() => onRestore(backup.name)}
+              onClick={() => onRestore(backup.id)}
               disabled={compat === "incompatible"}
             >
               <RotateCcw className="h-4 w-4" /> Przywróć z tego backupu
             </Button>
             {!isDefault && (
-              <Button variant="outline" size="sm" className="w-full justify-start gap-2" onClick={() => onSetDefault(backup.name)}>
+              <Button variant="outline" size="sm" className="w-full justify-start gap-2" onClick={() => onSetDefault(backup.id)}>
                 <Star className="h-4 w-4" /> Ustaw jako domyślny
               </Button>
             )}
-            <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => onDelete(backup.name)}>
+            <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => onDelete(backup.id)}>
               <Trash2 className="h-4 w-4" /> Usuń backup
             </Button>
           </div>

@@ -1,0 +1,33 @@
+﻿import type { IncomingMessage, ServerResponse } from "node:http";
+
+import { handleBackupsApiRequest } from "../backups/router";
+import { handleBootstrapApiRequest } from "../bootstrap/router";
+
+export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  if (await handleBootstrapApiRequest(req, res)) {
+    return true;
+  }
+
+  if (await handleBackupsApiRequest(req, res)) {
+    return true;
+  }
+
+  return false;
+}
+
+export function createApiMiddleware() {
+  return (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
+    handleApiRequest(req, res)
+      .then((handled) => {
+        if (!handled) {
+          next();
+        }
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : "Nieznany błąd middleware API.";
+        res.statusCode = 500;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ error: message }));
+      });
+  };
+}
