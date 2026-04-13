@@ -118,3 +118,34 @@ Codex nie zmienia UI i flow bez wyraźnej zgody. Lovable nie jest miejscem na sz
 - brak hardcoded kolorów,
 - sekrety nie wracają do klienta,
 - projekt ma być bazą do rozbudowy.
+
+## Runtime Bootstrap i DB Operations
+
+Projekt korzysta z dodatkowej warstwy operacyjnej odpowiedzialnej za:
+- runtime configuration aktywnego połączenia z Supabase,
+- setup wizard przy pierwszym uruchomieniu,
+- backup / restore,
+- migracje do innej bazy Supabase lub self-hosted.
+
+### Ważna zasada
+Aktywna konfiguracja połączenia nie może być trzymana wyłącznie w DB.
+Musi istnieć serwerowy runtime config, który pozwoli:
+- uruchomić aplikację,
+- wykryć brak połączenia,
+- przejść przez setup wizard,
+- zmienić aktywną bazę.
+
+### Backup format
+Backup jest archiwum zawierającym:
+- manifest wersji,
+- dump SQL,
+- metadane migracji,
+- dane potrzebne do odtworzenia storage lub ich manifest.
+
+### Wersjonowanie backupów
+Każdy backup powinien mieć:
+- app_version,
+- db_schema_version,
+- backup_format_version,
+- source_kind,
+- compatibility metadata.
