@@ -81,6 +81,45 @@ Owner:
 - struktura sekcji i UX settings: Lovable
 - backend, sekrety, walidacje, test connection: Codex
 
+## Etap 7A — Runtime Bootstrap
+Owner:
+- UX i flow: Lovable
+- backend i walidacje: Codex
+
+Zakres:
+- bootstrap status endpoint,
+- setup wizard,
+- runtime config,
+- attach existing DB,
+- fresh init,
+- restore init.
+
+## Etap 7B — Backup / Restore
+Owner:
+- ekran i flow: Lovable
+- backup engine i restore engine: Codex
+
+Zakres:
+- backup manifest,
+- backup catalog,
+- create/list/delete/download/set_default,
+- restore jobs,
+- compatibility checks.
+
+## Etap 7C — DB Migration
+Owner:
+- migration UX: Lovable
+- migration engine: Codex
+
+Zakres:
+- profile połączeń,
+- preflight,
+- export source,
+- restore target,
+- storage sync,
+- cutover,
+- rollback guidance.
+
 ## Etap 8 — Branding i themes
 Owner:
 - cały UX themingu: Lovable
