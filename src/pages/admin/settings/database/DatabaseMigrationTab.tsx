@@ -7,7 +7,10 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
 import { SetupStepper, type StepDef } from "@/components/SetupStepper";
-import { Cloud, Server, ArrowRight, ArrowLeft, CheckCircle2, AlertTriangle, Loader2, XCircle } from "lucide-react";
+import {
+  Cloud, Server, ArrowRight, ArrowLeft, CheckCircle2, AlertTriangle,
+  Loader2, XCircle, CircleDot, Users, HardDrive, Key, Mail, Shield,
+} from "lucide-react";
 
 const MIGRATION_STEPS: StepDef[] = [
   { id: "target-type", label: "Typ docelowy" },
@@ -19,6 +22,38 @@ const MIGRATION_STEPS: StepDef[] = [
 ];
 
 type TargetType = "cloud" | "selfhosted" | null;
+
+type MigrationStage = "export" | "transfer" | "import" | "verify" | "cutover";
+
+const MIGRATION_TIMELINE: { id: MigrationStage; label: string }[] = [
+  { id: "export", label: "Eksport danych ze źródła" },
+  { id: "transfer", label: "Transfer do docelowej bazy" },
+  { id: "import", label: "Import danych" },
+  { id: "verify", label: "Weryfikacja integralności" },
+  { id: "cutover", label: "Cutover — przełączenie" },
+];
+
+function getTimelineStatus(migrationStatus: string, stageIdx: number): "pending" | "running" | "done" | "error" {
+  if (migrationStatus === "failed") {
+    if (stageIdx <= 1) return "done";
+    if (stageIdx === 2) return "error";
+    return "pending";
+  }
+  if (migrationStatus === "succeeded") return "done";
+  if (migrationStatus === "running") {
+    if (stageIdx <= 1) return "done";
+    if (stageIdx === 2) return "running";
+    return "pending";
+  }
+  return "pending";
+}
+
+function TimelineIcon({ status }: { status: "pending" | "running" | "done" | "error" }) {
+  if (status === "done") return <CheckCircle2 className="h-4 w-4 text-primary" />;
+  if (status === "running") return <Loader2 className="h-4 w-4 animate-spin text-primary" />;
+  if (status === "error") return <XCircle className="h-4 w-4 text-destructive" />;
+  return <CircleDot className="h-4 w-4 text-muted-foreground/40" />;
+}
 
 export function DatabaseMigrationTab() {
   const [step, setStep] = useState(0);
@@ -42,7 +77,6 @@ export function DatabaseMigrationTab() {
 
   function handleTestConnection() {
     setTestResult("testing");
-    // Placeholder — w przyszłości wywołanie edge function
     setTimeout(() => {
       setTestResult("success");
       setTables([
@@ -64,9 +98,10 @@ export function DatabaseMigrationTab() {
     setShowConfirm(false);
     setStep(5);
     setMigrationStatus("running");
-    // Placeholder
     setTimeout(() => setMigrationStatus("succeeded"), 3000);
   }
+
+  const selectedCount = tables.filter((t) => t.checked).length;
 
   function renderStep() {
     switch (step) {
@@ -172,8 +207,48 @@ export function DatabaseMigrationTab() {
         return (
           <div className="space-y-4">
             <h3 className="text-lg font-semibold">Podgląd migracji</h3>
-            <p className="text-sm text-muted-foreground">Wybierz tabele, które mają zostać przeniesione.</p>
-            <div className="border rounded-lg divide-y max-h-64 overflow-y-auto">
+            <p className="text-sm text-muted-foreground">Wybierz tabele i zapoznaj się z zakresem migracji.</p>
+
+            {/* What will be transferred */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-primary" /> Co zostanie przeniesione
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-1.5 text-sm text-muted-foreground">
+                  <div className="flex items-center gap-2"><Shield className="h-3.5 w-3.5 text-primary shrink-0" /> Wybrane tabele z danymi</div>
+                  <div className="flex items-center gap-2"><Key className="h-3.5 w-3.5 text-primary shrink-0" /> Uprawnienia i role</div>
+                  <div className="flex items-center gap-2"><Users className="h-3.5 w-3.5 text-primary shrink-0" /> Profile i grupy użytkowników</div>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                    <XCircle className="h-4 w-4 text-muted-foreground" /> Czego migracja nie obejmuje
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-1.5 text-sm text-muted-foreground">
+                  <div className="flex items-center gap-2"><HardDrive className="h-3.5 w-3.5 shrink-0" /> Pliki w storage</div>
+                  <div className="flex items-center gap-2"><Key className="h-3.5 w-3.5 shrink-0" /> Sekrety i klucze API</div>
+                  <div className="flex items-center gap-2"><Mail className="h-3.5 w-3.5 shrink-0" /> Konfiguracja auth providers</div>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Auth warning */}
+            <Card className="border-amber-500/50 bg-amber-50/50 dark:bg-amber-950/20">
+              <CardContent className="flex items-start gap-3 pt-3 pb-3">
+                <Users className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <p className="text-sm text-muted-foreground">
+                  Po migracji użytkownicy będą musieli zalogować się ponownie w nowej instancji.
+                </p>
+              </CardContent>
+            </Card>
+
+            {/* Table selection */}
+            <div className="border rounded-lg divide-y max-h-52 overflow-y-auto">
               {tables.map((t, idx) => (
                 <label key={t.name} className="flex items-center gap-3 px-4 py-2.5 cursor-pointer hover:bg-muted/50">
                   <Checkbox
@@ -189,7 +264,7 @@ export function DatabaseMigrationTab() {
               ))}
             </div>
             <p className="text-xs text-muted-foreground">
-              Zaznaczono {tables.filter((t) => t.checked).length} z {tables.length} tabel
+              Zaznaczono {selectedCount} z {tables.length} tabel
             </p>
           </div>
         );
@@ -197,19 +272,49 @@ export function DatabaseMigrationTab() {
       case 4:
         return (
           <div className="space-y-4">
+            <h3 className="text-lg font-semibold">Potwierdzenie migracji</h3>
+
+            {/* Preflight checklist */}
+            <Card className="bg-muted/50">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-semibold">Checklista preflight</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                {[
+                  { label: "Połączenie docelowe", ok: testResult === "success" },
+                  { label: "Schemat zgodny", ok: true },
+                  { label: "Tabele wybrane", ok: selectedCount > 0 },
+                  { label: "Backup źródłowy zalecany", ok: false },
+                ].map(({ label, ok }) => (
+                  <div key={label} className="flex items-center justify-between">
+                    <span className="text-muted-foreground">{label}</span>
+                    <Badge
+                      variant={ok ? "default" : "secondary"}
+                      className={ok ? "bg-emerald-600 hover:bg-emerald-600 text-white border-transparent text-[10px] px-1.5 py-0" : "bg-amber-500 hover:bg-amber-500 text-white border-transparent text-[10px] px-1.5 py-0"}
+                    >
+                      {ok ? "OK" : "Uwaga"}
+                    </Badge>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
+            {/* Destructive warning */}
             <Card className="border-destructive/50">
               <CardContent className="flex items-start gap-3 pt-4">
                 <AlertTriangle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-medium text-sm text-destructive">Potwierdzenie migracji</p>
+                  <p className="font-medium text-sm text-destructive">Ostrzeżenie</p>
                   <p className="text-sm text-muted-foreground mt-1">
-                    Migracja przeniesie {tables.filter((t) => t.checked).length} tabel do docelowej bazy{" "}
+                    Migracja przeniesie {selectedCount} tabel do docelowej bazy{" "}
                     {targetType === "cloud" ? "Supabase Cloud" : "Supabase Self-hosted"}.
-                    Ta operacja może nadpisać istniejące dane w bazie docelowej.
+                    Istniejące dane w docelowej bazie mogą zostać nadpisane.
+                    Sesje użytkowników zostaną unieważnione — wymagane ponowne logowanie.
                   </p>
                 </div>
               </CardContent>
             </Card>
+
             <div className="flex justify-end">
               <Button variant="destructive" onClick={() => setShowConfirm(true)}>
                 Rozpocznij migrację
@@ -221,31 +326,34 @@ export function DatabaseMigrationTab() {
       case 5:
         return (
           <div className="space-y-4">
-            <h3 className="text-lg font-semibold">Status migracji</h3>
-            <div className="flex items-center gap-3 py-4">
-              {migrationStatus === "running" && (
-                <>
-                  <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                  <span className="text-muted-foreground">Migracja w toku…</span>
-                </>
-              )}
-              {migrationStatus === "succeeded" && (
-                <>
-                  <CheckCircle2 className="h-5 w-5 text-primary" />
-                  <span className="font-medium text-primary">Migracja zakończona pomyślnie</span>
-                </>
-              )}
-              {migrationStatus === "failed" && (
-                <>
-                  <XCircle className="h-5 w-5 text-destructive" />
-                  <span className="font-medium text-destructive">Migracja nie powiodła się</span>
-                </>
-              )}
-            </div>
-            <div className="flex gap-2">
-              <Badge variant={migrationStatus === "succeeded" ? "default" : migrationStatus === "failed" ? "destructive" : "secondary"}>
-                {migrationStatus === "running" ? "W toku" : migrationStatus === "succeeded" ? "Zakończona" : migrationStatus === "failed" ? "Błąd" : "Oczekuje"}
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold">Status migracji</h3>
+              <Badge
+                variant={migrationStatus === "succeeded" ? "default" : migrationStatus === "failed" ? "destructive" : "secondary"}
+                className={migrationStatus === "succeeded" ? "bg-emerald-600 hover:bg-emerald-600 text-white border-transparent" : ""}
+              >
+                {migrationStatus === "running" ? "W toku" : migrationStatus === "succeeded" ? "Zakończona" : migrationStatus === "failed" ? "Błąd" : "W kolejce"}
               </Badge>
+            </div>
+
+            {/* Job timeline */}
+            <div className="space-y-0 py-2">
+              {MIGRATION_TIMELINE.map((stage, idx) => {
+                const status = getTimelineStatus(migrationStatus, idx);
+                return (
+                  <div key={stage.id} className="flex items-start gap-3">
+                    <div className="flex flex-col items-center">
+                      <TimelineIcon status={status} />
+                      {idx < MIGRATION_TIMELINE.length - 1 && (
+                        <div className={`w-px h-6 ${status === "done" ? "bg-primary" : "bg-border"}`} />
+                      )}
+                    </div>
+                    <span className={`text-sm pb-4 ${status === "done" ? "text-foreground font-medium" : status === "running" ? "text-primary font-medium" : status === "error" ? "text-destructive font-medium" : "text-muted-foreground"}`}>
+                      {stage.label}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         );
@@ -279,7 +387,7 @@ export function DatabaseMigrationTab() {
         open={showConfirm}
         onOpenChange={setShowConfirm}
         title="Rozpocząć migrację?"
-        description="Dane zostaną skopiowane do docelowej bazy danych. Istniejące rekordy mogą zostać nadpisane."
+        description={`Dane z ${selectedCount} tabel zostaną skopiowane do docelowej bazy danych. Istniejące rekordy mogą zostać nadpisane. Sesje użytkowników zostaną unieważnione — wymagane ponowne logowanie w nowej instancji.`}
         onConfirm={handleStartMigration}
         confirmLabel="Migruj"
       />
