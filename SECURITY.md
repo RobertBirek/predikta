@@ -145,3 +145,29 @@ Kontrole:
 - nie można usunąć ostatniego super_admina
 - maintenance nie blokuje admina
 - sekrety nie wracają do klienta
+
+## Dodatkowe zasady bezpieczeństwa dla DB Operations
+
+### Runtime config
+- aktywne sekrety połączeń nie mogą być przechowywane wyłącznie w bazie,
+- aktywny runtime config musi być trzymany poza DB,
+- odczyt konfiguracji do UI jest maskowany.
+
+### Backup security
+- backupi muszą mieć checksums,
+- restore może wykonywać tylko uprawniony administrator,
+- restore i migration są akcjami destrukcyjnymi,
+- backup download powinien być autoryzowany i logowany,
+- jeśli backup zawiera storage export, pliki muszą być traktowane jako dane wrażliwe.
+
+### Restore safety
+- obowiązkowy preflight,
+- obowiązkowe compatibility checks,
+- obowiązkowy audit log,
+- obowiązkowe potwierdzenie dla restore destrukcyjnego.
+
+### Migration safety
+- migracja wymaga walidacji źródła i celu,
+- cutover musi być kontrolowany,
+- należy przewidzieć rollback guidance,
+- przy zmianie środowiska auth użytkownicy mogą wymagać ponownego logowania.
