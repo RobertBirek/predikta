@@ -1,7 +1,17 @@
-import { defineConfig } from "vite";
+import { defineConfig, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
+import { createBootstrapApiMiddleware } from "./server/bootstrap/router";
+
+function bootstrapApiPlugin(): PluginOption {
+  return {
+    name: "bootstrap-api",
+    configureServer(server) {
+      server.middlewares.use(createBootstrapApiMiddleware());
+    },
+  };
+}
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
@@ -12,7 +22,7 @@ export default defineConfig(({ mode }) => ({
       overlay: false,
     },
   },
-  plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
+  plugins: [react(), bootstrapApiPlugin(), mode === "development" && componentTagger()].filter(Boolean),
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

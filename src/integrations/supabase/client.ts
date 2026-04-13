@@ -5,13 +5,60 @@ import type { Database } from './types';
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
+type RuntimeSupabaseConfig = {
+  source: "env" | "runtime";
+  supabaseUrl: string;
+  supabasePublishableKey: string;
+};
+
+const envConfig: RuntimeSupabaseConfig = {
+  source: "env",
+  supabaseUrl: SUPABASE_URL,
+  supabasePublishableKey: SUPABASE_PUBLISHABLE_KEY,
+};
+
+let activeConfig: RuntimeSupabaseConfig = envConfig;
+
+function createSupabaseClient(config: RuntimeSupabaseConfig) {
+  return createClient<Database>(config.supabaseUrl, config.supabasePublishableKey, {
+    auth: {
+      storage: localStorage,
+      persistSession: true,
+      autoRefreshToken: true,
+    }
+  });
+}
+
 // Import the supabase client like this:
 // import { supabase } from "@/integrations/supabase/client";
 
-export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-  auth: {
-    storage: localStorage,
-    persistSession: true,
-    autoRefreshToken: true,
+export let supabase = createSupabaseClient(activeConfig);
+
+export function configureSupabaseClient(config: {
+  supabaseUrl: string;
+  supabasePublishableKey: string;
+}) {
+  const nextConfig: RuntimeSupabaseConfig = {
+    source: "runtime",
+    supabaseUrl: config.supabaseUrl.trim().replace(/\/+$/, ""),
+    supabasePublishableKey: config.supabasePublishableKey.trim(),
+  };
+
+  if (!nextConfig.supabaseUrl || !nextConfig.supabasePublishableKey) {
+    return;
   }
-});
+
+  if (
+    nextConfig.supabaseUrl === activeConfig.supabaseUrl
+    && nextConfig.supabasePublishableKey === activeConfig.supabasePublishableKey
+  ) {
+    return;
+  }
+
+  activeConfig = nextConfig;
+  supabase = createSupabaseClient(activeConfig);
+}
+
+export function getSupabaseConfig() {
+  return activeConfig;
+}

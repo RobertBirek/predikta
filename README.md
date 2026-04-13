@@ -135,6 +135,18 @@ Musi istnieć serwerowy runtime config, który pozwoli:
 - przejść przez setup wizard,
 - zmienić aktywną bazę.
 
+Runtime bootstrap jest obsługiwany przez endpointy:
+- `GET /api/bootstrap/status`
+- `POST /api/bootstrap/test-connection`
+- `POST /api/bootstrap/initialize`
+
+Sekret `service_role_key` jest szyfrowany i trzymany poza DB w pliku runtime config.
+Klucz szyfrowania musi być ustawiony w env:
+- `BOOTSTRAP_CONFIG_ENCRYPTION_KEY`
+
+Minimalna wersja schematu może być kontrolowana przez:
+- `BOOTSTRAP_MIN_SCHEMA_VERSION`
+
 ### Backup format
 Backup jest archiwum zawierającym:
 - manifest wersji,

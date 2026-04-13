@@ -196,10 +196,21 @@ Cel:
 sprawdzić, czy aplikacja ma poprawną aktywną konfigurację DB.
 
 Response:
-- ready
-- needs_setup
-- invalid_config
-- incompatible_version
+- `status`: `ready | needs_setup | invalid_config | incompatible_version`
+- `checks`:
+  - `config_present`
+  - `api_ok`
+  - `db_ok`
+  - `schema_version`
+  - `min_schema_version`
+  - `schema_compatible`
+  - `issues[]` (`code`, `message`)
+- `active_connection`:
+  - `supabase_url`
+  - `anon_key` (publishable key)
+  - `service_role_key_masked`
+  - `initialized_at`
+  - `initialization_mode`
 
 ### POST /api/bootstrap/test-connection
 Cel:
@@ -209,23 +220,39 @@ Input:
 - supabase_url
 - anon_key
 - service_role_key
-- db_url
-- kind
 
 Output:
+- success
 - api_ok
 - db_ok
 - schema_version
+- min_schema_version
+- schema_compatible
 - issues[]
 
 ### POST /api/bootstrap/initialize
 Cel:
 zainicjalizować runtime połączenie i dane aplikacji.
 
+Input:
+- mode
+- connection.supabase_url
+- connection.anon_key
+- connection.service_role_key
+- company_name (opcjonalnie)
+- admin_user_id (opcjonalnie)
+- backup_data (wymagane dla `restore_backup`)
+
 Tryby:
 - seed_default
 - restore_backup
 - attach_existing
+
+Output:
+- success
+- status
+- message
+- issues[]
 
 ## Backup API
 

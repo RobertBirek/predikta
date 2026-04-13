@@ -6,10 +6,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import { supabase } from "@/integrations/supabase/client";
+import { createClient } from "@supabase/supabase-js";
+import { configureSupabaseClient, supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { SetupStepper, type StepDef } from "@/components/SetupStepper";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
+import {
+  initializeBootstrap,
+  testBootstrapConnection,
+  type InitializeMode,
+} from "@/lib/bootstrapApi";
 import {
   Cloud, Server, ArrowRight, ArrowLeft, CheckCircle2, Upload, Building2,
   Shield, Loader2, XCircle, Database, Link, FileJson,
@@ -36,6 +42,7 @@ export default function SetupWizardPage() {
 
   // Supabase fields
   const [sbUrl, setSbUrl] = useState("");
+  const [sbAnonKey, setSbAnonKey] = useState("");
   const [sbServiceKey, setSbServiceKey] = useState("");
 
   // Connection test
@@ -83,36 +90,28 @@ export default function SetupWizardPage() {
   }
 
   async function testConnection() {
-    if (!sbUrl || !sbServiceKey) {
-      toast.error("Wypełnij wymagane pola: URL i Service Role Key");
+    if (!sbUrl || !sbAnonKey || !sbServiceKey) {
+      toast.error("Wypełnij wymagane pola: URL, Anon Key i Service Role Key");
       return;
     }
     setTestingConnection(true);
     setTestError(null);
     try {
-      const { data, error } = await supabase.functions.invoke("db-management", {
-        body: { action: "test-connection", db_type: "supabase", supabase_url: sbUrl, service_role_key: sbServiceKey },
+      const result = await testBootstrapConnection({
+        supabase_url: sbUrl,
+        anon_key: sbAnonKey,
+        service_role_key: sbServiceKey,
       });
-      if (error) {
-        let msg = "Test połączenia nieudany";
-        try {
-          const ctx = await (error as any).context?.json?.();
-          if (ctx?.error) msg = ctx.error;
-        } catch {
-          if (data?.error) msg = data.error;
-          else if (error.message) msg = error.message;
-        }
-        setTestError(msg);
-        setConnectionTested(false);
-      } else if (!data?.success) {
-        setTestError(data?.error || "Test połączenia nieudany");
+
+      if (!result.success) {
+        setTestError(result.issues[0]?.message || "Test połączenia nieudany");
         setConnectionTested(false);
       } else {
-        toast.success(data.message);
+        toast.success("Połączenie z Supabase zostało zweryfikowane.");
         setConnectionTested(true);
       }
-    } catch {
-      setTestError("Błąd podczas testowania połączenia");
+    } catch (error: unknown) {
+      setTestError(error instanceof Error ? error.message : "Błąd podczas testowania połączenia");
     } finally {
       setTestingConnection(false);
     }
@@ -123,81 +122,96 @@ export default function SetupWizardPage() {
     setLogs([]);
     setProgress(10);
     try {
-      // Create admin account
-      setLogs((l) => [...l, "Tworzenie konta super_admin..."]);
+      const normalizedUrl = sbUrl.trim().replace(/\/+$/, "");
+      const normalizedAnonKey = sbAnonKey.trim();
+      const normalizedServiceKey = sbServiceKey.trim();
+
+      const targetClient = createClient(normalizedUrl, normalizedAnonKey, {
+        auth: {
+          storage: localStorage,
+          persistSession: false,
+          autoRefreshToken: false,
+        },
+      });
+
+      setLogs((items) => [...items, "Tworzenie konta super_admin..."]);
       setProgress(20);
 
-      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+      const { data: signUpData, error: signUpError } = await targetClient.auth.signUp({
         email: adminEmail,
         password: adminPassword,
         options: { data: { first_name: "Admin", last_name: "" } },
       });
-      if (signUpError) {
-        setLogs((l) => [...l, `❌ Błąd tworzenia konta: ${signUpError.message}`]);
-        setExecuting(false);
-        return;
+
+      if (signUpError || !signUpData.user) {
+        throw new Error(signUpError?.message || "Nie udało się utworzyć konta administratora.");
       }
-      setLogs((l) => [...l, "✅ Konto utworzone."]);
+
+      setLogs((items) => [...items, "Konto administratora utworzone."]);
       setProgress(40);
 
-      // Seed or restore
-      if (dataSource === "upload" && backupFile) {
-        setLogs((l) => [...l, "Wczytywanie backupu z pliku..."]);
-        const text = await backupFile.text();
-        const backupData = JSON.parse(text);
-        setProgress(60);
-        const { data, error } = await supabase.functions.invoke("db-management", {
-          body: { action: "import-data", backup_data: backupData },
-        });
-        if (error) throw new Error(error.message);
-        (data?.logs ?? []).forEach((log: string) => setLogs((l) => [...l, log]));
-      } else if (dataSource === "backup-list" && selectedBackup) {
-        setLogs((l) => [...l, `Pobieranie backupu: ${selectedBackup}...`]);
-        const { data: fileData, error: dlError } = await supabase.storage.from("backups").download(selectedBackup);
-        if (dlError) throw new Error(dlError.message);
-        const text = await fileData.text();
-        const backupData = JSON.parse(text);
-        setProgress(60);
-        const { data, error } = await supabase.functions.invoke("db-management", {
-          body: { action: "import-data", backup_data: backupData },
-        });
-        if (error) throw new Error(error.message);
-        (data?.logs ?? []).forEach((log: string) => setLogs((l) => [...l, log]));
-      } else {
-        setLogs((l) => [...l, "Inicjalizacja danych domyślnych..."]);
-        setProgress(60);
-        const seedPayload: Record<string, unknown> = {
-          action: "seed",
-          db_type: "supabase",
-          company_name: companyName || "Moja Aplikacja",
-          supabase_url: sbUrl,
-        };
-        const { data, error } = await supabase.functions.invoke("db-management", { body: seedPayload });
-        if (error) throw new Error(error.message);
-        (data?.logs ?? []).forEach((log: string) => setLogs((l) => [...l, log]));
-      }
+      let mode: InitializeMode;
+      let backupData: Record<string, unknown> | undefined;
 
-      // Assign super_admin
-      if (signUpData.user) {
-        setLogs((l) => [...l, "Przypisywanie roli super_admin..."]);
-        const { error: roleError } = await supabase
-          .from("user_roles")
-          .update({ role: "super_admin" as any })
-          .eq("user_id", signUpData.user.id);
-        if (roleError) {
-          setLogs((l) => [...l, `⚠️ Nie udało się ustawić roli: ${roleError.message}`]);
+      if (installMode === "connect") {
+        mode = "attach_existing";
+      } else if (dataSource === "default") {
+        mode = "seed_default";
+      } else {
+        mode = "restore_backup";
+
+        if (dataSource === "upload" && backupFile) {
+          setLogs((items) => [...items, "Wczytywanie backupu z pliku..."]);
+          const text = await backupFile.text();
+          backupData = JSON.parse(text) as Record<string, unknown>;
+        } else if (dataSource === "backup-list" && selectedBackup) {
+          setLogs((items) => [...items, `Pobieranie backupu: ${selectedBackup}...`]);
+          const { data: fileData, error: downloadError } = await supabase.storage.from("backups").download(selectedBackup);
+          if (downloadError) {
+            throw new Error(downloadError.message);
+          }
+
+          const text = await fileData.text();
+          backupData = JSON.parse(text) as Record<string, unknown>;
         } else {
-          setLogs((l) => [...l, "✅ Rola super_admin przypisana."]);
+          throw new Error("Wybierz źródło backupu.");
         }
       }
 
+      setLogs((items) => [...items, "Uruchamianie backendowej inicjalizacji..."]);
+      setProgress(70);
+
+      const initializeResult = await initializeBootstrap({
+        mode,
+        connection: {
+          supabase_url: normalizedUrl,
+          anon_key: normalizedAnonKey,
+          service_role_key: normalizedServiceKey,
+        },
+        company_name: companyName || "Moja Aplikacja",
+        admin_user_id: signUpData.user.id,
+        backup_data: backupData,
+      });
+
+      if (!initializeResult.success) {
+        throw new Error(initializeResult.issues[0]?.message || initializeResult.message);
+      }
+
+      setLogs((items) => [...items, "Runtime bootstrap zakończony pomyślnie."]);
+      setProgress(90);
+
+      configureSupabaseClient({
+        supabaseUrl: normalizedUrl,
+        supabasePublishableKey: normalizedAnonKey,
+      });
+
+      await targetClient.auth.signOut();
+
       setProgress(100);
-      setLogs((l) => [...l, "🎉 Instalacja zakończona pomyślnie!"]);
-      sessionStorage.setItem("setup_initialized", "true");
-      await supabase.auth.signOut();
-      setTimeout(() => navigate("/login"), 3000);
-    } catch (err: any) {
-      setLogs((l) => [...l, `❌ Błąd: ${err.message}`]);
+      setLogs((items) => [...items, "Instalacja zakończona pomyślnie."]);
+      setTimeout(() => navigate("/login"), 1500);
+    } catch (error: unknown) {
+      setLogs((items) => [...items, `Błąd: ${error instanceof Error ? error.message : "Nieznany błąd"}`]);
       setExecuting(false);
     }
   }
@@ -227,7 +241,7 @@ export default function SetupWizardPage() {
     switch (step) {
       case 0: return installMode !== null;
       case 1: return sbType !== null;
-      case 2: return sbUrl.length > 0 && sbServiceKey.length > 0;
+      case 2: return sbUrl.length > 0 && sbAnonKey.length > 0 && sbServiceKey.length > 0;
       case 3: return connectionTested;
       case 4:
         if (installMode === "connect") return adminEmail.length > 0 && adminPassword.length >= 6;
@@ -342,6 +356,16 @@ export default function SetupWizardPage() {
                   value={sbUrl}
                   onChange={(e) => { setSbUrl(e.target.value); setConnectionTested(false); }}
                   placeholder={sbType === "cloud" ? "https://xyz.supabase.co" : "https://supabase.my-server.com"}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="sb-anon-key">Anon / Publishable Key</Label>
+                <Input
+                  id="sb-anon-key"
+                  type="password"
+                  value={sbAnonKey}
+                  onChange={(e) => { setSbAnonKey(e.target.value); setConnectionTested(false); }}
+                  placeholder="eyJ..."
                 />
               </div>
               <div className="space-y-1.5">
@@ -577,6 +601,10 @@ export default function SetupWizardPage() {
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">URL:</span>
                   <span className="font-mono text-xs">{sbUrl}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Anon Key:</span>
+                  <span className="font-mono text-xs">{sbAnonKey ? `${sbAnonKey.slice(0, 8)}...` : "-"}</span>
                 </div>
                 {installMode !== "connect" && (
                   <div className="flex justify-between">
