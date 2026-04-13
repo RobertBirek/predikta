@@ -162,3 +162,39 @@ Status: planned
 - [ ] P2 | Codex | Wdrożyć `system_modules`
 - [ ] P2 | Shared | Przygotować placeholder pod workspaces
 - [ ] P2 | Shared | Przygotować placeholder pod feature flags
+
+## Epic 14 — Runtime Bootstrap
+Status: planned
+
+- [ ] P0 | Lovable | Zaprojektować setup wizard dla konfiguracji DB
+- [ ] P0 | Codex | Dodać `GET /api/bootstrap/status`
+- [ ] P0 | Codex | Dodać `POST /api/bootstrap/test-connection`
+- [ ] P0 | Codex | Dodać `POST /api/bootstrap/initialize`
+- [ ] P0 | Codex | Dodać serwerowy runtime config
+- [ ] P0 | Codex | Dodać walidację zgodności schematu i wersji aplikacji
+
+## Epic 15 — Backup / Restore Manager
+Status: planned
+
+- [ ] P1 | Lovable | Zaprojektować ekran listy backupów
+- [ ] P1 | Lovable | Zaprojektować ekran szczegółów backupu
+- [ ] P1 | Lovable | Zaprojektować restore flow
+- [ ] P0 | Codex | Dodać backup manifest i lokalny katalog backupów
+- [ ] P0 | Codex | Dodać create backup
+- [ ] P0 | Codex | Dodać list backups
+- [ ] P0 | Codex | Dodać restore backup
+- [ ] P0 | Codex | Dodać set_default
+- [ ] P0 | Codex | Dodać compatibility checks
+- [ ] P0 | Codex | Dodać restore jobs i audit log
+
+## Epic 16 — DB Migration Manager
+Status: planned
+
+- [ ] P1 | Lovable | Zaprojektować ekran migracji DB
+- [ ] P1 | Lovable | Zaprojektować ekran statusów migration jobs
+- [ ] P0 | Codex | Dodać profile połączeń docelowych
+- [ ] P0 | Codex | Dodać migration preflight
+- [ ] P0 | Codex | Dodać export/restore pipeline
+- [ ] P0 | Codex | Dodać storage sync step
+- [ ] P0 | Codex | Dodać cutover aktywnego runtime profile
+- [ ] P0 | Codex | Dodać post-check i rollback guidance
