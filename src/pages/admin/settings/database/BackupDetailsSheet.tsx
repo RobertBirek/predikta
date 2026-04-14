@@ -26,6 +26,7 @@ type BackupDetailsSheetProps = {
   onDelete: (id: string) => void;
   onSetDefault: (id: string) => void;
   defaultBackupId?: string | null;
+  hideSetDefault?: boolean;
 };
 
 const COMPAT_STYLES = {

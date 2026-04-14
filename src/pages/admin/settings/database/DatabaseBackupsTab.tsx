@@ -29,6 +29,7 @@ type DatabaseBackupsTabProps = {
   onRestore: (id: string) => void;
   defaultBackupId?: string | null;
   onSetDefault?: (id: string) => void;
+  hideSetDefault?: boolean;
 };
 
 export function DatabaseBackupsTab({
