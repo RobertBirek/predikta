@@ -1,42 +1,55 @@
 
 
-# Plan: Auto-połączenie z Lovable Cloud bez Service Role Key
+# Plan: Auto-detekcja inicjalizacji bazy — pominięcie wizarda
 
 ## Problem
 
-Gdy Lovable Cloud automatycznie skonfiguruje połączenie, użytkownik widzi formularz z prośbą o Service Role Key, którego nie ma skąd pobrać. Service Role Key jest już dostępny w edge function (`SUPABASE_SERVICE_ROLE_KEY`), więc wizard nie powinien go wymagać.
+`useSetupCheck` próbuje wywołać `/api/bootstrap/status` (serwer Node.js), który nie działa w Lovable Cloud. Fetch failuje → catch ustawia `"not_initialized"` → użytkownik trafia na `/setup`, mimo że baza jest już zainicjalizowana (`app_setup_config.is_initialized = true`).
 
 ## Rozwiązanie
 
-Gdy wykryto aktywne połączenie Lovable Cloud i health check przeszedł OK, przycisk „Użyj tego połączenia" powinien:
+Zmienić `useSetupCheck` aby **najpierw sprawdzał bezpośrednio w Supabase** czy `app_setup_config.is_initialized === true`. Dopiero jeśli to nie zadziała, fallback na bootstrap API.
 
-1. Ustawić `sbType = "cloud"`, wypełnić `sbUrl` i `sbAnonKey` z env
-2. Oznaczyć `sbServiceKey` jako specjalny marker `"__CLOUD_MANAGED__"` (nie będzie wysyłany do bootstrap API — edge function sam użyje swojego klucza)
-3. **Pominąć kroki 1 (Typ bazy), 2 (Połączenie) i 3 (Test)** — przeskoczyć od razu do kroku 4 (Źródło danych)
-4. Oznaczyć `connectionTested = true` (health check wystarczy)
+### Zmiana w `src/hooks/useSetupCheck.ts`
 
-### Zmiany w `executeSetup()`
+```typescript
+import { supabase } from "@/integrations/supabase/client";
 
-Gdy `sbServiceKey === "__CLOUD_MANAGED__"`:
-- Zamiast wywoływać `testBootstrapConnection` i `initializeBootstrap` z klienta, wywołać edge function `db-management` z akcją `seed` — ta funkcja **już ma** service role key z `Deno.env`
-- Edge function `db-management` obsługuje seed, test-connection i status bez potrzeby podawania service role key z klienta
+async function check() {
+  // 1. Sprawdź bezpośrednio w bazie
+  const { data } = await supabase
+    .from("app_setup_config")
+    .select("is_initialized")
+    .limit(1)
+    .maybeSingle();
 
-### Zmiany w `getVisibleSteps()` i `canProceed()`
+  if (data?.is_initialized) {
+    setStatus("initialized");
+    return;
+  }
 
-Gdy `envDetected && envCheckResult === "ok"` i użytkownik kliknął „Użyj tego połączenia":
-- Ukryć kroki: Typ bazy (1), Połączenie (2), Test (3)
-- Widoczne kroki: Tryb (0) → Źródło danych (4) → Podsumowanie (5) → Inicjalizacja (6)
+  // 2. Fallback: bootstrap API (dla środowisk z serwerem Node)
+  try {
+    const resp = await fetchBootstrapStatus();
+    setStatus(resp.status === "ready" ? "initialized" : "not_initialized");
+  } catch {
+    setStatus("not_initialized");
+  }
+}
+```
 
-### Zmiany w UI kroku 0
+To wystarczy — `app_setup_config` ma RLS policy `Anyone authenticated can read setup config` + tabela jest dostępna nawet dla anonowych zapytań jeśli Supabase client jest skonfigurowany (co w Lovable Cloud zawsze jest).
 
-- Tekst w karcie detekcji zmienić z „będziesz musiał podać tylko Service Role Key" na „Połączenie jest w pełni skonfigurowane — przejdź do wyboru danych"
-- Przycisk „Użyj tego połączenia" przeskakuje do kroku źródła danych (nie do połączenia)
+### Dodatkowa zmiana w `SetupWizardPage.tsx`
 
-## Plik do zmodyfikowania
+Na mount wizarda, przed pokazaniem UI, sprawdzić czy baza jest już zainicjalizowana (ten sam query). Jeśli tak → `navigate("/login", { replace: true })` i nie renderować wizarda.
+
+## Pliki do zmodyfikowania
 
 | Plik | Zmiana |
 |------|--------|
-| `src/pages/SetupWizardPage.tsx` | Zmiana `useDetectedConnection()`, `getVisibleSteps()`, `canProceed()`, `executeSetup()`, tekst karty detekcji |
+| `src/hooks/useSetupCheck.ts` | Dodanie query do `app_setup_config` jako primary check |
+| `src/pages/SetupWizardPage.tsx` | Guard na mount — redirect jeśli już zainicjalizowane |
 
-Bez zmian w edge functions — `db-management` już obsługuje ten scenariusz.
+Bez zmian w backendzie, SetupGuard, routingu.
 
