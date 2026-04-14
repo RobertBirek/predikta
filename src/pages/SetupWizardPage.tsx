@@ -84,6 +84,7 @@ export default function SetupWizardPage() {
   const [envCheckResult, setEnvCheckResult] = useState<"ok" | "failed" | null>(null);
   const [envUrl, setEnvUrl] = useState<string | null>(null);
   const [envAnonKey, setEnvAnonKey] = useState<string | null>(null);
+  const [cloudManaged, setCloudManaged] = useState(false);
 
   // Auto-detect env connection on mount
   useEffect(() => {
