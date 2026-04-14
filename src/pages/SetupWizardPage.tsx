@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { createClient } from "@supabase/supabase-js";
-import { configureSupabaseClient } from "@/integrations/supabase/client";
+import { supabase, configureSupabaseClient } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { SetupStepper, type StepDef } from "@/components/SetupStepper";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
