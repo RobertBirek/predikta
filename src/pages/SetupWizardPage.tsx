@@ -362,6 +362,10 @@ export default function SetupWizardPage() {
   }
 
   function getVisibleSteps(): StepDef[] {
+    if (cloudManaged) {
+      // Cloud-managed: skip type, connection, test
+      return WIZARD_STEPS.filter((s) => !["type", "connection", "test"].includes(s.id));
+    }
     if (installMode === "connect") {
       // Skip source step for "connect existing"
       return WIZARD_STEPS.filter((s) => s.id !== "source");
@@ -370,7 +374,8 @@ export default function SetupWizardPage() {
   }
 
   function canProceed(): boolean {
-    switch (step) {
+    const eff = getEffectiveStep();
+    switch (eff) {
       case 0: return installMode !== null;
       case 1: return sbType !== null;
       case 2: return sbUrl.length > 0 && sbAnonKey.length > 0 && sbServiceKey.length > 0;
@@ -389,8 +394,17 @@ export default function SetupWizardPage() {
     }
   }
 
-  // For "connect" mode, step 4 = summary (skip source), step 5 = init
+  // Map visible step index to effective wizard step index
   function getEffectiveStep() {
+    if (cloudManaged) {
+      // visible steps: mode(0), source(4), summary(5), init(6)
+      // step 0 → eff 0, step 1 → eff 4, step 2 → eff 5, step 3 → eff 6
+      if (step === 0) return 0;
+      if (step === 1) return 4;
+      if (step === 2) return 5;
+      if (step === 3) return 6;
+      return step;
+    }
     if (installMode === "connect" && step >= 4) return step + 1;
     return step;
   }
