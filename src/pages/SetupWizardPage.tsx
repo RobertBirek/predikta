@@ -88,47 +88,49 @@ export default function SetupWizardPage() {
 
   // Auto-detect env connection on mount + check if already initialized
   useEffect(() => {
-    // First check if DB is already initialized — if so, skip wizard entirely
-    supabase
-      .from("app_setup_config")
-      .select("is_initialized")
-      .limit(1)
-      .maybeSingle()
-      .then(({ data }) => {
+    async function init() {
+      // First check if DB is already initialized — if so, skip wizard entirely
+      try {
+        const { data } = await supabase
+          .from("app_setup_config")
+          .select("is_initialized")
+          .limit(1)
+          .maybeSingle();
+
         if (data?.is_initialized) {
           navigate("/login", { replace: true });
           return;
         }
+      } catch {
+        // Query failed — proceed with wizard normally
+      }
 
-        // Not initialized — proceed with env detection
-        const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-        const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+      // Not initialized — proceed with env detection
+      const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+      const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
 
-        if (url && key && url.startsWith("http")) {
-          setEnvUrl(url);
-          setEnvAnonKey(key);
-          setEnvDetected(true);
-          setEnvChecking(true);
+      if (url && key && url.startsWith("http")) {
+        setEnvUrl(url);
+        setEnvAnonKey(key);
+        setEnvDetected(true);
+        setEnvChecking(true);
 
-          const healthUrl = `${url.replace(/\/+$/, "")}/auth/v1/health`;
-          fetch(healthUrl, {
+        const healthUrl = `${url.replace(/\/+$/, "")}/auth/v1/health`;
+        try {
+          const res = await fetch(healthUrl, {
             method: "GET",
             headers: { apikey: key, Authorization: `Bearer ${key}` },
-          })
-            .then((res) => {
-              setEnvCheckResult(res.ok ? "ok" : "failed");
-            })
-            .catch(() => {
-              setEnvCheckResult("failed");
-            })
-            .finally(() => {
-              setEnvChecking(false);
-            });
+          });
+          setEnvCheckResult(res.ok ? "ok" : "failed");
+        } catch {
+          setEnvCheckResult("failed");
+        } finally {
+          setEnvChecking(false);
         }
-      })
-      .catch(() => {
-        // Query failed — proceed with wizard normally
-      });
+      }
+    }
+
+    init();
   }, [navigate]);
 
   function useDetectedConnection() {
