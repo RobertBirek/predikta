@@ -29,6 +29,7 @@ type DatabaseBackupsTabProps = {
   onRestore: (id: string) => void;
   defaultBackupId?: string | null;
   onSetDefault?: (id: string) => void;
+  hideSetDefault?: boolean;
 };
 
 export function DatabaseBackupsTab({
@@ -41,6 +42,7 @@ export function DatabaseBackupsTab({
   onRestore,
   defaultBackupId,
   onSetDefault,
+  hideSetDefault,
 }: DatabaseBackupsTabProps) {
   const [deleteTarget, setDeleteTarget] = useState<BackupFile | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -91,7 +93,7 @@ export function DatabaseBackupsTab({
                 <TableHead>Nazwa</TableHead>
                 <TableHead>Data</TableHead>
                 <TableHead>Rozmiar</TableHead>
-                <TableHead className="w-24">Status</TableHead>
+                {!hideSetDefault && <TableHead className="w-24">Status</TableHead>}
                 <TableHead className="w-32 text-right">Akcje</TableHead>
               </TableRow>
             </TableHeader>
@@ -110,11 +112,13 @@ export function DatabaseBackupsTab({
                     <TableCell className="font-mono text-xs max-w-[200px] truncate">{b.name}</TableCell>
                     <TableCell className="text-sm">{created}</TableCell>
                     <TableCell className="text-sm">{sizeKb} KB</TableCell>
-                    <TableCell>
-                      {isDefault && (
-                        <Badge variant="default" className="gap-1 text-xs"><Star className="h-3 w-3" /> Domyślny</Badge>
-                      )}
-                    </TableCell>
+                    {!hideSetDefault && (
+                      <TableCell>
+                        {isDefault && (
+                          <Badge variant="default" className="gap-1 text-xs"><Star className="h-3 w-3" /> Domyślny</Badge>
+                        )}
+                      </TableCell>
+                    )}
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                         <Button variant="ghost" size="sm" onClick={() => onDownload(b.id)} title="Pobierz">
@@ -152,6 +156,7 @@ export function DatabaseBackupsTab({
         }}
         onSetDefault={(id) => { onSetDefault?.(id); setSelectedBackup(null); }}
         defaultBackupId={defaultBackupId}
+        hideSetDefault={hideSetDefault}
       />
 
       <ConfirmDialog
