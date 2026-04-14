@@ -1,55 +1,54 @@
 
 
-# Plan: Auto-detekcja inicjalizacji bazy — pominięcie wizarda
+# Plan: Przełączenie backupów na Edge Function (Lovable Cloud)
 
 ## Problem
 
-`useSetupCheck` próbuje wywołać `/api/bootstrap/status` (serwer Node.js), który nie działa w Lovable Cloud. Fetch failuje → catch ustawia `"not_initialized"` → użytkownik trafia na `/setup`, mimo że baza jest już zainicjalizowana (`app_setup_config.is_initialized = true`).
+Tab "Kopie zapasowe" wywołuje `/api/backups` — endpoint serwera Node.js, który wymaga pliku `RuntimeConfigStore` na dysku. W Lovable Cloud ten serwer nie działa, więc każde żądanie zwraca 503 `missing_runtime_config`.
+
+Tymczasem edge function `db-management` już obsługuje `export-data` (eksport wszystkich tabel do JSON → upload do bucketu `backups`) i `import-data` (restore z JSON). Backup pliki już istnieją w buckecie `backups`.
 
 ## Rozwiązanie
 
-Zmienić `useSetupCheck` aby **najpierw sprawdzał bezpośrednio w Supabase** czy `app_setup_config.is_initialized === true`. Dopiero jeśli to nie zadziała, fallback na bootstrap API.
+Stworzyć alternatywną ścieżkę w `DatabaseSettingsPage` — gdy Node.js API nie jest dostępne (Lovable Cloud), używać `db-management` edge function + Supabase Storage API bezpośrednio.
 
-### Zmiana w `src/hooks/useSetupCheck.ts`
+### 1. Nowy helper: `src/lib/cloudBackupsApi.ts`
 
-```typescript
-import { supabase } from "@/integrations/supabase/client";
+Prosty moduł obsługujący operacje backupowe przez edge function i storage:
 
-async function check() {
-  // 1. Sprawdź bezpośrednio w bazie
-  const { data } = await supabase
-    .from("app_setup_config")
-    .select("is_initialized")
-    .limit(1)
-    .maybeSingle();
+- **`listCloudBackups()`** — `supabase.storage.from("backups").list()` → mapowanie plików na `BackupViewItem[]`
+- **`createCloudBackup()`** — `supabase.functions.invoke("db-management", { body: { action: "export-data" } })`
+- **`deleteCloudBackup(fileName)`** — `supabase.storage.from("backups").remove([fileName])`
+- **`downloadCloudBackup(fileName)`** — `supabase.storage.from("backups").download(fileName)` → Blob
+- **`restoreCloudBackup(fileName)`** — pobranie JSON z bucketu → `supabase.functions.invoke("db-management", { body: { action: "import-data", backup_data } })`
 
-  if (data?.is_initialized) {
-    setStatus("initialized");
-    return;
-  }
+### 2. Zmiana w `DatabaseSettingsPage.tsx`
 
-  // 2. Fallback: bootstrap API (dla środowisk z serwerem Node)
-  try {
-    const resp = await fetchBootstrapStatus();
-    setStatus(resp.status === "ready" ? "initialized" : "not_initialized");
-  } catch {
-    setStatus("not_initialized");
-  }
-}
-```
+- Na mount: próba `listBackups()` (Node API). Jeśli rzuci błąd (503 / fetch fail) → fallback na `listCloudBackups()`
+- Ustawić flagę `useCloudMode: boolean`
+- Gdy `useCloudMode === true`:
+  - `handleExport` → `createCloudBackup()`
+  - `handleDownloadBackup` → `downloadCloudBackup()`
+  - `handleDeleteBackup` → `deleteCloudBackup()`
+  - `handleRestore` → `restoreCloudBackup()`
+  - Ukryć `setDefault` (brak katalogu w Cloud mode)
 
-To wystarczy — `app_setup_config` ma RLS policy `Anyone authenticated can read setup config` + tabela jest dostępna nawet dla anonowych zapytań jeśli Supabase client jest skonfigurowany (co w Lovable Cloud zawsze jest).
+### 3. Zmiana w `DatabaseBackupsTab.tsx`
 
-### Dodatkowa zmiana w `SetupWizardPage.tsx`
+- Dodać opcjonalny prop `hideSetDefault?: boolean` — ukrycie kolumny/przycisku "Domyślny" w trybie Cloud (brak backup_catalog)
 
-Na mount wizarda, przed pokazaniem UI, sprawdzić czy baza jest już zainicjalizowana (ten sam query). Jeśli tak → `navigate("/login", { replace: true })` i nie renderować wizarda.
+### 4. Zmiana w `BackupDetailsSheet.tsx`
 
-## Pliki do zmodyfikowania
+- Ukrycie przycisku "Ustaw jako domyślny" gdy `hideSetDefault`
+
+## Pliki do zmodyfikowania / utworzenia
 
 | Plik | Zmiana |
 |------|--------|
-| `src/hooks/useSetupCheck.ts` | Dodanie query do `app_setup_config` jako primary check |
-| `src/pages/SetupWizardPage.tsx` | Guard na mount — redirect jeśli już zainicjalizowane |
+| `src/lib/cloudBackupsApi.ts` | **Nowy** — operacje backup przez edge function + storage |
+| `src/pages/admin/settings/DatabaseSettingsPage.tsx` | Auto-detect Cloud mode, fallback na cloud API |
+| `src/pages/admin/settings/database/DatabaseBackupsTab.tsx` | Prop `hideSetDefault` |
+| `src/pages/admin/settings/database/BackupDetailsSheet.tsx` | Prop `hideSetDefault` |
 
-Bez zmian w backendzie, SetupGuard, routingu.
+Bez zmian w edge functions — `db-management` już obsługuje export-data i import-data.
 
