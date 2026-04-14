@@ -119,10 +119,13 @@ export default function SetupWizardPage() {
     if (!envUrl || !envAnonKey) return;
     setSbUrl(envUrl);
     setSbAnonKey(envAnonKey);
+    setSbServiceKey("__CLOUD_MANAGED__");
     setSbType("cloud");
-    // Jump to connection step (step 2) with pre-filled URL + Anon Key,
-    // user only needs to enter Service Role Key
-    setStep(2);
+    setCloudManaged(true);
+    setConnectionTested(true);
+    setInstallMode("new");
+    // Skip type/connection/test — jump straight to data source
+    setStep(4);
   }
 
   // Load backups when reaching source step
