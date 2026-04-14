@@ -78,6 +78,52 @@ export default function SetupWizardPage() {
   const [logs, setLogs] = useState<string[]>([]);
   const [progress, setProgress] = useState(0);
 
+  // Environment auto-detection
+  const [envDetected, setEnvDetected] = useState(false);
+  const [envChecking, setEnvChecking] = useState(false);
+  const [envCheckResult, setEnvCheckResult] = useState<"ok" | "failed" | null>(null);
+  const [envUrl, setEnvUrl] = useState<string | null>(null);
+  const [envAnonKey, setEnvAnonKey] = useState<string | null>(null);
+
+  // Auto-detect env connection on mount
+  useEffect(() => {
+    const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+    const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+
+    if (url && key && url.startsWith("http")) {
+      setEnvUrl(url);
+      setEnvAnonKey(key);
+      setEnvDetected(true);
+      setEnvChecking(true);
+
+      // Ping the Supabase health endpoint
+      const healthUrl = `${url.replace(/\/+$/, "")}/auth/v1/health`;
+      fetch(healthUrl, {
+        method: "GET",
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+      })
+        .then((res) => {
+          setEnvCheckResult(res.ok ? "ok" : "failed");
+        })
+        .catch(() => {
+          setEnvCheckResult("failed");
+        })
+        .finally(() => {
+          setEnvChecking(false);
+        });
+    }
+  }, []);
+
+  function useDetectedConnection() {
+    if (!envUrl || !envAnonKey) return;
+    setSbUrl(envUrl);
+    setSbAnonKey(envAnonKey);
+    setSbType("cloud");
+    // Jump to connection step (step 2) with pre-filled URL + Anon Key,
+    // user only needs to enter Service Role Key
+    setStep(2);
+  }
+
   // Load backups when reaching source step
   useEffect(() => {
     if (step === 4 && availableBackups.length === 0) {
