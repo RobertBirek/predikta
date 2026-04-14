@@ -43,6 +43,7 @@ export function BackupDetailsSheet({
   onDelete,
   onSetDefault,
   defaultBackupId,
+  hideSetDefault,
 }: BackupDetailsSheetProps) {
   if (!backup) return null;
 
@@ -131,7 +132,7 @@ export function BackupDetailsSheet({
             >
               <RotateCcw className="h-4 w-4" /> Przywróć z tego backupu
             </Button>
-            {!isDefault && (
+            {!isDefault && !hideSetDefault && (
               <Button variant="outline" size="sm" className="w-full justify-start gap-2" onClick={() => onSetDefault(backup.id)}>
                 <Star className="h-4 w-4" /> Ustaw jako domyślny
               </Button>
