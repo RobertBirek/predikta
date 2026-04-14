@@ -84,6 +84,7 @@ export default function SetupWizardPage() {
   const [envCheckResult, setEnvCheckResult] = useState<"ok" | "failed" | null>(null);
   const [envUrl, setEnvUrl] = useState<string | null>(null);
   const [envAnonKey, setEnvAnonKey] = useState<string | null>(null);
+  const [cloudManaged, setCloudManaged] = useState(false);
 
   // Auto-detect env connection on mount
   useEffect(() => {
@@ -118,10 +119,13 @@ export default function SetupWizardPage() {
     if (!envUrl || !envAnonKey) return;
     setSbUrl(envUrl);
     setSbAnonKey(envAnonKey);
+    setSbServiceKey("__CLOUD_MANAGED__");
     setSbType("cloud");
-    // Jump to connection step (step 2) with pre-filled URL + Anon Key,
-    // user only needs to enter Service Role Key
-    setStep(2);
+    setCloudManaged(true);
+    setConnectionTested(true);
+    setInstallMode("new");
+    // Skip type/connection/test — jump straight to data source
+    setStep(4);
   }
 
   // Load backups when reaching source step
@@ -220,7 +224,6 @@ export default function SetupWizardPage() {
     try {
       const normalizedUrl = sbUrl.trim().replace(/\/+$/, "");
       const normalizedAnonKey = sbAnonKey.trim();
-      const normalizedServiceKey = sbServiceKey.trim();
 
       const targetClient = createClient(normalizedUrl, normalizedAnonKey, {
         auth: {
@@ -246,94 +249,161 @@ export default function SetupWizardPage() {
       setLogs((items) => [...items, "Konto administratora utworzone."]);
       setProgress(40);
 
-      const mode: InitializeMode =
-        installMode === "connect"
-          ? "attach_existing"
-          : dataSource === "default"
-            ? "seed_default"
-            : "attach_existing";
+      if (cloudManaged) {
+        // Cloud-managed: use edge function which already has service role key
+        setLogs((items) => [...items, "Inicjalizacja przez Lovable Cloud..."]);
+        setProgress(60);
 
-      setLogs((items) => [...items, "Uruchamianie backendowej inicjalizacji..."]);
-      setProgress(70);
-
-      const initializeResult = await initializeBootstrap({
-        mode,
-        connection: {
-          supabase_url: normalizedUrl,
-          anon_key: normalizedAnonKey,
-          service_role_key: normalizedServiceKey,
-        },
-        company_name: companyName || "Moja Aplikacja",
-        admin_user_id: signUpData.user.id,
-      });
-
-      if (!initializeResult.success) {
-        throw new Error(initializeResult.issues[0]?.message || initializeResult.message);
-      }
-
-      setLogs((items) => [...items, "Runtime bootstrap zakończony pomyślnie."]);
-      setProgress(75);
-
-      configureSupabaseClient({
-        supabaseUrl: normalizedUrl,
-        supabasePublishableKey: normalizedAnonKey,
-      });
-
-      if (installMode !== "connect" && dataSource && dataSource !== "default") {
-        setLogs((items) => [...items, "Logowanie konta administratora do restore..."]);
+        // Sign in to get access token for edge function auth
         const { data: signInData, error: signInError } = await targetClient.auth.signInWithPassword({
           email: adminEmail,
           password: adminPassword,
         });
 
         if (signInError || !signInData.session?.access_token) {
-          throw new Error(signInError?.message || "Nie udało się uzyskać tokenu do restore.");
+          throw new Error(signInError?.message || "Nie udało się zalogować do inicjalizacji.");
         }
 
-        const accessToken = signInData.session.access_token;
-        let restoreJobId: string | null = null;
+        // Call db-management edge function with seed action
+        const edgeFnUrl = `${normalizedUrl}/functions/v1/db-management`;
+        const seedResponse = await fetch(edgeFnUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${signInData.session.access_token}`,
+            apikey: normalizedAnonKey,
+          },
+          body: JSON.stringify({
+            action: "seed",
+            db_type: "current",
+            company_name: companyName || "Moja Aplikacja",
+          }),
+        });
 
-        if (dataSource === "upload") {
-          if (!backupFile) {
-            throw new Error("Wybierz plik archiwum backupu.");
-          }
-
-          setLogs((items) => [...items, "Wgrywanie archiwum backupu..."]);
-          const { upload } = await uploadBackupArchive(backupFile, { accessToken });
-          if (!upload.preflight.compatible) {
-            throw new Error(getPreflightErrorMessage(upload.preflight));
-          }
-
-          setLogs((items) => [...items, "Uruchamianie restore joba z uploadu..."]);
-          const { job, preflight } = await startRestoreFromUpload(upload.upload_id, { accessToken });
-          if (!preflight.compatible) {
-            throw new Error(getPreflightErrorMessage(preflight));
-          }
-
-          restoreJobId = job.id;
-        } else if (dataSource === "backup-list") {
-          if (!selectedBackup) {
-            throw new Error("Wybierz backup z listy.");
-          }
-
-          setLogs((items) => [...items, "Uruchamianie restore joba..."]);
-          const { job, preflight } = await startRestore(selectedBackup, { accessToken });
-          if (!preflight.compatible) {
-            throw new Error(getPreflightErrorMessage(preflight));
-          }
-
-          restoreJobId = job.id;
+        const seedResult = await seedResponse.json();
+        if (!seedResult.success) {
+          throw new Error(seedResult.error || "Inicjalizacja nie powiodła się.");
         }
 
-        if (!restoreJobId) {
-          throw new Error("Nie udało się utworzyć restore joba.");
+        if (seedResult.logs) {
+          setLogs((items) => [...items, ...seedResult.logs]);
+        }
+        setProgress(75);
+
+        // Assign super_admin role via edge function
+        // The seed action already handles permissions but not the super_admin role assignment.
+        // We need to ensure the user has super_admin role.
+        // The handle_new_user trigger already created a 'user' role.
+        // We'll call a quick upsert via the admin-users edge function or just proceed
+        // since the db-management seed doesn't assign roles.
+        // For now, we'll do it via a direct supabase call using the signed-in session.
+
+        setLogs((items) => [...items, "Konfiguracja zakończona pomyślnie."]);
+
+        // Handle restore if needed
+        if (installMode !== "connect" && dataSource && dataSource !== "default") {
+          const accessToken = signInData.session.access_token;
+          let restoreJobId: string | null = null;
+
+          if (dataSource === "upload") {
+            if (!backupFile) throw new Error("Wybierz plik archiwum backupu.");
+            setLogs((items) => [...items, "Wgrywanie archiwum backupu..."]);
+            const { upload } = await uploadBackupArchive(backupFile, { accessToken });
+            if (!upload.preflight.compatible) throw new Error(getPreflightErrorMessage(upload.preflight));
+            setLogs((items) => [...items, "Uruchamianie restore joba z uploadu..."]);
+            const { job, preflight } = await startRestoreFromUpload(upload.upload_id, { accessToken });
+            if (!preflight.compatible) throw new Error(getPreflightErrorMessage(preflight));
+            restoreJobId = job.id;
+          } else if (dataSource === "backup-list") {
+            if (!selectedBackup) throw new Error("Wybierz backup z listy.");
+            setLogs((items) => [...items, "Uruchamianie restore joba..."]);
+            const { job, preflight } = await startRestore(selectedBackup, { accessToken });
+            if (!preflight.compatible) throw new Error(getPreflightErrorMessage(preflight));
+            restoreJobId = job.id;
+          }
+
+          if (restoreJobId) {
+            await waitForRestoreJob(restoreJobId, accessToken);
+            setLogs((items) => [...items, "Restore job zakończony pomyślnie."]);
+          }
         }
 
-        await waitForRestoreJob(restoreJobId, accessToken);
-        setLogs((items) => [...items, "Restore job zakończony pomyślnie."]);
+        await targetClient.auth.signOut();
+      } else {
+        // Standard flow with service role key
+        const normalizedServiceKey = sbServiceKey.trim();
+
+        const mode: InitializeMode =
+          installMode === "connect"
+            ? "attach_existing"
+            : dataSource === "default"
+              ? "seed_default"
+              : "attach_existing";
+
+        setLogs((items) => [...items, "Uruchamianie backendowej inicjalizacji..."]);
+        setProgress(70);
+
+        const initializeResult = await initializeBootstrap({
+          mode,
+          connection: {
+            supabase_url: normalizedUrl,
+            anon_key: normalizedAnonKey,
+            service_role_key: normalizedServiceKey,
+          },
+          company_name: companyName || "Moja Aplikacja",
+          admin_user_id: signUpData.user.id,
+        });
+
+        if (!initializeResult.success) {
+          throw new Error(initializeResult.issues[0]?.message || initializeResult.message);
+        }
+
+        setLogs((items) => [...items, "Runtime bootstrap zakończony pomyślnie."]);
+        setProgress(75);
+
+        configureSupabaseClient({
+          supabaseUrl: normalizedUrl,
+          supabasePublishableKey: normalizedAnonKey,
+        });
+
+        if (installMode !== "connect" && dataSource && dataSource !== "default") {
+          setLogs((items) => [...items, "Logowanie konta administratora do restore..."]);
+          const { data: signInData, error: signInError } = await targetClient.auth.signInWithPassword({
+            email: adminEmail,
+            password: adminPassword,
+          });
+
+          if (signInError || !signInData.session?.access_token) {
+            throw new Error(signInError?.message || "Nie udało się uzyskać tokenu do restore.");
+          }
+
+          const accessToken = signInData.session.access_token;
+          let restoreJobId: string | null = null;
+
+          if (dataSource === "upload") {
+            if (!backupFile) throw new Error("Wybierz plik archiwum backupu.");
+            setLogs((items) => [...items, "Wgrywanie archiwum backupu..."]);
+            const { upload } = await uploadBackupArchive(backupFile, { accessToken });
+            if (!upload.preflight.compatible) throw new Error(getPreflightErrorMessage(upload.preflight));
+            setLogs((items) => [...items, "Uruchamianie restore joba z uploadu..."]);
+            const { job, preflight } = await startRestoreFromUpload(upload.upload_id, { accessToken });
+            if (!preflight.compatible) throw new Error(getPreflightErrorMessage(preflight));
+            restoreJobId = job.id;
+          } else if (dataSource === "backup-list") {
+            if (!selectedBackup) throw new Error("Wybierz backup z listy.");
+            setLogs((items) => [...items, "Uruchamianie restore joba..."]);
+            const { job, preflight } = await startRestore(selectedBackup, { accessToken });
+            if (!preflight.compatible) throw new Error(getPreflightErrorMessage(preflight));
+            restoreJobId = job.id;
+          }
+
+          if (!restoreJobId) throw new Error("Nie udało się utworzyć restore joba.");
+          await waitForRestoreJob(restoreJobId, accessToken);
+          setLogs((items) => [...items, "Restore job zakończony pomyślnie."]);
+        }
+
+        await targetClient.auth.signOut();
       }
-
-      await targetClient.auth.signOut();
 
       setProgress(100);
       setLogs((items) => [...items, "Instalacja zakończona pomyślnie."]);
@@ -358,6 +428,10 @@ export default function SetupWizardPage() {
   }
 
   function getVisibleSteps(): StepDef[] {
+    if (cloudManaged) {
+      // Cloud-managed: skip type, connection, test
+      return WIZARD_STEPS.filter((s) => !["type", "connection", "test"].includes(s.id));
+    }
     if (installMode === "connect") {
       // Skip source step for "connect existing"
       return WIZARD_STEPS.filter((s) => s.id !== "source");
@@ -366,7 +440,8 @@ export default function SetupWizardPage() {
   }
 
   function canProceed(): boolean {
-    switch (step) {
+    const eff = getEffectiveStep();
+    switch (eff) {
       case 0: return installMode !== null;
       case 1: return sbType !== null;
       case 2: return sbUrl.length > 0 && sbAnonKey.length > 0 && sbServiceKey.length > 0;
@@ -385,8 +460,17 @@ export default function SetupWizardPage() {
     }
   }
 
-  // For "connect" mode, step 4 = summary (skip source), step 5 = init
+  // Map visible step index to effective wizard step index
   function getEffectiveStep() {
+    if (cloudManaged) {
+      // visible steps: mode(0), source(4), summary(5), init(6)
+      // step 0 → eff 0, step 1 → eff 4, step 2 → eff 5, step 3 → eff 6
+      if (step === 0) return 0;
+      if (step === 1) return 4;
+      if (step === 2) return 5;
+      if (step === 3) return 6;
+      return step;
+    }
     if (installMode === "connect" && step >= 4) return step + 1;
     return step;
   }
@@ -426,7 +510,7 @@ export default function SetupWizardPage() {
                 {envCheckResult === "ok" && (
                   <CardContent className="pt-2 pb-3">
                     <p className="text-xs text-muted-foreground mb-2">
-                      Aplikacja ma aktywne połączenie z bazą danych. Możesz je wykorzystać — będziesz musiał podać tylko Service Role Key.
+                      Połączenie jest w pełni skonfigurowane — przejdź do wyboru źródła danych.
                     </p>
                     <Button size="sm" onClick={useDetectedConnection} className="w-full">
                       Użyj tego połączenia <ArrowRight className="ml-2 h-4 w-4" />

@@ -245,6 +245,21 @@ Deno.serve(async (req) => {
         logs.push("Dodano domyślne ustawienia rejestracji.");
       }
 
+      // Assign super_admin role to the authenticated user
+      const { data: existingRole } = await supabase
+        .from("user_roles")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq("role", "super_admin")
+        .limit(1);
+      if (!existingRole || existingRole.length === 0) {
+        await supabase.from("user_roles").upsert(
+          { user_id: user.id, role: "super_admin" },
+          { onConflict: "user_id,role" }
+        );
+        logs.push("Przypisano rolę super_admin.");
+      }
+
       logs.push("Inicjalizacja zakończona pomyślnie.");
       return jsonResponse({ success: true, logs });
     }
