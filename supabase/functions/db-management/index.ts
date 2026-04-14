@@ -142,7 +142,7 @@ Deno.serve(async (req) => {
           }
           return jsonResponse({ success: true, message: "Połączenie z Supabase nawiązane pomyślnie." });
         } catch (e) {
-          return jsonResponse({ success: false, error: `Nie można połączyć: ${e.message}` }, 400);
+          return jsonResponse({ success: false, error: `Nie można połączyć: ${(e as Error).message}` }, 400);
         }
       }
 
@@ -264,7 +264,7 @@ Deno.serve(async (req) => {
       const rowCounts: Record<string, number> = {};
 
       for (const table of tables) {
-        const rows = await fetchAllRows(supabase, table);
+        const rows = await fetchAllRows(supabase as any, table);
         exportData[table] = rows;
         rowCounts[table] = rows.length;
       }
@@ -353,6 +353,6 @@ Deno.serve(async (req) => {
 
     return jsonResponse({ error: "Nieznana akcja" }, 400);
   } catch (err) {
-    return jsonResponse({ error: err.message }, 500);
+    return jsonResponse({ error: (err as Error).message }, 500);
   }
 });
