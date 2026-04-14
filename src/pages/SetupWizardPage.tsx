@@ -521,9 +521,11 @@ export default function SetupWizardPage() {
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-foreground">Konfiguracja połączenia</h2>
             <p className="text-muted-foreground text-sm">
-              {sbType === "cloud"
-                ? "Podaj dane projektu Supabase Cloud."
-                : "Podaj dane instancji self-hosted Supabase."}
+              {envDetected && sbUrl === envUrl
+                ? "Połączenie wykryte automatycznie. Podaj Service Role Key."
+                : sbType === "cloud"
+                  ? "Podaj dane projektu Supabase Cloud."
+                  : "Podaj dane instancji self-hosted Supabase."}
             </p>
             <div className="space-y-3">
               <div className="space-y-1.5">
@@ -533,6 +535,8 @@ export default function SetupWizardPage() {
                   value={sbUrl}
                   onChange={(e) => { setSbUrl(e.target.value); setConnectionTested(false); }}
                   placeholder={sbType === "cloud" ? "https://xyz.supabase.co" : "https://supabase.my-server.com"}
+                  readOnly={envDetected && sbUrl === envUrl}
+                  className={envDetected && sbUrl === envUrl ? "bg-muted" : ""}
                 />
               </div>
               <div className="space-y-1.5">
@@ -543,6 +547,8 @@ export default function SetupWizardPage() {
                   value={sbAnonKey}
                   onChange={(e) => { setSbAnonKey(e.target.value); setConnectionTested(false); }}
                   placeholder="eyJ..."
+                  readOnly={envDetected && sbAnonKey === envAnonKey}
+                  className={envDetected && sbAnonKey === envAnonKey ? "bg-muted" : ""}
                 />
               </div>
               <div className="space-y-1.5">
