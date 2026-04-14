@@ -86,34 +86,50 @@ export default function SetupWizardPage() {
   const [envAnonKey, setEnvAnonKey] = useState<string | null>(null);
   const [cloudManaged, setCloudManaged] = useState(false);
 
-  // Auto-detect env connection on mount
+  // Auto-detect env connection on mount + check if already initialized
   useEffect(() => {
-    const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-    const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+    // First check if DB is already initialized — if so, skip wizard entirely
+    supabase
+      .from("app_setup_config")
+      .select("is_initialized")
+      .limit(1)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data?.is_initialized) {
+          navigate("/login", { replace: true });
+          return;
+        }
 
-    if (url && key && url.startsWith("http")) {
-      setEnvUrl(url);
-      setEnvAnonKey(key);
-      setEnvDetected(true);
-      setEnvChecking(true);
+        // Not initialized — proceed with env detection
+        const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+        const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
 
-      // Ping the Supabase health endpoint
-      const healthUrl = `${url.replace(/\/+$/, "")}/auth/v1/health`;
-      fetch(healthUrl, {
-        method: "GET",
-        headers: { apikey: key, Authorization: `Bearer ${key}` },
+        if (url && key && url.startsWith("http")) {
+          setEnvUrl(url);
+          setEnvAnonKey(key);
+          setEnvDetected(true);
+          setEnvChecking(true);
+
+          const healthUrl = `${url.replace(/\/+$/, "")}/auth/v1/health`;
+          fetch(healthUrl, {
+            method: "GET",
+            headers: { apikey: key, Authorization: `Bearer ${key}` },
+          })
+            .then((res) => {
+              setEnvCheckResult(res.ok ? "ok" : "failed");
+            })
+            .catch(() => {
+              setEnvCheckResult("failed");
+            })
+            .finally(() => {
+              setEnvChecking(false);
+            });
+        }
       })
-        .then((res) => {
-          setEnvCheckResult(res.ok ? "ok" : "failed");
-        })
-        .catch(() => {
-          setEnvCheckResult("failed");
-        })
-        .finally(() => {
-          setEnvChecking(false);
-        });
-    }
-  }, []);
+      .catch(() => {
+        // Query failed — proceed with wizard normally
+      });
+  }, [navigate]);
 
   function useDetectedConnection() {
     if (!envUrl || !envAnonKey) return;
