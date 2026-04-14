@@ -401,6 +401,55 @@ export default function SetupWizardPage() {
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-foreground">Tryb instalacji</h2>
             <p className="text-muted-foreground text-sm">Wybierz jak chcesz rozpocząć.</p>
+
+            {/* Env auto-detection card */}
+            {envDetected && (
+              <Card className={`border-2 ${envCheckResult === "ok" ? "border-primary bg-primary/5" : envCheckResult === "failed" ? "border-destructive/50 bg-destructive/5" : "border-muted"}`}>
+                <CardHeader className="py-3 pb-1">
+                  <div className="flex items-center gap-3">
+                    <div className={`p-2 rounded-lg ${envCheckResult === "ok" ? "bg-primary/10" : "bg-muted"}`}>
+                      <Cloud className={`h-5 w-5 ${envCheckResult === "ok" ? "text-primary" : "text-muted-foreground"}`} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <CardTitle className="text-sm font-semibold">Wykryto aktywne połączenie</CardTitle>
+                        {envChecking && <Badge variant="secondary" className="text-[10px] px-1.5 py-0 gap-1"><Loader2 className="h-3 w-3 animate-spin" />Sprawdzanie…</Badge>}
+                        {envCheckResult === "ok" && <Badge className="text-[10px] px-1.5 py-0 bg-emerald-600 hover:bg-emerald-600 text-white border-transparent">Połączono</Badge>}
+                        {envCheckResult === "failed" && <Badge variant="destructive" className="text-[10px] px-1.5 py-0">Błąd połączenia</Badge>}
+                      </div>
+                      <CardDescription className="text-xs mt-0.5">
+                        Supabase Cloud — <span className="font-mono">{envUrl?.replace("https://", "").replace(".supabase.co", "")}</span>
+                      </CardDescription>
+                    </div>
+                  </div>
+                </CardHeader>
+                {envCheckResult === "ok" && (
+                  <CardContent className="pt-2 pb-3">
+                    <p className="text-xs text-muted-foreground mb-2">
+                      Aplikacja ma aktywne połączenie z bazą danych. Możesz je wykorzystać — będziesz musiał podać tylko Service Role Key.
+                    </p>
+                    <Button size="sm" onClick={useDetectedConnection} className="w-full">
+                      Użyj tego połączenia <ArrowRight className="ml-2 h-4 w-4" />
+                    </Button>
+                  </CardContent>
+                )}
+                {envCheckResult === "failed" && (
+                  <CardContent className="pt-2 pb-3">
+                    <p className="text-xs text-destructive">
+                      Nie udało się połączyć z wykrytym Supabase. Skonfiguruj połączenie ręcznie.
+                    </p>
+                  </CardContent>
+                )}
+              </Card>
+            )}
+
+            {envDetected && envCheckResult === "ok" && (
+              <div className="relative flex items-center justify-center">
+                <div className="absolute inset-0 flex items-center"><div className="w-full border-t" /></div>
+                <span className="relative bg-background px-3 text-xs text-muted-foreground">lub skonfiguruj ręcznie</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-3">
               {[
                 { mode: "new" as const, icon: Building2, title: "Nowa instalacja", desc: "Skonfiguruj aplikację od zera z nową bazą danych" },
