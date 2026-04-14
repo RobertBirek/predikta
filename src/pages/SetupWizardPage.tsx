@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { createClient } from "@supabase/supabase-js";
-import { configureSupabaseClient } from "@/integrations/supabase/client";
+import { supabase, configureSupabaseClient } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { SetupStepper, type StepDef } from "@/components/SetupStepper";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
@@ -86,34 +86,52 @@ export default function SetupWizardPage() {
   const [envAnonKey, setEnvAnonKey] = useState<string | null>(null);
   const [cloudManaged, setCloudManaged] = useState(false);
 
-  // Auto-detect env connection on mount
+  // Auto-detect env connection on mount + check if already initialized
   useEffect(() => {
-    const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-    const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+    async function init() {
+      // First check if DB is already initialized — if so, skip wizard entirely
+      try {
+        const { data } = await supabase
+          .from("app_setup_config")
+          .select("is_initialized")
+          .limit(1)
+          .maybeSingle();
 
-    if (url && key && url.startsWith("http")) {
-      setEnvUrl(url);
-      setEnvAnonKey(key);
-      setEnvDetected(true);
-      setEnvChecking(true);
+        if (data?.is_initialized) {
+          navigate("/login", { replace: true });
+          return;
+        }
+      } catch {
+        // Query failed — proceed with wizard normally
+      }
 
-      // Ping the Supabase health endpoint
-      const healthUrl = `${url.replace(/\/+$/, "")}/auth/v1/health`;
-      fetch(healthUrl, {
-        method: "GET",
-        headers: { apikey: key, Authorization: `Bearer ${key}` },
-      })
-        .then((res) => {
+      // Not initialized — proceed with env detection
+      const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+      const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+
+      if (url && key && url.startsWith("http")) {
+        setEnvUrl(url);
+        setEnvAnonKey(key);
+        setEnvDetected(true);
+        setEnvChecking(true);
+
+        const healthUrl = `${url.replace(/\/+$/, "")}/auth/v1/health`;
+        try {
+          const res = await fetch(healthUrl, {
+            method: "GET",
+            headers: { apikey: key, Authorization: `Bearer ${key}` },
+          });
           setEnvCheckResult(res.ok ? "ok" : "failed");
-        })
-        .catch(() => {
+        } catch {
           setEnvCheckResult("failed");
-        })
-        .finally(() => {
+        } finally {
           setEnvChecking(false);
-        });
+        }
+      }
     }
-  }, []);
+
+    init();
+  }, [navigate]);
 
   function useDetectedConnection() {
     if (!envUrl || !envAnonKey) return;
