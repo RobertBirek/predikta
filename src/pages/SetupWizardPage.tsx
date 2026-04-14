@@ -510,7 +510,7 @@ export default function SetupWizardPage() {
                 {envCheckResult === "ok" && (
                   <CardContent className="pt-2 pb-3">
                     <p className="text-xs text-muted-foreground mb-2">
-                      Aplikacja ma aktywne połączenie z bazą danych. Możesz je wykorzystać — będziesz musiał podać tylko Service Role Key.
+                      Połączenie jest w pełni skonfigurowane — przejdź do wyboru źródła danych.
                     </p>
                     <Button size="sm" onClick={useDetectedConnection} className="w-full">
                       Użyj tego połączenia <ArrowRight className="ml-2 h-4 w-4" />
