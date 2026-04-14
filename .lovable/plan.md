@@ -1,49 +1,42 @@
 
 
-# Plan: Auto-detekcja aktywnego połączenia Supabase w Setup Wizard
+# Plan: Auto-połączenie z Lovable Cloud bez Service Role Key
 
 ## Problem
 
-Setup Wizard zawsze wymaga ręcznego wpisywania URL, Anon Key i Service Role Key, mimo że aplikacja ma już aktywne połączenie z Supabase (zmienne `VITE_SUPABASE_URL` i `VITE_SUPABASE_PUBLISHABLE_KEY` z `.env`). Wizard powinien wykryć to połączenie, automatycznie przetestować je i pozwolić przeskoczyć kroki konfiguracyjne.
+Gdy Lovable Cloud automatycznie skonfiguruje połączenie, użytkownik widzi formularz z prośbą o Service Role Key, którego nie ma skąd pobrać. Service Role Key jest już dostępny w edge function (`SUPABASE_SERVICE_ROLE_KEY`), więc wizard nie powinien go wymagać.
 
 ## Rozwiązanie
 
-### Nowy krok 0 — detekcja środowiska (przed obecnym krokiem 0)
+Gdy wykryto aktywne połączenie Lovable Cloud i health check przeszedł OK, przycisk „Użyj tego połączenia" powinien:
 
-Na wejściu do wizarda (`useEffect` na mount):
-1. Odczytaj `VITE_SUPABASE_URL` i `VITE_SUPABASE_PUBLISHABLE_KEY` z `import.meta.env`
-2. Jeśli obie zmienne istnieją → pokaż stan „Wykryto aktywne połączenie" z detalami (URL, zamaskowany klucz)
-3. Automatycznie wywołaj `testBootstrapConnection` z tymi danymi (Service Role Key nie jest dostępny w env klienckim — test będzie ograniczony do API ping, ale wystarczy do potwierdzenia że połączenie żyje)
-4. Jeśli test OK → wypełnij pola `sbUrl`, `sbAnonKey`, oznacz `sbType` jako `"cloud"`, i zaproponuj przejście od razu do kroku Source (krok 4) lub Summary (krok 5)
+1. Ustawić `sbType = "cloud"`, wypełnić `sbUrl` i `sbAnonKey` z env
+2. Oznaczyć `sbServiceKey` jako specjalny marker `"__CLOUD_MANAGED__"` (nie będzie wysyłany do bootstrap API — edge function sam użyje swojego klucza)
+3. **Pominąć kroki 1 (Typ bazy), 2 (Połączenie) i 3 (Test)** — przeskoczyć od razu do kroku 4 (Źródło danych)
+4. Oznaczyć `connectionTested = true` (health check wystarczy)
 
-### Zmiany w `SetupWizardPage.tsx`
+### Zmiany w `executeSetup()`
 
-1. **Nowy stan**: `envDetected: boolean`, `envChecking: boolean`, `envCheckResult: "ok" | "failed" | null`
-2. **`useEffect` na mount**: sprawdź env vars, jeśli znalezione → auto-fill pola + testuj połączenie przez `fetchBootstrapStatus()` (już dostępne, nie wymaga service key)
-3. **Nowy UI w kroku 0 (Tryb)**: jeśli `envDetected`:
-   - Karta informacyjna u góry: „Wykryto aktywne połączenie z Supabase Cloud" z URL i statusem (badge Połączono / Błąd)
-   - Przycisk „Użyj tego połączenia" → ustawia `sbType="cloud"`, wypełnia pola, ustawia `connectionTested=true`, przeskakuje do kroku 4 (Source) lub 5 (Summary)
-   - Opcja „Skonfiguruj ręcznie" → kontynuuje normalny flow
-4. **Logika `canProceed`/`getVisibleSteps`**: bez zmian strukturalnych — auto-fill po prostu ustawia wartości i przeskakuje kroki
+Gdy `sbServiceKey === "__CLOUD_MANAGED__"`:
+- Zamiast wywoływać `testBootstrapConnection` i `initializeBootstrap` z klienta, wywołać edge function `db-management` z akcją `seed` — ta funkcja **już ma** service role key z `Deno.env`
+- Edge function `db-management` obsługuje seed, test-connection i status bez potrzeby podawania service role key z klienta
 
-### Jak działa detekcja
+### Zmiany w `getVisibleSteps()` i `canProceed()`
 
-- `import.meta.env.VITE_SUPABASE_URL` i `VITE_SUPABASE_PUBLISHABLE_KEY` są zawsze dostępne w Lovable Cloud
-- Service Role Key NIE jest dostępny po stronie klienta — ale do sprawdzenia czy połączenie żyje wystarczy `fetchBootstrapStatus()` lub proste `fetch(url + "/auth/v1/health")`
-- Jeśli użytkownik wybierze „Użyj tego połączenia", Service Role Key będzie nadal wymagany w kroku Summary/Init — wizard musi go poprosić przed wykonaniem `executeSetup`
+Gdy `envDetected && envCheckResult === "ok"` i użytkownik kliknął „Użyj tego połączenia":
+- Ukryć kroki: Typ bazy (1), Połączenie (2), Test (3)
+- Widoczne kroki: Tryb (0) → Źródło danych (4) → Podsumowanie (5) → Inicjalizacja (6)
 
-### Poprawka: Service Role Key
+### Zmiany w UI kroku 0
 
-Skoro env nie ma service role key, wizard po wybraniu „Użyj tego połączenia":
-- Przeskakuje do kroku 2 (Połączenie) z pre-filled URL i Anon Key (readonly)
-- Użytkownik musi wpisać tylko Service Role Key
-- Następnie test (krok 3) i dalej normalnie
+- Tekst w karcie detekcji zmienić z „będziesz musiał podać tylko Service Role Key" na „Połączenie jest w pełni skonfigurowane — przejdź do wyboru danych"
+- Przycisk „Użyj tego połączenia" przeskakuje do kroku źródła danych (nie do połączenia)
 
-## Pliki do zmodyfikowania
+## Plik do zmodyfikowania
 
 | Plik | Zmiana |
 |------|--------|
-| `src/pages/SetupWizardPage.tsx` | Detekcja env vars, auto-fill, nowa karta w kroku 0, skip logic |
+| `src/pages/SetupWizardPage.tsx` | Zmiana `useDetectedConnection()`, `getVisibleSteps()`, `canProceed()`, `executeSetup()`, tekst karty detekcji |
 
-Bez zmian w backendzie, routingu, sidebarze.
+Bez zmian w edge functions — `db-management` już obsługuje ten scenariusz.
 
