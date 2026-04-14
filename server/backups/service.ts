@@ -305,7 +305,7 @@ async function listBucketObjects(serviceClient: SupabaseClient, bucket: string):
         throw new ApiError(500, "storage_list_failed", `Nie udało się pobrać listy obiektów ${bucket}/${prefix}: ${error.message}`);
       }
 
-      const items = (data ?? []) as Array<Record<string, unknown>>;
+      const items = (data ?? []) as unknown as Array<Record<string, unknown>>;
       for (const item of items) {
         const name = typeof item.name === "string" ? item.name : null;
         if (!name) {

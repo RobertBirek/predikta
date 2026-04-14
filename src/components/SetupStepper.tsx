@@ -14,18 +14,29 @@ type SetupStepperProps = {
 
 export function SetupStepper({ steps, currentStep, className }: SetupStepperProps) {
   return (
-    <nav className={cn("flex items-center gap-1", className)} aria-label="Postęp konfiguracji">
+    <nav className={cn("flex items-start", className)} aria-label="Postęp konfiguracji">
       {steps.map((step, idx) => {
         const isCompleted = idx < currentStep;
         const isCurrent = idx === currentStep;
 
         return (
-          <div key={step.id} className="flex items-center gap-1 flex-1 min-w-0">
-            {/* Step indicator */}
-            <div className="flex items-center gap-2 min-w-0">
+          <div key={step.id} className="flex items-start flex-1 min-w-0">
+            {/* Step circle + label column */}
+            <div className="flex flex-col items-center gap-1.5 min-w-0 w-full relative">
+              {/* Connector line — rendered behind the circle */}
+              {idx < steps.length - 1 && (
+                <div
+                  className={cn(
+                    "absolute top-3.5 left-1/2 w-full h-px",
+                    isCompleted ? "bg-primary" : "bg-border"
+                  )}
+                />
+              )}
+
+              {/* Circle */}
               <div
                 className={cn(
-                  "flex items-center justify-center h-7 w-7 rounded-full text-xs font-semibold shrink-0 transition-colors",
+                  "relative z-10 flex items-center justify-center h-7 w-7 rounded-full text-xs font-semibold shrink-0 transition-colors",
                   isCompleted && "bg-primary text-primary-foreground",
                   isCurrent && "bg-primary text-primary-foreground ring-2 ring-primary/30",
                   !isCompleted && !isCurrent && "bg-muted text-muted-foreground"
@@ -37,25 +48,17 @@ export function SetupStepper({ steps, currentStep, className }: SetupStepperProp
                   idx + 1
                 )}
               </div>
+
+              {/* Label below circle */}
               <span
                 className={cn(
-                  "text-xs truncate hidden sm:inline",
+                  "text-[11px] leading-tight text-center hidden sm:block",
                   isCurrent ? "font-semibold text-foreground" : "text-muted-foreground"
                 )}
               >
                 {step.label}
               </span>
             </div>
-
-            {/* Connector line */}
-            {idx < steps.length - 1 && (
-              <div
-                className={cn(
-                  "flex-1 h-px min-w-3",
-                  isCompleted ? "bg-primary" : "bg-border"
-                )}
-              />
-            )}
           </div>
         );
       })}
