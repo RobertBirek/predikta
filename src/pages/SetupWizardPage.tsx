@@ -78,6 +78,52 @@ export default function SetupWizardPage() {
   const [logs, setLogs] = useState<string[]>([]);
   const [progress, setProgress] = useState(0);
 
+  // Environment auto-detection
+  const [envDetected, setEnvDetected] = useState(false);
+  const [envChecking, setEnvChecking] = useState(false);
+  const [envCheckResult, setEnvCheckResult] = useState<"ok" | "failed" | null>(null);
+  const [envUrl, setEnvUrl] = useState<string | null>(null);
+  const [envAnonKey, setEnvAnonKey] = useState<string | null>(null);
+
+  // Auto-detect env connection on mount
+  useEffect(() => {
+    const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+    const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+
+    if (url && key && url.startsWith("http")) {
+      setEnvUrl(url);
+      setEnvAnonKey(key);
+      setEnvDetected(true);
+      setEnvChecking(true);
+
+      // Ping the Supabase health endpoint
+      const healthUrl = `${url.replace(/\/+$/, "")}/auth/v1/health`;
+      fetch(healthUrl, {
+        method: "GET",
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+      })
+        .then((res) => {
+          setEnvCheckResult(res.ok ? "ok" : "failed");
+        })
+        .catch(() => {
+          setEnvCheckResult("failed");
+        })
+        .finally(() => {
+          setEnvChecking(false);
+        });
+    }
+  }, []);
+
+  function useDetectedConnection() {
+    if (!envUrl || !envAnonKey) return;
+    setSbUrl(envUrl);
+    setSbAnonKey(envAnonKey);
+    setSbType("cloud");
+    // Jump to connection step (step 2) with pre-filled URL + Anon Key,
+    // user only needs to enter Service Role Key
+    setStep(2);
+  }
+
   // Load backups when reaching source step
   useEffect(() => {
     if (step === 4 && availableBackups.length === 0) {
@@ -355,6 +401,55 @@ export default function SetupWizardPage() {
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-foreground">Tryb instalacji</h2>
             <p className="text-muted-foreground text-sm">Wybierz jak chcesz rozpocząć.</p>
+
+            {/* Env auto-detection card */}
+            {envDetected && (
+              <Card className={`border-2 ${envCheckResult === "ok" ? "border-primary bg-primary/5" : envCheckResult === "failed" ? "border-destructive/50 bg-destructive/5" : "border-muted"}`}>
+                <CardHeader className="py-3 pb-1">
+                  <div className="flex items-center gap-3">
+                    <div className={`p-2 rounded-lg ${envCheckResult === "ok" ? "bg-primary/10" : "bg-muted"}`}>
+                      <Cloud className={`h-5 w-5 ${envCheckResult === "ok" ? "text-primary" : "text-muted-foreground"}`} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <CardTitle className="text-sm font-semibold">Wykryto aktywne połączenie</CardTitle>
+                        {envChecking && <Badge variant="secondary" className="text-[10px] px-1.5 py-0 gap-1"><Loader2 className="h-3 w-3 animate-spin" />Sprawdzanie…</Badge>}
+                        {envCheckResult === "ok" && <Badge className="text-[10px] px-1.5 py-0 bg-emerald-600 hover:bg-emerald-600 text-white border-transparent">Połączono</Badge>}
+                        {envCheckResult === "failed" && <Badge variant="destructive" className="text-[10px] px-1.5 py-0">Błąd połączenia</Badge>}
+                      </div>
+                      <CardDescription className="text-xs mt-0.5">
+                        Supabase Cloud — <span className="font-mono">{envUrl?.replace("https://", "").replace(".supabase.co", "")}</span>
+                      </CardDescription>
+                    </div>
+                  </div>
+                </CardHeader>
+                {envCheckResult === "ok" && (
+                  <CardContent className="pt-2 pb-3">
+                    <p className="text-xs text-muted-foreground mb-2">
+                      Aplikacja ma aktywne połączenie z bazą danych. Możesz je wykorzystać — będziesz musiał podać tylko Service Role Key.
+                    </p>
+                    <Button size="sm" onClick={useDetectedConnection} className="w-full">
+                      Użyj tego połączenia <ArrowRight className="ml-2 h-4 w-4" />
+                    </Button>
+                  </CardContent>
+                )}
+                {envCheckResult === "failed" && (
+                  <CardContent className="pt-2 pb-3">
+                    <p className="text-xs text-destructive">
+                      Nie udało się połączyć z wykrytym Supabase. Skonfiguruj połączenie ręcznie.
+                    </p>
+                  </CardContent>
+                )}
+              </Card>
+            )}
+
+            {envDetected && envCheckResult === "ok" && (
+              <div className="relative flex items-center justify-center">
+                <div className="absolute inset-0 flex items-center"><div className="w-full border-t" /></div>
+                <span className="relative bg-background px-3 text-xs text-muted-foreground">lub skonfiguruj ręcznie</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-3">
               {[
                 { mode: "new" as const, icon: Building2, title: "Nowa instalacja", desc: "Skonfiguruj aplikację od zera z nową bazą danych" },
@@ -426,9 +521,11 @@ export default function SetupWizardPage() {
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-foreground">Konfiguracja połączenia</h2>
             <p className="text-muted-foreground text-sm">
-              {sbType === "cloud"
-                ? "Podaj dane projektu Supabase Cloud."
-                : "Podaj dane instancji self-hosted Supabase."}
+              {envDetected && sbUrl === envUrl
+                ? "Połączenie wykryte automatycznie. Podaj Service Role Key."
+                : sbType === "cloud"
+                  ? "Podaj dane projektu Supabase Cloud."
+                  : "Podaj dane instancji self-hosted Supabase."}
             </p>
             <div className="space-y-3">
               <div className="space-y-1.5">
@@ -438,6 +535,8 @@ export default function SetupWizardPage() {
                   value={sbUrl}
                   onChange={(e) => { setSbUrl(e.target.value); setConnectionTested(false); }}
                   placeholder={sbType === "cloud" ? "https://xyz.supabase.co" : "https://supabase.my-server.com"}
+                  readOnly={envDetected && sbUrl === envUrl}
+                  className={envDetected && sbUrl === envUrl ? "bg-muted" : ""}
                 />
               </div>
               <div className="space-y-1.5">
@@ -448,6 +547,8 @@ export default function SetupWizardPage() {
                   value={sbAnonKey}
                   onChange={(e) => { setSbAnonKey(e.target.value); setConnectionTested(false); }}
                   placeholder="eyJ..."
+                  readOnly={envDetected && sbAnonKey === envAnonKey}
+                  className={envDetected && sbAnonKey === envAnonKey ? "bg-muted" : ""}
                 />
               </div>
               <div className="space-y-1.5">
