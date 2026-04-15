@@ -1,5 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 
+export type UserAccountStatus = 'active' | 'inactive' | 'suspended' | 'invited' | 'deleted';
+
 export type AdminUser = {
   id: string;
   email: string;
@@ -18,12 +20,64 @@ export type AdminUser = {
   groups: { id: string; name: string }[];
 };
 
+async function extractFunctionErrorPayload(error: unknown): Promise<{ code?: string; error?: string; message?: string } | null> {
+  const err = error as { context?: { json?: () => Promise<unknown>; text?: () => Promise<string> }; message?: string };
+  const context = err?.context;
+  if (!context) return null;
+
+  if (typeof context.json === 'function') {
+    try {
+      const payload = await context.json();
+      if (payload && typeof payload === 'object') {
+        return payload as { code?: string; error?: string; message?: string };
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (typeof context.text === 'function') {
+    try {
+      const text = await context.text();
+      if (!text) return null;
+      const payload = JSON.parse(text) as { code?: string; error?: string; message?: string };
+      return payload;
+    } catch {
+      // ignore
+    }
+  }
+
+  return null;
+}
+
 async function callAdminUsers(action: string, params: Record<string, any> = {}) {
   const { data, error } = await supabase.functions.invoke('admin-users', {
     body: { action, ...params },
   });
-  if (error) throw new Error(error.message);
-  if (data?.error) throw new Error(data.error);
+
+  if (error) {
+    const payload = await extractFunctionErrorPayload(error);
+    const message =
+      payload?.error ||
+      payload?.message ||
+      (error as { message?: string })?.message ||
+      'Nie udalo sie wykonac operacji administracyjnej';
+
+    const wrappedError = new Error(message);
+    if (payload?.code) {
+      (wrappedError as Error & { code?: string }).code = payload.code;
+    }
+    throw wrappedError;
+  }
+
+  if (data?.error) {
+    const wrappedError = new Error(data.error);
+    if (data?.code) {
+      (wrappedError as Error & { code?: string }).code = data.code as string;
+    }
+    throw wrappedError;
+  }
+
   return data;
 }
 
@@ -46,10 +100,12 @@ export const adminUsersApi = {
   createUser: (params: { email: string; password: string; first_name: string; last_name: string; role?: string }) =>
     callAdminUsers('create_user', params),
   inviteUser: (email: string) => callAdminUsers('invite_user', { email }),
-  deactivateUser: (user_id: string) => callAdminUsers('deactivate_user', { user_id }),
-  activateUser: (user_id: string) => callAdminUsers('activate_user', { user_id }),
-  suspendUser: (user_id: string) => callAdminUsers('suspend_user', { user_id }),
-  softDeleteUser: (user_id: string) => callAdminUsers('soft_delete_user', { user_id }),
+  changeUserStatus: (user_id: string, status: UserAccountStatus) =>
+    callAdminUsers('change_user_status', { user_id, status }),
+  deactivateUser: (user_id: string) => callAdminUsers('change_user_status', { user_id, status: 'inactive' }),
+  activateUser: (user_id: string) => callAdminUsers('change_user_status', { user_id, status: 'active' }),
+  suspendUser: (user_id: string) => callAdminUsers('change_user_status', { user_id, status: 'suspended' }),
+  softDeleteUser: (user_id: string) => callAdminUsers('change_user_status', { user_id, status: 'deleted' }),
   restoreUser: (user_id: string) => callAdminUsers('restore_user', { user_id }),
   resetUserPassword: (user_id: string, new_password: string) =>
     callAdminUsers('reset_user_password', { user_id, new_password }),

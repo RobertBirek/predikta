@@ -279,12 +279,10 @@ export default function AdminUsersPage() {
     try {
       if (user.profile?.account_status === 'active') {
         await adminUsersApi.deactivateUser(user.id);
-        await auditSafe('user.deactivated', { entityType: 'user', entityId: user.id, details: { email: user.email } });
         await notifySafe({ userId: user.id, title: 'Konto dezaktywowane', message: 'Twoje konto zostało dezaktywowane przez administratora.', type: 'warning' });
         toast.success('Konto dezaktywowane');
       } else {
         await adminUsersApi.activateUser(user.id);
-        await auditSafe('user.activated', { entityType: 'user', entityId: user.id, details: { email: user.email } });
         await notifySafe({ userId: user.id, title: 'Konto aktywowane', message: 'Twoje konto zostało ponownie aktywowane.', type: 'success' });
         toast.success('Konto aktywowane');
       }
@@ -297,7 +295,6 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.softDeleteUser(user.id);
-      await auditSafe('user.soft_deleted', { entityType: 'user', entityId: user.id, details: { email: user.email } });
       toast.success('Użytkownik usunięty (soft delete)');
       fetchUsers();
     } catch (error: unknown) { toast.error(getErrorMessage(error)); }
@@ -308,7 +305,6 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.restoreUser(user.id);
-      await auditSafe('user.restored', { entityType: 'user', entityId: user.id, details: { email: user.email } });
       toast.success('Użytkownik przywrócony');
       fetchUsers();
     } catch (error: unknown) { toast.error(getErrorMessage(error)); }
@@ -502,7 +498,6 @@ export default function AdminUsersPage() {
                         <DropdownMenuItem onClick={async () => {
                           try {
                             await adminUsersApi.suspendUser(user.id);
-                            await auditSafe('user.deactivated', { entityType: 'user', entityId: user.id, details: { email: user.email, status: 'suspended' } });
                             toast.success('Konto zawieszone');
                             fetchUsers();
                           } catch (error: unknown) {
@@ -736,3 +731,5 @@ export default function AdminUsersPage() {
     </div>
   );
 }
+
+

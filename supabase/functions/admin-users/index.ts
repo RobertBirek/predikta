@@ -6,67 +6,401 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+type ErrorCode =
+  | "unauthorized"
+  | "forbidden"
+  | "validation_error"
+  | "resource_not_found"
+  | "invalid_state_transition"
+  | "critical_safety_rule_blocked"
+  | "internal_error";
+
+type ProfileStatus = "active" | "inactive" | "suspended" | "invited";
+type EffectiveStatus = ProfileStatus | "deleted";
+
+type ProfileRow = {
+  user_id: string;
+  account_status: string | null;
+  deleted_at: string | null;
+};
+
+const allowedTargetStatuses = new Set<EffectiveStatus>([
+  "active",
+  "inactive",
+  "suspended",
+  "invited",
+  "deleted",
+]);
+
+const legalTransitions: Record<EffectiveStatus, EffectiveStatus[]> = {
+  invited: ["active"],
+  active: ["inactive", "suspended", "deleted"],
+  inactive: ["active", "suspended", "deleted"],
+  suspended: ["active", "deleted"],
+  deleted: [],
+};
+
+class AppError extends Error {
+  code: ErrorCode;
+  status: number;
+
+  constructor(code: ErrorCode, message: string, status: number) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+
+const normalizeProfileStatus = (status: string | null): ProfileStatus => {
+  if (status === "active" || status === "inactive" || status === "suspended" || status === "invited") {
+    return status;
+  }
+  return "inactive";
+};
+
+const getEffectiveStatus = (profile: ProfileRow): EffectiveStatus =>
+  profile.deleted_at ? "deleted" : normalizeProfileStatus(profile.account_status);
+
+const getRequestIp = (req: Request): string | null => {
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) {
+    return forwarded.split(",")[0]?.trim() || null;
+  }
+  return req.headers.get("x-real-ip");
+};
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
+  const requestIp = getRequestIp(req);
+
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 
-    // Verify caller is admin
-    const authHeader = req.headers.get("Authorization")!;
-    const callerClient = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, {
-      global: { headers: { Authorization: authHeader } },
-    });
-    const { data: { user: caller } } = await callerClient.auth.getUser();
-    if (!caller) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader) {
+      throw new AppError("unauthorized", "Unauthorized", 401);
     }
 
-    // Check admin role
-    const { data: roles } = await callerClient.from("user_roles").select("role").eq("user_id", caller.id);
+    const callerClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authHeader } },
+    });
+
+    const {
+      data: { user: caller },
+      error: callerError,
+    } = await callerClient.auth.getUser();
+
+    if (callerError || !caller) {
+      throw new AppError("unauthorized", "Unauthorized", 401);
+    }
+
+    const { data: roles, error: rolesError } = await callerClient
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", caller.id);
+
+    if (rolesError) {
+      throw new AppError("internal_error", "Nie udalo sie zweryfikowac roli uzytkownika", 500);
+    }
+
     const isAdmin = roles?.some((r: any) => r.role === "admin" || r.role === "super_admin");
     if (!isAdmin) {
-      return new Response(JSON.stringify({ error: "Forbidden" }), {
-        status: 403,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      throw new AppError("forbidden", "Forbidden", 403);
     }
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
-    const { action, ...params } = await req.json();
+    const permissionCache = new Map<string, boolean>();
 
-    const ensureLastSuperAdminSafe = async (targetUserId: string, nextRole?: string) => {
-      const { data: currentRoles } = await adminClient.from("user_roles").select("role").eq("user_id", targetUserId);
-      const wasSuperAdmin = currentRoles?.some((r: any) => r.role === "super_admin");
-      const willBeSuperAdmin = nextRole === "super_admin";
+    const ensurePermission = async (permissionCode: string) => {
+      if (permissionCache.get(permissionCode)) {
+        return;
+      }
 
-      if (wasSuperAdmin && !willBeSuperAdmin) {
-        const { data: allSuperAdmins } = await adminClient.from("user_roles").select("user_id").eq("role", "super_admin");
-        if ((allSuperAdmins?.length || 0) <= 1) {
-          throw new Error("Nie można odebrać roli ostatniemu super_adminowi");
-        }
+      const { data, error } = await adminClient.rpc("has_permission", {
+        _user_id: caller.id,
+        _permission: permissionCode,
+      });
+
+      if (error) {
+        throw new AppError("internal_error", "Nie udalo sie zweryfikowac uprawnien", 500);
+      }
+
+      if (!data) {
+        throw new AppError("forbidden", `Brak wymaganego uprawnienia: ${permissionCode}`, 403);
+      }
+
+      permissionCache.set(permissionCode, true);
+    };
+
+    const fetchProfileOrThrow = async (userId: string): Promise<ProfileRow> => {
+      if (!userId || typeof userId !== "string") {
+        throw new AppError("validation_error", "Pole user_id jest wymagane", 400);
+      }
+
+      const { data: profile, error: profileError } = await adminClient
+        .from("profiles")
+        .select("user_id, account_status, deleted_at")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (profileError) {
+        throw new AppError("internal_error", "Nie udalo sie pobrac profilu uzytkownika", 500);
+      }
+
+      if (!profile) {
+        throw new AppError("resource_not_found", "Nie znaleziono uzytkownika", 404);
+      }
+
+      return profile as ProfileRow;
+    };
+
+    const ensureLastSuperAdminSafe = async (targetUserId: string, nextStatus: EffectiveStatus) => {
+      if (!["inactive", "suspended", "deleted"].includes(nextStatus)) {
+        return;
+      }
+
+      const { data: currentRoles, error: currentRolesError } = await adminClient
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", targetUserId);
+
+      if (currentRolesError) {
+        throw new AppError("internal_error", "Nie udalo sie zweryfikowac roli docelowego uzytkownika", 500);
+      }
+
+      const isSuperAdmin = currentRoles?.some((r: any) => r.role === "super_admin");
+      if (!isSuperAdmin) {
+        return;
+      }
+
+      const { data: allSuperAdmins, error: allSuperAdminsError } = await adminClient
+        .from("user_roles")
+        .select("user_id")
+        .eq("role", "super_admin");
+
+      if (allSuperAdminsError) {
+        throw new AppError("internal_error", "Nie udalo sie zweryfikowac krytycznej reguly super_admin", 500);
+      }
+
+      if ((allSuperAdmins?.length || 0) <= 1) {
+        throw new AppError(
+          "critical_safety_rule_blocked",
+          "Nie mozna zmienic statusu ostatniego super_admina",
+          409,
+        );
       }
     };
+
+    const ensureRoleChangeSuperAdminSafe = async (targetUserId: string, nextRole: string) => {
+      const { data: currentRoles, error: currentRolesError } = await adminClient
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", targetUserId);
+
+      if (currentRolesError) {
+        throw new AppError("internal_error", "Nie udalo sie pobrac obecnych rol", 500);
+      }
+
+      const wasSuperAdmin = currentRoles?.some((r: any) => r.role === "super_admin");
+      const willBeSuperAdmin = nextRole === "super_admin";
+      if (!wasSuperAdmin || willBeSuperAdmin) {
+        return;
+      }
+
+      const { data: allSuperAdmins, error: allSuperAdminsError } = await adminClient
+        .from("user_roles")
+        .select("user_id")
+        .eq("role", "super_admin");
+
+      if (allSuperAdminsError) {
+        throw new AppError("internal_error", "Nie udalo sie zweryfikowac krytycznej reguly super_admin", 500);
+      }
+
+      if ((allSuperAdmins?.length || 0) <= 1) {
+        throw new AppError(
+          "critical_safety_rule_blocked",
+          "Nie mozna odebrac roli ostatniemu super_adminowi",
+          409,
+        );
+      }
+    };
+
+    const writeStatusAuditLog = async (
+      targetUserId: string,
+      fromStatus: EffectiveStatus,
+      toStatus: EffectiveStatus,
+      sourceAction: string,
+    ) => {
+      const { error: auditError } = await adminClient.from("audit_logs").insert({
+        user_id: caller.id,
+        action: "user.status_changed",
+        entity_type: "user",
+        entity_id: targetUserId,
+        details: {
+          target_user_id: targetUserId,
+          from_status: fromStatus,
+          to_status: toStatus,
+          source_action: sourceAction,
+        },
+        ip_address: requestIp,
+      });
+
+      if (auditError) {
+        throw new AppError("internal_error", "Nie udalo sie zapisac audytu zmiany statusu", 500);
+      }
+    };
+
+    const changeUserStatus = async (
+      userId: string,
+      targetStatusRaw: string,
+      sourceAction: string,
+    ) => {
+      await ensurePermission("users.status.update");
+
+      if (!targetStatusRaw || typeof targetStatusRaw !== "string") {
+        throw new AppError("validation_error", "Pole status jest wymagane", 400);
+      }
+
+      const targetStatus = targetStatusRaw as EffectiveStatus;
+      if (!allowedTargetStatuses.has(targetStatus)) {
+        throw new AppError("validation_error", "Nieobslugiwany status docelowy", 400);
+      }
+
+      const profile = await fetchProfileOrThrow(userId);
+      const fromStatus = getEffectiveStatus(profile);
+
+      if (fromStatus === targetStatus) {
+        throw new AppError(
+          "invalid_state_transition",
+          `Uzytkownik ma juz status ${targetStatus}`,
+          409,
+        );
+      }
+
+      const allowed = legalTransitions[fromStatus] || [];
+      if (!allowed.includes(targetStatus)) {
+        throw new AppError(
+          "invalid_state_transition",
+          `Nielegalne przejscie statusu z ${fromStatus} do ${targetStatus}`,
+          409,
+        );
+      }
+
+      await ensureLastSuperAdminSafe(userId, targetStatus);
+
+      const updatePayload: Record<string, unknown> = {};
+      if (targetStatus === "deleted") {
+        updatePayload.deleted_at = new Date().toISOString();
+      } else {
+        updatePayload.account_status = targetStatus;
+        updatePayload.deleted_at = null;
+      }
+
+      const { data: updatedProfile, error: updateError } = await adminClient
+        .from("profiles")
+        .update(updatePayload)
+        .eq("user_id", userId)
+        .select("user_id, account_status, deleted_at")
+        .maybeSingle();
+
+      if (updateError) {
+        throw new AppError("internal_error", "Nie udalo sie zaktualizowac statusu uzytkownika", 500);
+      }
+
+      if (!updatedProfile) {
+        throw new AppError("resource_not_found", "Nie znaleziono uzytkownika", 404);
+      }
+
+      const toStatus = getEffectiveStatus(updatedProfile as ProfileRow);
+      await writeStatusAuditLog(userId, fromStatus, toStatus, sourceAction);
+
+      return {
+        success: true,
+        user_id: userId,
+        from_status: fromStatus,
+        to_status: toStatus,
+      };
+    };
+
+    const restoreDeletedUser = async (userId: string, sourceAction: string) => {
+      await ensurePermission("users.status.update");
+
+      const profile = await fetchProfileOrThrow(userId);
+      const fromStatus = getEffectiveStatus(profile);
+
+      if (fromStatus !== "deleted") {
+        throw new AppError(
+          "invalid_state_transition",
+          "Mozna przywrocic tylko uzytkownika w statusie deleted",
+          409,
+        );
+      }
+
+      const { data: updatedProfile, error: updateError } = await adminClient
+        .from("profiles")
+        .update({
+          deleted_at: null,
+          account_status: "active",
+        })
+        .eq("user_id", userId)
+        .select("user_id, account_status, deleted_at")
+        .maybeSingle();
+
+      if (updateError) {
+        throw new AppError("internal_error", "Nie udalo sie przywrocic uzytkownika", 500);
+      }
+
+      if (!updatedProfile) {
+        throw new AppError("resource_not_found", "Nie znaleziono uzytkownika", 404);
+      }
+
+      const toStatus = getEffectiveStatus(updatedProfile as ProfileRow);
+      await writeStatusAuditLog(userId, fromStatus, toStatus, sourceAction);
+
+      return {
+        success: true,
+        user_id: userId,
+        from_status: fromStatus,
+        to_status: toStatus,
+      };
+    };
+
+    let body: any = {};
+    try {
+      body = await req.json();
+    } catch {
+      throw new AppError("validation_error", "Nieprawidlowy payload JSON", 400);
+    }
+
+    const { action, ...params } = body;
+    if (!action || typeof action !== "string") {
+      throw new AppError("validation_error", "Pole action jest wymagane", 400);
+    }
 
     let result: any;
 
     switch (action) {
       case "create_user": {
         const { email, password, first_name, last_name, role } = params;
-        // Check duplicate email
-        const { data: existingUsers } = await adminClient.auth.admin.listUsers();
+        const { data: existingUsers, error: listUsersError } = await adminClient.auth.admin.listUsers();
+        if (listUsersError) {
+          throw new AppError("internal_error", "Nie udalo sie zweryfikowac duplikatu email", 500);
+        }
+
         const exists = existingUsers?.users?.find((u: any) => u.email === email);
         if (exists) {
-          return new Response(JSON.stringify({ error: "Użytkownik z tym adresem email już istnieje" }), {
-            status: 400,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
+          throw new AppError("validation_error", "Uzytkownik z tym adresem email juz istnieje", 400);
         }
 
         const { data: newUser, error: createError } = await adminClient.auth.admin.createUser({
@@ -75,11 +409,20 @@ serve(async (req) => {
           email_confirm: true,
           user_metadata: { first_name, last_name },
         });
-        if (createError) throw createError;
 
-        // Assign role if different from default
+        if (createError || !newUser?.user) {
+          throw new AppError("validation_error", "Nie udalo sie utworzyc uzytkownika", 400);
+        }
+
         if (role && role !== "user") {
-          await adminClient.from("user_roles").insert({ user_id: newUser.user.id, role });
+          const { error: roleAssignError } = await adminClient.from("user_roles").insert({
+            user_id: newUser.user.id,
+            role,
+          });
+
+          if (roleAssignError) {
+            throw new AppError("internal_error", "Nie udalo sie przypisac roli", 500);
+          }
         }
 
         result = { user: newUser.user };
@@ -88,103 +431,149 @@ serve(async (req) => {
 
       case "invite_user": {
         const { email } = params;
-        const { data: existingUsers } = await adminClient.auth.admin.listUsers();
+        const { data: existingUsers, error: listUsersError } = await adminClient.auth.admin.listUsers();
+        if (listUsersError) {
+          throw new AppError("internal_error", "Nie udalo sie zweryfikowac duplikatu email", 500);
+        }
+
         const exists = existingUsers?.users?.find((u: any) => u.email === email);
         if (exists) {
-          return new Response(JSON.stringify({ error: "Użytkownik z tym adresem email już istnieje" }), {
-            status: 400,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
+          throw new AppError("validation_error", "Uzytkownik z tym adresem email juz istnieje", 400);
         }
 
         const { data: invited, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(email);
-        if (inviteError) throw inviteError;
+        if (inviteError || !invited?.user?.id) {
+          throw new AppError("validation_error", "Nie udalo sie wyslac zaproszenia", 400);
+        }
+
+        const invitedUserId = invited.user.id;
+        const currentProfile = await fetchProfileOrThrow(invitedUserId);
+        const fromStatus = getEffectiveStatus(currentProfile);
+
+        const { data: invitedProfile, error: invitedProfileError } = await adminClient
+          .from("profiles")
+          .update({
+            account_status: "invited",
+            deleted_at: null,
+          })
+          .eq("user_id", invitedUserId)
+          .select("user_id, account_status, deleted_at")
+          .maybeSingle();
+
+        if (invitedProfileError || !invitedProfile) {
+          throw new AppError("internal_error", "Nie udalo sie ustawic statusu invited", 500);
+        }
+
+        await writeStatusAuditLog(
+          invitedUserId,
+          fromStatus,
+          getEffectiveStatus(invitedProfile as ProfileRow),
+          "invite_user",
+        );
+
         result = { user: invited.user };
+        break;
+      }
+
+      case "change_user_status": {
+        const { user_id, status } = params;
+        result = await changeUserStatus(user_id, status, "change_user_status");
         break;
       }
 
       case "deactivate_user": {
         const { user_id } = params;
-        await ensureLastSuperAdminSafe(user_id, "admin");
-        await adminClient.from("profiles").update({ account_status: "inactive" }).eq("user_id", user_id);
-        result = { success: true };
+        result = await changeUserStatus(user_id, "inactive", "deactivate_user");
         break;
       }
 
       case "activate_user": {
         const { user_id } = params;
-        await adminClient.from("profiles").update({ account_status: "active" }).eq("user_id", user_id);
-        result = { success: true };
+        result = await changeUserStatus(user_id, "active", "activate_user");
         break;
       }
 
       case "suspend_user": {
         const { user_id } = params;
-        await ensureLastSuperAdminSafe(user_id, "admin");
-        await adminClient.from("profiles").update({ account_status: "suspended" }).eq("user_id", user_id);
-        result = { success: true };
+        result = await changeUserStatus(user_id, "suspended", "suspend_user");
         break;
       }
 
       case "soft_delete_user": {
         const { user_id } = params;
-        await ensureLastSuperAdminSafe(user_id, "admin");
-        await adminClient.from("profiles").update({ deleted_at: new Date().toISOString(), account_status: "inactive" }).eq("user_id", user_id);
-        result = { success: true };
+        result = await changeUserStatus(user_id, "deleted", "soft_delete_user");
         break;
       }
 
       case "restore_user": {
         const { user_id } = params;
-        await adminClient.from("profiles").update({ deleted_at: null, account_status: "active" }).eq("user_id", user_id);
-        result = { success: true };
+        result = await restoreDeletedUser(user_id, "restore_user");
         break;
       }
 
       case "reset_user_password": {
         const { user_id, new_password } = params;
-        const { error: pwError } = await adminClient.auth.admin.updateUserById(user_id, { password: new_password });
-        if (pwError) throw pwError;
+        const { error: pwError } = await adminClient.auth.admin.updateUserById(user_id, {
+          password: new_password,
+        });
+        if (pwError) {
+          throw new AppError("validation_error", "Nie udalo sie zresetowac hasla", 400);
+        }
         result = { success: true };
         break;
       }
 
       case "update_user_role": {
         const { user_id, role } = params;
-        await ensureLastSuperAdminSafe(user_id, role);
+        await ensureRoleChangeSuperAdminSafe(user_id, role);
 
         if (user_id === caller.id && role === "user") {
-          throw new Error("Nie możesz odebrać sobie dostępu administracyjnego");
+          throw new AppError("critical_safety_rule_blocked", "Nie mozesz odebrac sobie dostepu administracyjnego", 409);
         }
 
-        await adminClient.from("user_roles").delete().eq("user_id", user_id);
+        const { error: deleteRolesError } = await adminClient.from("user_roles").delete().eq("user_id", user_id);
+        if (deleteRolesError) {
+          throw new AppError("internal_error", "Nie udalo sie usunac poprzednich rol", 500);
+        }
+
         const { error: roleError } = await adminClient.from("user_roles").insert({ user_id, role });
-        if (roleError) throw roleError;
+        if (roleError) {
+          throw new AppError("validation_error", "Nie udalo sie zapisac nowej roli", 400);
+        }
+
         result = { success: true };
         break;
       }
 
       case "assign_groups": {
         const { user_id, group_ids } = params;
-        // Remove existing groups
-        await adminClient.from("user_groups").delete().eq("user_id", user_id);
-        // Add new groups
+
+        const { error: clearGroupsError } = await adminClient.from("user_groups").delete().eq("user_id", user_id);
+        if (clearGroupsError) {
+          throw new AppError("internal_error", "Nie udalo sie usunac istniejacych grup", 500);
+        }
+
         if (group_ids?.length) {
           const rows = group_ids.map((gid: string) => ({ user_id, group_id: gid }));
           const { error: groupError } = await adminClient.from("user_groups").insert(rows);
-          if (groupError) throw groupError;
+          if (groupError) {
+            throw new AppError("validation_error", "Nie udalo sie przypisac grup", 400);
+          }
         }
+
         result = { success: true };
         break;
       }
 
       case "bulk_user_operation": {
         const { operation, user_ids, role, group_ids } = params;
+
         if (!Array.isArray(user_ids) || user_ids.length === 0) {
-          return new Response(JSON.stringify({ error: "Brak użytkowników do aktualizacji" }), {
-            status: 400,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
+          throw new AppError("validation_error", "Brak uzytkownikow do aktualizacji", 400);
+        }
+
+        if (operation === "activate" || operation === "deactivate" || operation === "suspend") {
+          await ensurePermission("users.status.update");
         }
 
         const successful_ids: string[] = [];
@@ -193,29 +582,47 @@ serve(async (req) => {
         for (const user_id of user_ids) {
           try {
             if (operation === "activate") {
-              await adminClient.from("profiles").update({ account_status: "active" }).eq("user_id", user_id);
+              await changeUserStatus(user_id, "active", "bulk_user_operation.activate");
             } else if (operation === "deactivate") {
-              await ensureLastSuperAdminSafe(user_id, "admin");
-              await adminClient.from("profiles").update({ account_status: "inactive" }).eq("user_id", user_id);
+              await changeUserStatus(user_id, "inactive", "bulk_user_operation.deactivate");
             } else if (operation === "suspend") {
-              await ensureLastSuperAdminSafe(user_id, "admin");
-              await adminClient.from("profiles").update({ account_status: "suspended" }).eq("user_id", user_id);
+              await changeUserStatus(user_id, "suspended", "bulk_user_operation.suspend");
             } else if (operation === "update_role") {
-              if (!role) throw new Error("Brak roli docelowej");
-              await ensureLastSuperAdminSafe(user_id, role);
-              await adminClient.from("user_roles").delete().eq("user_id", user_id);
+              if (!role) {
+                throw new AppError("validation_error", "Brak roli docelowej", 400);
+              }
+              await ensureRoleChangeSuperAdminSafe(user_id, role);
+              const { error: removeRolesError } = await adminClient
+                .from("user_roles")
+                .delete()
+                .eq("user_id", user_id);
+              if (removeRolesError) {
+                throw new AppError("internal_error", "Nie udalo sie usunac starych rol", 500);
+              }
               const { error: roleError } = await adminClient.from("user_roles").insert({ user_id, role });
-              if (roleError) throw roleError;
+              if (roleError) {
+                throw new AppError("validation_error", "Nie udalo sie zapisac nowej roli", 400);
+              }
             } else if (operation === "assign_groups") {
-              await adminClient.from("user_groups").delete().eq("user_id", user_id);
+              const { error: clearGroupsError } = await adminClient
+                .from("user_groups")
+                .delete()
+                .eq("user_id", user_id);
+              if (clearGroupsError) {
+                throw new AppError("internal_error", "Nie udalo sie usunac grup", 500);
+              }
+
               if (group_ids?.length) {
                 const rows = group_ids.map((gid: string) => ({ user_id, group_id: gid }));
                 const { error: groupError } = await adminClient.from("user_groups").insert(rows);
-                if (groupError) throw groupError;
+                if (groupError) {
+                  throw new AppError("validation_error", "Nie udalo sie przypisac grup", 400);
+                }
               }
             } else {
-              throw new Error("Nieznana operacja masowa");
+              throw new AppError("validation_error", "Nieznana operacja masowa", 400);
             }
+
             successful_ids.push(user_id);
           } catch {
             failed_ids.push(user_id);
@@ -232,39 +639,59 @@ serve(async (req) => {
       }
 
       case "list_users": {
-        const { data: authUsers } = await adminClient.auth.admin.listUsers();
-        const { data: profiles } = await adminClient.from("profiles").select("*");
-        const { data: userRoles } = await adminClient.from("user_roles").select("*");
-        const { data: userGroups } = await adminClient.from("user_groups").select("*, groups(name)");
+        const { data: authUsers, error: authUsersError } = await adminClient.auth.admin.listUsers();
+        if (authUsersError) {
+          throw new AppError("internal_error", "Nie udalo sie pobrac listy uzytkownikow", 500);
+        }
 
-        const users = authUsers?.users?.map((u: any) => {
-          const profile = profiles?.find((p: any) => p.user_id === u.id);
-          const roles = userRoles?.filter((r: any) => r.user_id === u.id).map((r: any) => r.role) || [];
-          const groups = userGroups?.filter((g: any) => g.user_id === u.id).map((g: any) => ({
-            id: g.group_id,
-            name: g.groups?.name,
-          })) || [];
-          return { ...u, profile, roles, groups };
-        }) || [];
+        const { data: profiles, error: profilesError } = await adminClient.from("profiles").select("*");
+        const { data: userRoles, error: userRolesError } = await adminClient.from("user_roles").select("*");
+        const { data: userGroups, error: userGroupsError } = await adminClient
+          .from("user_groups")
+          .select("*, groups(name)");
+
+        if (profilesError || userRolesError || userGroupsError) {
+          throw new AppError("internal_error", "Nie udalo sie pobrac danych uzytkownikow", 500);
+        }
+
+        const users =
+          authUsers?.users?.map((u: any) => {
+            const profile = profiles?.find((p: any) => p.user_id === u.id);
+            const roles = userRoles?.filter((r: any) => r.user_id === u.id).map((r: any) => r.role) || [];
+            const groups =
+              userGroups?.filter((g: any) => g.user_id === u.id).map((g: any) => ({
+                id: g.group_id,
+                name: g.groups?.name,
+              })) || [];
+            return { ...u, profile, roles, groups };
+          }) || [];
 
         result = { users };
         break;
       }
 
       default:
-        return new Response(JSON.stringify({ error: "Unknown action" }), {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
+        throw new AppError("validation_error", "Unknown action", 400);
     }
 
-    return new Response(JSON.stringify(result), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  } catch (error: any) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return jsonResponse(result, 200);
+  } catch (error: unknown) {
+    if (error instanceof AppError) {
+      return jsonResponse(
+        {
+          code: error.code,
+          error: error.message,
+        },
+        error.status,
+      );
+    }
+
+    return jsonResponse(
+      {
+        code: "internal_error",
+        error: "Wystapil blad serwera",
+      },
+      500,
+    );
   }
 });
