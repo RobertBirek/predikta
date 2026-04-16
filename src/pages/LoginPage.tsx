@@ -41,10 +41,11 @@ export default function LoginPage() {
       }
     }
 
-    setLoading(false);
-    navigate('/dashboard');
-  };
+  setLoading(false);
+  navigate('/dashboard');
+};
 
+  const { horizontalLogo, squareLogo, appName } = useBrandingLogo();
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
