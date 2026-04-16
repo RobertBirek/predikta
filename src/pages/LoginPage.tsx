@@ -1,14 +1,12 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
-import { lovable } from '@/integrations/lovable';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from 'sonner';
-import { Loader2, Mail } from 'lucide-react';
-import { Separator } from '@/components/ui/separator';
+import { Loader2 } from 'lucide-react';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 
 export default function LoginPage() {
@@ -47,16 +45,6 @@ export default function LoginPage() {
     navigate('/dashboard');
   };
 
-  const handleGoogleLogin = async () => {
-    const result = await lovable.auth.signInWithOAuth('google', {
-      redirect_uri: `${window.location.origin}/dashboard`,
-    });
-    if (result && 'error' in result && result.error) {
-      toast.error('Błąd logowania Google', { description: String(result.error) });
-    }
-  };
-
-  const { horizontalLogo, squareLogo, appName } = useBrandingLogo();
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
@@ -91,17 +79,6 @@ export default function LoginPage() {
               Zaloguj się
             </Button>
           </form>
-
-          <div className="my-4 flex items-center gap-2">
-            <Separator className="flex-1" />
-            <span className="text-xs text-muted-foreground">lub</span>
-            <Separator className="flex-1" />
-          </div>
-
-          <Button variant="outline" className="w-full" onClick={handleGoogleLogin}>
-            <Mail className="mr-2 h-4 w-4" />
-            Zaloguj przez Google
-          </Button>
         </CardContent>
         <CardFooter className="flex flex-col gap-2 text-sm text-muted-foreground">
           <Link to="/register" className="text-primary hover:underline">Nie masz konta? Zarejestruj się</Link>
