@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
+import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter';
 
 export default function RegisterPage() {
   const [email, setEmail] = useState('');
@@ -96,6 +97,7 @@ export default function RegisterPage() {
             <div className="space-y-2">
               <Label htmlFor="password">Hasło</Label>
               <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required placeholder="Min. 6 znaków" />
+              <PasswordStrengthMeter password={password} />
             </div>
             <Button type="submit" className="w-full" disabled={loading}>
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
