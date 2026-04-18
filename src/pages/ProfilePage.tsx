@@ -18,6 +18,7 @@ import AvatarCropDialog from '@/components/AvatarCropDialog';
 import { validateImage, type ImageValidationError } from '@/lib/imageValidation';
 import MfaSetupCard from '@/components/MfaSetupCard';
 import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter';
+import { PasswordInput } from '@/components/PasswordInput';
 
 export default function ProfilePage() {
   const { user } = useAuth();
@@ -374,12 +375,12 @@ export default function ProfilePage() {
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <Label>Nowe hasło</Label>
-            <Input type="password" value={passwordForm.newPassword} onChange={(e) => setPasswordForm((f) => ({ ...f, newPassword: e.target.value }))} placeholder="Min. 6 znaków" />
+            <PasswordInput value={passwordForm.newPassword} onChange={(e) => setPasswordForm((f) => ({ ...f, newPassword: e.target.value }))} placeholder="Min. 6 znaków" />
             <PasswordStrengthMeter password={passwordForm.newPassword} />
           </div>
           <div className="space-y-2">
             <Label>Potwierdź hasło</Label>
-            <Input type="password" value={passwordForm.confirmPassword} onChange={(e) => setPasswordForm((f) => ({ ...f, confirmPassword: e.target.value }))} />
+            <PasswordInput value={passwordForm.confirmPassword} onChange={(e) => setPasswordForm((f) => ({ ...f, confirmPassword: e.target.value }))} />
           </div>
           <Button onClick={handlePasswordChange} disabled={passwordLoading} variant="secondary">
             {passwordLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
