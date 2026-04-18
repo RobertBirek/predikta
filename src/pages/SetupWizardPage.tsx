@@ -29,6 +29,7 @@ import {
   Cloud, Server, ArrowRight, ArrowLeft, CheckCircle2, Upload, Building2,
   Shield, Loader2, XCircle, Database, Link, FileJson,
 } from "lucide-react";
+import { PasswordInput } from "@/components/PasswordInput";
 
 type InstallMode = "new" | "restore" | "connect" | null;
 type SupabaseType = "cloud" | "selfhosted" | null;
@@ -643,9 +644,8 @@ export default function SetupWizardPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="sb-anon-key">Anon / Publishable Key</Label>
-                <Input
+                <PasswordInput
                   id="sb-anon-key"
-                  type="password"
                   value={sbAnonKey}
                   onChange={(e) => { setSbAnonKey(e.target.value); setConnectionTested(false); }}
                   placeholder="eyJ..."
@@ -655,9 +655,8 @@ export default function SetupWizardPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="sb-key">Service Role Key</Label>
-                <Input
+                <PasswordInput
                   id="sb-key"
-                  type="password"
                   value={sbServiceKey}
                   onChange={(e) => { setSbServiceKey(e.target.value); setConnectionTested(false); }}
                   placeholder="eyJ..."
@@ -952,7 +951,7 @@ export default function SetupWizardPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="admin-pass">Hasło</Label>
-                <Input id="admin-pass" type="password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} placeholder="min. 6 znaków" />
+                <PasswordInput id="admin-pass" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} placeholder="min. 6 znaków" />
               </div>
             </div>
           </div>
