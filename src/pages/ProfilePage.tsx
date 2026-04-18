@@ -17,6 +17,7 @@ import { Loader2, Save, Camera, Trash2 } from 'lucide-react';
 import AvatarCropDialog from '@/components/AvatarCropDialog';
 import { validateImage, type ImageValidationError } from '@/lib/imageValidation';
 import MfaSetupCard from '@/components/MfaSetupCard';
+import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter';
 
 export default function ProfilePage() {
   const { user } = useAuth();
@@ -374,6 +375,7 @@ export default function ProfilePage() {
           <div className="space-y-2">
             <Label>Nowe hasło</Label>
             <Input type="password" value={passwordForm.newPassword} onChange={(e) => setPasswordForm((f) => ({ ...f, newPassword: e.target.value }))} placeholder="Min. 6 znaków" />
+            <PasswordStrengthMeter password={passwordForm.newPassword} />
           </div>
           <div className="space-y-2">
             <Label>Potwierdź hasło</Label>
