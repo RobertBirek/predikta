@@ -23,6 +23,7 @@ import { notifySafe } from '@/features/shared/helpers/notifications';
 import { Download } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { PasswordInput } from '@/components/PasswordInput';
 import { StatusBadge } from '@/features/shared/ui/StatusBadge';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
@@ -545,7 +546,7 @@ export default function AdminUsersPage() {
               <div className="space-y-2"><Label>Nazwisko</Label><Input value={createForm.last_name} onChange={(e) => setCreateForm(f => ({ ...f, last_name: e.target.value }))} /></div>
             </div>
             <div className="space-y-2"><Label>Email *</Label><Input type="email" value={createForm.email} onChange={(e) => setCreateForm(f => ({ ...f, email: e.target.value }))} /></div>
-            <div className="space-y-2"><Label>Hasło *</Label><Input type="password" value={createForm.password} onChange={(e) => setCreateForm(f => ({ ...f, password: e.target.value }))} placeholder="Min. 6 znaków" /></div>
+            <div className="space-y-2"><Label>Hasło *</Label><PasswordInput value={createForm.password} onChange={(e) => setCreateForm(f => ({ ...f, password: e.target.value }))} placeholder="Min. 6 znaków" /></div>
             <div className="space-y-2">
               <Label>Rola</Label>
               <Select value={createForm.role} onValueChange={(v) => setCreateForm(f => ({ ...f, role: v }))}>
@@ -591,7 +592,7 @@ export default function AdminUsersPage() {
             <DialogTitle>Resetuj hasło</DialogTitle>
             <DialogDescription>{selectedUser?.email}</DialogDescription>
           </DialogHeader>
-          <div className="space-y-2"><Label>Nowe hasło</Label><Input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Min. 6 znaków" /></div>
+          <div className="space-y-2"><Label>Nowe hasło</Label><PasswordInput value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Min. 6 znaków" /></div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setResetPwOpen(false)}>Anuluj</Button>
             <Button onClick={handleResetPassword} disabled={actionLoading}>

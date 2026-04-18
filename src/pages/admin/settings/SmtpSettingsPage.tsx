@@ -13,6 +13,7 @@ import { SettingsHistoryList } from '@/features/shared/forms/SettingsHistoryList
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 import { notifyAdmins } from '@/features/shared/helpers/notifyAdmins';
+import { PasswordInput } from '@/components/PasswordInput';
 
 type SmtpSafe = {
   id: string;
@@ -140,9 +141,8 @@ export default function SmtpSettingsPage() {
             <Input id="smtp-user" value={smtp?.username || ''} onChange={(e) => update('username', e.target.value)} />
           </SettingsField>
           <SettingsField id="smtp-pass" label="Hasło">
-            <Input
+            <PasswordInput
               id="smtp-pass"
-              type="password"
               value={smtp?.password_display || ''}
               onChange={(e) => update('password_display', e.target.value)}
               onFocus={() => { if (smtp?.password_display === '••••••••') update('password_display', ''); }}

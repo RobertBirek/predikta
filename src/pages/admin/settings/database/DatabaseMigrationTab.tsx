@@ -11,6 +11,7 @@ import {
   Cloud, Server, ArrowRight, ArrowLeft, CheckCircle2, AlertTriangle,
   Loader2, XCircle, CircleDot, Users, HardDrive, Key, Mail, Shield,
 } from "lucide-react";
+import { PasswordInput } from "@/components/PasswordInput";
 
 const MIGRATION_STEPS: StepDef[] = [
   { id: "target-type", label: "Typ docelowy" },
@@ -163,7 +164,7 @@ export function DatabaseMigrationTab() {
               </div>
               <div className="space-y-1.5">
                 <Label>Service Role Key</Label>
-                <Input type="password" value={serviceKey} onChange={(e) => setServiceKey(e.target.value)} placeholder="eyJ..." />
+                <PasswordInput value={serviceKey} onChange={(e) => setServiceKey(e.target.value)} placeholder="eyJ..." />
               </div>
             </div>
           </div>
