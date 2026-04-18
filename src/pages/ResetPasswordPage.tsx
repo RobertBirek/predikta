@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
+import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter';
 
 export default function ResetPasswordPage() {
   const navigate = useNavigate();
@@ -83,6 +84,7 @@ export default function ResetPasswordPage() {
             <div className="space-y-2">
               <Label htmlFor="password">Nowe hasło</Label>
               <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required placeholder="Min. 6 znaków" />
+              <PasswordStrengthMeter password={password} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="confirmPassword">Potwierdź hasło</Label>
