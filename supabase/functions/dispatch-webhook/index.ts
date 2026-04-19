@@ -52,7 +52,8 @@ function parseTimeoutSeconds(value: unknown): number {
 }
 
 async function resolveWebhookSecret(
-  supabaseAdmin: ReturnType<typeof createClient>,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabaseAdmin: any,
   webhook: WebhookRow,
 ): Promise<string | null> {
   const secretRef = typeof webhook.secret_ref === "string" ? webhook.secret_ref.trim() : "";
@@ -72,7 +73,8 @@ async function resolveWebhookSecret(
 }
 
 async function insertWebhookAttemptLog(input: {
-  supabaseAdmin: ReturnType<typeof createClient>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabaseAdmin: any;
   webhookId: string;
   event: string;
   payload: Record<string, unknown>;
@@ -94,7 +96,8 @@ async function insertWebhookAttemptLog(input: {
 }
 
 async function dispatchToWebhook(input: {
-  supabaseAdmin: ReturnType<typeof createClient>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabaseAdmin: any;
   webhook: WebhookRow;
   event: string;
   payload: Record<string, unknown>;
