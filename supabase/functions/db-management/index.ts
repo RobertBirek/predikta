@@ -147,7 +147,6 @@ function deriveManifestFromBackupData(backupData: Record<string, unknown>): Reco
 
 const PAGE_SIZE = 5000;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function fetchAllRows(supabase: any, table: string) {
   const allRows: unknown[] = [];
   let from = 0;
@@ -166,7 +165,6 @@ async function fetchAllRows(supabase: any, table: string) {
 }
 
 async function runImportPreflight(input: {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any;
   manifestJson: Record<string, unknown>;
   mode: string;

@@ -105,12 +105,46 @@ Codex nie zmienia UI i flow bez wyraźnej zgody. Lovable nie jest miejscem na sz
 - supabase/migrations
 
 ## Quick start
-1. Skonfiguruj backend.
-2. Uruchom migracje.
-3. Dodaj seedy.
-4. Utwórz pierwszego super_admina.
-5. Połącz frontend z backendem.
-6. Zweryfikuj auth, onboarding i panel admina.
+
+### 1. Zmienne środowiskowe
+Skopiuj `.env.example` do `.env` i uzupełnij wartości:
+
+```bash
+cp .env.example .env
+```
+
+| Zmienna | Opis |
+|---------|------|
+| `VITE_SUPABASE_URL` | URL projektu Supabase (`https://<project>.supabase.co`) |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Anon/public key projektu |
+| `VITE_SUPABASE_PROJECT_ID` | ID projektu (z URL lub dashboard) |
+| `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` | Klucz szyfrowania runtime config (min. 32 znaki) |
+
+### 2. Migracje Supabase
+```bash
+supabase db push
+```
+
+### 3. Uruchomienie lokalne
+```bash
+npm install
+npm run dev
+```
+
+Aplikacja dostępna na `http://localhost:8080`.
+
+### 4. Pierwszy start
+Po pierwszym uruchomieniu bez skonfigurowanej bazy danych aplikacja uruchomi **Setup Wizard** (`/setup`).
+Przejdź przez wizard, by połączyć się z Supabase i zainicjalizować schemat.
+
+### 5. Pierwszy super_admin
+Zarejestruj się przez UI — pierwszy zarejestrowany użytkownik automatycznie otrzymuje rolę `super_admin` (seed data).
+
+### 6. Weryfikacja
+- `npm run typecheck` — sprawdzenie TypeScript
+- `npm run lint` — sprawdzenie ESLint
+- `npm run test` — testy (81 przypadków)
+- `npm run build` — build produkcyjny
 
 ## Zasady architektoniczne
 - RLS domyślnie aktywne,

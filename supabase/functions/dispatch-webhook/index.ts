@@ -52,7 +52,6 @@ function parseTimeoutSeconds(value: unknown): number {
 }
 
 async function resolveWebhookSecret(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabaseAdmin: any,
   webhook: WebhookRow,
 ): Promise<string | null> {
@@ -73,7 +72,6 @@ async function resolveWebhookSecret(
 }
 
 async function insertWebhookAttemptLog(input: {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabaseAdmin: any;
   webhookId: string;
   event: string;
@@ -96,7 +94,6 @@ async function insertWebhookAttemptLog(input: {
 }
 
 async function dispatchToWebhook(input: {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabaseAdmin: any;
   webhook: WebhookRow;
   event: string;
