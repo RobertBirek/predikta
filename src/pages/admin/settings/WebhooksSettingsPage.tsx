@@ -170,10 +170,21 @@ export default function WebhooksSettingsPage() {
   };
 
   const handleTestDispatch = async (webhookId: string) => {
+    const targetWebhook = webhooks.find((w) => w.id === webhookId);
+    const events = (targetWebhook?.events as string[] | undefined) ?? [];
+    const testEvent = events[0];
+
+    if (!testEvent) {
+      toast.error('Webhook nie ma przypisanych zdarzeń', {
+        description: 'Edytuj webhook i wybierz przynajmniej jedno zdarzenie, aby wykonać test.',
+      });
+      return;
+    }
+
     setTestingWebhookId(webhookId);
     const { data, error } = await supabase.functions.invoke('dispatch-webhook', {
       body: {
-        event: 'settings.updated',
+        event: testEvent,
         webhook_id: webhookId,
         payload: {
           source: 'manual_test',
@@ -188,8 +199,8 @@ export default function WebhooksSettingsPage() {
       return;
     }
 
-    await auditSafe('settings.updated', { entityType: 'webhook', entityId: webhookId, details: { type: 'manual_test_dispatch' } });
-    toast.success('Wysłano testowy webhook');
+    await auditSafe('webhook.test_dispatched', { entityType: 'webhook', entityId: webhookId, details: { type: 'manual_test_dispatch', event: testEvent } });
+    toast.success(`Wysłano testowy webhook (${testEvent})`);
   };
 
   const toggleEvent = (code: string) => {
