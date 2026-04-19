@@ -200,7 +200,11 @@ export default function SmtpSettingsPage() {
         </Button>
       </div>
 
-      <SettingsHistoryList keys={['smtp_settings']} title="Historia zmian SMTP" />
+      <SettingsHistoryList
+        domain="smtp_settings"
+        title="Historia zmian SMTP"
+        description="Ostatnie modyfikacje konfiguracji serwera SMTP."
+      />
 
       <ConfirmDialog
         open={confirmSave}
