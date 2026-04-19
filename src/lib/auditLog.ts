@@ -46,12 +46,15 @@ export async function logAuditEvent(params: {
 
   const ip = await getClientIp();
 
-  await supabase.from('audit_logs').insert({
-    user_id: user.id,
-    action: params.action,
-    entity_type: params.entityType ?? null,
-    entity_id: params.entityId ?? null,
-    details: params.details ?? {},
-    ip_address: ip,
+  const { error } = await supabase.rpc('log_audit_event', {
+    _action: params.action,
+    _entity_type: params.entityType ?? null,
+    _entity_id: params.entityId ?? null,
+    _details: params.details ?? {},
+    _ip_address: ip,
   });
+
+  if (error) {
+    throw error;
+  }
 }

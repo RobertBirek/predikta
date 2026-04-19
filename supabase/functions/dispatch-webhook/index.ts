@@ -39,6 +39,24 @@ Deno.serve(async (req) => {
     const { event, payload, webhook_id } = await req.json();
     if (!event) return new Response(JSON.stringify({ error: "event is required" }), { status: 400, headers: corsHeaders });
 
+    const { data: eventDefinition, error: eventError } = await supabaseAdmin
+      .from("webhook_events")
+      .select("code")
+      .eq("code", event)
+      .eq("is_active", true)
+      .maybeSingle();
+
+    if (eventError) {
+      return new Response(JSON.stringify({ error: eventError.message }), { status: 500, headers: corsHeaders });
+    }
+
+    if (!eventDefinition) {
+      return new Response(
+        JSON.stringify({ error: "webhook_event_not_found", code: "webhook_event_not_found" }),
+        { status: 404, headers: corsHeaders },
+      );
+    }
+
     let matching: any[] = [];
 
     if (webhook_id) {

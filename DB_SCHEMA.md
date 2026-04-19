@@ -1,7 +1,7 @@
 # DB_SCHEMA.md
 
 ## Założenia globalne
-- `profiles.id = auth.users.id`
+- `profiles.user_id = auth.users.id` (`profiles.id` jest technicznym PK rekordu profilu)
 - RLS domyślnie aktywne
 - logical delete dla użytkownika
 - sekrety nie wracają do klienta
@@ -54,7 +54,8 @@ Każda zmiana statusu:
 - nie może opierać się tylko na UI.
 
 ## profiles
-- id uuid pk references auth.users(id)
+- id uuid pk
+- user_id uuid unique not null references auth.users(id)
 - first_name text
 - last_name text
 - avatar_url text

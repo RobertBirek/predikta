@@ -10,6 +10,7 @@ import { SettingsHistoryList } from '@/features/shared/forms/SettingsHistoryList
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 import { notifyAdmins } from '@/features/shared/helpers/notifyAdmins';
+import { validateProviderToggleSafety } from '@/lib/authProvidersSafety';
 
 type ProviderSafe = {
   id: string;
@@ -55,8 +56,9 @@ export default function AuthSettingsPage() {
   }, []);
 
   const handleProviderToggle = (provider: ProviderSafe) => {
-    const enabledCount = providers.filter((p) => p.is_enabled).length;
-    if (provider.is_enabled && enabledCount <= 1) {
+    const nextEnabled = !provider.is_enabled;
+    const safety = validateProviderToggleSafety(providers, provider.id, nextEnabled);
+    if (!safety.allowed) {
       toast.error('Nie można wyłączyć ostatniej metody logowania', {
         description: 'System wymaga co najmniej jednej aktywnej metody autoryzacji.',
       });
@@ -279,3 +281,4 @@ export default function AuthSettingsPage() {
     </div>
   );
 }
+

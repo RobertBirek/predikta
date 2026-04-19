@@ -14,6 +14,7 @@ import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 import { notifyAdmins } from '@/features/shared/helpers/notifyAdmins';
 import { PasswordInput } from '@/components/PasswordInput';
+import { getMaskedSmtpSettings } from '@/lib/securitySettingsApi';
 
 type SmtpSafe = {
   id: string;
@@ -36,10 +37,8 @@ export default function SmtpSettingsPage() {
 
   useEffect(() => {
     const fetch = async () => {
-      const { data } = await supabase.from('smtp_settings_safe' as any).select('*').limit(1).single();
-      if (data) {
-        setSmtp({ ...(data as any), password_display: '••••••••' });
-      }
+      const data = await getMaskedSmtpSettings();
+      if (data) setSmtp(data);
       setLoading(false);
     };
     fetch();
@@ -216,3 +215,4 @@ export default function SmtpSettingsPage() {
     </div>
   );
 }
+

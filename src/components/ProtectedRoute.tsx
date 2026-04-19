@@ -9,6 +9,7 @@ import { Loader2, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { supabase } from '@/integrations/supabase/client';
+import { shouldShowMaintenanceScreen } from '@/lib/maintenanceModeGuards';
 
 type Props = {
   children: React.ReactNode;
@@ -62,7 +63,7 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
 
   if (!user) return <Navigate to="/login" replace />;
 
-  if (maintenance.enabled && !isAdmin) {
+  if (shouldShowMaintenanceScreen(maintenance.enabled, isAdmin)) {
     return <MaintenancePage message={maintenance.message} />;
   }
 

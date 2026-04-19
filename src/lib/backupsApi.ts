@@ -210,7 +210,7 @@ export async function downloadBackupArchive(backupId: string, options?: { access
 
   const blob = await response.blob();
   const disposition = response.headers.get("content-disposition") ?? "";
-  const match = disposition.match(/filename=\"([^\"]+)\"/);
+  const match = disposition.match(/filename="([^"]+)"/);
 
   return {
     blob,

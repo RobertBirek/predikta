@@ -872,7 +872,7 @@ export class BackupsService {
     input.res.statusCode = 200;
     input.res.setHeader("Content-Type", "application/gzip");
     input.res.setHeader("Content-Length", String(info.size));
-    input.res.setHeader("Content-Disposition", `attachment; filename=\"${basename(archivePath)}\"`);
+    input.res.setHeader("Content-Disposition", `attachment; filename="${basename(archivePath)}"`);
 
     await new Promise<void>((resolvePromise, rejectPromise) => {
       const stream = createReadStream(archivePath);

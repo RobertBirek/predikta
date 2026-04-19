@@ -1,0 +1,155 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { supabase } from '@/integrations/supabase/client';
+import { isProfileAllowedToLogin } from '@/lib/authLoginGuards';
+import { validateProviderToggleSafety } from '@/lib/authProvidersSafety';
+import { shouldShowMaintenanceScreen } from '@/lib/maintenanceModeGuards';
+import { filterOwnNotificationsResult, sanitizeOwnProfileResult } from '@/lib/rlsReadGuards';
+import {
+  MASKED_SECRET_VALUE,
+  getMaskedSmtpSettings,
+  getWebhook,
+  listWebhooks,
+} from '@/lib/securitySettingsApi';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('P0 security scenarios', () => {
+  it('T-01: user nie mo¿e czytaæ profilu innego u¿ytkownika', () => {
+    const currentUserId = 'user-a';
+    const foreignProfile = { user_id: 'user-b', first_name: 'Jan' };
+
+    const result = sanitizeOwnProfileResult(currentUserId, foreignProfile);
+
+    expect(result).toBeNull();
+  });
+
+  it('T-02: user nie mo¿e czytaæ notyfikacji innego u¿ytkownika', () => {
+    const currentUserId = 'user-a';
+    const notifications = [
+      { id: 'n-1', user_id: 'user-a', title: 'Own' },
+      { id: 'n-2', user_id: 'user-b', title: 'Foreign' },
+    ];
+
+    const result = filterOwnNotificationsResult(currentUserId, notifications);
+
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('n-1');
+  });
+
+  it('T-03: admin bez permission nie mo¿e wykonaæ krytycznej akcji (kontrakt has_permission)', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20260407053342_d116f398-172a-4876-bbf5-24b669c77c19.sql',
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.has_permission');
+    expect(sql).toContain('JOIN public.role_permissions');
+    expect(sql).toContain('p.code = _permission');
+  });
+
+  it('T-04: suspended user nie mo¿e siê zalogowaæ', () => {
+    const profile = { account_status: 'suspended', deleted_at: null };
+
+    expect(isProfileAllowedToLogin(profile)).toBe(false);
+  });
+
+  it('T-05: deleted user nie mo¿e siê zalogowaæ', () => {
+    const profile = { account_status: 'active', deleted_at: '2026-04-19T08:00:00.000Z' };
+
+    expect(isProfileAllowedToLogin(profile)).toBe(false);
+  });
+
+  it('T-06: nie mo¿na wy³¹czyæ wszystkich metod logowania', () => {
+    const providers = [{ id: 'email', is_enabled: true }];
+
+    const validation = validateProviderToggleSafety(providers, 'email', false);
+
+    expect(validation.allowed).toBe(false);
+    expect(validation.code).toBe('critical_safety_rule_blocked');
+  });
+
+  it('T-07: nie mo¿na usun¹æ ostatniego super_admina (kontrakt triggera)', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20260411120000_security_hardening.sql',
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.prevent_last_super_admin_loss()');
+    expect(sql).toContain('CREATE TRIGGER trg_prevent_last_super_admin_loss');
+    expect(sql).toContain('Nie mo');
+  });
+
+  it('T-08: maintenance mode nie blokuje admina', () => {
+    expect(shouldShowMaintenanceScreen(true, true)).toBe(false);
+    expect(shouldShowMaintenanceScreen(true, false)).toBe(true);
+  });
+
+  it('T-09: sekrety SMTP i webhook nie wracaj¹ do klienta', async () => {
+    vi.spyOn(supabase, 'from').mockImplementation((table: any) => {
+      if (table === 'smtp_settings_safe') {
+        return {
+          select: () => ({
+            limit: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  id: 'smtp-1',
+                  host: 'smtp.example.com',
+                  port: 587,
+                  username: 'mailer',
+                  encryption_type: 'tls',
+                  sender_name: 'Core Admin',
+                  sender_email: 'noreply@example.com',
+                  is_active: true,
+                  created_at: '2026-04-19T08:00:00.000Z',
+                  updated_at: '2026-04-19T08:00:00.000Z',
+                  password: 'SUPER_SECRET',
+                },
+                error: null,
+              }),
+            }),
+          }),
+        } as any;
+      }
+
+      if (table === 'webhooks') {
+        const row = {
+          id: 'wh-1',
+          name: 'Webhook A',
+          url: 'https://example.com/webhook',
+          events: ['user.created'],
+          is_active: true,
+          created_at: '2026-04-19T08:00:00.000Z',
+          updated_at: '2026-04-19T08:00:00.000Z',
+          secret: 'WH_SECRET',
+        };
+
+        return {
+          select: () => ({
+            order: async () => ({ data: [row], error: null }),
+            eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }),
+          }),
+        } as any;
+      }
+
+      throw new Error(`Unexpected table: ${table}`);
+    });
+
+    const smtp = await getMaskedSmtpSettings();
+    const webhooks = await listWebhooks();
+    const webhook = await getWebhook('wh-1');
+
+    expect(smtp).not.toBeNull();
+    expect(smtp).not.toHaveProperty('password');
+    expect(smtp?.password_display).toBe(MASKED_SECRET_VALUE);
+
+    expect(webhooks[0]).not.toHaveProperty('secret');
+    expect(webhook).not.toHaveProperty('secret');
+  });
+});

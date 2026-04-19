@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { PasswordInput } from '@/components/PasswordInput';
+import { isProfileAllowedToLogin } from '@/lib/authLoginGuards';
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -34,7 +35,7 @@ export default function LoginPage() {
         .eq('user_id', data.user.id)
         .single();
 
-      if (profile?.deleted_at || profile?.account_status !== 'active') {
+      if (!isProfileAllowedToLogin(profile)) {
         await supabase.auth.signOut();
         setLoading(false);
         toast.error('Konto nieaktywne', { description: 'Twoje konto zostało dezaktywowane. Skontaktuj się z administratorem.' });
@@ -90,3 +91,4 @@ export default function LoginPage() {
     </div>
   );
 }
+

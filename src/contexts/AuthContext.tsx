@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
 import { Session, User } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
+import { logAuditEvent } from '@/lib/auditLog';
 
 type AuthContextType = {
   session: Session | null;
@@ -18,19 +19,6 @@ const AuthContext = createContext<AuthContextType>({
 
 export const useAuth = () => useContext(AuthContext);
 
-let cachedIp: string | null = null;
-async function getClientIp(): Promise<string | null> {
-  if (cachedIp) return cachedIp;
-  try {
-    const res = await fetch('https://api.ipify.org?format=json');
-    const data = await res.json();
-    cachedIp = data.ip ?? null;
-    return cachedIp;
-  } catch {
-    return null;
-  }
-}
-
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
@@ -44,15 +32,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (event === 'SIGNED_IN' && session?.user && !loggedLoginRef.current) {
         loggedLoginRef.current = true;
         setTimeout(async () => {
-          const ip = await getClientIp();
-          supabase.from('audit_logs').insert({
-            user_id: session.user.id,
-            action: 'user.login',
-            entity_type: 'user',
-            entity_id: session.user.id,
-            details: { method: 'password' },
-            ip_address: ip,
-          });
+          try {
+            await logAuditEvent({
+              action: 'user.login',
+              entityType: 'user',
+              entityId: session.user.id,
+              details: { method: 'password' },
+            });
+          } catch {
+            // Audit failure must not block auth state flow.
+          }
         }, 0);
       }
       if (event === 'SIGNED_OUT') {
@@ -71,15 +60,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = async () => {
     const userId = session?.user?.id;
     if (userId) {
-      const ip = await getClientIp();
-      await supabase.from('audit_logs').insert({
-        user_id: userId,
-        action: 'user.logout',
-        entity_type: 'user',
-        entity_id: userId,
-        details: {},
-        ip_address: ip,
-      });
+      try {
+        await logAuditEvent({
+          action: 'user.logout',
+          entityType: 'user',
+          entityId: userId,
+        });
+      } catch {
+        // Audit failure must not block sign-out.
+      }
     }
     await supabase.auth.signOut();
   };

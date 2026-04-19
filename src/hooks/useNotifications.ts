@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { filterOwnNotificationsResult } from '@/lib/rlsReadGuards';
 
 export interface Notification {
   id: string;
@@ -29,8 +30,9 @@ export function useNotifications() {
       .limit(20);
 
     if (data) {
-      setNotifications(data as Notification[]);
-      setUnreadCount(data.filter((n) => !n.is_read).length);
+      const ownNotifications = filterOwnNotificationsResult(user.id, data as Notification[]);
+      setNotifications(ownNotifications);
+      setUnreadCount(ownNotifications.filter((n) => !n.is_read).length);
     }
     setLoading(false);
   }, [user]);

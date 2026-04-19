@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { sanitizeOwnProfileResult } from '@/lib/rlsReadGuards';
 
 export type Profile = {
   id: string;
@@ -38,7 +39,9 @@ export function useProfile() {
       .is('deleted_at', null)
       .single();
 
-    if (data) setProfile(data as unknown as Profile);
+    const ownProfile = sanitizeOwnProfileResult(user.id, data as unknown as Profile | null);
+    if (ownProfile) setProfile(ownProfile);
+    else setProfile(null);
     setLoading(false);
   }, [user]);
 

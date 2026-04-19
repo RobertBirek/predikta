@@ -21,6 +21,7 @@ import { StatusBadge } from '@/features/shared/ui/StatusBadge';
 import { EmptyState } from '@/features/shared/ui/states/EmptyState';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { exportWebhookLogsToCsv } from '@/lib/csvExport';
+import { getWebhook, listWebhooks, type WebhookSafe } from '@/lib/securitySettingsApi';
 
 const AVAILABLE_EVENTS = [
   { code: 'user.created', label: 'Użytkownik utworzony' },
@@ -37,15 +38,7 @@ const AVAILABLE_EVENTS = [
   { code: 'maintenance.toggled', label: 'Tryb konserwacji zmieniony' },
 ];
 
-type WebhookRow = {
-  id: string;
-  name: string;
-  url: string;
-  secret: string;
-  events: string[];
-  is_active: boolean;
-  created_at: string;
-};
+type WebhookRow = WebhookSafe;
 
 type WebhookLog = {
   id: string;
@@ -75,8 +68,8 @@ export default function WebhooksSettingsPage() {
 
   const fetchWebhooks = async () => {
     setLoading(true);
-    const { data } = await supabase.from('webhooks').select('*').order('created_at', { ascending: false });
-    setWebhooks((data as any[]) || []);
+    const data = await listWebhooks();
+    setWebhooks(data);
     setLoading(false);
   };
 
@@ -88,9 +81,25 @@ export default function WebhooksSettingsPage() {
     setDialogOpen(true);
   };
 
-  const openEdit = (w: WebhookRow) => {
+  const openEdit = async (w: WebhookRow) => {
     setEditId(w.id);
-    setForm({ name: w.name, url: w.url, secret: w.secret || '', events: w.events || [], is_active: w.is_active });
+    setForm({ name: w.name, url: w.url, secret: '', events: w.events || [], is_active: w.is_active });
+
+    try {
+      const freshWebhook = await getWebhook(w.id);
+      if (freshWebhook) {
+        setForm({
+          name: freshWebhook.name,
+          url: freshWebhook.url,
+          secret: '',
+          events: freshWebhook.events || [],
+          is_active: freshWebhook.is_active,
+        });
+      }
+    } catch (error: any) {
+      toast.error('Nie udało się pobrać szczegółów webhooka', { description: error?.message });
+    }
+
     setDialogOpen(true);
   };
 
@@ -105,9 +114,17 @@ export default function WebhooksSettingsPage() {
     }
     setSaving(true);
     if (editId) {
-      const { error } = await supabase.from('webhooks').update({
-        name: form.name, url: form.url, secret: form.secret, events: form.events as any, is_active: form.is_active,
-      }).eq('id', editId);
+      const updatePayload: Record<string, unknown> = {
+        name: form.name,
+        url: form.url,
+        events: form.events as any,
+        is_active: form.is_active,
+      };
+      if (form.secret.trim()) {
+        updatePayload.secret = form.secret;
+      }
+
+      const { error } = await supabase.from('webhooks').update(updatePayload).eq('id', editId);
       if (error) toast.error('Błąd zapisu', { description: error.message });
       else toast.success('Webhook zaktualizowany');
     } else {
@@ -385,3 +402,5 @@ export default function WebhooksSettingsPage() {
     </div>
   );
 }
+
+

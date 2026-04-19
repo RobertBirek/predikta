@@ -14,6 +14,5 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(port, () => {
-  // eslint-disable-next-line no-console
   console.log(`Bootstrap API listening on port ${port}`);
 });
