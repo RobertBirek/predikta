@@ -942,6 +942,16 @@ export type Database = {
         Returns: boolean
       }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
+      log_audit_event: {
+        Args: {
+          _action: string
+          _details?: Json
+          _entity_id?: string
+          _entity_type?: string
+          _ip_address?: string
+        }
+        Returns: string
+      }
       update_smtp_settings: {
         Args: {
           _encryption_type: string
