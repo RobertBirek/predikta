@@ -321,37 +321,37 @@ export type Database = {
         Row: {
           border_radius: string | null
           box_shadow: string | null
-          color_data: Json
           created_at: string
           created_by: string | null
           description: string | null
           id: string
           is_default: boolean
           name: string
+          tokens_json: Json
           updated_at: string
         }
         Insert: {
           border_radius?: string | null
           box_shadow?: string | null
-          color_data?: Json
           created_at?: string
           created_by?: string | null
           description?: string | null
           id?: string
           is_default?: boolean
           name: string
+          tokens_json?: Json
           updated_at?: string
         }
         Update: {
           border_radius?: string | null
           box_shadow?: string | null
-          color_data?: Json
           created_at?: string
           created_by?: string | null
           description?: string | null
           id?: string
           is_default?: boolean
           name?: string
+          tokens_json?: Json
           updated_at?: string
         }
         Relationships: []
@@ -704,9 +704,11 @@ export type Database = {
       }
       webhook_logs: {
         Row: {
+          attempt_number: number
           created_at: string
           event: string
           id: string
+          is_success: boolean | null
           payload: Json | null
           response_body: string | null
           response_status: number | null
@@ -714,9 +716,11 @@ export type Database = {
           webhook_id: string
         }
         Insert: {
+          attempt_number: number
           created_at?: string
           event: string
           id?: string
+          is_success?: boolean | null
           payload?: Json | null
           response_body?: string | null
           response_status?: number | null
@@ -724,9 +728,11 @@ export type Database = {
           webhook_id: string
         }
         Update: {
+          attempt_number?: number
           created_at?: string
           event?: string
           id?: string
+          is_success?: boolean | null
           payload?: Json | null
           response_body?: string | null
           response_status?: number | null
@@ -751,7 +757,9 @@ export type Database = {
           id: string
           is_active: boolean
           name: string
-          secret: string | null
+          retry_count: number
+          secret_ref: string | null
+          timeout_seconds: number
           updated_at: string
           url: string
         }
@@ -762,7 +770,9 @@ export type Database = {
           id?: string
           is_active?: boolean
           name: string
-          secret?: string | null
+          retry_count?: number
+          secret_ref?: string | null
+          timeout_seconds?: number
           updated_at?: string
           url: string
         }
@@ -773,7 +783,9 @@ export type Database = {
           id?: string
           is_active?: boolean
           name?: string
-          secret?: string | null
+          retry_count?: number
+          secret_ref?: string | null
+          timeout_seconds?: number
           updated_at?: string
           url?: string
         }
@@ -853,6 +865,8 @@ export type Database = {
           table_name: string
         }[]
       }
+      get_smtp_password_for_runtime: { Args: never; Returns: string }
+      get_webhook_secret: { Args: { _secret_ref: string }; Returns: string }
       has_permission: {
         Args: { _permission: string; _user_id: string }
         Returns: boolean
