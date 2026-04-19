@@ -140,7 +140,13 @@ Zakres:
 - self-lockout prevention, ✅
 - provider safety, ✅
 - testy bezpieczeństwa P0, ✅
+- C-03: `log_audit_event()` + odebranie `INSERT` na `audit_logs` od roli `authenticated`, ✅
+- triggery `audit_table_change` (`smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings`) + `log_settings_change` (`app_settings`) aktywne, ✅
+- tabele `setting_history` i `webhook_events` utworzone i podpięte do UI, ✅
+- storage hardening (lint `0025_public_bucket_allows_listing`) dla `avatars` i `branding`, ✅
 - smoke tests (route guards, UI states, onboarding) ⏳ — Phase 3
+- diff w `SettingsHistoryList` (zmienione klucze zamiast pełnego JSON-a) ⏳ — Phase 3
+- indeks `(setting_domain, setting_key, changed_at desc)` na `setting_history` ⏳ — Phase 3
 
 ## Etap 11 — Starter readiness ⏳ in_progress
 Owner: Lovable + Codex
