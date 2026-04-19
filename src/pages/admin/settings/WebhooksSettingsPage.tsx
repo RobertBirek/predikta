@@ -54,6 +54,20 @@ export default function WebhooksSettingsPage() {
   const [testingWebhookId, setTestingWebhookId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
+  const { data: availableEvents = [], isLoading: eventsLoading } = useQuery<WebhookEventOption[]>({
+    queryKey: ['webhook_events', 'active'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('webhook_events')
+        .select('code, name, description')
+        .eq('is_active', true)
+        .order('code');
+      if (error) throw error;
+      return (data ?? []) as WebhookEventOption[];
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+
   const fetchWebhooks = async () => {
     setLoading(true);
     const data = await listWebhooks();
