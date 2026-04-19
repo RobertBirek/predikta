@@ -146,7 +146,7 @@ serve(async (req) => {
       throw new AppError("internal_error", "Nie udalo sie zweryfikowac roli uzytkownika", 500);
     }
 
-    const isAdmin = roles?.some((r: any) => r.role === "admin" || r.role === "super_admin");
+    const isAdmin = roles?.some((r: RoleRow) => r.role === "admin" || r.role === "super_admin");
     if (!isAdmin) {
       throw new AppError("forbidden", "Forbidden", 403);
     }
@@ -211,7 +211,7 @@ serve(async (req) => {
         throw new AppError("internal_error", "Nie udalo sie zweryfikowac roli docelowego uzytkownika", 500);
       }
 
-      const isSuperAdmin = currentRoles?.some((r: any) => r.role === "super_admin");
+      const isSuperAdmin = currentRoles?.some((r: RoleRow) => r.role === "super_admin");
       if (!isSuperAdmin) {
         return;
       }
@@ -244,7 +244,7 @@ serve(async (req) => {
         throw new AppError("internal_error", "Nie udalo sie pobrac obecnych rol", 500);
       }
 
-      const wasSuperAdmin = currentRoles?.some((r: any) => r.role === "super_admin");
+      const wasSuperAdmin = currentRoles?.some((r: RoleRow) => r.role === "super_admin");
       const willBeSuperAdmin = nextRole === "super_admin";
       if (!wasSuperAdmin || willBeSuperAdmin) {
         return;
