@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -23,20 +24,7 @@ import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { exportWebhookLogsToCsv } from '@/lib/csvExport';
 import { getWebhook, listWebhooks, type WebhookSafe } from '@/lib/securitySettingsApi';
 
-const AVAILABLE_EVENTS = [
-  { code: 'user.created', label: 'Użytkownik utworzony' },
-  { code: 'user.updated', label: 'Użytkownik zaktualizowany' },
-  { code: 'user.deleted', label: 'Użytkownik usunięty' },
-  { code: 'user.role_changed', label: 'Zmiana roli użytkownika' },
-  { code: 'user.status_changed', label: 'Zmiana statusu konta' },
-  { code: 'group.created', label: 'Grupa utworzona' },
-  { code: 'group.updated', label: 'Grupa zaktualizowana' },
-  { code: 'group.deleted', label: 'Grupa usunięta' },
-  { code: 'group.member_added', label: 'Dodano do grupy' },
-  { code: 'group.member_removed', label: 'Usunięto z grupy' },
-  { code: 'settings.updated', label: 'Ustawienia zmienione' },
-  { code: 'maintenance.toggled', label: 'Tryb konserwacji zmieniony' },
-];
+type WebhookEventOption = { code: string; name: string; description: string | null };
 
 type WebhookRow = WebhookSafe;
 
