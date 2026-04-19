@@ -80,7 +80,7 @@ export default function SmtpSettingsPage() {
     if (error) {
       toast.error('Nie udało się zapisać ustawień SMTP', { description: error.message });
     } else {
-      await auditSafe('settings.updated', { entityType: 'smtp_settings', details: { key: 'smtp_settings', is_active: smtp.is_active, host: smtp.host, port: smtp.port } });
+      // Audit log is created automatically by the audit_table_change trigger on smtp_settings.
       toast.success('SMTP zapisany');
 
       const { data: { user } } = await supabase.auth.getUser();

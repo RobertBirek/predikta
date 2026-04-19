@@ -83,11 +83,7 @@ export default function AuthSettingsPage() {
     }
 
     setProviders((ps) => ps.map((p) => (p.id === provider.id ? { ...p, is_enabled: !p.is_enabled } : p)));
-    await auditSafe('settings.updated', {
-      entityType: 'auth_provider',
-      entityId: provider.id,
-      details: { key: 'auth_provider', provider_name: provider.provider_name, is_enabled: !provider.is_enabled },
-    });
+    // Audit log is created automatically by the audit_table_change trigger on auth_providers.
     toast.success(`${provider.provider_name} ${!provider.is_enabled ? 'włączony' : 'wyłączony'}`);
     setConfirmProvider(null);
 
