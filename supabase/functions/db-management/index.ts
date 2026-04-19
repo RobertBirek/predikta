@@ -1,17 +1,10 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { corsHeaders, corsPreflight, jsonResponse } from "../_shared/cors.ts";
+import { createCallerClient, createServiceClient, type AdminClient } from "../_shared/supabaseAdmin.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
-
-function jsonResponse(data: unknown, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
+// `corsHeaders` is re-exported here in case any external utility expects it,
+// but new code should prefer `jsonResponse` / `corsPreflight` from _shared/cors.ts.
+void corsHeaders;
 
 // FK-aware tier ordering for import (lower = import first)
 const TIER_MAP: Record<string, number> = {
