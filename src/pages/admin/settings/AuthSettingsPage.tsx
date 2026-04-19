@@ -251,7 +251,17 @@ export default function AuthSettingsPage() {
         </div>
       </SettingsSection>
 
-      <SettingsHistoryList keys={['mfa_enabled', 'mfa_enforced_for_admins', 'mfa_enforced_for_all', 'auth_provider']} />
+      <SettingsHistoryList
+        domain="app_settings"
+        keys={['mfa_enabled', 'mfa_enforced_for_admins', 'mfa_enforced_for_all']}
+        title="Historia zmian ustawień MFA"
+        description="Zmiany dotyczące dwuskładnikowego uwierzytelniania."
+      />
+      <SettingsHistoryList
+        domain="auth_providers"
+        title="Historia zmian dostawców logowania"
+        description="Włączenia/wyłączenia oraz modyfikacje dostawców (sekrety pominięte)."
+      />
 
       {/* Confirm: disable provider */}
       <ConfirmDialog
