@@ -137,9 +137,12 @@ RLS: self-view + admin-manage.
 RLS:
 - admin SELECT all
 - user SELECT własnych (`auth.uid() = user_id`)
-- INSERT dla authenticated z warunkiem `auth.uid() = user_id`
+- **brak polityki INSERT dla `authenticated`** (odebrana w ramach C-03 — migracja `20260419125803`)
+- zapis wyłącznie przez:
+  - funkcję `public.log_audit_event(_action, _entity_type, _entity_id, _details, _ip_address)` (SECURITY DEFINER, używa `auth.uid()` jako autora; wykorzystywana przez `auditSafe` w UI),
+  - triggery DB: `audit_webhook_change` (na `webhooks`), `log_settings_change` (na `app_settings`), `audit_table_change` (na `smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings`).
 
-> ⚠️ Brak pól `target_user_id`, `user_agent`, `severity`. Polityka INSERT dla zwykłego usera nadal aktywna — wbrew planowi C-03 audit log nie jest jeszcze wyłącznie service-role-only. Patrz `SECURITY.md` → backlog.
+> ⚠️ Brak pól `target_user_id`, `user_agent`, `severity`. Pole `ip_address` nadal `text`, docelowo `inet`.
 
 ### notifications
 - id uuid pk
@@ -168,7 +171,27 @@ RLS:
 - admin SELECT
 - user SELECT/INSERT/UPDATE własnych preferencji notyfikacji (`key = 'notif_prefs_' || auth.uid()`)
 
-> ⚠️ Model klucz/wartość zamiast strukturalnego (brak `value_type`, `is_public`, `is_sensitive`, `updated_by`). Trigger `log_settings_change` ZDEFINIOWANY w bazie, ale **nie jest aktywnie podpięty** (brak triggera w `information_schema.triggers`).
+> ⚠️ Model klucz/wartość zamiast strukturalnego (brak `value_type`, `is_public`, `is_sensitive`, `updated_by`). Trigger `log_settings_change` jest aktywnie podpięty pod `app_settings` (AFTER INSERT/UPDATE) i automatycznie zapisuje wpisy do `audit_logs` (`action='settings.updated'`) oraz do `setting_history` (`setting_domain='app_settings'`, `setting_key=app_settings.key`).
+
+### setting_history
+- id uuid pk
+- setting_domain text not null default `'app_settings'`
+- setting_key text not null
+- old_value jsonb
+- new_value jsonb
+- changed_by uuid (`auth.uid()` w momencie zmiany; może być NULL przy zmianach systemowych)
+- source text not null default `'update'` (`insert` / `update` / `delete`)
+- changed_at timestamptz default now() not null
+
+RLS: tylko admin SELECT; brak INSERT/UPDATE/DELETE z poziomu API — wpisy są tworzone wyłącznie przez triggery (`log_settings_change`, `audit_table_change`).
+
+Kontrakt `setting_domain` ↔ `setting_key`:
+- `app_settings` → `setting_key = app_settings.key`
+- `smtp_settings` / `branding_settings` / `auth_providers` / `registration_settings` → `setting_key = <row id>::text`
+
+Wrażliwe pola redagowane przed zapisem (zarówno w `setting_history`, jak i w `audit_logs.details`):
+- `auth_providers.config` (zawiera client secrets dostawców OAuth) — usuwany z `old_value`/`new_value`
+- `smtp_settings.password` (gwardia — hasło jest trzymane w `vault.secrets`, nie w kolumnie tabeli; pole pomijane na wszelki wypadek)
 
 ### app_setup_config (NOWE — używane przez Setup Wizard)
 - id uuid pk
