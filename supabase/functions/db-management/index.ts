@@ -250,7 +250,6 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabase = createServiceClient();
 
     const body = await req.json();
