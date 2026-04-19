@@ -465,8 +465,8 @@ Tabele zaprojektowane, ale **jeszcze nie zaimplementowane w DB**:
 - `connection_profiles_meta` — metadane profili połączeń
 
 ### Rdzeń produktu
-- `setting_history` — historia zmian settings (funkcja `log_settings_change` istnieje, ale ani trigger ani tabela nie są aktywne)
-- `webhook_events` — katalog kodów eventów (UI nadal używa `AVAILABLE_EVENTS` jako stałej)
+- ~~`setting_history`~~ — **wdrożone** (tabela + triggery `log_settings_change` / `audit_table_change`).
+- ~~`webhook_events`~~ — **wdrożone** (UI ładuje aktywne kody przez `useQuery`).
 - `system_modules` — katalog modułów aplikacji
 - `maintenance_settings` — dedykowana tabela na tryb konserwacji (obecnie trzymane w `app_settings` jako klucz)
 
@@ -483,13 +483,17 @@ Tabele zaprojektowane, ale **jeszcze nie zaimplementowane w DB**:
 - `auth_providers`: `provider_code text pk` zamiast `id uuid pk`; `updated_by`
 - `smtp_settings`: `reply_to_email`, `password_secret_ref`, `updated_by`
 - `webhooks`: rename `url → target_url`, `events → subscribed_events_json`
-- `webhook_logs`: `request_headers_json`, `duration_ms`, FK do `webhook_events`
+- `webhook_logs`: `request_headers_json`, `duration_ms`, FK do `webhook_events.code`
+- `setting_history`: indeks `(setting_domain, setting_key, changed_at desc)` dla szybkiego renderu sekcji „Historia zmian”
 
 ### Brakujące funkcje DB
-- `log_audit_event(...)` — service-role-only insert do `audit_logs`
-- `get_smtp_password_for_runtime()` — bezpieczny odczyt hasła z vault dla Edge Functions
-- `get_webhook_secret(text)` — odczyt sekretu webhooka z vault
+- ~~`log_audit_event(...)`~~ — **wdrożone** (C-03; jedyna ścieżka aplikacyjnego INSERT do `audit_logs`).
+- ~~`get_smtp_password_for_runtime()`~~ — **wdrożone**.
+- ~~`get_webhook_secret(text)`~~ — **wdrożone**.
 
 ### Brakujące hardening kroki
-- usunięcie policy `audit_logs INSERT` dla zwykłych usersów (C-03)
-- podpięcie zdefiniowanych funkcji trigger (`audit_webhook_change`, `normalize_webhook_secret_ref`, `log_settings_change`) jako AFTER triggers
+- ~~usunięcie policy `audit_logs INSERT` dla zwykłych usersów (C-03)~~ — **wdrożone**.
+- ~~podpięcie zdefiniowanych funkcji trigger (`audit_webhook_change`, `normalize_webhook_secret_ref`, `log_settings_change`) jako AFTER triggers~~ — **wdrożone** (+ `audit_table_change` dla pełnowymiarowych tabel ustawień).
+- INSERT do `webhook_logs` przez `service_role` (Edge Function) zamiast roli `authenticated`/`is_admin`.
+- migracja `audit_logs.ip_address` → `inet`, dodanie `user_agent`, `target_user_id`, `severity`.
+
