@@ -1,8 +1,11 @@
 import { createConnection } from "node:net";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { RuntimeConfigStore } from "../bootstrap/runtime-config-store";
+import type { RuntimeConfigStoreLike } from "../bootstrap/types";
 import { ApiError } from "../backups/errors";
 
 type ConnectionProfileKind = "supabase" | "postgres";
@@ -53,6 +56,45 @@ type StartMigrationInput = {
   target_profile_id?: string;
   freeze_writes?: boolean;
   includes_storage?: boolean;
+};
+
+type StorageSyncInput = {
+  sourceSupabase: {
+    supabase_url: string;
+    service_role_key: string;
+  };
+  targetSupabase: {
+    supabase_url: string;
+    service_role_key: string;
+  };
+  buckets: string[];
+};
+
+type StorageSyncResult = {
+  success: boolean;
+  synced: number;
+  failed: number;
+  buckets_synced: string[];
+  issues: string[];
+};
+
+type DbManagementCallInput = {
+  supabase_url: string;
+  service_role_key: string;
+  action: string;
+  payload?: Record<string, unknown>;
+};
+
+type SupabaseEndpoint = {
+  profile_ref: string;
+  kind: "supabase";
+  supabase_url: string;
+  anon_key: string;
+  service_role_key: string;
+};
+
+type MigrationsServiceOptions = {
+  runtimeStore?: RuntimeConfigStoreLike;
 };
 
 function nowIso(): string {
@@ -160,25 +202,51 @@ function getNumericCredential(credentials: Record<string, unknown>, key: string)
   return null;
 }
 
+function normalizeSupabaseUrl(value: string): string {
+  return value.trim().replace(/\/+$/g, "");
+}
+
+function ensureRecord(value: unknown): Record<string, unknown> {
+  if (value && typeof value === "object") {
+    return value as Record<string, unknown>;
+  }
+  return {};
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((item): item is string => typeof item === "string");
+}
+
+function encodeObjectPath(path: string): string {
+  return path
+    .split("/")
+    .filter(Boolean)
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+}
+
 async function testTcpConnection(host: string, port: number, timeoutMs = 4000): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
+  return new Promise<boolean>((resolvePromise) => {
     const socket = createConnection({ host, port });
 
     const timer = setTimeout(() => {
       socket.destroy();
-      resolve(false);
+      resolvePromise(false);
     }, timeoutMs);
 
     socket.once("connect", () => {
       clearTimeout(timer);
       socket.end();
-      resolve(true);
+      resolvePromise(true);
     });
 
     socket.once("error", () => {
       clearTimeout(timer);
       socket.destroy();
-      resolve(false);
+      resolvePromise(false);
     });
   });
 }
@@ -283,17 +351,21 @@ function resolveSupabaseEnv(input: {
     ?? process.env[`${prefix}_SERVICE_ROLE_KEY`]
     ?? null;
 
-  if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+  if (!supabaseUrl || !serviceRoleKey) {
     throw new ApiError(
       500,
       "migration_supabase_env_missing",
-      `Brak danych ENV dla profilu Supabase (${prefix}_URL/_ANON_KEY/_SERVICE_ROLE_KEY).`,
+      `Brak danych ENV dla profilu Supabase (${prefix}_URL/_SERVICE_ROLE_KEY).`,
     );
   }
 
+  // Health probe moze korzystac z anon key, ale w trybie migracji dopuszczamy fallback
+  // do service role key, gdy anon key nie zostal przekazany.
+  const effectiveAnonKey = anonKey ?? serviceRoleKey;
+
   return {
-    supabase_url: supabaseUrl,
-    anon_key: anonKey,
+    supabase_url: normalizeSupabaseUrl(supabaseUrl),
+    anon_key: effectiveAnonKey,
     service_role_key: serviceRoleKey,
     env_prefix: prefix,
   };
@@ -341,6 +413,290 @@ async function writeAuditLog(input: {
 }
 
 export class MigrationsService {
+  private readonly runtimeStore: RuntimeConfigStoreLike;
+
+  constructor(options?: MigrationsServiceOptions) {
+    this.runtimeStore = options?.runtimeStore ?? new RuntimeConfigStore();
+  }
+
+  private extractIssuesFromJobJson(value: unknown): string[] {
+    const json = ensureRecord(value);
+    return asStringArray(json.issues);
+  }
+
+  private getTempExportPath(jobId: string): string {
+    return resolve(process.cwd(), ".runtime", "migrations", "tmp", `${jobId}-export.json`);
+  }
+
+  private async persistTempExportPayload(jobId: string, payload: Record<string, unknown>): Promise<string> {
+    const filePath = this.getTempExportPath(jobId);
+    await mkdir(dirname(filePath), { recursive: true });
+    await writeFile(filePath, JSON.stringify(payload, null, 2), "utf8");
+    return filePath;
+  }
+
+  private async removeTempExportPayload(filePath: string | null): Promise<void> {
+    if (!filePath) return;
+    await rm(filePath, { force: true });
+  }
+
+  private async updateJobRow(input: {
+    serviceClient: SupabaseClient;
+    jobId: string;
+    patch: Record<string, unknown>;
+  }): Promise<MigrationJobRow> {
+    const { data, error } = await input.serviceClient
+      .from("migration_jobs")
+      .update(input.patch)
+      .eq("id", input.jobId)
+      .select("*")
+      .single();
+
+    if (error) {
+      throw new ApiError(500, "migration_job_update_failed", `Nie udalo sie zaktualizowac migration_job: ${error.message}`);
+    }
+
+    return mapMigrationJobRow(data as Record<string, unknown>);
+  }
+
+  protected async fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  protected async callDbManagementFunction(input: DbManagementCallInput): Promise<Record<string, unknown>> {
+    const endpoint = `${normalizeSupabaseUrl(input.supabase_url)}/functions/v1/db-management`;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: input.service_role_key,
+        Authorization: `Bearer ${input.service_role_key}`,
+      },
+      body: JSON.stringify({
+        action: input.action,
+        ...(input.payload ?? {}),
+      }),
+    });
+
+    const raw = await response.text();
+    let payload: Record<string, unknown> = {};
+    if (raw.trim()) {
+      try {
+        payload = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        payload = { error: raw };
+      }
+    }
+
+    if (!response.ok || payload.success === false) {
+      const errorMessage = typeof payload.error === "string"
+        ? payload.error
+        : `Wywolanie db-management (${input.action}) nieudane`;
+      const errorCode = typeof payload.code === "string" ? payload.code : "db_management_call_failed";
+      throw new ApiError(response.status || 500, errorCode, errorMessage);
+    }
+
+    return payload;
+  }
+
+  protected async probeSupabase(input: {
+    supabaseUrl: string;
+    anonKey: string;
+    serviceRoleKey: string;
+  }): Promise<{ success: boolean; api_ok: boolean; db_ok: boolean; schema_version: string | null; issues: string[] }> {
+    return probeSupabaseConnection({
+      supabaseUrl: input.supabaseUrl,
+      anonKey: input.anonKey,
+      serviceRoleKey: input.serviceRoleKey,
+    });
+  }
+
+  private async downloadExportBackupFile(input: {
+    supabase_url: string;
+    service_role_key: string;
+    fileName: string;
+  }): Promise<Record<string, unknown>> {
+    const client = createClient(input.supabase_url, input.service_role_key, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+
+    const { data, error } = await client.storage.from("backups").download(input.fileName);
+    if (error || !data) {
+      throw new ApiError(500, "export_backup_download_failed", `Nie udalo sie pobrac backupu eksportu: ${error?.message ?? "unknown"}`);
+    }
+
+    const text = await data.text();
+    if (!text.trim()) {
+      throw new ApiError(500, "export_backup_empty", "Pobrany backup eksportu jest pusty.");
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new ApiError(500, "export_backup_invalid_json", "Pobrany backup eksportu nie jest poprawnym JSON.");
+    }
+
+    return ensureRecord(parsed);
+  }
+
+  private async resolveExportPayload(input: {
+    source: SupabaseEndpoint;
+    exportResponse: Record<string, unknown>;
+  }): Promise<Record<string, unknown>> {
+    const inlinePayload = ensureRecord(input.exportResponse.backup_data);
+    if (Object.keys(inlinePayload).length > 0) {
+      return inlinePayload;
+    }
+
+    const fileName = typeof input.exportResponse.fileName === "string"
+      ? input.exportResponse.fileName
+      : typeof input.exportResponse.file_name === "string"
+        ? input.exportResponse.file_name
+        : null;
+
+    if (fileName) {
+      return this.downloadExportBackupFile({
+        supabase_url: input.source.supabase_url,
+        service_role_key: input.source.service_role_key,
+        fileName,
+      });
+    }
+
+    throw new ApiError(500, "export_payload_missing", "Brak danych eksportu (backup_data/fileName).");
+  }
+
+  private async resolveCurrentRuntimeSource(): Promise<SupabaseEndpoint> {
+    const runtimeConfig = await this.runtimeStore.load();
+    if (!runtimeConfig) {
+      throw new ApiError(503, "missing_runtime_config", "Brak aktywnej konfiguracji runtime dla source_profile_id='current'.");
+    }
+
+    return {
+      profile_ref: "current",
+      kind: "supabase",
+      supabase_url: normalizeSupabaseUrl(runtimeConfig.supabase_url),
+      anon_key: runtimeConfig.anon_key,
+      service_role_key: runtimeConfig.service_role_key,
+    };
+  }
+
+  private async resolvePipelineSupabaseEndpoint(input: {
+    serviceClient: SupabaseClient;
+    profileRef: string | null;
+    role: "source" | "target";
+  }): Promise<SupabaseEndpoint> {
+    const ref = input.profileRef?.trim() || (input.role === "source" ? "current" : "");
+
+    if (!ref) {
+      throw new ApiError(400, "migration_profile_missing", `Brak ${input.role}_profile_ref.`);
+    }
+
+    if (ref === "current") {
+      return this.resolveCurrentRuntimeSource();
+    }
+
+    const profile = await this.getProfileById(input.serviceClient, ref);
+    if (profile.kind !== "supabase") {
+      throw new ApiError(400, "unsupported_profile_kind", `Pipeline obsługuje tylko profile Supabase (otrzymano: ${profile.kind}).`);
+    }
+
+    const resolved = resolveSupabaseEnv({ profile });
+
+    return {
+      profile_ref: profile.id,
+      kind: "supabase",
+      supabase_url: resolved.supabase_url,
+      anon_key: resolved.anon_key,
+      service_role_key: resolved.service_role_key,
+    };
+  }
+
+  private async ensureConnectionProfileForSupabase(input: {
+    serviceClient: SupabaseClient;
+    payload: TestProfileInput;
+    resolved: { supabase_url: string };
+  }): Promise<string | null> {
+    const normalizedUrl = normalizeSupabaseUrl(input.resolved.supabase_url);
+
+    const { data: existing, error: readError } = await input.serviceClient
+      .from("connection_profiles_meta")
+      .select("id")
+      .eq("kind", "supabase")
+      .eq("supabase_url", normalizedUrl)
+      .limit(1)
+      .maybeSingle();
+
+    if (readError) {
+      throw new ApiError(500, "connection_profile_read_failed", `Nie udalo sie odczytac profilu polaczenia: ${readError.message}`);
+    }
+
+    if (existing?.id) {
+      return String(existing.id);
+    }
+
+    const fallbackLabel = input.payload.project_ref?.trim()
+      || new URL(normalizedUrl).hostname
+      || "Supabase target";
+    const label = input.payload.label?.trim() || fallbackLabel;
+
+    const { data: inserted, error: insertError } = await input.serviceClient
+      .from("connection_profiles_meta")
+      .insert({
+        label,
+        kind: "supabase",
+        supabase_url: normalizedUrl,
+        project_ref: input.payload.project_ref?.trim() || null,
+        db_host: null,
+        db_name: null,
+        is_active: false,
+        is_system: false,
+      })
+      .select("id")
+      .single();
+
+    if (insertError) {
+      throw new ApiError(500, "connection_profile_insert_failed", `Nie udalo sie zapisac profilu polaczenia: ${insertError.message}`);
+    }
+
+    return String((inserted as { id: string }).id);
+  }
+
+  private async getPublicTablesForConnection(input: {
+    supabase_url: string;
+    service_role_key: string;
+  }): Promise<string[]> {
+    try {
+      const client = createClient(input.supabase_url, input.service_role_key, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+        },
+      });
+
+      const { data, error } = await client.rpc("get_public_tables");
+      if (error || !data) {
+        return [];
+      }
+
+      return (data as Array<{ table_name: string }>)
+        .map((item) => item.table_name)
+        .filter((item): item is string => typeof item === "string")
+        .sort((left, right) => left.localeCompare(right));
+    } catch {
+      return [];
+    }
+  }
+
   async listProfiles(input: { serviceClient: SupabaseClient }): Promise<{ profiles: ConnectionProfileRow[] }> {
     const { data, error } = await input.serviceClient
       .from("connection_profiles_meta")
@@ -357,7 +713,8 @@ export class MigrationsService {
 
   async testConnection(input: {
     payload: TestProfileInput;
-  }): Promise<{ success: boolean; api_ok?: boolean; db_ok?: boolean; schema_version?: string | null; issues: string[] }> {
+    serviceClient?: SupabaseClient;
+  }): Promise<{ success: boolean; api_ok?: boolean; db_ok?: boolean; schema_version?: string | null; issues: string[]; profile_id?: string | null; tables?: string[] }> {
     const kind = input.payload.kind;
     if (kind !== "supabase" && kind !== "postgres") {
       throw new ApiError(400, "validation_error", "Pole kind musi miec wartosc: supabase albo postgres.");
@@ -373,11 +730,26 @@ export class MigrationsService {
         credentials: getCredentials(input.payload),
       });
 
-      const probe = await probeSupabaseConnection({
+      const probe = await this.probeSupabase({
         supabaseUrl: resolved.supabase_url,
         anonKey: resolved.anon_key,
         serviceRoleKey: resolved.service_role_key,
       });
+
+      let profileId: string | null = null;
+      let tables: string[] = [];
+
+      if (probe.success && input.serviceClient) {
+        profileId = await this.ensureConnectionProfileForSupabase({
+          serviceClient: input.serviceClient,
+          payload: input.payload,
+          resolved,
+        });
+        tables = await this.getPublicTablesForConnection({
+          supabase_url: resolved.supabase_url,
+          service_role_key: resolved.service_role_key,
+        });
+      }
 
       return {
         success: probe.success,
@@ -385,6 +757,8 @@ export class MigrationsService {
         db_ok: probe.db_ok,
         schema_version: probe.schema_version,
         issues: probe.issues,
+        profile_id: profileId,
+        tables,
       };
     }
 
@@ -422,6 +796,8 @@ export class MigrationsService {
       db_ok: dbOk,
       schema_version: null,
       issues: dbOk ? [] : ["db_probe_failed"],
+      profile_id: null,
+      tables: [],
     };
   }
 
@@ -446,7 +822,7 @@ export class MigrationsService {
   private async probeProfileSchemaVersion(profile: ConnectionProfileRow): Promise<{ success: boolean; schemaVersion: string | null; issues: string[] }> {
     if (profile.kind === "supabase") {
       const resolved = resolveSupabaseEnv({ profile });
-      const probe = await probeSupabaseConnection({
+      const probe = await this.probeSupabase({
         supabaseUrl: resolved.supabase_url,
         anonKey: resolved.anon_key,
         serviceRoleKey: resolved.service_role_key,
@@ -489,13 +865,39 @@ export class MigrationsService {
       throw new ApiError(400, "validation_error", "source_profile_id i target_profile_id sa wymagane.");
     }
 
-    const source = await this.getProfileById(input.serviceClient, sourceProfileId);
-    const target = await this.getProfileById(input.serviceClient, targetProfileId);
+    let sourceProbe: { success: boolean; schemaVersion: string | null; issues: string[] };
+    let sourceKindForJob: string;
+    let sourceProfileRefForJob: string;
 
-    const sourceProbe = await this.probeProfileSchemaVersion(source);
+    if (sourceProfileId === "current") {
+      const currentRuntime = await this.resolveCurrentRuntimeSource();
+      const probe = await this.probeSupabase({
+        supabaseUrl: currentRuntime.supabase_url,
+        anonKey: currentRuntime.anon_key,
+        serviceRoleKey: currentRuntime.service_role_key,
+      });
+
+      sourceProbe = {
+        success: probe.success,
+        schemaVersion: probe.schema_version,
+        issues: probe.issues,
+      };
+      sourceKindForJob = "current";
+      sourceProfileRefForJob = "current";
+    } else {
+      const source = await this.getProfileById(input.serviceClient, sourceProfileId);
+      sourceProbe = await this.probeProfileSchemaVersion(source);
+      sourceKindForJob = source.kind;
+      sourceProfileRefForJob = source.id;
+    }
+
+    const target = await this.getProfileById(input.serviceClient, targetProfileId);
     const targetProbe = await this.probeProfileSchemaVersion(target);
 
-    const issues = Array.from(new Set([...sourceProbe.issues.map((issue) => `source:${issue}`), ...targetProbe.issues.map((issue) => `target:${issue}`)]));
+    const issues = Array.from(new Set([
+      ...sourceProbe.issues.map((issue) => `source:${issue}`),
+      ...targetProbe.issues.map((issue) => `target:${issue}`),
+    ]));
 
     const sourceMajorMinor = normalizeMajorMinor(sourceProbe.schemaVersion);
     const targetMajorMinor = normalizeMajorMinor(targetProbe.schemaVersion);
@@ -529,9 +931,9 @@ export class MigrationsService {
     const { data, error } = await input.serviceClient
       .from("migration_jobs")
       .insert({
-        source_profile_ref: source.id,
+        source_profile_ref: sourceProfileRefForJob,
         target_profile_ref: target.id,
-        source_kind: source.kind,
+        source_kind: sourceKindForJob,
         target_kind: target.kind,
         freeze_writes: input.payload.freeze_writes === true,
         includes_storage: input.payload.includes_storage === true,
@@ -555,7 +957,7 @@ export class MigrationsService {
       entityType: "migration_job",
       entityId: job.id,
       details: {
-        source_profile_id: source.id,
+        source_profile_id: sourceProfileRefForJob,
         target_profile_id: target.id,
         freeze_writes: input.payload.freeze_writes === true,
         includes_storage: input.payload.includes_storage === true,
@@ -615,11 +1017,397 @@ export class MigrationsService {
     };
   }
 
+  private async markPipelineFailed(input: {
+    serviceClient: SupabaseClient;
+    actorUserId: string;
+    job: MigrationJobRow;
+    failedStage: string;
+    message: string;
+  }): Promise<MigrationJobRow> {
+    const existingCutover = ensureRecord(input.job.cutover_result_json);
+    const existingIssues = this.extractIssuesFromJobJson(existingCutover);
+    const issues = Array.from(new Set([...existingIssues, input.message]));
+
+    const patch = {
+      status: "failed",
+      started_at: input.job.started_at ?? nowIso(),
+      finished_at: nowIso(),
+      cutover_result_json: {
+        ...existingCutover,
+        failed_stage: input.failedStage,
+        failed_at: nowIso(),
+        issues,
+      },
+    };
+
+    const updatedJob = await this.updateJobRow({
+      serviceClient: input.serviceClient,
+      jobId: input.job.id,
+      patch,
+    });
+
+    await writeAuditLog({
+      serviceClient: input.serviceClient,
+      actorUserId: input.actorUserId,
+      action: "migration.failed",
+      entityType: "migration_job",
+      entityId: input.job.id,
+      details: {
+        failed_stage: input.failedStage,
+        issues,
+      },
+    });
+
+    return updatedJob;
+  }
+
+  async syncStorage(params: StorageSyncInput): Promise<StorageSyncResult> {
+    const issues: string[] = [];
+    const bucketsSynced: string[] = [];
+    let synced = 0;
+    let failed = 0;
+
+    const sourceUrl = normalizeSupabaseUrl(params.sourceSupabase.supabase_url);
+    const targetUrl = normalizeSupabaseUrl(params.targetSupabase.supabase_url);
+
+    const sourceAuthHeaders = {
+      apikey: params.sourceSupabase.service_role_key,
+      Authorization: `Bearer ${params.sourceSupabase.service_role_key}`,
+    };
+
+    const targetAuthHeaders = {
+      apikey: params.targetSupabase.service_role_key,
+      Authorization: `Bearer ${params.targetSupabase.service_role_key}`,
+    };
+
+    const sourceBucketsResponse = await fetch(`${sourceUrl}/storage/v1/bucket`, {
+      method: "GET",
+      headers: sourceAuthHeaders,
+    });
+
+    if (!sourceBucketsResponse.ok) {
+      return {
+        success: false,
+        synced,
+        failed,
+        buckets_synced: bucketsSynced,
+        issues: [`source_bucket_list_failed:${sourceBucketsResponse.status}`],
+      };
+    }
+
+    const sourceBucketsJson = await sourceBucketsResponse.json() as Array<Record<string, unknown>>;
+    const sourceBuckets = sourceBucketsJson
+      .map((entry) => (typeof entry.id === "string" ? entry.id : typeof entry.name === "string" ? entry.name : null))
+      .filter((value): value is string => Boolean(value));
+
+    const targetBucketsResponse = await fetch(`${targetUrl}/storage/v1/bucket`, {
+      method: "GET",
+      headers: targetAuthHeaders,
+    });
+
+    if (!targetBucketsResponse.ok) {
+      return {
+        success: false,
+        synced,
+        failed,
+        buckets_synced: bucketsSynced,
+        issues: [`target_bucket_list_failed:${targetBucketsResponse.status}`],
+      };
+    }
+
+    const targetBucketsJson = await targetBucketsResponse.json() as Array<Record<string, unknown>>;
+    const targetBucketSet = new Set(
+      targetBucketsJson
+        .map((entry) => (typeof entry.id === "string" ? entry.id : typeof entry.name === "string" ? entry.name : null))
+        .filter((value): value is string => Boolean(value)),
+    );
+
+    const requestedBuckets = params.buckets.length > 0
+      ? params.buckets
+      : sourceBuckets;
+
+    for (const bucket of requestedBuckets) {
+      if (!sourceBuckets.includes(bucket)) {
+        issues.push(`source_bucket_missing:${bucket}`);
+        continue;
+      }
+
+      if (!targetBucketSet.has(bucket)) {
+        const createBucketResponse = await fetch(`${targetUrl}/storage/v1/bucket`, {
+          method: "POST",
+          headers: {
+            ...targetAuthHeaders,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            id: bucket,
+            name: bucket,
+            public: false,
+          }),
+        });
+
+        if (!createBucketResponse.ok && createBucketResponse.status !== 409) {
+          issues.push(`target_bucket_create_failed:${bucket}:${createBucketResponse.status}`);
+          continue;
+        }
+
+        targetBucketSet.add(bucket);
+      }
+
+      // MVP limit: up to 1000 objects per bucket to keep sync bounded and predictable.
+      const listResponse = await fetch(`${sourceUrl}/storage/v1/object/list/${encodeURIComponent(bucket)}`, {
+        method: "POST",
+        headers: {
+          ...sourceAuthHeaders,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          prefix: "",
+          limit: 1000,
+          offset: 0,
+          sortBy: { column: "name", order: "asc" },
+        }),
+      });
+
+      if (!listResponse.ok) {
+        issues.push(`source_object_list_failed:${bucket}:${listResponse.status}`);
+        continue;
+      }
+
+      const objectList = await listResponse.json() as Array<Record<string, unknown>>;
+      if (objectList.length >= 1000) {
+        issues.push(`bucket_object_limit_reached:${bucket}`);
+      }
+
+      for (const item of objectList) {
+        const name = typeof item.name === "string" ? item.name : null;
+        if (!name) continue;
+
+        const objectPath = encodeObjectPath(name);
+        const sourceObjectUrl = `${sourceUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${objectPath}`;
+        const targetObjectUrl = `${targetUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${objectPath}`;
+
+        try {
+          const downloadResponse = await this.fetchWithTimeout(sourceObjectUrl, {
+            method: "GET",
+            headers: sourceAuthHeaders,
+          }, 30_000);
+
+          if (!downloadResponse.ok) {
+            failed += 1;
+            issues.push(`source_object_download_failed:${bucket}/${name}:${downloadResponse.status}`);
+            continue;
+          }
+
+          const fileBuffer = Buffer.from(await downloadResponse.arrayBuffer());
+
+          const uploadResponse = await this.fetchWithTimeout(targetObjectUrl, {
+            method: "POST",
+            headers: {
+              ...targetAuthHeaders,
+              "x-upsert": "true",
+              "Content-Type": downloadResponse.headers.get("content-type") || "application/octet-stream",
+            },
+            body: fileBuffer,
+          }, 30_000);
+
+          if (!uploadResponse.ok) {
+            failed += 1;
+            issues.push(`target_object_upload_failed:${bucket}/${name}:${uploadResponse.status}`);
+            continue;
+          }
+
+          synced += 1;
+        } catch (error) {
+          failed += 1;
+          issues.push(`storage_sync_error:${bucket}/${name}:${error instanceof Error ? error.message : "unknown"}`);
+        }
+      }
+
+      bucketsSynced.push(bucket);
+    }
+
+    return {
+      success: failed === 0 && issues.length === 0,
+      synced,
+      failed,
+      buckets_synced: bucketsSynced,
+      issues,
+    };
+  }
+
+  async runMigrationPipeline(input: {
+    jobId: string;
+    serviceClient: SupabaseClient;
+    actorUserId: string;
+  }): Promise<{ job: MigrationJobRow }> {
+    let tmpExportPath: string | null = null;
+    let failedStage = "queued";
+
+    const { job: initialJob } = await this.getJob({
+      serviceClient: input.serviceClient,
+      jobId: input.jobId,
+    });
+
+    let job = initialJob;
+
+    if (!["queued", "pending"].includes(job.status)) {
+      throw new ApiError(409, "invalid_state_transition", "Pipeline można uruchomić tylko dla statusu queued/pending.");
+    }
+
+    try {
+      failedStage = "running";
+      job = await this.updateJobRow({
+        serviceClient: input.serviceClient,
+        jobId: job.id,
+        patch: {
+          status: "running",
+          started_at: job.started_at ?? nowIso(),
+          finished_at: null,
+        },
+      });
+
+      const sourceEndpoint = await this.resolvePipelineSupabaseEndpoint({
+        serviceClient: input.serviceClient,
+        profileRef: job.source_profile_ref,
+        role: "source",
+      });
+
+      const targetEndpoint = await this.resolvePipelineSupabaseEndpoint({
+        serviceClient: input.serviceClient,
+        profileRef: job.target_profile_ref,
+        role: "target",
+      });
+
+      failedStage = "export";
+      const exportResponse = await this.callDbManagementFunction({
+        supabase_url: sourceEndpoint.supabase_url,
+        service_role_key: sourceEndpoint.service_role_key,
+        action: "export-data",
+        payload: { tables: null },
+      });
+
+      const exportPayload = await this.resolveExportPayload({
+        source: sourceEndpoint,
+        exportResponse,
+      });
+
+      tmpExportPath = await this.persistTempExportPayload(job.id, exportPayload);
+
+      failedStage = "import";
+      await this.callDbManagementFunction({
+        supabase_url: targetEndpoint.supabase_url,
+        service_role_key: targetEndpoint.service_role_key,
+        action: "import-data",
+        payload: {
+          backup_data: exportPayload,
+          mode: "restore",
+        },
+      });
+
+      let storageSyncResult: StorageSyncResult | null = null;
+      if (job.includes_storage) {
+        failedStage = "storage_sync";
+        storageSyncResult = await this.syncStorage({
+          sourceSupabase: {
+            supabase_url: sourceEndpoint.supabase_url,
+            service_role_key: sourceEndpoint.service_role_key,
+          },
+          targetSupabase: {
+            supabase_url: targetEndpoint.supabase_url,
+            service_role_key: targetEndpoint.service_role_key,
+          },
+          buckets: [],
+        });
+      }
+
+      failedStage = "verify";
+      const verifyProbe = await this.probeSupabase({
+        supabaseUrl: targetEndpoint.supabase_url,
+        anonKey: targetEndpoint.anon_key,
+        serviceRoleKey: targetEndpoint.service_role_key,
+      });
+
+      const preflight = ensureRecord(job.preflight_result_json);
+      const checks = ensureRecord(preflight.checks);
+      const sourceSchemaVersion = typeof checks.source_schema_version === "string"
+        ? checks.source_schema_version
+        : null;
+
+      const verifyIssues = [...verifyProbe.issues];
+      if (sourceSchemaVersion && verifyProbe.schema_version && sourceSchemaVersion !== verifyProbe.schema_version) {
+        verifyIssues.push("schema_version_mismatch_after_import");
+      }
+
+      if (!verifyProbe.success || verifyIssues.length > 0) {
+        throw new ApiError(409, "migration_verify_failed", `Weryfikacja migracji nieudana: ${verifyIssues.join(" | ")}`);
+      }
+
+      const nextPreflight = {
+        ...preflight,
+        verify: {
+          checked_at: nowIso(),
+          source_schema_version: sourceSchemaVersion,
+          target_schema_version: verifyProbe.schema_version,
+          issues: verifyIssues,
+        },
+      };
+
+      const nextCutover = {
+        ...ensureRecord(job.cutover_result_json),
+        storage_sync: storageSyncResult,
+      };
+
+      job = await this.updateJobRow({
+        serviceClient: input.serviceClient,
+        jobId: job.id,
+        patch: {
+          status: "ready_for_cutover",
+          finished_at: null,
+          preflight_result_json: nextPreflight,
+          cutover_result_json: nextCutover,
+        },
+      });
+
+      await writeAuditLog({
+        serviceClient: input.serviceClient,
+        actorUserId: input.actorUserId,
+        action: "migration.ready_for_cutover",
+        entityType: "migration_job",
+        entityId: job.id,
+        details: {
+          target_profile_id: job.target_profile_ref,
+          includes_storage: job.includes_storage,
+        },
+      });
+
+      return { job };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Nieznany błąd pipeline migracji.";
+      await this.markPipelineFailed({
+        serviceClient: input.serviceClient,
+        actorUserId: input.actorUserId,
+        job,
+        failedStage,
+        message,
+      });
+      throw error;
+    } finally {
+      await this.removeTempExportPayload(tmpExportPath);
+    }
+  }
+
   async cutoverJob(input: {
     serviceClient: SupabaseClient;
     actorUserId: string;
     jobId: string;
-  }): Promise<{ job: MigrationJobRow }> {
+  }): Promise<{
+    success: boolean;
+    rolled_back: boolean;
+    guidance?: string[];
+    post_check: { api_ok: boolean; db_ok: boolean; schema_version: string | null };
+    job: MigrationJobRow;
+  }> {
     const { job } = await this.getJob({
       serviceClient: input.serviceClient,
       jobId: input.jobId,
@@ -639,25 +1427,102 @@ export class MigrationsService {
     }
 
     const resolved = resolveSupabaseEnv({ profile: targetProfile });
-    const probe = await probeSupabaseConnection({
+
+    const preCutoverProbe = await this.probeSupabase({
       supabaseUrl: resolved.supabase_url,
       anonKey: resolved.anon_key,
       serviceRoleKey: resolved.service_role_key,
     });
 
-    if (!probe.success) {
-      throw new ApiError(409, "preflight_failed", `Cutover preflight failed: ${probe.issues.join(" | ")}`);
+    if (!preCutoverProbe.success) {
+      throw new ApiError(409, "preflight_failed", `Cutover preflight failed: ${preCutoverProbe.issues.join(" | ")}`);
     }
 
-    const runtimeStore = new RuntimeConfigStore();
-    await runtimeStore.save({
+    const previousRuntimeConfig = await this.runtimeStore.load();
+    if (!previousRuntimeConfig) {
+      throw new ApiError(503, "missing_runtime_config", "Brak poprzedniej konfiguracji runtime do ewentualnego rollbacku.");
+    }
+
+    await this.runtimeStore.save({
       initialized_at: nowIso(),
       initialization_mode: "attach_existing",
       supabase_url: resolved.supabase_url,
       anon_key: resolved.anon_key,
       service_role_key: resolved.service_role_key,
-      schema_version: probe.schema_version,
+      schema_version: preCutoverProbe.schema_version,
     });
+
+    const postCheck = await this.probeSupabase({
+      supabaseUrl: resolved.supabase_url,
+      anonKey: resolved.anon_key,
+      serviceRoleKey: resolved.service_role_key,
+    });
+
+    if (!postCheck.success) {
+      await this.runtimeStore.save(previousRuntimeConfig);
+
+      const guidance = [
+        "Cutover nie powiódł się — połączenie z nową bazą jest niedostępne.",
+        "Runtime config został przywrócony do poprzedniego stanu.",
+        "Sprawdź czy target_supabase_url i service_role_key są poprawne.",
+        "Zweryfikuj czy Edge Functions są wdrożone w docelowym projekcie.",
+        "Uruchom ponownie migrację po usunięciu przyczyny błędu.",
+      ];
+
+      const rollbackReason = postCheck.issues.join(" | ") || "post_check_failed";
+
+      const failedJob = await this.updateJobRow({
+        serviceClient: input.serviceClient,
+        jobId: job.id,
+        patch: {
+          status: "failed",
+          started_at: job.started_at ?? nowIso(),
+          finished_at: nowIso(),
+          cutover_result_json: {
+            ...ensureRecord(job.cutover_result_json),
+            switched_at: nowIso(),
+            target_profile_id: targetProfile.id,
+            target_kind: targetProfile.kind,
+            runtime_supabase_url: resolved.supabase_url,
+            schema_version: postCheck.schema_version,
+            rolled_back: true,
+            rollback_reason: rollbackReason,
+            guidance,
+            post_check: {
+              api_ok: postCheck.api_ok,
+              db_ok: postCheck.db_ok,
+              schema_version: postCheck.schema_version,
+              issues: postCheck.issues,
+            },
+          },
+        },
+      });
+
+      await writeAuditLog({
+        serviceClient: input.serviceClient,
+        actorUserId: input.actorUserId,
+        action: "migration.cutover_rolled_back",
+        entityType: "migration_job",
+        entityId: job.id,
+        details: {
+          target_profile_id: targetProfile.id,
+          rollback_reason: rollbackReason,
+          issues: postCheck.issues,
+        },
+      });
+
+      return {
+        success: false,
+        rolled_back: true,
+        guidance,
+        post_check: {
+          api_ok: postCheck.api_ok,
+          db_ok: postCheck.db_ok,
+          schema_version: postCheck.schema_version,
+        },
+        job: failedJob,
+      };
+    }
 
     const setupPayload = {
       db_type: "supabase",
@@ -695,29 +1560,30 @@ export class MigrationsService {
       }
     }
 
-    const cutoverResult = {
-      switched_at: nowIso(),
-      target_profile_id: targetProfile.id,
-      target_kind: targetProfile.kind,
-      runtime_supabase_url: resolved.supabase_url,
-      schema_version: probe.schema_version,
-    };
-
-    const { data: updatedJobRow, error: updateError } = await input.serviceClient
-      .from("migration_jobs")
-      .update({
+    const successfulJob = await this.updateJobRow({
+      serviceClient: input.serviceClient,
+      jobId: job.id,
+      patch: {
         status: "succeeded",
         started_at: job.started_at ?? nowIso(),
         finished_at: nowIso(),
-        cutover_result_json: cutoverResult,
-      })
-      .eq("id", job.id)
-      .select("*")
-      .single();
-
-    if (updateError) {
-      throw new ApiError(500, "migration_job_update_failed", `Nie udalo sie zaktualizowac migration_job: ${updateError.message}`);
-    }
+        cutover_result_json: {
+          ...ensureRecord(job.cutover_result_json),
+          switched_at: nowIso(),
+          target_profile_id: targetProfile.id,
+          target_kind: targetProfile.kind,
+          runtime_supabase_url: resolved.supabase_url,
+          schema_version: postCheck.schema_version,
+          rolled_back: false,
+          post_check: {
+            api_ok: postCheck.api_ok,
+            db_ok: postCheck.db_ok,
+            schema_version: postCheck.schema_version,
+            issues: postCheck.issues,
+          },
+        },
+      },
+    });
 
     await writeAuditLog({
       serviceClient: input.serviceClient,
@@ -732,7 +1598,14 @@ export class MigrationsService {
     });
 
     return {
-      job: mapMigrationJobRow(updatedJobRow as Record<string, unknown>),
+      success: true,
+      rolled_back: false,
+      post_check: {
+        api_ok: postCheck.api_ok,
+        db_ok: postCheck.db_ok,
+        schema_version: postCheck.schema_version,
+      },
+      job: successfulJob,
     };
   }
 }

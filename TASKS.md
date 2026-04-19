@@ -147,7 +147,7 @@ Status: done
 - [x] P1 | Codex | Dodać HMAC, timeout, retry
 
 ## Epic 12 — Hardening
-Status: in_progress
+Status: done
 
 - [x] P0 | Codex | Testy RLS
 - [x] P0 | Codex | Testy permissions
@@ -164,7 +164,7 @@ Status: in_progress
 - [x] P0 | Codex | Smoke tests kluczowych flow (route guards, onboarding, UI states — Phase 3)
 
 ## Epic 13 — Po MVP
-Status: in_progress
+Status: done
 
 - [x] P2 | Lovable | Zaprojektować `/admin/modules`
 - [x] P2 | Codex | Wdrożyć `system_modules`

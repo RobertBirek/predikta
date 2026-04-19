@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,6 +7,15 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
 import { SetupStepper, type StepDef } from "@/components/SetupStepper";
+import {
+  cutoverMigrationJob,
+  getMigrationJob,
+  MigrationsApiError,
+  runMigrationJob,
+  startMigrationJob,
+  testMigrationProfile,
+} from "@/lib/migrationsApi";
+import { toast } from "sonner";
 import {
   Cloud, Server, ArrowRight, ArrowLeft, CheckCircle2, AlertTriangle,
   Loader2, XCircle, CircleDot, Users, HardDrive, Key, Mail, Shield,
@@ -34,6 +43,25 @@ const MIGRATION_TIMELINE: { id: MigrationStage; label: string }[] = [
   { id: "cutover", label: "Cutover — przełączenie" },
 ];
 
+const POLL_INTERVAL_MS = 2000;
+const POLL_TIMEOUT_MS = 5 * 60 * 1000;
+
+const FALLBACK_TABLES = [
+  "profiles",
+  "user_roles",
+  "permissions",
+  "role_permissions",
+  "groups",
+  "user_groups",
+  "app_settings",
+  "branding_settings",
+  "notifications",
+  "audit_logs",
+  "webhooks",
+  "webhook_logs",
+  "setting_history",
+];
+
 function getTimelineStatus(migrationStatus: string, stageIdx: number): "pending" | "running" | "done" | "error" {
   if (migrationStatus === "failed") {
     if (stageIdx <= 1) return "done";
@@ -56,6 +84,15 @@ function TimelineIcon({ status }: { status: "pending" | "running" | "done" | "er
   return <CircleDot className="h-4 w-4 text-muted-foreground/40" />;
 }
 
+function normalizeIssues(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string");
+}
+
+function fallbackTables() {
+  return FALLBACK_TABLES.map((name) => ({ name, checked: true }));
+}
+
 export function DatabaseMigrationTab() {
   const [step, setStep] = useState(0);
   const [targetType, setTargetType] = useState<TargetType>(null);
@@ -64,7 +101,24 @@ export function DatabaseMigrationTab() {
   const [testResult, setTestResult] = useState<"idle" | "testing" | "success" | "error">("idle");
   const [tables, setTables] = useState<{ name: string; checked: boolean }[]>([]);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [showCutoverConfirm, setShowCutoverConfirm] = useState(false);
+  const [cutoverLoading, setCutoverLoading] = useState(false);
   const [migrationStatus, setMigrationStatus] = useState<"idle" | "running" | "succeeded" | "failed">("idle");
+  const [targetProfileId, setTargetProfileId] = useState<string | null>(null);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [jobStatus, setJobStatus] = useState<string | null>(null);
+  const [issues, setIssues] = useState<string[]>([]);
+  const [cutoverGuidance, setCutoverGuidance] = useState<string[]>([]);
+
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollStartedAtRef = useRef<number>(0);
+
+  function stopPolling() {
+    if (pollTimerRef.current) {
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }
 
   function canProceed(): boolean {
     switch (step) {
@@ -76,31 +130,176 @@ export function DatabaseMigrationTab() {
     }
   }
 
-  function handleTestConnection() {
-    setTestResult("testing");
-    setTimeout(() => {
-      setTestResult("success");
-      setTables([
-        { name: "profiles", checked: true },
-        { name: "user_roles", checked: true },
-        { name: "permissions", checked: true },
-        { name: "role_permissions", checked: true },
-        { name: "groups", checked: true },
-        { name: "user_groups", checked: true },
-        { name: "app_settings", checked: true },
-        { name: "branding_settings", checked: true },
-        { name: "notifications", checked: true },
-        { name: "audit_logs", checked: true },
-      ]);
-    }, 1500);
+  function startPolling(jobId: string) {
+    stopPolling();
+    pollStartedAtRef.current = Date.now();
+
+    const poll = async () => {
+      try {
+        const { job } = await getMigrationJob(jobId);
+        setJobStatus(job.status);
+
+        if (["queued", "pending", "running", "ready_for_cutover"].includes(job.status)) {
+          setMigrationStatus("running");
+          if (Date.now() - pollStartedAtRef.current > POLL_TIMEOUT_MS) {
+            setMigrationStatus("failed");
+            setIssues(["Przekroczono maksymalny czas oczekiwania na zakończenie migracji."]);
+            stopPolling();
+            return;
+          }
+          pollTimerRef.current = setTimeout(() => { void poll(); }, POLL_INTERVAL_MS);
+          return;
+        }
+
+        if (job.status === "succeeded") {
+          setMigrationStatus("succeeded");
+          stopPolling();
+          return;
+        }
+
+        if (job.status === "failed") {
+          setMigrationStatus("failed");
+          const cutoverJson = job.cutover_result_json ?? {};
+          const preflightJson = job.preflight_result_json ?? {};
+          const resolvedIssues = [
+            ...normalizeIssues((cutoverJson as Record<string, unknown>).issues),
+            ...normalizeIssues((preflightJson as Record<string, unknown>).issues),
+          ];
+          setIssues(resolvedIssues.length > 0 ? Array.from(new Set(resolvedIssues)) : ["Migracja zakończona błędem."]);
+          stopPolling();
+          return;
+        }
+      } catch (error) {
+        setMigrationStatus("failed");
+        setIssues([error instanceof Error ? error.message : "Nie udało się pobrać statusu migracji."]);
+        stopPolling();
+      }
+    };
+
+    pollTimerRef.current = setTimeout(() => { void poll(); }, POLL_INTERVAL_MS);
   }
 
-  function handleStartMigration() {
-    setShowConfirm(false);
-    setStep(5);
-    setMigrationStatus("running");
-    setTimeout(() => setMigrationStatus("succeeded"), 3000);
+  async function handleTestConnection() {
+    setTestResult("testing");
+    setIssues([]);
+    setCutoverGuidance([]);
+    setTargetProfileId(null);
+
+    try {
+      const result = await testMigrationProfile({
+        kind: "supabase",
+        supabase_url: url.trim(),
+        credentials: {
+          service_role_key: serviceKey.trim(),
+          anon_key: "",
+        },
+      });
+
+      if (!result.success || !result.profile_id) {
+        setTestResult("error");
+        setIssues(result.issues.length > 0 ? result.issues : ["Test połączenia nieudany."]);
+        return;
+      }
+
+      setTargetProfileId(result.profile_id);
+      setTestResult("success");
+
+      const tableList = Array.isArray(result.tables) && result.tables.length > 0
+        ? result.tables
+        : FALLBACK_TABLES;
+
+      setTables(tableList.map((name) => ({ name, checked: true })));
+    } catch (error) {
+      setTestResult("error");
+      if (error instanceof MigrationsApiError && error.issues && error.issues.length > 0) {
+        setIssues(error.issues);
+      } else {
+        setIssues([error instanceof Error ? error.message : "Nie udało się wykonać testu połączenia."]);
+      }
+    }
   }
+
+  async function handleStartMigration() {
+    if (!targetProfileId) {
+      setIssues(["Brak target_profile_id. Najpierw wykonaj poprawny test połączenia."]);
+      setShowConfirm(false);
+      return;
+    }
+
+    setShowConfirm(false);
+    setIssues([]);
+    setCutoverGuidance([]);
+
+    try {
+      const startResult = await startMigrationJob({
+        source_profile_id: "current",
+        target_profile_id: targetProfileId,
+        freeze_writes: false,
+        includes_storage: false,
+      });
+
+      const jobId = startResult.job.id;
+
+      await runMigrationJob(jobId);
+
+      setActiveJobId(jobId);
+      setJobStatus("queued");
+      setStep(5);
+      setMigrationStatus("running");
+      startPolling(jobId);
+    } catch (error) {
+      if (error instanceof MigrationsApiError && error.code === "preflight_failed") {
+        const preflightIssues = error.issues && error.issues.length > 0
+          ? error.issues
+          : ["Preflight migracji nie powiódł się."];
+        setIssues(preflightIssues);
+        toast.error("Preflight migracji nie powiódł się.");
+        return;
+      }
+
+      const message = error instanceof Error ? error.message : "Nie udało się uruchomić migracji.";
+      setIssues([message]);
+      toast.error(message);
+    }
+  }
+
+  async function handleCutover() {
+    if (!activeJobId) return;
+
+    setCutoverLoading(true);
+    try {
+      const result = await cutoverMigrationJob(activeJobId);
+      setJobStatus(result.job.status);
+
+      if (result.success) {
+        setMigrationStatus("succeeded");
+        setCutoverGuidance([]);
+        toast.success("Cutover zakończony powodzeniem.");
+        return;
+      }
+
+      if (result.rolled_back) {
+        setMigrationStatus("failed");
+        setCutoverGuidance(result.guidance ?? []);
+        toast.error("Cutover nie powiódł się. Runtime config został przywrócony.");
+        return;
+      }
+
+      setMigrationStatus("failed");
+    } catch (error) {
+      setMigrationStatus("failed");
+      setIssues([error instanceof Error ? error.message : "Nie udało się wykonać cutover."]);
+    } finally {
+      setCutoverLoading(false);
+      setShowCutoverConfirm(false);
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      stopPolling();
+    };
+  }, []);
 
   const selectedCount = tables.filter((t) => t.checked).length;
 
@@ -177,7 +376,7 @@ export function DatabaseMigrationTab() {
             <p className="text-sm text-muted-foreground">Sprawdź czy połączenie z docelową bazą jest poprawne.</p>
             <div className="flex flex-col items-center gap-4 py-6">
               {testResult === "idle" && (
-                <Button onClick={handleTestConnection}>Testuj połączenie</Button>
+                <Button onClick={() => { void handleTestConnection(); }}>Testuj połączenie</Button>
               )}
               {testResult === "testing" && (
                 <div className="flex items-center gap-2 text-muted-foreground">
@@ -201,6 +400,17 @@ export function DatabaseMigrationTab() {
                 </div>
               )}
             </div>
+            {issues.length > 0 && (
+              <Card className="border-destructive/40">
+                <CardContent className="pt-4 pb-4">
+                  <ul className="list-disc pl-5 text-sm text-destructive space-y-1">
+                    {issues.map((issue, index) => (
+                      <li key={`${issue}-${index}`}>{issue}</li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            )}
           </div>
         );
 
@@ -210,7 +420,6 @@ export function DatabaseMigrationTab() {
             <h3 className="text-lg font-semibold">Podgląd migracji</h3>
             <p className="text-sm text-muted-foreground">Wybierz tabele i zapoznaj się z zakresem migracji.</p>
 
-            {/* What will be transferred */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Card>
                 <CardHeader className="pb-2">
@@ -238,7 +447,6 @@ export function DatabaseMigrationTab() {
               </Card>
             </div>
 
-            {/* Auth warning */}
             <Card className="border-amber-500/50 bg-amber-50/50 dark:bg-amber-950/20">
               <CardContent className="flex items-start gap-3 pt-3 pb-3">
                 <Users className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
@@ -248,7 +456,6 @@ export function DatabaseMigrationTab() {
               </CardContent>
             </Card>
 
-            {/* Table selection */}
             <div className="border rounded-lg divide-y max-h-52 overflow-y-auto">
               {tables.map((t, idx) => (
                 <label key={t.name} className="flex items-center gap-3 px-4 py-2.5 cursor-pointer hover:bg-muted/50">
@@ -275,7 +482,6 @@ export function DatabaseMigrationTab() {
           <div className="space-y-4">
             <h3 className="text-lg font-semibold">Potwierdzenie migracji</h3>
 
-            {/* Preflight checklist */}
             <Card className="bg-muted/50">
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-semibold">Checklista preflight</CardTitle>
@@ -300,7 +506,6 @@ export function DatabaseMigrationTab() {
               </CardContent>
             </Card>
 
-            {/* Destructive warning */}
             <Card className="border-destructive/50">
               <CardContent className="flex items-start gap-3 pt-4">
                 <AlertTriangle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
@@ -315,6 +520,18 @@ export function DatabaseMigrationTab() {
                 </div>
               </CardContent>
             </Card>
+
+            {issues.length > 0 && (
+              <Card className="border-destructive/40">
+                <CardContent className="pt-4 pb-4">
+                  <ul className="list-disc pl-5 text-sm text-destructive space-y-1">
+                    {issues.map((issue, index) => (
+                      <li key={`${issue}-${index}`}>{issue}</li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            )}
 
             <div className="flex justify-end">
               <Button variant="destructive" onClick={() => setShowConfirm(true)}>
@@ -337,7 +554,6 @@ export function DatabaseMigrationTab() {
               </Badge>
             </div>
 
-            {/* Job timeline */}
             <div className="space-y-0 py-2">
               {MIGRATION_TIMELINE.map((stage, idx) => {
                 const status = getTimelineStatus(migrationStatus, idx);
@@ -356,6 +572,38 @@ export function DatabaseMigrationTab() {
                 );
               })}
             </div>
+
+            {migrationStatus === "running" && jobStatus === "ready_for_cutover" && (
+              <div className="flex justify-end">
+                <Button onClick={() => setShowCutoverConfirm(true)}>
+                  Przełącz na nową bazę (Cutover)
+                </Button>
+              </div>
+            )}
+
+            {issues.length > 0 && (
+              <Card className="border-destructive/40">
+                <CardContent className="pt-4 pb-4">
+                  <ul className="list-disc pl-5 text-sm text-destructive space-y-1">
+                    {issues.map((issue, index) => (
+                      <li key={`${issue}-${index}`}>{issue}</li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            )}
+
+            {cutoverGuidance.length > 0 && (
+              <Card className="border-amber-500/40">
+                <CardContent className="pt-4 pb-4">
+                  <ul className="list-disc pl-5 text-sm text-muted-foreground space-y-1">
+                    {cutoverGuidance.map((line, index) => (
+                      <li key={`${line}-${index}`}>{line}</li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            )}
           </div>
         );
     }
@@ -391,6 +639,16 @@ export function DatabaseMigrationTab() {
         description={`Dane z ${selectedCount} tabel zostaną skopiowane do docelowej bazy danych. Istniejące rekordy mogą zostać nadpisane. Sesje użytkowników zostaną unieważnione — wymagane ponowne logowanie w nowej instancji.`}
         onConfirm={handleStartMigration}
         confirmLabel="Migruj"
+      />
+
+      <ConfirmDialog
+        open={showCutoverConfirm}
+        onOpenChange={setShowCutoverConfirm}
+        title="Wykonać cutover?"
+        description="Aplikacja zostanie przełączona na nową bazę runtime. Upewnij się, że migracja jest gotowa do finalizacji."
+        onConfirm={handleCutover}
+        loading={cutoverLoading}
+        confirmLabel="Przełącz"
       />
     </div>
   );

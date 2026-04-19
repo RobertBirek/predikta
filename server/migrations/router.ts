@@ -78,6 +78,7 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
       const body = await readJson(req);
       const result = await migrationsService.testConnection({
         payload: body,
+        serviceClient: auth.serviceClient,
       });
       writeJson(res, result.success ? 200 : 400, result);
       return true;
@@ -135,6 +136,36 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
         jobId: cutoverMatch[1],
       });
       writeJson(res, 200, result);
+      return true;
+    }
+
+    const runMatch = path.match(/^\/api\/migrations\/jobs\/([^/]+)\/run$/);
+    if (req.method === "POST" && runMatch) {
+      const jobId = runMatch[1];
+      const { job } = await migrationsService.getJob({
+        serviceClient: auth.serviceClient,
+        jobId,
+      });
+
+      if (!["queued", "pending"].includes(job.status)) {
+        writeJson(res, 409, {
+          error: "Pipeline można uruchomić tylko dla statusu queued/pending.",
+          code: "invalid_state_transition",
+        });
+        return true;
+      }
+
+      void migrationsService
+        .runMigrationPipeline({
+          jobId,
+          serviceClient: auth.serviceClient,
+          actorUserId: auth.userId,
+        })
+        .catch(() => {
+          // runMigrationPipeline handles persisted failure state in DB.
+        });
+
+      writeJson(res, 202, { queued: true, job_id: jobId });
       return true;
     }
 
