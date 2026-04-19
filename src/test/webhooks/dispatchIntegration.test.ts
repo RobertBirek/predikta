@@ -134,7 +134,7 @@ describe("dispatch-webhook integration (T-20)", () => {
 
     fetchMock.mockImplementation(async (url, init) => {
       captured.push({ url: String(url), init: init as RequestInit });
-      return new Response("", { status: 204 });
+      return new Response("ok", { status: 200 });
     });
 
     const result = await dispatchToWebhook({
