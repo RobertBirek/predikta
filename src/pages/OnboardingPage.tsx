@@ -70,11 +70,11 @@ export default function OnboardingPage() {
 
   const handleFinish = async () => {
     setSaving(true);
-    const { error } = await updateProfile({
+    const result = await updateProfile({
       ...form,
       onboarding_completed: true,
     } as any);
-    if (error) {
+    if (result?.error) {
       toast.error('Błąd zapisu');
       setSaving(false);
       return;

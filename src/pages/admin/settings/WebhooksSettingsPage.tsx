@@ -309,7 +309,9 @@ export default function WebhooksSettingsPage() {
         description={`Webhook "${confirmDeactivate?.name}" przestanie wysyłać zdarzenia do zewnętrznego systemu. Możesz go ponownie aktywować w dowolnym momencie.`}
         confirmLabel="Dezaktywuj"
         confirmVariant="destructive"
-        onConfirm={() => confirmDeactivate && executeToggle(confirmDeactivate.id, false)}
+        onConfirm={() => {
+          if (confirmDeactivate) executeToggle(confirmDeactivate.id, false);
+        }}
       />
 
       {/* Create / Edit Dialog */}

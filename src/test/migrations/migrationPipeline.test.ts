@@ -2,15 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MigrationsService } from "../../../server/migrations/service";
 import { ApiError } from "../../../server/backups/errors";
+import type { BootstrapRuntimeConfig } from "../../../server/bootstrap/types";
 
-type RuntimeConfig = {
-  initialized_at: string;
-  initialization_mode: "attach_existing";
-  supabase_url: string;
-  anon_key: string;
-  service_role_key: string;
-  schema_version: string | null;
-};
+type RuntimeConfig = BootstrapRuntimeConfig;
 
 function createRuntimeStoreMock(initial: RuntimeConfig | null) {
   let current = initial;

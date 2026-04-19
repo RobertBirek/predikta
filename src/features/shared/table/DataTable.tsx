@@ -62,8 +62,8 @@ export function DataTable<T extends { id: string }>({
       const first = column.accessor?.(a);
       const second = column.accessor?.(b);
       if (first === second) return 0;
-      if (first === null) return sortDir === 'asc' ? -1 : 1;
-      if (second === null) return sortDir === 'asc' ? 1 : -1;
+      if (first == null) return sortDir === 'asc' ? -1 : 1;
+      if (second == null) return sortDir === 'asc' ? 1 : -1;
       return first < second ? (sortDir === 'asc' ? -1 : 1) : (sortDir === 'asc' ? 1 : -1);
     });
   }, [columns, rows, search, searchableText, sortDir, sortField]);
