@@ -271,7 +271,9 @@ export default function AuthSettingsPage() {
         description={`Wyłączenie metody "${confirmProvider?.provider_name}" spowoduje, że użytkownicy nie będą mogli się nią logować. Upewnij się, że inna metoda logowania jest aktywna.`}
         confirmLabel="Wyłącz metodę"
         confirmVariant="destructive"
-        onConfirm={() => confirmProvider && executeProviderToggle(confirmProvider)}
+        onConfirm={() => {
+          if (confirmProvider) executeProviderToggle(confirmProvider);
+        }}
       />
 
       {/* Confirm: MFA actions */}
@@ -282,7 +284,9 @@ export default function AuthSettingsPage() {
         description={getMfaConfirmText().description}
         confirmLabel="Potwierdź zmianę"
         confirmVariant={confirmMfa?.type === 'mfa' ? 'destructive' : 'default'}
-        onConfirm={() => confirmMfa && executeMfaAction(confirmMfa.type, confirmMfa.next)}
+        onConfirm={() => {
+          if (confirmMfa) executeMfaAction(confirmMfa.type, confirmMfa.next);
+        }}
       />
     </div>
   );
