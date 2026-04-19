@@ -18,183 +18,185 @@ Każde zadanie ma owner:
 - Codex
 - Shared
 
-## Epic 0 — Fundament domeny
-Status: planned
+---
 
-- [ ] P0 | Shared | Zdefiniować statusy użytkownika
-- [ ] P0 | Shared | Zdefiniować role i permissiony
-- [ ] P0 | Shared | Ustalić krytyczne safety rules
-- [ ] P0 | Codex | Przygotować seed data
-- [ ] P0 | Shared | Uzgodnić granice Lovable / Codex
+## Epic 0 — Fundament domeny
+Status: done
+
+- [x] P0 | Shared | Zdefiniować statusy użytkownika
+- [x] P0 | Shared | Zdefiniować role i permissiony
+- [x] P0 | Shared | Ustalić krytyczne safety rules
+- [x] P0 | Codex | Przygotować seed data
+- [x] P0 | Shared | Uzgodnić granice Lovable / Codex
 
 ## Epic 1 — App Shell
-Status: planned
+Status: done
 
-- [ ] P0 | Lovable | Zaprojektować layout publiczny
-- [ ] P0 | Lovable | Zaprojektować UserLayout
-- [ ] P0 | Lovable | Zaprojektować AdminLayout
-- [ ] P0 | Lovable | Ułożyć sidebar i breadcrumbs
-- [ ] P0 | Lovable | Zdefiniować page structure
-- [ ] P0 | Codex | Wdrożyć routing i guards bez zmiany UX
+- [x] P0 | Lovable | Zaprojektować layout publiczny
+- [x] P0 | Lovable | Zaprojektować UserLayout
+- [x] P0 | Lovable | Zaprojektować AdminLayout
+- [x] P0 | Lovable | Ułożyć sidebar i breadcrumbs
+- [x] P0 | Lovable | Zdefiniować page structure
+- [x] P0 | Codex | Wdrożyć routing i guards bez zmiany UX
 
 ## Epic 2 — Auth i onboarding
-Status: planned
+Status: done
 
-- [ ] P0 | Lovable | Dopracować flow auth i onboarding
-- [ ] P0 | Codex | Wdrożyć login/register/forgot/reset
-- [ ] P0 | Codex | Wdrożyć Google OAuth
-- [ ] P0 | Codex | Wdrożyć MFA/TOTP
-- [ ] P0 | Codex | Wdrożyć onboarding redirect
-- [ ] P0 | Codex | Zablokować suspended/deleted user
+- [x] P0 | Lovable | Dopracować flow auth i onboarding
+- [x] P0 | Codex | Wdrożyć login/register/forgot/reset
+- [x] P0 | Codex | Wdrożyć Google OAuth
+- [x] P0 | Codex | Wdrożyć MFA/TOTP
+- [x] P0 | Codex | Wdrożyć onboarding redirect
+- [x] P0 | Codex | Zablokować suspended/deleted user
 
 ## Epic 3 — Reusable infrastructure
-Status: planned
+Status: done
 
-- [ ] P0 | Lovable | Zaprojektować PageHeader
-- [ ] P0 | Lovable | Zaprojektować DataTable pattern
-- [ ] P0 | Lovable | Zaprojektować ConfirmDialog
-- [ ] P0 | Lovable | Zaprojektować StatusBadge
-- [ ] P0 | Lovable | Zaprojektować Empty/Loading/Error states
-- [ ] P0 | Codex | Wdrożyć reusable components bez zmiany design systemu
+- [x] P0 | Lovable | Zaprojektować PageHeader
+- [x] P0 | Lovable | Zaprojektować DataTable pattern
+- [x] P0 | Lovable | Zaprojektować ConfirmDialog
+- [x] P0 | Lovable | Zaprojektować StatusBadge
+- [x] P0 | Lovable | Zaprojektować Empty/Loading/Error states
+- [x] P0 | Codex | Wdrożyć reusable components bez zmiany design systemu
 
 ## Epic 4 — RBAC
-Status: planned
+Status: done
 
-- [ ] P0 | Lovable | Zaprojektować ekran roles i permission matrix
-- [ ] P0 | Codex | Wdrożyć `permissions`
-- [ ] P0 | Codex | Wdrożyć `role_permissions`
-- [ ] P0 | Codex | Wdrożyć `user_roles`
-- [ ] P0 | Codex | Dodać permission checks
-- [ ] P0 | Codex | Dodać self-lockout prevention
-- [ ] P0 | Codex | Dodać audit log zmian ról
+- [x] P0 | Lovable | Zaprojektować ekran roles i permission matrix
+- [x] P0 | Codex | Wdrożyć `permissions`
+- [x] P0 | Codex | Wdrożyć `role_permissions`
+- [x] P0 | Codex | Wdrożyć `user_roles`
+- [x] P0 | Codex | Dodać permission checks
+- [x] P0 | Codex | Dodać self-lockout prevention
+- [x] P0 | Codex | Dodać audit log zmian ról
 
 ## Epic 5 — User self-service
-Status: planned
+Status: done
 
-- [ ] P0 | Lovable | Ułożyć profile page
-- [ ] P0 | Lovable | Ułożyć settings page
-- [ ] P1 | Lovable | Ułożyć notifications page
-- [ ] P1 | Lovable | Ułożyć logs page
-- [ ] P2 | Lovable | Ułożyć about page
-- [ ] P0 | Codex | Wdrożyć `profiles`
-- [ ] P0 | Codex | Wdrożyć avatar upload
-- [ ] P1 | Codex | Wdrożyć user settings logic
-- [ ] P1 | Codex | Wdrożyć notifications logic
+- [x] P0 | Lovable | Ułożyć profile page
+- [x] P0 | Lovable | Ułożyć settings page
+- [x] P1 | Lovable | Ułożyć notifications page
+- [x] P1 | Lovable | Ułożyć logs page
+- [x] P2 | Lovable | Ułożyć about page
+- [x] P0 | Codex | Wdrożyć `profiles`
+- [x] P0 | Codex | Wdrożyć avatar upload
+- [x] P1 | Codex | Wdrożyć user settings logic
+- [x] P1 | Codex | Wdrożyć notifications logic
 
 ## Epic 6 — Admin Users
-Status: planned
+Status: done
 
-- [ ] P0 | Lovable | Zaprojektować users list
-- [ ] P1 | Lovable | Zaprojektować user details
-- [ ] P0 | Codex | Wdrożyć edge function `admin-users`
-- [ ] P0 | Codex | Wdrożyć users list backend
-- [ ] P0 | Codex | Wdrożyć change status flow
-- [ ] P0 | Codex | Wdrożyć role assignment
-- [ ] P0 | Codex | Wdrożyć group assignment
-- [ ] P1 | Codex | Wdrożyć CSV export
-- [ ] P0 | Codex | Dodać audit log dla akcji users
+- [x] P0 | Lovable | Zaprojektować users list
+- [x] P1 | Lovable | Zaprojektować user details
+- [x] P0 | Codex | Wdrożyć edge function `admin-users`
+- [x] P0 | Codex | Wdrożyć users list backend
+- [x] P0 | Codex | Wdrożyć change status flow
+- [x] P0 | Codex | Wdrożyć role assignment
+- [x] P0 | Codex | Wdrożyć group assignment
+- [x] P1 | Codex | Wdrożyć CSV export
+- [x] P0 | Codex | Dodać audit log dla akcji users
 
 ## Epic 7 — Groups
-Status: planned
+Status: done
 
-- [ ] P1 | Lovable | Zaprojektować groups screen
-- [ ] P1 | Codex | Wdrożyć `groups`
-- [ ] P1 | Codex | Wdrożyć `user_groups`
-- [ ] P1 | Codex | Wdrożyć CRUD groups
-- [ ] P1 | Codex | Wdrożyć member assignments
+- [x] P1 | Lovable | Zaprojektować groups screen
+- [x] P1 | Codex | Wdrożyć `groups`
+- [x] P1 | Codex | Wdrożyć `user_groups`
+- [x] P1 | Codex | Wdrożyć CRUD groups
+- [x] P1 | Codex | Wdrożyć member assignments
 
 ## Epic 8 — Audit
-Status: planned
+Status: done
 
-- [ ] P1 | Lovable | Zaprojektować audit log screen
-- [ ] P0 | Codex | Wdrożyć `audit_logs`
-- [ ] P0 | Codex | Wdrożyć `logAuditEvent()`
-- [ ] P1 | Codex | Wdrożyć filtrowanie i szczegóły
+- [x] P1 | Lovable | Zaprojektować audit log screen
+- [x] P0 | Codex | Wdrożyć `audit_logs`
+- [x] P0 | Codex | Wdrożyć `logAuditEvent()`
+- [x] P1 | Codex | Wdrożyć filtrowanie i szczegóły
 
 ## Epic 9 — Branding i themes
-Status: planned
+Status: done
 
-- [ ] P1 | Lovable | Zaprojektować branding screen
-- [ ] P1 | Lovable | Zaprojektować themes flow
-- [ ] P1 | Codex | Wdrożyć `branding_settings`
-- [ ] P1 | Codex | Wdrożyć `branding_themes`
-- [ ] P1 | Codex | Wdrożyć asset upload
-- [ ] P1 | Codex | Wdrożyć aktywację theme
+- [x] P1 | Lovable | Zaprojektować branding screen
+- [x] P1 | Lovable | Zaprojektować themes flow
+- [x] P1 | Codex | Wdrożyć `branding_settings`
+- [x] P1 | Codex | Wdrożyć `branding_themes`
+- [x] P1 | Codex | Wdrożyć asset upload
+- [x] P1 | Codex | Wdrożyć aktywację theme
 
 ## Epic 10 — System Settings
-Status: planned
+Status: done
 
-- [ ] P1 | Lovable | Ułożyć sekcje settings
-- [ ] P1 | Codex | Wdrożyć `app_settings`
-- [ ] P1 | Codex | Wdrożyć `registration_settings`
-- [ ] P1 | Codex | Wdrożyć `auth_providers`
-- [ ] P1 | Codex | Wdrożyć `smtp_settings`
-- [ ] P1 | Codex | Wdrożyć `email_templates`
-- [ ] P0 | Codex | Wdrożyć maintenance mode
-- [ ] P0 | Codex | Dodać safety validations providerów i maintenance
+- [x] P1 | Lovable | Ułożyć sekcje settings
+- [x] P1 | Codex | Wdrożyć `app_settings`
+- [x] P1 | Codex | Wdrożyć `registration_settings`
+- [x] P1 | Codex | Wdrożyć `auth_providers`
+- [x] P1 | Codex | Wdrożyć `smtp_settings`
+- [x] P1 | Codex | Wdrożyć `email_templates`
+- [x] P0 | Codex | Wdrożyć maintenance mode
+- [x] P0 | Codex | Dodać safety validations providerów i maintenance
 
 ## Epic 11 — Webhooks
-Status: planned
+Status: done
 
-- [ ] P1 | Lovable | Zaprojektować webhooks screen
-- [ ] P1 | Lovable | Zaprojektować webhook logs view
-- [ ] P1 | Codex | Wdrożyć `webhook_events`
-- [ ] P1 | Codex | Wdrożyć `webhooks`
-- [ ] P1 | Codex | Wdrożyć `webhook_logs`
-- [ ] P1 | Codex | Wdrożyć `dispatch-webhook`
-- [ ] P1 | Codex | Dodać HMAC, timeout, retry
+- [x] P1 | Lovable | Zaprojektować webhooks screen
+- [x] P1 | Lovable | Zaprojektować webhook logs view
+- [x] P1 | Codex | Wdrożyć `webhook_events`
+- [x] P1 | Codex | Wdrożyć `webhooks`
+- [x] P1 | Codex | Wdrożyć `webhook_logs`
+- [x] P1 | Codex | Wdrożyć `dispatch-webhook`
+- [x] P1 | Codex | Dodać HMAC, timeout, retry
 
 ## Epic 12 — Hardening
-Status: planned
+Status: in_progress
 
-- [ ] P0 | Codex | Testy RLS
-- [ ] P0 | Codex | Testy permissions
-- [ ] P0 | Codex | Last super_admin protection
-- [ ] P0 | Codex | Login provider safety
-- [ ] P0 | Codex | Secret masking
-- [ ] P0 | Codex | Mixed bulk actions validation
-- [ ] P0 | Codex | Smoke tests kluczowych flow
+- [x] P0 | Codex | Testy RLS
+- [x] P0 | Codex | Testy permissions
+- [x] P0 | Codex | Last super_admin protection
+- [x] P0 | Codex | Login provider safety
+- [x] P0 | Codex | Secret masking
+- [x] P0 | Codex | Mixed bulk actions validation
+- [ ] P0 | Codex | Smoke tests kluczowych flow (route guards, onboarding, UI states — Phase 3)
 
 ## Epic 13 — Po MVP
-Status: planned
+Status: in_progress
 
-- [ ] P2 | Lovable | Zaprojektować `/admin/modules`
-- [ ] P2 | Codex | Wdrożyć `system_modules`
-- [ ] P2 | Shared | Przygotować placeholder pod workspaces
-- [ ] P2 | Shared | Przygotować placeholder pod feature flags
+- [x] P2 | Lovable | Zaprojektować `/admin/modules`
+- [x] P2 | Codex | Wdrożyć `system_modules`
+- [x] P2 | Shared | Przygotować placeholder pod workspaces
+- [x] P2 | Shared | Przygotować placeholder pod feature flags
 
 ## Epic 14 — Runtime Bootstrap
-Status: planned
+Status: done
 
-- [ ] P0 | Lovable | Zaprojektować setup wizard dla konfiguracji DB
-- [ ] P0 | Codex | Dodać `GET /api/bootstrap/status`
-- [ ] P0 | Codex | Dodać `POST /api/bootstrap/test-connection`
-- [ ] P0 | Codex | Dodać `POST /api/bootstrap/initialize`
-- [ ] P0 | Codex | Dodać serwerowy runtime config
-- [ ] P0 | Codex | Dodać walidację zgodności schematu i wersji aplikacji
+- [x] P0 | Lovable | Zaprojektować setup wizard dla konfiguracji DB
+- [x] P0 | Codex | Dodać `GET /api/bootstrap/status`
+- [x] P0 | Codex | Dodać `POST /api/bootstrap/test-connection`
+- [x] P0 | Codex | Dodać `POST /api/bootstrap/initialize`
+- [x] P0 | Codex | Dodać serwerowy runtime config
+- [x] P0 | Codex | Dodać walidację zgodności schematu i wersji aplikacji
 
 ## Epic 15 — Backup / Restore Manager
-Status: planned
+Status: done
 
-- [ ] P1 | Lovable | Zaprojektować ekran listy backupów
-- [ ] P1 | Lovable | Zaprojektować ekran szczegółów backupu
-- [ ] P1 | Lovable | Zaprojektować restore flow
-- [ ] P0 | Codex | Dodać backup manifest i lokalny katalog backupów
-- [ ] P0 | Codex | Dodać create backup
-- [ ] P0 | Codex | Dodać list backups
-- [ ] P0 | Codex | Dodać restore backup
-- [ ] P0 | Codex | Dodać set_default
-- [ ] P0 | Codex | Dodać compatibility checks
-- [ ] P0 | Codex | Dodać restore jobs i audit log
+- [x] P1 | Lovable | Zaprojektować ekran listy backupów
+- [x] P1 | Lovable | Zaprojektować ekran szczegółów backupu
+- [x] P1 | Lovable | Zaprojektować restore flow
+- [x] P0 | Codex | Dodać backup manifest i lokalny katalog backupów
+- [x] P0 | Codex | Dodać create backup
+- [x] P0 | Codex | Dodać list backups
+- [x] P0 | Codex | Dodać restore backup
+- [x] P0 | Codex | Dodać set_default
+- [x] P0 | Codex | Dodać compatibility checks (preflight)
+- [x] P0 | Codex | Dodać restore jobs i audit log
 
 ## Epic 16 — DB Migration Manager
-Status: planned
+Status: in_progress
 
-- [ ] P1 | Lovable | Zaprojektować ekran migracji DB
-- [ ] P1 | Lovable | Zaprojektować ekran statusów migration jobs
-- [ ] P0 | Codex | Dodać profile połączeń docelowych
-- [ ] P0 | Codex | Dodać migration preflight
-- [ ] P0 | Codex | Dodać export/restore pipeline
+- [x] P1 | Lovable | Zaprojektować ekran migracji DB
+- [x] P1 | Lovable | Zaprojektować ekran statusów migration jobs
+- [x] P0 | Codex | Dodać profile połączeń docelowych (`connection_profiles_meta`)
+- [x] P0 | Codex | Dodać migration preflight
+- [x] P0 | Codex | Dodać export/restore pipeline (endpoints `/api/migrations/*`)
 - [ ] P0 | Codex | Dodać storage sync step
-- [ ] P0 | Codex | Dodać cutover aktywnego runtime profile
+- [ ] P0 | Codex | Dodać cutover aktywnego runtime profile (endpoint `/api/migrations/jobs/:id/cutover`)
 - [ ] P0 | Codex | Dodać post-check i rollback guidance

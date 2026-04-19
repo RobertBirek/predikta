@@ -420,3 +420,48 @@ Pola:
 Uwaga:
 sekrety połączeń nie powinny być przechowywane tutaj jako źródło prawdy.
 Aktywny runtime config powinien być trzymany poza DB.
+
+---
+
+## Tabele post-MVP / placeholders
+
+Poniższe tabele istnieją w migracjach jako przygotowanie pod przyszłe funkcje.
+Nie są częścią MVP — nie mają własnych ekranów ani pełnego API.
+
+### feature_flags
+Cel: kontrola włączenia funkcji per środowisko lub tenant.
+
+Pola:
+- id uuid pk
+- key text unique not null
+- name text not null
+- description text
+- is_enabled boolean default false not null
+- rollout_percentage integer default 0 (CHECK 0-100)
+- created_at timestamptz default now() not null
+- updated_at timestamptz default now() not null
+
+### workspaces
+Cel: placeholder pod przyszłą architekturę multi-tenant.
+
+Pola:
+- id uuid pk
+- slug text unique not null
+- name text not null
+- status text default 'active' (CHECK active|inactive)
+- metadata jsonb
+- created_at timestamptz default now() not null
+- updated_at timestamptz default now() not null
+
+### workspace_memberships
+Cel: przynależność użytkownika do workspace (post-MVP).
+
+Pola:
+- id uuid pk
+- workspace_id uuid not null references workspaces(id)
+- user_id uuid not null
+- role text not null (CHECK owner|admin|member)
+- created_at timestamptz default now() not null
+
+Constraint:
+- unique(workspace_id, user_id)

@@ -126,6 +126,38 @@ Każda większa zmiana powinna odpowiadać na pytania:
 5. Czy działanie jest audytowane?
 6. Czy zmiana jest minimalna i uzasadniona?
 
+## Claude Code odpowiada za
+
+Claude Code to narzędzie do kontrolowanego audytu i zadań repozytoryjnych.
+
+### Zakres odpowiedzialności
+- analiza repozytorium i audyt codebase,
+- typecheck (`npm run typecheck`),
+- lint (`npm run lint`),
+- build (`npm run build`),
+- testy (`npm run test`),
+- przegląd spójności kodu z dokumentacją,
+- rekomendacje zmian i raporty audytowe,
+- aktualizacje plików dokumentacji (.md),
+- PR summary,
+- kontrolowany refactor tylko po osobnym zatwierdzeniu.
+
+### Twarde zasady dla Claude Code
+- nie implementuje nowych funkcji bez zatwierdzenia,
+- nie zmienia UI, layoutu, routingu, design systemu,
+- nie zmienia modelu danych ani API bez zatwierdzenia,
+- nie zmienia security flow,
+- każda zmiana pliku kodu musi być minimalna i uzasadniona taskiem.
+
+### Typowe zadania Claude Code
+- naprawianie błędów lint/typecheck,
+- tworzenie `.env.example`,
+- aktualizacja TASKS.md, CHANGELOG.md, PLAN.md, DB_SCHEMA.md, DEPLOYMENT.md,
+- generowanie promptów dla Lovable i Codex na podstawie raportu audytowego,
+- weryfikacja czy Phase N jest zakończona przed kolejną fazą.
+
+---
+
 ## Runtime Bootstrap, Backupy i Migracje DB
 
 ### Lovable odpowiada za
