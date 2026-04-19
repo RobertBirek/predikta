@@ -2,6 +2,19 @@
 
 ## [0.1.2-alpha] - Unreleased
 
+### Added (Phase 3 hardening — 2026-04-19)
+- **C-03 zamknięte**: dodana funkcja `public.log_audit_event(_action, _entity_type, _entity_id, _details, _ip_address)` (`SECURITY DEFINER`) jako jedyna ścieżka zapisu do `audit_logs` z UI
+- **C-03 zamknięte**: cofnięta polityka `INSERT` dla roli `authenticated` na `public.audit_logs` — zapis tylko przez `log_audit_event()` lub triggery `SECURITY DEFINER`
+- helper `src/lib/auditLog.ts` + `src/features/shared/helpers/audit.ts` (`auditSafe`) zaktualizowane do wywoływania RPC `log_audit_event`
+- utworzona tabela `public.setting_history` (RLS: tylko admin SELECT, brak INSERT/UPDATE/DELETE z UI) jako jednolita historia zmian ustawień
+- utworzona tabela `public.webhook_events` (katalog event codes) — zastępuje hardkodowaną listę w UI
+- trigger `log_settings_change` na `public.app_settings` aktywny — zapisuje zmiany do `audit_logs` (`settings.updated`) i `setting_history` (`setting_domain='app_settings'`)
+- generyczny trigger `audit_table_change` aktywny na `smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings` — zapisuje audyt + `setting_history` (`setting_domain = TG_TABLE_NAME`, `setting_key = id::text`) z redakcją wrażliwych pól (`auth_providers.config`, `smtp_settings.password`)
+- trigger `audit_webhook_change` + `normalize_webhook_secret_ref` aktywny na `public.webhooks` — przenosi raw secret do `vault.secrets`, audytuje `webhook.created/updated/deleted`, redaguje `secret_ref` z details
+- funkcje `get_smtp_password_for_runtime()` i `get_webhook_secret(_secret_ref)` (`SECURITY DEFINER`) udostępnione dla edge functions
+- komponent `SettingsHistoryList` przepięty na `setting_history` z filtrem `domain` + opcjonalnym `keys`; sekcja "Historia zmian" dodana na stronach Branding, SMTP, Registration, Auth (MFA + Providers), Maintenance
+- storage hardening: polityki RLS na `storage.objects` dla bucketów `avatars` i `branding` blokują listing katalogu (lint `0025_public_bucket_allows_listing`)
+
 ### Added (Phase 2 hardening — 2026-04-19)
 - migracje C-05/C-07: rename `branding_themes.color_data → tokens_json`, `webhooks.secret → secret_ref`
 - migracje C-07: dodano `webhooks.timeout_seconds` (default 10) i `webhooks.retry_count` (default 3)
@@ -10,12 +23,10 @@
 - migracja C-08: zdefiniowano funkcję trigger `log_settings_change()` do historii zmian `app_settings`
 - weryfikacja E2E zapisu brandingu (`tokens_json`) i webhooków (`secret_ref`) na produkcji
 
-### Known gaps po Phase 2
-- triggery (`normalize_webhook_secret_ref`, `audit_webhook_change`, `log_settings_change`) są ZDEFINIOWANE jako funkcje, ale **nie są podpięte** w `information_schema.triggers` — backlog Codex
-- funkcje `get_smtp_password_for_runtime()`, `get_webhook_secret()`, `log_audit_event()` z planu C-03/C-07/C-08 NIE istnieją jeszcze w bazie
-- tabela `setting_history` (zależna od triggera) nie istnieje
-- tabele `webhook_events`, `migration_jobs`, `connection_profiles_meta`, `backup_catalog`, `restore_jobs`, `app_releases`, `system_modules`, `feature_flags`, `workspaces`, `workspace_memberships` nie istnieją
-- policy `audit_logs INSERT` dla `authenticated` nadal aktywna (planowane C-03 jeszcze niezaaplikowane)
+### Known gaps po Phase 3
+- tabele `migration_jobs`, `connection_profiles_meta`, `backup_catalog`, `restore_jobs`, `app_releases`, `system_modules`, `feature_flags`, `workspaces`, `workspace_memberships` nadal nie istnieją w DB (backlog Etap 7C i post-MVP)
+- `SettingsHistoryList` pokazuje pełny JSON `old_value`/`new_value` — brak diffa kluczy (backlog UX)
+- brak indeksu `(setting_domain, setting_key, changed_at desc)` na `setting_history` (backlog wydajnościowy)
 
 ### Added
 - pełna implementacja auth: login, register, forgot/reset password, Google OAuth, MFA/TOTP
