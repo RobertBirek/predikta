@@ -1,9 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { corsPreflight, jsonResponse } from "../_shared/cors.ts";
+import { createCallerClient, createServiceClient } from "../_shared/supabaseAdmin.ts";
 
 type HandshakeSteps = {
   tcp_connect: boolean;
@@ -18,13 +14,6 @@ type SocketState = {
   conn: Deno.Conn;
   pendingText: string;
 };
-
-function jsonResponse(payload: unknown, status = 200): Response {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
 
 function remainingMs(deadline: number): number {
   return Math.max(deadline - Date.now(), 1);
