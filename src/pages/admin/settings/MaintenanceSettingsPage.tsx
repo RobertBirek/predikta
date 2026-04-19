@@ -118,7 +118,7 @@ export default function MaintenanceSettingsPage() {
           </Button>
       </SettingsSection>
 
-      <SettingsHistoryList keys={['maintenance_mode']} title="Historia zmian trybu konserwacji" />
+      <SettingsHistoryList domain="app_settings" keys={['maintenance_mode']} title="Historia zmian trybu konserwacji" />
 
       <ConfirmDialog
         open={confirmOpen}
