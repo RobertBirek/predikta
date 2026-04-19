@@ -1,54 +1,46 @@
 
 
-# Plan: Przełączenie backupów na Edge Function (Lovable Cloud)
+# Podsumowanie ostatnich migracji od Codex (P0 batch — 2026-04-19)
 
-## Problem
+Codex dodał trzy migracje hardeningowe (P0), wszystkie spójne z `DB_SCHEMA.md` i `SECURITY.md`. **Wszystkie są już zaaplikowane w bazie** i kompatybilne z aktualnym frontendem.
 
-Tab "Kopie zapasowe" wywołuje `/api/backups` — endpoint serwera Node.js, który wymaga pliku `RuntimeConfigStore` na dysku. W Lovable Cloud ten serwer nie działa, więc każde żądanie zwraca 503 `missing_runtime_config`.
+## C-01: Brakujące tabele (`20260419100000`)
 
-Tymczasem edge function `db-management` już obsługuje `export-data` (eksport wszystkich tabel do JSON → upload do bucketu `backups`) i `import-data` (restore z JSON). Backup pliki już istnieją w buckecie `backups`.
+Dodano trzy tabele wymagane przez DB_SCHEMA.md, których wcześniej brakowało:
 
-## Rozwiązanie
+- **`webhook_events`** — katalog typów eventów webhookowych (PK = `code`). Seed 20 eventów (m.in. `user.created`, `settings.smtp_updated`, `branding.updated`, plus legacy aliasy dla wstecznej kompatybilności).
+- **`migration_jobs`** — śledzenie zadań migracji DB (status: queued/running/succeeded/failed/cancelled, preflight + cutover JSON).
+- **`connection_profiles_meta`** — metadane profili połączeń (label, kind, host) **bez sekretów** (komentarz w DB to wymusza).
 
-Stworzyć alternatywną ścieżkę w `DatabaseSettingsPage` — gdy Node.js API nie jest dostępne (Lovable Cloud), używać `db-management` edge function + Supabase Storage API bezpośrednio.
+RLS na wszystkich: SELECT dla authenticated (webhook_events) lub super_admin (migration_jobs, connection_profiles_meta), pełne zarządzanie tylko super_admin.
 
-### 1. Nowy helper: `src/lib/cloudBackupsApi.ts`
+## C-02: Kontrakt `profiles` (`20260419101000`)
 
-Prosty moduł obsługujący operacje backupowe przez edge function i storage:
+Decyzja architektoniczna: **Option B** — zachowanie aktualnego modelu:
+- `profiles.id` = techniczny PK (UUID),
+- `profiles.user_id` = mostek do `auth.users.id` (UNIQUE + FK z CASCADE).
 
-- **`listCloudBackups()`** — `supabase.storage.from("backups").list()` → mapowanie plików na `BackupViewItem[]`
-- **`createCloudBackup()`** — `supabase.functions.invoke("db-management", { body: { action: "export-data" } })`
-- **`deleteCloudBackup(fileName)`** — `supabase.storage.from("backups").remove([fileName])`
-- **`downloadCloudBackup(fileName)`** — `supabase.storage.from("backups").download(fileName)` → Blob
-- **`restoreCloudBackup(fileName)`** — pobranie JSON z bucketu → `supabase.functions.invoke("db-management", { body: { action: "import-data", backup_data } })`
+Wymuszono `user_id NOT NULL`, dodano UNIQUE i FK jeśli ich brakowało. Frontend (`useProfile`, `adminUsersApi`, RLS) już konsekwentnie używa `user_id` — **bez konieczności zmian w kodzie**.
 
-### 2. Zmiana w `DatabaseSettingsPage.tsx`
+## C-03: Audit logs backend-only (`20260419102000`)
 
-- Na mount: próba `listBackups()` (Node API). Jeśli rzuci błąd (503 / fetch fail) → fallback na `listCloudBackups()`
-- Ustawić flagę `useCloudMode: boolean`
-- Gdy `useCloudMode === true`:
-  - `handleExport` → `createCloudBackup()`
-  - `handleDownloadBackup` → `downloadCloudBackup()`
-  - `handleDeleteBackup` → `deleteCloudBackup()`
-  - `handleRestore` → `restoreCloudBackup()`
-  - Ukryć `setDefault` (brak katalogu w Cloud mode)
+**Krytyczna zmiana bezpieczeństwa:** Usunięto policy `"Authenticated users can insert audit logs"` (pozwalała każdemu zalogowanemu wstawiać dowolne wpisy audytowe — naruszenie SECURITY.md).
 
-### 3. Zmiana w `DatabaseBackupsTab.tsx`
+Dodano funkcję `public.log_audit_event(...)` z `SECURITY DEFINER`, która:
+- waliduje `auth.uid()` (rzuca `unauthorized` dla anon),
+- waliduje, że `action` nie jest pusty,
+- normalizuje pola (trim, NULL dla pustych stringów),
+- wstawia z aktualnym `actor_id` z sesji.
 
-- Dodać opcjonalny prop `hideSetDefault?: boolean` — ukrycie kolumny/przycisku "Domyślny" w trybie Cloud (brak backup_catalog)
+GRANT EXECUTE tylko dla `authenticated`. **`src/lib/auditLog.ts` już używa `supabase.rpc('log_audit_event', ...)`** — pełna spójność.
 
-### 4. Zmiana w `BackupDetailsSheet.tsx`
+## Status — nic do zrobienia
 
-- Ukrycie przycisku "Ustaw jako domyślny" gdy `hideSetDefault`
+| Migracja | Wymaga zmian w kodzie? |
+|----------|------------------------|
+| C-01 (nowe tabele) | Nie. Tabele gotowe pod przyszłe Migration Center / Webhook Catalog UI. |
+| C-02 (profiles) | Nie. Frontend już używa `user_id`. |
+| C-03 (audit RPC) | Nie. `auditLog.ts` już woła RPC. |
 
-## Pliki do zmodyfikowania / utworzenia
-
-| Plik | Zmiana |
-|------|--------|
-| `src/lib/cloudBackupsApi.ts` | **Nowy** — operacje backup przez edge function + storage |
-| `src/pages/admin/settings/DatabaseSettingsPage.tsx` | Auto-detect Cloud mode, fallback na cloud API |
-| `src/pages/admin/settings/database/DatabaseBackupsTab.tsx` | Prop `hideSetDefault` |
-| `src/pages/admin/settings/database/BackupDetailsSheet.tsx` | Prop `hideSetDefault` |
-
-Bez zmian w edge functions — `db-management` już obsługuje export-data i import-data.
+Wszystkie zmiany są zgodne z zasadami z `AGENTS.md` (minimalny diff, brak ingerencji w UI, backend hardening).
 
