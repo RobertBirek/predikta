@@ -34,7 +34,7 @@ function renderGuard() {
   return render(
     createElement(
       MemoryRouter,
-      null,
+      { future: { v7_startTransition: true, v7_relativeSplatPath: true } },
       createElement(
         SetupGuard,
         { children: createElement("div", { "data-testid": "guarded-content" }, "OK") } as never,
