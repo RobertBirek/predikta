@@ -1,16 +1,13 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { corsPreflight, jsonResponse as sharedJsonResponse } from "../_shared/cors.ts";
+import { createCallerClient, createServiceClient } from "../_shared/supabaseAdmin.ts";
+import { getRequestIp } from "../_shared/auth.ts";
 import {
   isSelfAdminRoleDowngradeBlocked,
   isStatusTransitionAllowed,
   type EffectiveStatus,
   type ProfileStatus,
 } from "./guards.ts";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
 
 type ErrorCode =
   | "unauthorized"
