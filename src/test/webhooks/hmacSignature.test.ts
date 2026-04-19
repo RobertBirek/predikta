@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { buildWebhookSignatureHeader, computeWebhookHmac } from "@/lib/webhookHmac";
+import {
+  buildWebhookSignatureHeader as edgeBuildWebhookSignatureHeader,
+  computeWebhookHmac as edgeComputeWebhookHmac,
+} from "../../../supabase/functions/_shared/webhookHmac";
 
 async function computeExpectedSignature(secret: string, payload: string): Promise<string> {
   const enc = new TextEncoder();
