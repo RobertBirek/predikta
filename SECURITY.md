@@ -135,10 +135,36 @@ Kontrole:
 - retry limit
 - logs
 
-## Znane luki audytu (do domknięcia)
-- policy `audit_logs INSERT` dla roli `authenticated` nadal aktywna w produkcji — wbrew planowi C-03 (audit log miał być zapisywany wyłącznie przez `service_role` lub funkcję `log_audit_event`).
-- zdefiniowane funkcje trigger (`audit_webhook_change`, `log_settings_change`) **nie są podpięte** — audit zmian webhooków i settings odbywa się obecnie inline w warstwie UI (`auditSafe`).
-- backlog: stworzyć `log_audit_event()` (security definer) i odebrać INSERT roli `authenticated`.
+## Audit log — kontrakt zapisu (po C-03)
+
+Tabela `public.audit_logs` nie ma już polityki `INSERT` dla roli `authenticated`. Wpisy mogą trafić do dziennika **wyłącznie dwiema drogami**:
+
+1. **Funkcja `public.log_audit_event(_action, _entity_type, _entity_id, _details, _ip_address)`** — `SECURITY DEFINER`, autorem wpisu jest `auth.uid()` z momentu wywołania. EXECUTE nadane roli `authenticated`. Używana z UI przez helper `auditSafe(...)` (`src/features/shared/helpers/audit.ts` → `src/lib/auditLog.ts`).
+2. **Triggery DB (SECURITY DEFINER)**:
+   - `log_settings_change` na `app_settings` — pisze do `audit_logs` (`action='settings.updated'`) i `setting_history` (`setting_domain='app_settings'`).
+   - `audit_webhook_change` + `normalize_webhook_secret_ref` na `webhooks` — pisze `webhook.created/updated/deleted` i przenosi raw secret do `vault.secrets`.
+   - `audit_table_change` na `smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings` — generyczny audyt + zapis do `setting_history` (`setting_domain = TG_TABLE_NAME`, `setting_key = NEW.id::text`).
+
+UI nie wykonuje już ręcznego `auditSafe('settings.updated', ...)` dla zmian objętych triggerami (SMTP, Auth Providers toggle, app_settings via SettingsPage) — eliminacja duplikatów.
+
+### Pola redagowane przez `audit_table_change`
+Trigger usuwa wrażliwe klucze z `old_value`/`new_value` przed zapisem zarówno do `audit_logs.details`, jak i do `setting_history`:
+
+| Tabela | Pole pomijane | Powód |
+|---|---|---|
+| `auth_providers` | `config` | Może zawierać `client_secret` / inne dane uwierzytelniające dostawców OAuth. |
+| `smtp_settings` | `password` | Hasło SMTP nie jest trzymane w tej kolumnie (Vault), ale trigger zachowuje gwardię na wypadek przyszłych migracji schematu. |
+
+`webhooks.secret_ref` jest analogicznie usuwany z `details` przez `audit_webhook_change` (zostaje tylko fakt zmiany, bez UUID-a sekretu w Vault).
+
+### Setting history — kontrakt
+Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/UPDATE/DELETE — wpisy powstają **wyłącznie** przez triggery wymienione wyżej.
+
+`setting_domain` identyfikuje tabelę źródłową, `setting_key`:
+- dla `app_settings` → `app_settings.key`
+- dla pełnowymiarowych tabel ustawień → `id` rekordu jako tekst.
+
+
 
 ## Testy bezpieczeństwa MVP
 - user nie czyta cudzych profili
