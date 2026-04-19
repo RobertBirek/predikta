@@ -2,6 +2,21 @@
 
 ## [0.1.2-alpha] - Unreleased
 
+### Added (Phase 2 hardening — 2026-04-19)
+- migracje C-05/C-07: rename `branding_themes.color_data → tokens_json`, `webhooks.secret → secret_ref`
+- migracje C-07: dodano `webhooks.timeout_seconds` (default 10) i `webhooks.retry_count` (default 3)
+- migracja C-07: zdefiniowano funkcję trigger `normalize_webhook_secret_ref()` przenoszącą sekret do `vault.secrets` (UUID zapisany w `secret_ref`)
+- migracja C-08: zdefiniowano funkcję trigger `audit_webhook_change()` do logowania zmian webhooków
+- migracja C-08: zdefiniowano funkcję trigger `log_settings_change()` do historii zmian `app_settings`
+- weryfikacja E2E zapisu brandingu (`tokens_json`) i webhooków (`secret_ref`) na produkcji
+
+### Known gaps po Phase 2
+- triggery (`normalize_webhook_secret_ref`, `audit_webhook_change`, `log_settings_change`) są ZDEFINIOWANE jako funkcje, ale **nie są podpięte** w `information_schema.triggers` — backlog Codex
+- funkcje `get_smtp_password_for_runtime()`, `get_webhook_secret()`, `log_audit_event()` z planu C-03/C-07/C-08 NIE istnieją jeszcze w bazie
+- tabela `setting_history` (zależna od triggera) nie istnieje
+- tabele `webhook_events`, `migration_jobs`, `connection_profiles_meta`, `backup_catalog`, `restore_jobs`, `app_releases`, `system_modules`, `feature_flags`, `workspaces`, `workspace_memberships` nie istnieją
+- policy `audit_logs INSERT` dla `authenticated` nadal aktywna (planowane C-03 jeszcze niezaaplikowane)
+
 ### Added
 - pełna implementacja auth: login, register, forgot/reset password, Google OAuth, MFA/TOTP
 - onboarding redirect po pierwszym logowaniu
@@ -30,7 +45,7 @@
 - test-smtp: rozszerzony o pełne SMTP handshake (EHLO/AUTH)
 - db-management Edge Function: preflight checks przed import-data
 - audit_logs RLS: usunięto client INSERT policy — wymagany service role
-- nazwy kolumn ujednolicone z DB_SCHEMA.md: setting_history, secret_ref, tokens_json
+- nazwy kolumn częściowo ujednolicone z DB_SCHEMA.md: `secret_ref` i `tokens_json` zaaplikowane (Phase 2). `setting_history` jako tabela nadal nie istnieje.
 
 ### Security
 - cofnięto client INSERT policy na audit_logs — tylko service role może zapisywać

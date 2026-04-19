@@ -1,467 +1,451 @@
 # DB_SCHEMA.md
 
+> **Stan dokumentu:** 2026-04-19 — opisuje **rzeczywisty stan bazy** po migracjach P0 + Phase 2 (C-01 do C-14).
+> Sekcja "Backlog zmian schematu" na końcu pliku zbiera różnice między tym stanem a docelowym modelem domeny z `DOMAIN_MODEL.md`.
+
 ## Założenia globalne
 - `profiles.user_id = auth.users.id` (`profiles.id` jest technicznym PK rekordu profilu)
-- RLS domyślnie aktywne
-- logical delete dla użytkownika
-- sekrety nie wracają do klienta
-- settings krytyczne zapisują audit i najlepiej historię zmian
+- RLS domyślnie aktywne na wszystkich tabelach
+- logical delete dla użytkownika (`profiles.deleted_at`)
+- sekrety nie wracają do klienta — SMTP password i webhook secrets są w `vault.secrets`
+- settings krytyczne wymagają audit log (obecnie inline w handlerach UI, brak triggerów aktywnych w `public`)
 
 ## Podział odpowiedzialności
 - model domeny i znaczenie encji: uzgodnione produktowo przez Lovable + PRD
 - techniczna implementacja tabel, indeksów, RLS i migracji: Codex
 
-## Enumy
+## Enumy faktyczne
 
-### app_role
+### app_role (enum w DB)
 - super_admin
 - admin
 - user
 
-### account_status
-- active
-- inactive
-- suspended
-- invited
-- deleted
+### Pola tekstowe traktowane jako enum (docelowo do migracji na enum)
+- `profiles.account_status`: `active | inactive | suspended | invited | deleted`
+- `profiles.theme_preference`: `system | light | dark`
+- `notifications.type`: `info | success | warning | error`
+- `auth_providers.provider_type`: `email_password | oauth | mfa`
+- `app_setup_config.db_type`: `postgres`
 
-### notification_type
-- info
-- success
-- warning
-- error
-
-### audit_severity
-- info
-- warning
-- critical
-
-## Reguły statusów
-Legalne przejścia:
+## Reguły statusów użytkownika
+Legalne przejścia (egzekwowane w warstwie aplikacji):
 - invited -> active
-- active -> inactive
-- active -> suspended
-- inactive -> active
-- inactive -> suspended
-- suspended -> active
-- active -> deleted
-- inactive -> deleted
-- suspended -> deleted
+- active -> inactive | suspended | deleted
+- inactive -> active | suspended | deleted
+- suspended -> active | deleted
 
 Każda zmiana statusu:
-- wymaga permission check,
+- wymaga permission check po backendzie,
 - wymaga audit log,
 - nie może opierać się tylko na UI.
 
-## profiles
-- id uuid pk
-- user_id uuid unique not null references auth.users(id)
-- first_name text
-- last_name text
-- avatar_url text
-- phone text
-- company_name text
-- tax_id text
-- address_line_1 text
-- address_line_2 text
-- city text
-- postal_code text
-- country text
+---
+
+## Tabele istniejące w bazie
+
+### profiles
+- id uuid pk default gen_random_uuid()
+- user_id uuid not null (logiczny FK do auth.users.id)
+- first_name text default ''
+- last_name text default ''
+- avatar_url text default ''
+- phone text default ''
+- address text default ''
+- city text default ''
+- postal_code text default ''
+- country text default ''
+- company_name text default ''
+- tax_id text default ''
+- billing_address text default ''
+- billing_city text default ''
+- billing_postal_code text default ''
+- billing_country text default ''
+- theme_preference text default 'system'
+- account_status text default 'active'
 - onboarding_completed boolean default false not null
-- preferred_theme text default 'system' not null
-- locale text default 'pl' not null
-- account_status account_status default 'active' not null
-- last_login_at timestamptz
 - deleted_at timestamptz
 - created_at timestamptz default now() not null
 - updated_at timestamptz default now() not null
 
-Indeksy:
-- profiles_account_status_idx
-- profiles_last_login_at_idx
+RLS:
+- `Users can view own profile`: SELECT gdzie `auth.uid() = user_id OR is_admin(auth.uid())`
+- `Users can update own profile`: UPDATE z analogicznym warunkiem
+- `System can insert profiles`: INSERT gdzie `auth.uid() = user_id`
+
+> ⚠️ Rozbieżność z `DOMAIN_MODEL.md`: brak pól `address_line_1/2`, `locale`, `last_login_at`. Nazwa `theme_preference` zamiast `preferred_theme`. `account_status` jako `text` zamiast enum. Zamiast pojedynczego `address`/`city`/... mamy też dodatkowy zestaw `billing_*`.
+
+### user_roles
+- id uuid pk
+- user_id uuid not null
+- role app_role not null default 'user'
+- created_at timestamptz default now() not null
 
 RLS:
-- user czyta i edytuje tylko swój rekord w dozwolonym zakresie
-- admin czyta zgodnie z permissionami
-- statusy zmieniane tylko przez backend
+- self-read + admin read
+- INSERT/UPDATE/DELETE tylko admin (super_admin może nadawać rolę super_admin; admin nie może modyfikować własnych ról)
 
-## user_roles
+### permissions
 - id uuid pk
-- user_id uuid not null references profiles(id)
-- role app_role not null
-- assigned_by uuid references profiles(id)
-- assigned_at timestamptz default now() not null
-- created_at timestamptz default now() not null
-
-Constraint:
-- unique(user_id, role)
-
-## permissions
-- id uuid pk
-- code text unique not null
+- code text not null (unikalność egzekwowana w aplikacji + seedach)
 - name text not null
-- description text
-- category text not null
-- is_system boolean default true not null
+- description text default ''
+- category text default 'general' not null
 - created_at timestamptz default now() not null
 
-## role_permissions
+RLS: read dla adminów, manage dla super_admin.
+
+### role_permissions
 - id uuid pk
 - role app_role not null
-- permission_id uuid not null references permissions(id)
+- permission_id uuid not null
 - created_at timestamptz default now() not null
 
-Constraint:
-- unique(role, permission_id)
+RLS: read dla adminów, manage dla super_admin.
 
-## groups
+### groups
 - id uuid pk
 - name text not null
-- slug text unique not null
-- description text
-- is_active boolean default true not null
-- created_by uuid references profiles(id)
+- description text default ''
 - created_at timestamptz default now() not null
 - updated_at timestamptz default now() not null
 
-## user_groups
+RLS: read authenticated, manage admin.
+
+> ⚠️ Brak pól `slug`, `is_active`, `created_by`.
+
+### user_groups
 - id uuid pk
-- user_id uuid not null references profiles(id)
-- group_id uuid not null references groups(id)
-- assigned_by uuid references profiles(id)
-- assigned_at timestamptz default now() not null
+- user_id uuid not null
+- group_id uuid not null
 - created_at timestamptz default now() not null
 
-Constraint:
-- unique(user_id, group_id)
+RLS: self-view + admin-manage.
 
-## audit_logs
+> ⚠️ Brak `assigned_by`, `assigned_at`.
+
+### audit_logs
 - id uuid pk
-- actor_user_id uuid references profiles(id)
+- user_id uuid not null (aktor — DB_SCHEMA mówił `actor_user_id`)
 - action text not null
-- entity_type text not null
+- entity_type text
 - entity_id text
-- target_user_id uuid references profiles(id)
-- details_json jsonb
-- ip_address inet
-- user_agent text
-- severity audit_severity default 'info' not null
+- details jsonb default '{}'
+- ip_address text (nie `inet`)
 - created_at timestamptz default now() not null
 
-Zasady:
-- read-only z perspektywy UI
-- brak edycji
-- brak delete z UI
+RLS:
+- admin SELECT all
+- user SELECT własnych (`auth.uid() = user_id`)
+- INSERT dla authenticated z warunkiem `auth.uid() = user_id`
 
-## notifications
+> ⚠️ Brak pól `target_user_id`, `user_agent`, `severity`. Polityka INSERT dla zwykłego usera nadal aktywna — wbrew planowi C-03 audit log nie jest jeszcze wyłącznie service-role-only. Patrz `SECURITY.md` → backlog.
+
+### notifications
 - id uuid pk
-- user_id uuid not null references profiles(id)
+- user_id uuid not null
 - title text not null
-- message text not null
-- type notification_type not null
+- message text default '' not null
+- type text default 'info' not null
 - link text
 - is_read boolean default false not null
-- read_at timestamptz
 - created_at timestamptz default now() not null
+
+RLS: read/update własnych; INSERT dla self lub admina; brak DELETE.
+
+> ⚠️ Brak `read_at`. `type` jest `text`, docelowo enum.
+
+### app_settings
+- id uuid pk
+- key text not null (unikalność egzekwowana w aplikacji)
+- value jsonb default '{}' not null
+- description text default ''
+- created_at timestamptz default now() not null
+- updated_at timestamptz default now() not null
 
 RLS:
-- user czyta tylko własne notifications
-- user oznacza jako przeczytane tylko własne
+- super_admin manage
+- admin SELECT
+- user SELECT/INSERT/UPDATE własnych preferencji notyfikacji (`key = 'notif_prefs_' || auth.uid()`)
 
-## app_settings
-- key text pk
-- value_json jsonb
-- value_type text not null
-- is_public boolean default false not null
-- is_sensitive boolean default false not null
-- updated_by uuid references profiles(id)
-- updated_at timestamptz default now() not null
+> ⚠️ Model klucz/wartość zamiast strukturalnego (brak `value_type`, `is_public`, `is_sensitive`, `updated_by`). Trigger `log_settings_change` ZDEFINIOWANY w bazie, ale **nie jest aktywnie podpięty** (brak triggera w `information_schema.triggers`).
 
-## branding_settings
+### app_setup_config (NOWE — używane przez Setup Wizard)
 - id uuid pk
-- company_name text
-- product_name text
-- support_email text
-- primary_color text
-- secondary_color text
-- accent_color text
-- surface_color text
-- logo_horizontal_url text
-- logo_square_url text
-- logo_dark_url text
-- favicon_url text
-- custom_css text
-- active_theme_id uuid references branding_themes(id)
-- dark_mode_enabled boolean default true not null
-- updated_by uuid references profiles(id)
-- updated_at timestamptz default now() not null
-
-Założenie:
-- jeden globalny rekord w MVP
-
-## branding_themes
-- id uuid pk
-- name text not null
-- description text
-- tokens_json jsonb not null
-- is_active boolean default false not null
-- is_system boolean default false not null
-- created_by uuid references profiles(id)
-- created_at timestamptz default now() not null
-- updated_at timestamptz default now() not null
-
-## auth_providers
-- provider_code text pk
-- is_enabled boolean default true not null
-- config_json jsonb
-- updated_by uuid references profiles(id)
-- updated_at timestamptz default now() not null
-
-Seed startowy:
-- email_password
-- google_oauth
-- mfa_totp
-
-## registration_settings
-- id uuid pk
-- self_signup_enabled boolean default true not null
-- email_verification_required boolean default true not null
-- default_role app_role default 'user' not null
-- invite_only_mode boolean default false not null
-- approved_domains_json jsonb
-- updated_by uuid references profiles(id)
-- updated_at timestamptz default now() not null
-
-## smtp_settings
-- id uuid pk
-- host text
-- port integer
-- username text
-- password_secret_ref text
-- sender_name text
-- sender_email text
-- reply_to_email text
-- is_enabled boolean default false not null
-- updated_by uuid references profiles(id)
-- updated_at timestamptz default now() not null
-
-Zasady:
-- hasło nie wraca do klienta
-- odczyt maskowany
-- test connection przez backend
-
-## email_templates
-- id uuid pk
-- code text unique not null
-- name text not null
-- subject text not null
-- html_body text not null
-- is_active boolean default true not null
-- updated_by uuid references profiles(id)
-- updated_at timestamptz default now() not null
-
-## webhook_events
-- code text pk
-- name text not null
-- description text
-- payload_schema_json jsonb
-- is_active boolean default true not null
-
-## webhooks
-- id uuid pk
-- name text not null
-- target_url text not null
-- secret_ref text
-- subscribed_events_json jsonb not null
-- is_active boolean default true not null
-- timeout_seconds integer default 10 not null
-- retry_count integer default 3 not null
-- created_by uuid references profiles(id)
-- created_at timestamptz default now() not null
-- updated_at timestamptz default now() not null
-
-## webhook_logs
-- id uuid pk
-- webhook_id uuid not null references webhooks(id)
-- event_code text not null references webhook_events(code)
-- request_headers_json jsonb
-- request_body_json jsonb
-- response_status integer
-- response_body_excerpt text
-- attempt_number integer not null
-- duration_ms integer
-- is_success boolean
-- created_at timestamptz default now() not null
-
-## system_modules
-- code text pk
-- name text not null
-- description text
-- route text
-- icon text
-- is_enabled boolean default true not null
-- required_permission text
-- sort_order integer default 0 not null
-- created_at timestamptz default now() not null
-- updated_at timestamptz default now() not null
-
-## setting_history
-- id uuid pk
-- setting_domain text not null
-- setting_key text not null
-- previous_value_json jsonb
-- new_value_json jsonb
-- changed_by uuid references profiles(id)
-- changed_at timestamptz default now() not null
-
-## Seed data required
-- roles startowe
-- permissions
-- role_permissions
-- webhook_events
-- email_templates
-- system_modules
-- branding defaults
-- registration defaults
-- pierwszy super_admin
-
-## encje dla operacji DB
-
-### app_releases
-Cel:
-rejestrowanie wersji aplikacji i wersji schematu zgodnych z backupami.
-
-Pola:
-- id uuid pk
-- app_version text not null
-- db_schema_version text not null
-- backup_format_version text not null
-- git_commit text
-- created_at timestamptz default now() not null
-
-### backup_catalog
-Cel:
-katalog backupów widocznych w aplikacji.
-
-Pola:
-- id uuid pk
-- backup_key text unique not null
-- label text not null
-- backup_type text not null
-- storage_path text not null
-- manifest_json jsonb not null
-- app_version text not null
-- db_schema_version text not null
-- source_kind text not null
-- includes_roles boolean default true not null
-- includes_schema boolean default true not null
-- includes_data boolean default true not null
-- includes_storage boolean default false not null
-- is_default_template boolean default false not null
-- checksum_sha256 text
-- size_bytes bigint
-- created_by uuid references profiles(id)
-- created_at timestamptz default now() not null
-
-### restore_jobs
-Cel:
-śledzenie restore operacji.
-
-Pola:
-- id uuid pk
-- backup_id uuid not null references backup_catalog(id)
-- target_profile_id uuid
-- mode text not null
-- status text not null
-- preflight_result_json jsonb
-- result_json jsonb
-- requested_by uuid references profiles(id)
-- requested_at timestamptz default now() not null
-- started_at timestamptz
-- finished_at timestamptz
-
-### migration_jobs
-Cel:
-śledzenie migracji do nowej bazy.
-
-Pola:
-- id uuid pk
-- source_profile_ref text not null
-- target_profile_ref text not null
-- source_kind text not null
-- target_kind text not null
-- freeze_writes boolean default true not null
-- includes_storage boolean default true not null
-- status text not null
-- preflight_result_json jsonb
-- cutover_result_json jsonb
-- requested_by uuid references profiles(id)
-- requested_at timestamptz default now() not null
-- started_at timestamptz
-- finished_at timestamptz
-
-### connection_profiles_meta
-Cel:
-metadane profili połączeń widoczne w UI.
-
-Pola:
-- id uuid pk
-- label text not null
-- kind text not null
+- db_type text default 'postgres' not null
 - supabase_url text
-- project_ref text
-- db_host text
-- db_name text
-- is_active boolean default false not null
-- is_system boolean default false not null
+- external_host text
+- external_port integer
+- external_db_name text
+- is_initialized boolean default false not null
+- initialized_at timestamptz
 - created_at timestamptz default now() not null
 - updated_at timestamptz default now() not null
 
-Uwaga:
-sekrety połączeń nie powinny być przechowywane tutaj jako źródło prawdy.
-Aktywny runtime config powinien być trzymany poza DB.
+RLS:
+- super_admin manage (ALL)
+- authenticated SELECT
+- anon SELECT (potrzebne do detekcji `needs_setup` przed logowaniem)
+
+### branding_settings
+Jeden globalny rekord. Płaski model tokenów (light + dark dla każdego elementu UI):
+
+Pola identyfikacji:
+- id uuid pk
+- app_name text not null default 'SaaS Starter'
+- app_description text default ''
+- default_theme text default 'system' not null
+
+Logo / favicon:
+- logo_square_url, logo_horizontal_url, logo_dark_url, logo_dark_square_url, favicon_url
+
+Kolory light:
+- primary_color, secondary_color, background_color, foreground_color
+- border_color, muted_color, destructive_color
+- sidebar_color, sidebar_hover_color, sidebar_active_color
+- sidebar_foreground_color, sidebar_foreground_hover_color, sidebar_foreground_active_color, sidebar_muted_foreground_color
+- chart_1_color … chart_5_color
+
+Kolory dark (analogiczny zestaw z prefiksem `dark_`):
+- dark_primary_color, dark_secondary_color, dark_background_color, dark_foreground_color
+- dark_border_color, dark_muted_color, dark_destructive_color
+- dark_sidebar_color, dark_sidebar_hover_color, dark_sidebar_active_color
+- dark_sidebar_foreground_color, dark_sidebar_foreground_hover_color, dark_sidebar_foreground_active_color, dark_sidebar_muted_foreground_color
+- dark_chart_1_color … dark_chart_5_color
+
+Pozostałe tokeny:
+- border_radius text default '0.5rem'
+- box_shadow text default 'none'
+- box_shadow_color, dark_box_shadow_color
+- custom_css text
+
+Audyt:
+- created_at, updated_at
+
+RLS: public SELECT (strony logowania potrzebują brandingu); super_admin manage.
+
+> ⚠️ Brak `active_theme_id`, `dark_mode_enabled`, `support_email`, `product_name`, `updated_by`. Aktywacja motywu odbywa się przez kopiowanie pól z `branding_themes` do `branding_settings`.
+
+### branding_themes
+- id uuid pk
+- name text not null
+- description text default ''
+- tokens_json jsonb default '{}' not null  (po Phase 2 C-05; wcześniej `color_data`)
+- border_radius text default '0.5rem'
+- box_shadow text default 'none'
+- is_default boolean default false not null
+- created_by uuid
+- created_at timestamptz default now() not null
+- updated_at timestamptz default now() not null
+
+RLS: read authenticated, manage admin.
+
+> ⚠️ DB_SCHEMA wspominał `is_active` i `is_system` — zastąpione pojedynczym `is_default`.
+
+### auth_providers
+- id uuid pk
+- provider_name text not null
+- provider_type text not null  (`email_password | oauth | mfa`)
+- is_enabled boolean default false not null
+- config jsonb default '{}' not null
+- display_order integer default 0 not null
+- created_at timestamptz default now() not null
+- updated_at timestamptz default now() not null
+
+Widok bezpieczny: `auth_providers_safe` (ukrywa kolumnę `config`).
+
+RLS: read + manage tylko super_admin (manage / select).
+
+> ⚠️ DB_SCHEMA mówił o `provider_code text pk` i `config_json` — w DB jest `id uuid pk`, `provider_name`, `config`. Brak `updated_by`.
+
+### registration_settings
+- id uuid pk
+- allow_self_signup boolean default true not null
+- allow_admin_creation boolean default true not null
+- allow_email_invitation boolean default true not null
+- require_email_verification boolean default true not null
+- default_role app_role default 'user' not null
+- created_at timestamptz default now() not null
+- updated_at timestamptz default now() not null
+
+RLS: read authenticated, manage super_admin.
+
+> ⚠️ Inne nazwy niż w DOMAIN_MODEL: `allow_self_signup` (nie `self_signup_enabled`), `require_email_verification` (nie `email_verification_required`). Brak `invite_only_mode`, `approved_domains_json`, `updated_by`.
+
+### smtp_settings
+- id uuid pk
+- host text default ''
+- port integer default 587
+- username text default ''
+- encryption_type text default 'tls' (`tls | ssl | none`)
+- sender_name text default ''
+- sender_email text default ''
+- is_active boolean default false not null
+- created_at timestamptz default now() not null
+- updated_at timestamptz default now() not null
+
+Widok bezpieczny: `smtp_settings_safe`.
+
+Hasło SMTP NIE jest kolumną w tej tabeli — przechowywane jest w `vault.secrets` pod nazwą `smtp_password` i edytowane wyłącznie przez RPC `update_smtp_settings(...)`.
+
+RLS: read + manage tylko super_admin.
+
+> ⚠️ Brak `password_secret_ref`, `reply_to_email`, `updated_by`. Funkcja runtime do odczytu hasła (`get_smtp_password_for_runtime`) była planowana w C-08, ale **nie jest obecnie zarejestrowana w bazie** — Edge Function `test-smtp` musi sięgać do vault inną ścieżką.
+
+### email_templates
+- id uuid pk
+- code text not null
+- name text not null
+- subject text default '' not null
+- html_body text default '' not null
+- plain_text_body text default '' not null
+- is_active boolean default true not null
+- created_at, updated_at
+
+RLS: read admin, manage super_admin.
+
+### webhooks
+- id uuid pk
+- name text not null
+- url text not null  (DOMAIN_MODEL używał `target_url`)
+- events jsonb default '[]' not null  (DOMAIN_MODEL używał `subscribed_events_json`)
+- secret_ref text  (po Phase 2 C-07; trigger `normalize_webhook_secret_ref` migruje wartość do `vault.secrets` i zapisuje uuid)
+- timeout_seconds integer default 10 not null  (CHECK 1-30 egzekwowany w aplikacji)
+- retry_count integer default 3 not null  (CHECK 0-10 w aplikacji)
+- is_active boolean default true not null
+- created_by uuid
+- created_at, updated_at
+
+Funkcja `normalize_webhook_secret_ref()` jest ZDEFINIOWANA, ale **nie jest podpięta jako trigger** — normalizacja sekretów wymaga ręcznego wywołania lub aktywacji triggera (backlog).
+
+RLS: read admin, manage super_admin.
+
+### webhook_logs
+- id uuid pk
+- webhook_id uuid not null
+- event text not null  (DOMAIN_MODEL używał `event_code` + FK do `webhook_events`)
+- payload jsonb default '{}'
+- response_status integer
+- response_body text
+- success boolean default false not null
+- is_success boolean
+- attempt_number integer not null
+- created_at timestamptz default now() not null
+
+RLS: read admin, INSERT przez admina (faktycznie powinno być service-role-only — backlog).
+
+> ⚠️ Brak `request_headers_json`, `duration_ms`, FK do `webhook_events` (sama tabela `webhook_events` nie istnieje).
 
 ---
 
-## Tabele post-MVP / placeholders
+## Funkcje pomocnicze (`security definer`, `search_path = public`)
+Funkcje aktualnie zarejestrowane w schemacie `public`:
 
-Poniższe tabele istnieją w migracjach jako przygotowanie pod przyszłe funkcje.
-Nie są częścią MVP — nie mają własnych ekranów ani pełnego API.
+- `has_role(_user_id uuid, _role app_role) -> boolean` — sprawdza pojedynczą rolę
+- `is_admin(_user_id uuid) -> boolean` — `admin` lub `super_admin`
+- `has_permission(_user_id uuid, _permission text) -> boolean` — przez `user_roles` ↔ `role_permissions` ↔ `permissions.code`
+- `check_user_active(_user_id uuid) -> boolean` — `account_status='active' AND deleted_at IS NULL`
+- `update_smtp_settings(...)` — jedyna ścieżka zapisu hasła SMTP (zapis do `vault.secrets`)
+- `update_updated_at_column()` — generyczny trigger handler (zdefiniowany, nie podpięty)
+- `log_settings_change()` — zdefiniowany pod trigger `app_settings`, ale **nie podpięty**
+- `audit_webhook_change()` — zdefiniowany pod trigger `webhooks`, **nie podpięty**
+- `normalize_webhook_secret_ref()` — zdefiniowany pod trigger `webhooks`, **nie podpięty**
+- `handle_new_user()` — handler dla `auth.users` AFTER INSERT (tworzy profile + nadaje rolę 'user'); umiejscowiony w `public`, podpięcie po stronie `auth` zarządza Supabase
+- `get_public_tables()` — pomocnicze API dla Edge Function `db-management`
 
-### feature_flags
-Cel: kontrola włączenia funkcji per środowisko lub tenant.
+Funkcje **wymienione w planie, ale NIEOBECNE w bazie**:
+- `get_smtp_password_for_runtime()` (planowane C-08)
+- `get_webhook_secret(text)` (planowane C-07)
+- `log_audit_event(...)` (planowane C-03)
 
-Pola:
-- id uuid pk
-- key text unique not null
-- name text not null
-- description text
-- is_enabled boolean default false not null
-- rollout_percentage integer default 0 (CHECK 0-100)
-- created_at timestamptz default now() not null
-- updated_at timestamptz default now() not null
+---
 
-### workspaces
-Cel: placeholder pod przyszłą architekturę multi-tenant.
+## Triggery aktywne
+W schemacie `public` **brak aktywnych triggerów** (`information_schema.triggers` zwraca pusty wynik dla `trigger_schema='public'`).
 
-Pola:
-- id uuid pk
-- slug text unique not null
-- name text not null
-- status text default 'active' (CHECK active|inactive)
-- metadata jsonb
-- created_at timestamptz default now() not null
-- updated_at timestamptz default now() not null
+Wszystkie funkcje typu trigger powyżej są zdefiniowane i gotowe do podpięcia, ale obecnie:
+- audit zmian webhooków → robione inline w UI (`auditSafe`, `notifyAdmins`)
+- migracja sekretu webhooka do vault → backlog
+- log zmian app_settings → robione inline w UI
 
-### workspace_memberships
-Cel: przynależność użytkownika do workspace (post-MVP).
+> ⚠️ Backlog Codex: podpiąć aktywne triggery (`audit_webhook_change`, `normalize_webhook_secret_ref`, `log_settings_change`) lub świadomie usunąć nieużywane funkcje.
 
-Pola:
-- id uuid pk
-- workspace_id uuid not null references workspaces(id)
-- user_id uuid not null
-- role text not null (CHECK owner|admin|member)
-- created_at timestamptz default now() not null
+---
 
-Constraint:
-- unique(workspace_id, user_id)
+## Vault secrets
+Sekrety przechowywane poza `public` w `vault.secrets`:
+
+- `smtp_password` — hasło SMTP. Tworzone/aktualizowane wyłącznie przez RPC `update_smtp_settings()`.
+- `webhook_secret_<webhook_id>_<random>` — wzorzec nazewniczy dla sekretów webhooków po normalizacji. `webhooks.secret_ref` przechowuje UUID wpisu z `vault.secrets`.
+
+Klient nigdy nie odczytuje wartości — używa widoków `*_safe` lub maskowanych odczytów.
+
+---
+
+## Widoki
+- `auth_providers_safe` — `auth_providers` bez kolumny `config`.
+- `smtp_settings_safe` — `smtp_settings` bez sekretów. Hasło zwracane jako stała maska po stronie aplikacji.
+
+Widoki używają `security_invoker = true` (zgodnie z core regułą projektu).
+
+---
+
+## Storage buckets
+- `branding` (public) — logo, favicon, custom assets motywu
+- `avatars` (public) — awatary użytkowników (WebP 512x512)
+- `backups` (private) — eksporty JSON wykonywane przez Edge Function `db-management`
+
+---
+
+## Seed data wymagane
+- `permissions` (per moduł)
+- `role_permissions` dla `super_admin`, `admin`, `user`
+- `auth_providers` — `email_password`, `google_oauth`, `mfa_totp`
+- `email_templates` — komplet domyślnych szablonów
+- `branding_settings` — pojedynczy rekord z domyślnymi tokenami
+- `registration_settings` — pojedynczy rekord
+- `app_setup_config` — pojedynczy rekord (z `is_initialized` ustawionym przez Setup Wizard)
+- pierwszy `super_admin` — przez Setup Wizard
+
+---
+
+## Backlog zmian schematu (różnice względem DOMAIN_MODEL.md)
+
+Tabele zaprojektowane, ale **jeszcze nie zaimplementowane w DB**:
+
+### Operacje DB
+- `app_releases` — rejestr wersji aplikacji + schematu + formatu backupu
+- `backup_catalog` — katalog backupów widocznych w UI
+- `restore_jobs` — śledzenie restore operacji
+- `migration_jobs` — śledzenie migracji DB (status `ready_for_cutover` z C-11)
+- `connection_profiles_meta` — metadane profili połączeń
+
+### Rdzeń produktu
+- `setting_history` — historia zmian settings (funkcja `log_settings_change` istnieje, ale ani trigger ani tabela nie są aktywne)
+- `webhook_events` — katalog kodów eventów (UI nadal używa `AVAILABLE_EVENTS` jako stałej)
+- `system_modules` — katalog modułów aplikacji
+- `maintenance_settings` — dedykowana tabela na tryb konserwacji (obecnie trzymane w `app_settings` jako klucz)
+
+### Post-MVP
+- `feature_flags`
+- `workspaces`, `workspace_memberships`
+
+### Brakujące pola w istniejących tabelach
+- `profiles`: `address_line_1/2`, `locale`, `last_login_at`; rename `theme_preference → preferred_theme`; enum `account_status`
+- `audit_logs`: `target_user_id`, `user_agent`, `severity`; rename `user_id → actor_user_id`, `details → details_json`; typ `inet` dla IP
+- `groups`: `slug`, `is_active`, `created_by`
+- `user_groups`: `assigned_by`, `assigned_at`
+- `notifications`: `read_at`; enum `type`
+- `auth_providers`: `provider_code text pk` zamiast `id uuid pk`; `updated_by`
+- `smtp_settings`: `reply_to_email`, `password_secret_ref`, `updated_by`
+- `webhooks`: rename `url → target_url`, `events → subscribed_events_json`
+- `webhook_logs`: `request_headers_json`, `duration_ms`, FK do `webhook_events`
+
+### Brakujące funkcje DB
+- `log_audit_event(...)` — service-role-only insert do `audit_logs`
+- `get_smtp_password_for_runtime()` — bezpieczny odczyt hasła z vault dla Edge Functions
+- `get_webhook_secret(text)` — odczyt sekretu webhooka z vault
+
+### Brakujące hardening kroki
+- usunięcie policy `audit_logs INSERT` dla zwykłych usersów (C-03)
+- podpięcie zdefiniowanych funkcji trigger (`audit_webhook_change`, `normalize_webhook_secret_ref`, `log_settings_change`) jako AFTER triggers
