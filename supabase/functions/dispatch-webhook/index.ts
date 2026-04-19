@@ -1,10 +1,6 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
-import { buildWebhookSignatureHeader } from "./webhookHmac.ts";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { corsHeaders, corsPreflight, jsonResponse } from "../_shared/cors.ts";
+import { createCallerClient, createServiceClient, type AdminClient } from "../_shared/supabaseAdmin.ts";
+import { buildWebhookSignatureHeader } from "../_shared/webhookHmac.ts";
 
 const FUNCTION_TIME_BUDGET_MS = 28_000;
 const DEFAULT_TIMEOUT_SECONDS = 10;
@@ -52,8 +48,7 @@ function parseTimeoutSeconds(value: unknown): number {
 }
 
 async function resolveWebhookSecret(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabaseAdmin: any,
+  supabaseAdmin: AdminClient,
   webhook: WebhookRow,
 ): Promise<string | null> {
   const secretRef = typeof webhook.secret_ref === "string" ? webhook.secret_ref.trim() : "";
@@ -73,8 +68,7 @@ async function resolveWebhookSecret(
 }
 
 async function insertWebhookAttemptLog(input: {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabaseAdmin: any;
+  supabaseAdmin: AdminClient;
   webhookId: string;
   event: string;
   payload: Record<string, unknown>;
@@ -96,8 +90,7 @@ async function insertWebhookAttemptLog(input: {
 }
 
 async function dispatchToWebhook(input: {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabaseAdmin: any;
+  supabaseAdmin: AdminClient;
   webhook: WebhookRow;
   event: string;
   payload: Record<string, unknown>;
@@ -221,22 +214,17 @@ async function dispatchToWebhook(input: {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return corsPreflight();
   }
 
   try {
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsHeaders });
+      return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
-    const supabaseAdmin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-
-    const callerClient = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_ANON_KEY")!,
-      { global: { headers: { Authorization: authHeader } } },
-    );
+    const supabaseAdmin = createServiceClient();
+    const callerClient = createCallerClient(authHeader);
 
     const {
       data: { user },
@@ -244,13 +232,13 @@ Deno.serve(async (req) => {
     } = await callerClient.auth.getUser();
 
     if (authErr || !user) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsHeaders });
+      return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
     const { data: roles } = await supabaseAdmin.from("user_roles").select("role").eq("user_id", user.id);
-    const isAdmin = roles?.some((roleRow) => roleRow.role === "admin" || roleRow.role === "super_admin");
+    const isAdmin = roles?.some((roleRow: { role: string }) => roleRow.role === "admin" || roleRow.role === "super_admin");
     if (!isAdmin) {
-      return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: corsHeaders });
+      return jsonResponse({ error: "Forbidden" }, 403);
     }
 
     const body = await req.json();
@@ -259,7 +247,7 @@ Deno.serve(async (req) => {
     const payload = asRecord(body?.payload);
 
     if (!event) {
-      return new Response(JSON.stringify({ error: "event is required" }), { status: 400, headers: corsHeaders });
+      return jsonResponse({ error: "event is required" }, 400);
     }
 
     const { data: eventDefinition, error: eventError } = await supabaseAdmin
@@ -270,14 +258,11 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (eventError) {
-      return new Response(JSON.stringify({ error: eventError.message }), { status: 500, headers: corsHeaders });
+      return jsonResponse({ error: eventError.message }, 500);
     }
 
     if (!eventDefinition) {
-      return new Response(
-        JSON.stringify({ error: "webhook_event_not_found", code: "webhook_event_not_found" }),
-        { status: 404, headers: corsHeaders },
-      );
+      return jsonResponse({ error: "webhook_event_not_found", code: "webhook_event_not_found" }, 404);
     }
 
     let matching: WebhookRow[] = [];
@@ -290,11 +275,11 @@ Deno.serve(async (req) => {
         .maybeSingle();
 
       if (targetErr) {
-        return new Response(JSON.stringify({ error: targetErr.message }), { status: 400, headers: corsHeaders });
+        return jsonResponse({ error: targetErr.message }, 400);
       }
 
       if (!targetWebhook) {
-        return new Response(JSON.stringify({ error: "Webhook nie istnieje" }), { status: 404, headers: corsHeaders });
+        return jsonResponse({ error: "Webhook nie istnieje" }, 404);
       }
 
       matching = [targetWebhook as unknown as WebhookRow];
@@ -305,7 +290,7 @@ Deno.serve(async (req) => {
         .eq("is_active", true);
 
       if (listError) {
-        return new Response(JSON.stringify({ error: listError.message }), { status: 500, headers: corsHeaders });
+        return jsonResponse({ error: listError.message }, 500);
       }
 
       matching = ((webhooks ?? []) as WebhookRow[]).filter((webhook) => {
@@ -337,12 +322,9 @@ Deno.serve(async (req) => {
       },
     });
 
-    return new Response(
-      JSON.stringify({ dispatched: results.length, results }),
-      { headers: { ...corsHeaders, "Content-Type": "application/json" } },
-    );
+    return jsonResponse({ dispatched: results.length, results });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
-    return new Response(JSON.stringify({ error: message }), { status: 500, headers: corsHeaders });
+    return jsonResponse({ error: message }, 500);
   }
 });

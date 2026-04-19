@@ -1,17 +1,10 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { corsHeaders, corsPreflight, jsonResponse } from "../_shared/cors.ts";
+import { createCallerClient, createServiceClient, type AdminClient } from "../_shared/supabaseAdmin.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
-
-function jsonResponse(data: unknown, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
+// `corsHeaders` is re-exported here in case any external utility expects it,
+// but new code should prefer `jsonResponse` / `corsPreflight` from _shared/cors.ts.
+void corsHeaders;
 
 // FK-aware tier ordering for import (lower = import first)
 const TIER_MAP: Record<string, number> = {
@@ -147,8 +140,7 @@ function deriveManifestFromBackupData(backupData: Record<string, unknown>): Reco
 
 const PAGE_SIZE = 5000;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function fetchAllRows(supabase: any, table: string) {
+async function fetchAllRows(supabase: AdminClient, table: string) {
   const allRows: unknown[] = [];
   let from = 0;
   while (true) {
@@ -166,8 +158,7 @@ async function fetchAllRows(supabase: any, table: string) {
 }
 
 async function runImportPreflight(input: {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any;
+  supabase: AdminClient;
   manifestJson: Record<string, unknown>;
   mode: string;
 }) {
@@ -255,13 +246,11 @@ async function runImportPreflight(input: {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return corsPreflight();
   }
 
   try {
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const supabase = createClient(supabaseUrl, serviceRoleKey);
+    const supabase = createServiceClient();
 
     const body = await req.json();
     const { action } = body;
@@ -342,9 +331,7 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: "Brak autoryzacji" }, 401);
     }
 
-    const authClient = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, {
-      global: { headers: { Authorization: authHeader } },
-    });
+    const authClient = createCallerClient(authHeader);
     const {
       data: { user },
       error: authError,

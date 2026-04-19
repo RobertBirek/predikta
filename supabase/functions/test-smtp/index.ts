@@ -1,9 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { corsPreflight, jsonResponse } from "../_shared/cors.ts";
+import { createCallerClient, createServiceClient } from "../_shared/supabaseAdmin.ts";
 
 type HandshakeSteps = {
   tcp_connect: boolean;
@@ -18,13 +14,6 @@ type SocketState = {
   conn: Deno.Conn;
   pendingText: string;
 };
-
-function jsonResponse(payload: unknown, status = 200): Response {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
 
 function remainingMs(deadline: number): number {
   return Math.max(deadline - Date.now(), 1);
@@ -134,7 +123,7 @@ async function sendQuit(socket: SocketState | null, deadline: number): Promise<v
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return corsPreflight();
   }
 
   let socket: SocketState | null = null;
@@ -145,10 +134,8 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
-    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const caller = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
-      global: { headers: { Authorization: authHeader } },
-    });
+    const admin = createServiceClient();
+    const caller = createCallerClient(authHeader);
 
     const {
       data: { user },

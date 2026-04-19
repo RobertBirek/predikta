@@ -1,16 +1,13 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { corsPreflight, jsonResponse as sharedJsonResponse } from "../_shared/cors.ts";
+import { createCallerClient, createServiceClient } from "../_shared/supabaseAdmin.ts";
+import { getRequestIp } from "../_shared/auth.ts";
 import {
   isSelfAdminRoleDowngradeBlocked,
   isStatusTransitionAllowed,
   type EffectiveStatus,
   type ProfileStatus,
 } from "./guards.ts";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
 
 type ErrorCode =
   | "unauthorized"
@@ -46,11 +43,7 @@ class AppError extends Error {
   }
 }
 
-const jsonResponse = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
+const jsonResponse = sharedJsonResponse;
 
 const normalizeProfileStatus = (status: string | null): ProfileStatus => {
   if (status === "active" || status === "inactive" || status === "suspended" || status === "invited") {
@@ -62,34 +55,20 @@ const normalizeProfileStatus = (status: string | null): ProfileStatus => {
 const getEffectiveStatus = (profile: ProfileRow): EffectiveStatus =>
   profile.deleted_at ? "deleted" : normalizeProfileStatus(profile.account_status);
 
-const getRequestIp = (req: Request): string | null => {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    return forwarded.split(",")[0]?.trim() || null;
-  }
-  return req.headers.get("x-real-ip");
-};
-
 serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return corsPreflight();
   }
 
   const requestIp = getRequestIp(req);
 
   try {
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
       throw new AppError("unauthorized", "Unauthorized", 401);
     }
 
-    const callerClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: authHeader } },
-    });
+    const callerClient = createCallerClient(authHeader);
 
     const {
       data: { user: caller },
@@ -114,7 +93,7 @@ serve(async (req) => {
       throw new AppError("forbidden", "Forbidden", 403);
     }
 
-    const adminClient = createClient(supabaseUrl, serviceRoleKey);
+    const adminClient = createServiceClient();
     const permissionCache = new Map<string, boolean>();
 
     const ensurePermission = async (permissionCode: string) => {

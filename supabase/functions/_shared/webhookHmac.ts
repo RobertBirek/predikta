@@ -1,3 +1,7 @@
+// HMAC-SHA256 helpers for webhook signature header (X-Webhook-Signature).
+// Single source of truth shared by edge functions. Keep in sync with
+// `src/lib/webhookHmac.ts` (browser-side helper used in tests/UI).
+
 function toHex(input: ArrayBuffer): string {
   return Array.from(new Uint8Array(input))
     .map((byte) => byte.toString(16).padStart(2, "0"))
