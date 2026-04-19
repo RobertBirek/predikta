@@ -20,7 +20,8 @@ export type AuditAction =
   | 'settings.updated'
   | 'branding.updated'
   | 'maintenance.toggled'
-  | 'profile.updated';
+  | 'profile.updated'
+  | 'webhook.test_dispatched';
 
 let cachedIp: string | null = null;
 
