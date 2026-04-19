@@ -247,7 +247,7 @@ Deno.serve(async (req) => {
     const payload = asRecord(body?.payload);
 
     if (!event) {
-      return new Response(JSON.stringify({ error: "event is required" }), { status: 400, headers: corsHeaders });
+      return jsonResponse({ error: "event is required" }, 400);
     }
 
     const { data: eventDefinition, error: eventError } = await supabaseAdmin
@@ -258,14 +258,11 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (eventError) {
-      return new Response(JSON.stringify({ error: eventError.message }), { status: 500, headers: corsHeaders });
+      return jsonResponse({ error: eventError.message }, 500);
     }
 
     if (!eventDefinition) {
-      return new Response(
-        JSON.stringify({ error: "webhook_event_not_found", code: "webhook_event_not_found" }),
-        { status: 404, headers: corsHeaders },
-      );
+      return jsonResponse({ error: "webhook_event_not_found", code: "webhook_event_not_found" }, 404);
     }
 
     let matching: WebhookRow[] = [];
@@ -278,11 +275,11 @@ Deno.serve(async (req) => {
         .maybeSingle();
 
       if (targetErr) {
-        return new Response(JSON.stringify({ error: targetErr.message }), { status: 400, headers: corsHeaders });
+        return jsonResponse({ error: targetErr.message }, 400);
       }
 
       if (!targetWebhook) {
-        return new Response(JSON.stringify({ error: "Webhook nie istnieje" }), { status: 404, headers: corsHeaders });
+        return jsonResponse({ error: "Webhook nie istnieje" }, 404);
       }
 
       matching = [targetWebhook as unknown as WebhookRow];
@@ -293,7 +290,7 @@ Deno.serve(async (req) => {
         .eq("is_active", true);
 
       if (listError) {
-        return new Response(JSON.stringify({ error: listError.message }), { status: 500, headers: corsHeaders });
+        return jsonResponse({ error: listError.message }, 500);
       }
 
       matching = ((webhooks ?? []) as WebhookRow[]).filter((webhook) => {
@@ -325,12 +322,9 @@ Deno.serve(async (req) => {
       },
     });
 
-    return new Response(
-      JSON.stringify({ dispatched: results.length, results }),
-      { headers: { ...corsHeaders, "Content-Type": "application/json" } },
-    );
+    return jsonResponse({ dispatched: results.length, results });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
-    return new Response(JSON.stringify({ error: message }), { status: 500, headers: corsHeaders });
+    return jsonResponse({ error: message }, 500);
   }
 });
