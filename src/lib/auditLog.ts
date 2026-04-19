@@ -46,7 +46,7 @@ export async function logAuditEvent(params: {
 
   const ip = await getClientIp();
 
-  const { error } = await supabase.rpc('log_audit_event', {
+  const { error } = await (supabase.rpc as any)('log_audit_event', {
     _action: params.action,
     _entity_type: params.entityType ?? null,
     _entity_id: params.entityId ?? null,
