@@ -161,7 +161,7 @@ Status: in_progress
 - [x] P0 | Codex | Storage hardening bucketów `avatars`/`branding` (lint 0025)
 - [x] P1 | Codex | Indeks `(setting_domain, setting_key, changed_at desc)` na `setting_history`
 - [x] P1 | Lovable | Diff zmienionych pól + rozwijane szczegóły w `SettingsHistoryList`
-- [ ] P0 | Codex | Smoke tests kluczowych flow (route guards, onboarding, UI states — Phase 3)
+- [x] P0 | Codex | Smoke tests kluczowych flow (route guards, onboarding, UI states — Phase 3)
 
 ## Epic 13 — Po MVP
 Status: in_progress
