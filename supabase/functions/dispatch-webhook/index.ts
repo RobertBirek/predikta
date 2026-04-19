@@ -1,10 +1,6 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
-import { buildWebhookSignatureHeader } from "./webhookHmac.ts";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { corsHeaders, corsPreflight, jsonResponse } from "../_shared/cors.ts";
+import { createCallerClient, createServiceClient, type AdminClient } from "../_shared/supabaseAdmin.ts";
+import { buildWebhookSignatureHeader } from "../_shared/webhookHmac.ts";
 
 const FUNCTION_TIME_BUDGET_MS = 28_000;
 const DEFAULT_TIMEOUT_SECONDS = 10;
@@ -52,8 +48,7 @@ function parseTimeoutSeconds(value: unknown): number {
 }
 
 async function resolveWebhookSecret(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabaseAdmin: any,
+  supabaseAdmin: AdminClient,
   webhook: WebhookRow,
 ): Promise<string | null> {
   const secretRef = typeof webhook.secret_ref === "string" ? webhook.secret_ref.trim() : "";
@@ -73,8 +68,7 @@ async function resolveWebhookSecret(
 }
 
 async function insertWebhookAttemptLog(input: {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabaseAdmin: any;
+  supabaseAdmin: AdminClient;
   webhookId: string;
   event: string;
   payload: Record<string, unknown>;
@@ -96,8 +90,7 @@ async function insertWebhookAttemptLog(input: {
 }
 
 async function dispatchToWebhook(input: {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabaseAdmin: any;
+  supabaseAdmin: AdminClient;
   webhook: WebhookRow;
   event: string;
   payload: Record<string, unknown>;
