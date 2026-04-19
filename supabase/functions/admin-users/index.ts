@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { z } from "https://deno.land/x/zod@v3.23.8/mod.ts";
 import { corsPreflight, jsonResponse as sharedJsonResponse } from "../_shared/cors.ts";
 import { createCallerClient, createServiceClient } from "../_shared/supabaseAdmin.ts";
 import { getRequestIp } from "../_shared/auth.ts";
@@ -8,6 +9,63 @@ import {
   type EffectiveStatus,
   type ProfileStatus,
 } from "./guards.ts";
+
+// ===== Zod schemas =====
+const APP_ROLES = ["super_admin", "admin", "user"] as const;
+const STATUSES = ["active", "inactive", "suspended", "invited", "deleted"] as const;
+const BULK_OPS = ["activate", "deactivate", "suspend", "update_role", "assign_groups"] as const;
+
+const userIdSchema = z.string().uuid({ message: "Pole user_id musi byc poprawnym UUID" });
+const emailSchema = z.string().trim().email({ message: "Nieprawidlowy adres email" }).max(255);
+const passwordSchema = z.string().min(6, { message: "Haslo musi miec co najmniej 6 znakow" }).max(128);
+const roleSchema = z.enum(APP_ROLES);
+const statusSchema = z.enum(STATUSES);
+
+const actionSchemas = {
+  create_user: z.object({
+    email: emailSchema,
+    password: passwordSchema,
+    first_name: z.string().trim().max(100).optional().default(""),
+    last_name: z.string().trim().max(100).optional().default(""),
+    role: roleSchema.optional(),
+  }),
+  invite_user: z.object({ email: emailSchema }),
+  change_user_status: z.object({ user_id: userIdSchema, status: statusSchema }),
+  deactivate_user: z.object({ user_id: userIdSchema }),
+  activate_user: z.object({ user_id: userIdSchema }),
+  suspend_user: z.object({ user_id: userIdSchema }),
+  soft_delete_user: z.object({ user_id: userIdSchema }),
+  restore_user: z.object({ user_id: userIdSchema }),
+  reset_user_password: z.object({ user_id: userIdSchema, new_password: passwordSchema }),
+  update_user_role: z.object({ user_id: userIdSchema, role: roleSchema }),
+  assign_groups: z.object({
+    user_id: userIdSchema,
+    group_ids: z.array(z.string().uuid()).default([]),
+  }),
+  bulk_user_operation: z.object({
+    operation: z.enum(BULK_OPS),
+    user_ids: z.array(z.string().uuid()).min(1, { message: "Brak uzytkownikow do aktualizacji" }),
+    role: roleSchema.optional(),
+    group_ids: z.array(z.string().uuid()).optional(),
+  }),
+  list_users: z.object({}).optional().default({}),
+} as const;
+
+type ActionName = keyof typeof actionSchemas;
+type ActionParams<K extends ActionName> = z.infer<(typeof actionSchemas)[K]>;
+
+// ===== Domain types =====
+type AuthUser = {
+  id: string;
+  email?: string | null;
+  [k: string]: unknown;
+};
+
+type RoleRow = { role: string; user_id?: string };
+type ProfileFullRow = { user_id: string; [k: string]: unknown };
+type UserGroupRow = { user_id: string; group_id: string; groups?: { name?: string | null } | null };
+
+type ActionResult = Record<string, unknown>;
 
 type ErrorCode =
   | "unauthorized"
