@@ -407,19 +407,30 @@ serve(async (req) => {
       };
     };
 
-    let body: any = {};
+    let rawBody: unknown;
     try {
-      body = await req.json();
+      rawBody = await req.json();
     } catch {
       throw new AppError("validation_error", "Nieprawidlowy payload JSON", 400);
     }
 
-    const { action, ...params } = body;
-    if (!action || typeof action !== "string") {
+    const envelope = requestSchema.safeParse(rawBody);
+    if (!envelope.success) {
       throw new AppError("validation_error", "Pole action jest wymagane", 400);
     }
+    const action = envelope.data.action as ActionName;
+    const rawParams = (rawBody ?? {}) as Record<string, unknown>;
 
-    let result: any;
+    const parseParams = <K extends ActionName>(name: K): ActionParams<K> => {
+      const parsed = actionSchemas[name].safeParse(rawParams);
+      if (!parsed.success) {
+        const message = parsed.error.issues[0]?.message ?? "Nieprawidlowe dane wejsciowe";
+        throw new AppError("validation_error", message, 400);
+      }
+      return parsed.data as ActionParams<K>;
+    };
+
+    let result: ActionResult;
 
     switch (action) {
       case "create_user": {
