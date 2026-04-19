@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -23,20 +24,7 @@ import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { exportWebhookLogsToCsv } from '@/lib/csvExport';
 import { getWebhook, listWebhooks, type WebhookSafe } from '@/lib/securitySettingsApi';
 
-const AVAILABLE_EVENTS = [
-  { code: 'user.created', label: 'Użytkownik utworzony' },
-  { code: 'user.updated', label: 'Użytkownik zaktualizowany' },
-  { code: 'user.deleted', label: 'Użytkownik usunięty' },
-  { code: 'user.role_changed', label: 'Zmiana roli użytkownika' },
-  { code: 'user.status_changed', label: 'Zmiana statusu konta' },
-  { code: 'group.created', label: 'Grupa utworzona' },
-  { code: 'group.updated', label: 'Grupa zaktualizowana' },
-  { code: 'group.deleted', label: 'Grupa usunięta' },
-  { code: 'group.member_added', label: 'Dodano do grupy' },
-  { code: 'group.member_removed', label: 'Usunięto z grupy' },
-  { code: 'settings.updated', label: 'Ustawienia zmienione' },
-  { code: 'maintenance.toggled', label: 'Tryb konserwacji zmieniony' },
-];
+type WebhookEventOption = { code: string; name: string; description: string | null };
 
 type WebhookRow = WebhookSafe;
 
@@ -65,6 +53,20 @@ export default function WebhooksSettingsPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [testingWebhookId, setTestingWebhookId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+
+  const { data: availableEvents = [], isLoading: eventsLoading } = useQuery<WebhookEventOption[]>({
+    queryKey: ['webhook_events', 'active'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('webhook_events')
+        .select('code, name, description')
+        .eq('is_active', true)
+        .order('code');
+      if (error) throw error;
+      return (data ?? []) as WebhookEventOption[];
+    },
+    staleTime: 5 * 60 * 1000,
+  });
 
   const fetchWebhooks = async () => {
     setLoading(true);
@@ -334,15 +336,26 @@ export default function WebhooksSettingsPage() {
             <Separator />
             <div className="space-y-2">
               <Label>Zdarzenia</Label>
-              <div className="grid grid-cols-1 gap-2 max-h-[200px] overflow-y-auto">
-                {AVAILABLE_EVENTS.map(ev => (
-                  <label key={ev.code} className="flex items-center gap-2 cursor-pointer text-sm">
-                    <Checkbox checked={form.events.includes(ev.code)} onCheckedChange={() => toggleEvent(ev.code)} />
-                    <span>{ev.label}</span>
-                    <span className="text-xs text-muted-foreground ml-auto">{ev.code}</span>
-                  </label>
-                ))}
-              </div>
+              {eventsLoading ? (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground py-3">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Wczytywanie listy zdarzeń...
+                </div>
+              ) : availableEvents.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-3">
+                  Brak aktywnych typów zdarzeń w katalogu (webhook_events).
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 max-h-[200px] overflow-y-auto">
+                  {availableEvents.map((ev) => (
+                    <label key={ev.code} className="flex items-center gap-2 cursor-pointer text-sm">
+                      <Checkbox checked={form.events.includes(ev.code)} onCheckedChange={() => toggleEvent(ev.code)} />
+                      <span>{ev.name}</span>
+                      <span className="text-xs text-muted-foreground ml-auto">{ev.code}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <Switch checked={form.is_active} onCheckedChange={v => setForm(f => ({ ...f, is_active: v }))} id="wh-active" />
