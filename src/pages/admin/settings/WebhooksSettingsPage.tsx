@@ -336,15 +336,26 @@ export default function WebhooksSettingsPage() {
             <Separator />
             <div className="space-y-2">
               <Label>Zdarzenia</Label>
-              <div className="grid grid-cols-1 gap-2 max-h-[200px] overflow-y-auto">
-                {AVAILABLE_EVENTS.map(ev => (
-                  <label key={ev.code} className="flex items-center gap-2 cursor-pointer text-sm">
-                    <Checkbox checked={form.events.includes(ev.code)} onCheckedChange={() => toggleEvent(ev.code)} />
-                    <span>{ev.label}</span>
-                    <span className="text-xs text-muted-foreground ml-auto">{ev.code}</span>
-                  </label>
-                ))}
-              </div>
+              {eventsLoading ? (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground py-3">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Wczytywanie listy zdarzeń...
+                </div>
+              ) : availableEvents.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-3">
+                  Brak aktywnych typów zdarzeń w katalogu (webhook_events).
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 max-h-[200px] overflow-y-auto">
+                  {availableEvents.map((ev) => (
+                    <label key={ev.code} className="flex items-center gap-2 cursor-pointer text-sm">
+                      <Checkbox checked={form.events.includes(ev.code)} onCheckedChange={() => toggleEvent(ev.code)} />
+                      <span>{ev.name}</span>
+                      <span className="text-xs text-muted-foreground ml-auto">{ev.code}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <Switch checked={form.is_active} onCheckedChange={v => setForm(f => ({ ...f, is_active: v }))} id="wh-active" />
