@@ -155,6 +155,12 @@ Status: in_progress
 - [x] P0 | Codex | Login provider safety
 - [x] P0 | Codex | Secret masking
 - [x] P0 | Codex | Mixed bulk actions validation
+- [x] P0 | Codex | C-03: `log_audit_event()` + odebranie INSERT na `audit_logs` od `authenticated`
+- [x] P0 | Codex | Triggery `audit_table_change` (smtp/branding/auth_providers/registration) + `log_settings_change` (app_settings)
+- [x] P0 | Codex | Tabele `setting_history` i `webhook_events` + RLS i UI binding
+- [x] P0 | Codex | Storage hardening bucketów `avatars`/`branding` (lint 0025)
+- [x] P1 | Codex | Indeks `(setting_domain, setting_key, changed_at desc)` na `setting_history`
+- [x] P1 | Lovable | Diff zmienionych pól + rozwijane szczegóły w `SettingsHistoryList`
 - [ ] P0 | Codex | Smoke tests kluczowych flow (route guards, onboarding, UI states — Phase 3)
 
 ## Epic 13 — Po MVP
