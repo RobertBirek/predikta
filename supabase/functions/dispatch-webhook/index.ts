@@ -214,22 +214,17 @@ async function dispatchToWebhook(input: {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return corsPreflight();
   }
 
   try {
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsHeaders });
+      return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
-    const supabaseAdmin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-
-    const callerClient = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_ANON_KEY")!,
-      { global: { headers: { Authorization: authHeader } } },
-    );
+    const supabaseAdmin = createServiceClient();
+    const callerClient = createCallerClient(authHeader);
 
     const {
       data: { user },
@@ -237,13 +232,13 @@ Deno.serve(async (req) => {
     } = await callerClient.auth.getUser();
 
     if (authErr || !user) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsHeaders });
+      return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
     const { data: roles } = await supabaseAdmin.from("user_roles").select("role").eq("user_id", user.id);
-    const isAdmin = roles?.some((roleRow) => roleRow.role === "admin" || roleRow.role === "super_admin");
+    const isAdmin = roles?.some((roleRow: { role: string }) => roleRow.role === "admin" || roleRow.role === "super_admin");
     if (!isAdmin) {
-      return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: corsHeaders });
+      return jsonResponse({ error: "Forbidden" }, 403);
     }
 
     const body = await req.json();
