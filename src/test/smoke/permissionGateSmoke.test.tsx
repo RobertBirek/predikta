@@ -14,10 +14,7 @@ import { PermissionGate } from "@/features/shared/auth/PermissionGate";
 
 type AppRole = "super_admin" | "admin" | "user";
 
-const mockUseUserRole = vi.fn<
-  [],
-  { roles: AppRole[]; isAdmin: boolean; loading: boolean }
->();
+const mockUseUserRole = vi.fn();
 
 vi.mock("@/hooks/useUserRole", () => ({
   useUserRole: () => mockUseUserRole(),
