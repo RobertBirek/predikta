@@ -8,6 +8,7 @@ import { Loader2, Save } from 'lucide-react';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsField } from '@/features/shared/forms/SettingsField';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { SettingsHistoryList } from '@/features/shared/forms/SettingsHistoryList';
 
 type RegSettings = {
   id: string;
@@ -98,6 +99,12 @@ export default function RegistrationSettingsPage() {
         {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
         Zapisz ustawienia
       </Button>
+
+      <SettingsHistoryList
+        domain="registration_settings"
+        title="Historia zmian ustawień rejestracji"
+        description="Ostatnie modyfikacje konfiguracji rejestracji nowych użytkowników."
+      />
     </div>
   );
 }

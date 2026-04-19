@@ -14,6 +14,7 @@ import { validateImage, type ImageValidationError } from "@/lib/imageValidation"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { applyColorVariable, generateForegroundColor } from "@/contexts/BrandingContext";
 import ColorPicker from "@/components/ColorPicker";
+import { SettingsHistoryList } from "@/features/shared/forms/SettingsHistoryList";
 
 function hexToRgba(hex: string, alpha: number): string {
   const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
@@ -871,6 +872,12 @@ export default function BrandingSettingsPage() {
         {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
         Zapisz branding
       </Button>
+
+      <SettingsHistoryList
+        domain="branding_settings"
+        title="Historia zmian brandingu"
+        description="Ostatnie modyfikacje kolorów, logotypów i motywu."
+      />
 
       <ConfirmDialog
         open={confirmSave}
