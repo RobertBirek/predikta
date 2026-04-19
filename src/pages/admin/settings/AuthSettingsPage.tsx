@@ -111,7 +111,7 @@ export default function AuthSettingsPage() {
       return false;
     }
 
-    await auditSafe('settings.updated', { entityType: 'app_settings', entityId: key, details: { key, value } });
+    // Audit log jest tworzony automatycznie przez trigger log_settings_change na app_settings.
     return true;
   };
 
