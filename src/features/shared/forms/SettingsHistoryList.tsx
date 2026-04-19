@@ -22,7 +22,7 @@ export function SettingsHistoryList({ keys, title = 'Historia zmian ustawień' }
 
   useEffect(() => {
     const fetchRows = async () => {
-      // Query audit_logs for settings changes instead of non-existent app_settings_history table
+      // Query audit_logs for settings changes (history table contract is `setting_history`).
       const { data } = await supabase
         .from('audit_logs')
         .select('id, action, created_at, details')

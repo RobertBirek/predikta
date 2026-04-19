@@ -8,6 +8,7 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 import { BrandingProvider } from "@/contexts/BrandingContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import SetupGuard from "@/components/SetupGuard";
+import ErrorBoundary from "@/components/ErrorBoundary";
 
 // Layouts
 import UserLayout from "@/layouts/UserLayout";
@@ -79,7 +80,7 @@ const App = () => (
                 <Route path="/onboarding" element={<ProtectedRoute><OnboardingPage /></ProtectedRoute>} />
 
                 {/* User area */}
-                <Route element={<ProtectedRoute><UserLayout /></ProtectedRoute>}>
+                <Route element={<ErrorBoundary><ProtectedRoute><UserLayout /></ProtectedRoute></ErrorBoundary>}>
                   <Route path="/dashboard" element={<DashboardPage />} />
                   <Route path="/profile" element={<ProfilePage />} />
                   <Route path="/settings" element={<SettingsPage />} />
@@ -89,7 +90,7 @@ const App = () => (
                 </Route>
 
                 {/* Admin area */}
-                <Route element={<ProtectedRoute requireAdmin><AdminLayout /></ProtectedRoute>}>
+                <Route element={<ErrorBoundary><ProtectedRoute requireAdmin><AdminLayout /></ProtectedRoute></ErrorBoundary>}>
                   <Route path="/admin" element={<AdminDashboardPage />} />
                   <Route path="/admin/profile" element={<ProfilePage />} />
                   <Route path="/admin/users" element={<AdminUsersPage />} />

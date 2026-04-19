@@ -2,6 +2,7 @@
 
 import { handleBackupsApiRequest } from "../backups/router";
 import { handleBootstrapApiRequest } from "../bootstrap/router";
+import { handleMigrationsApiRequest } from "../migrations/router";
 
 export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   if (await handleBootstrapApiRequest(req, res)) {
@@ -9,6 +10,10 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
   }
 
   if (await handleBackupsApiRequest(req, res)) {
+    return true;
+  }
+
+  if (await handleMigrationsApiRequest(req, res)) {
     return true;
   }
 

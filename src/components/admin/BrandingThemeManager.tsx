@@ -63,7 +63,7 @@ type Theme = {
   id: string;
   name: string;
   description: string;
-  color_data: Record<string, string | null>;
+  tokens_json: Record<string, string | null>;
   border_radius: string;
   box_shadow: string;
   is_default: boolean;
@@ -146,7 +146,7 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
     const payload = {
       name: themeName.trim(),
       description: themeDesc.trim(),
-      color_data: colorData as any,
+      tokens_json: colorData as any,
       border_radius: branding?.border_radius || '0.5rem',
       box_shadow: branding?.box_shadow || 'none',
     };
@@ -164,7 +164,7 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
   };
 
   const handleLoadTheme = (theme: Theme) => {
-    onLoadTheme(theme.color_data, theme.border_radius, theme.box_shadow);
+    onLoadTheme(theme.tokens_json, theme.border_radius, theme.box_shadow);
     toast.success(`Wczytano motyw "${theme.name}" — pamiętaj o zapisaniu brandingu`);
   };
 
@@ -267,7 +267,7 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
                 <div className="rounded-lg border border-border overflow-hidden">
                   <div className="flex items-center justify-between p-3 hover:bg-muted/30 transition-colors">
                     <div className="flex items-center gap-3 min-w-0">
-                      <ThemePreview colorData={theme.color_data} borderRadius={theme.border_radius} />
+                      <ThemePreview colorData={theme.tokens_json} borderRadius={theme.border_radius} />
                       <div className="min-w-0">
                         <p className="text-sm font-medium truncate">{theme.name}</p>
                         {theme.description && (
@@ -319,7 +319,7 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
                               <ComparisonRow
                                 key={field}
                                 field={field}
-                                themeValue={theme.color_data[field] || null}
+                                themeValue={theme.tokens_json[field] || null}
                                 currentValue={branding?.[field] || null}
                               />
                             ))}
@@ -332,7 +332,7 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
                               <ComparisonRow
                                 key={field}
                                 field={field}
-                                themeValue={theme.color_data[field] || null}
+                                themeValue={theme.tokens_json[field] || null}
                                 currentValue={branding?.[field] || null}
                               />
                             ))}
@@ -403,3 +403,4 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
     </Card>
   );
 }
+

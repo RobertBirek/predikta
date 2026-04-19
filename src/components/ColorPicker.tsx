@@ -60,7 +60,7 @@ export default function ColorPicker({ value, onChange }: ColorPickerProps) {
       setHsv(hexToHsv(value));
       setInputValue(value);
     }
-  }, [value]);
+  }, [value, hsv]);
 
   const emitColor = useCallback((h: number, s: number, v: number) => {
     const hex = hsvToHex(h, s, v);

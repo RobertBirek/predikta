@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -147,14 +147,7 @@ export default function SetupWizardPage() {
     setStep(4);
   }
 
-  // Load backups when reaching source step
-  useEffect(() => {
-    if (step === 4 && availableBackups.length === 0) {
-      loadBackups();
-    }
-  }, [step]);
-
-  async function loadBackups() {
+  const loadBackups = useCallback(async () => {
     setLoadingBackups(true);
     try {
       const { backups } = await listBackups();
@@ -164,7 +157,14 @@ export default function SetupWizardPage() {
     } finally {
       setLoadingBackups(false);
     }
-  }
+  }, []);
+
+  // Load backups when reaching source step
+  useEffect(() => {
+    if (step === 4 && availableBackups.length === 0) {
+      loadBackups();
+    }
+  }, [step, availableBackups.length, loadBackups]);
 
   async function testConnection() {
     if (!sbUrl || !sbAnonKey || !sbServiceKey) {

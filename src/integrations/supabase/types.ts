@@ -321,7 +321,7 @@ export type Database = {
         Row: {
           border_radius: string | null
           box_shadow: string | null
-          color_data: Json
+          tokens_json: Json
           created_at: string
           created_by: string | null
           description: string | null
@@ -333,7 +333,7 @@ export type Database = {
         Insert: {
           border_radius?: string | null
           box_shadow?: string | null
-          color_data?: Json
+          tokens_json?: Json
           created_at?: string
           created_by?: string | null
           description?: string | null
@@ -345,7 +345,7 @@ export type Database = {
         Update: {
           border_radius?: string | null
           box_shadow?: string | null
-          color_data?: Json
+          tokens_json?: Json
           created_at?: string
           created_by?: string | null
           description?: string | null
@@ -704,9 +704,11 @@ export type Database = {
       }
       webhook_logs: {
         Row: {
+          attempt_number: number
           created_at: string
           event: string
           id: string
+          is_success: boolean | null
           payload: Json | null
           response_body: string | null
           response_status: number | null
@@ -714,9 +716,11 @@ export type Database = {
           webhook_id: string
         }
         Insert: {
+          attempt_number: number
           created_at?: string
           event: string
           id?: string
+          is_success?: boolean | null
           payload?: Json | null
           response_body?: string | null
           response_status?: number | null
@@ -724,9 +728,11 @@ export type Database = {
           webhook_id: string
         }
         Update: {
+          attempt_number?: number
           created_at?: string
           event?: string
           id?: string
+          is_success?: boolean | null
           payload?: Json | null
           response_body?: string | null
           response_status?: number | null
@@ -751,7 +757,9 @@ export type Database = {
           id: string
           is_active: boolean
           name: string
-          secret: string | null
+          retry_count: number
+          secret_ref: string | null
+          timeout_seconds: number
           updated_at: string
           url: string
         }
@@ -762,7 +770,9 @@ export type Database = {
           id?: string
           is_active?: boolean
           name: string
-          secret?: string | null
+          retry_count?: number
+          secret_ref?: string | null
+          timeout_seconds?: number
           updated_at?: string
           url: string
         }
@@ -773,7 +783,9 @@ export type Database = {
           id?: string
           is_active?: boolean
           name?: string
-          secret?: string | null
+          retry_count?: number
+          secret_ref?: string | null
+          timeout_seconds?: number
           updated_at?: string
           url?: string
         }

@@ -1,4 +1,4 @@
-export type ProviderToggleCandidate = {
+ï»¿export type ProviderToggleCandidate = {
   id: string;
   is_enabled: boolean;
 };
@@ -26,7 +26,7 @@ export function validateProviderToggleSafety(
       return {
         allowed: false,
         code: 'critical_safety_rule_blocked',
-        message: 'Nie mo¿na wy³¹czyæ ostatniej metody logowania.',
+        message: 'Nie mozna wylaczyc ostatniej metody logowania.',
       };
     }
   }

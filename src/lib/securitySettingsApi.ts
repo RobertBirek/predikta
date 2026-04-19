@@ -1,6 +1,6 @@
-import { supabase } from '@/integrations/supabase/client';
+ï»¿import { supabase } from '@/integrations/supabase/client';
 
-export const MASKED_SECRET_VALUE = '••••••••';
+export const MASKED_SECRET_VALUE = '********';
 
 export type MaskedSmtpSettings = {
   id: string;

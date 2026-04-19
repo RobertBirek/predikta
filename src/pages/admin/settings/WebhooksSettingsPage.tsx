@@ -121,7 +121,7 @@ export default function WebhooksSettingsPage() {
         is_active: form.is_active,
       };
       if (form.secret.trim()) {
-        updatePayload.secret = form.secret;
+        updatePayload.secret_ref = form.secret;
       }
 
       const { error } = await supabase.from('webhooks').update(updatePayload).eq('id', editId);
@@ -129,7 +129,7 @@ export default function WebhooksSettingsPage() {
       else toast.success('Webhook zaktualizowany');
     } else {
       const { error } = await supabase.from('webhooks').insert({
-        name: form.name, url: form.url, secret: form.secret, events: form.events as any, is_active: form.is_active, created_by: user?.id,
+        name: form.name, url: form.url, secret_ref: form.secret, events: form.events as any, is_active: form.is_active, created_by: user?.id,
       });
       if (error) toast.error('Błąd tworzenia', { description: error.message });
       else toast.success('Webhook utworzony');

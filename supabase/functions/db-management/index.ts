@@ -15,27 +15,35 @@ function jsonResponse(data: unknown, status = 200) {
 
 // FK-aware tier ordering for import (lower = import first)
 const TIER_MAP: Record<string, number> = {
-  // Tier 1 — no FK dependencies
-  permissions: 1, groups: 1, app_settings: 1, branding_settings: 1,
-  branding_themes: 1, registration_settings: 1, smtp_settings: 1,
-  email_templates: 1, auth_providers: 1, app_setup_config: 1,
-  system_modules: 1, webhook_events: 1,
-  // Tier 2 — base user data
+  permissions: 1,
+  groups: 1,
+  app_settings: 1,
+  branding_settings: 1,
+  branding_themes: 1,
+  registration_settings: 1,
+  smtp_settings: 1,
+  email_templates: 1,
+  auth_providers: 1,
+  app_setup_config: 1,
+  system_modules: 1,
+  webhook_events: 1,
   profiles: 2,
-  // Tier 3 — depends on profiles / groups / etc.
-  user_roles: 3, user_groups: 3, webhooks: 3, notifications: 3,
-  // Tier 4 — depends on webhooks
+  user_roles: 3,
+  user_groups: 3,
+  webhooks: 3,
+  notifications: 3,
   webhook_logs: 4,
-  // Tier 5 — logs / history
-  audit_logs: 5, setting_history: 5,
+  audit_logs: 5,
+  setting_history: 5,
 };
 const DEFAULT_TIER = 99;
 
-// Tables with non-"id" primary keys for upsert conflict resolution
 const PK_MAP: Record<string, string> = {
   app_settings: "id",
   webhook_events: "code",
 };
+
+const SUPPORTED_BACKUP_FORMATS = new Set(["2", "2.0", "v2"]);
 
 function getTier(table: string): number {
   return TIER_MAP[table] ?? DEFAULT_TIER;
@@ -43,6 +51,98 @@ function getTier(table: string): number {
 
 function getPk(table: string): string {
   return PK_MAP[table] ?? "id";
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (value && typeof value === "object") {
+    return value as Record<string, unknown>;
+  }
+  return {};
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.filter((entry): entry is string => typeof entry === "string");
+}
+
+function normalizeMajorMinor(version: string | null): string | null {
+  if (!version) {
+    return null;
+  }
+
+  const match = version.trim().match(/(\d+)\.(\d+)/);
+  if (!match) {
+    return null;
+  }
+
+  return `${match[1]}.${match[2]}`;
+}
+
+function compareVersions(left: string | null, right: string | null): number {
+  if (!left && !right) {
+    return 0;
+  }
+  if (!left) {
+    return -1;
+  }
+  if (!right) {
+    return 1;
+  }
+
+  const leftParts = left.split(/[^0-9]+/).filter(Boolean).map((part) => Number(part));
+  const rightParts = right.split(/[^0-9]+/).filter(Boolean).map((part) => Number(part));
+  const maxLen = Math.max(leftParts.length, rightParts.length);
+
+  for (let index = 0; index < maxLen; index += 1) {
+    const leftValue = leftParts[index] ?? 0;
+    const rightValue = rightParts[index] ?? 0;
+    if (leftValue > rightValue) {
+      return 1;
+    }
+    if (leftValue < rightValue) {
+      return -1;
+    }
+  }
+
+  return 0;
+}
+
+function extractSchemaVersion(value: unknown): string | null {
+  if (typeof value === "string") {
+    return value;
+  }
+
+  if (value && typeof value === "object" && "version" in value) {
+    const candidate = (value as { version?: unknown }).version;
+    if (typeof candidate === "string") {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+function deriveManifestFromBackupData(backupData: Record<string, unknown>): Record<string, unknown> {
+  const meta = asRecord(backupData._meta);
+  const tables = asStringArray(meta.tables).length > 0
+    ? asStringArray(meta.tables)
+    : Object.keys(backupData).filter((table) => table !== "_meta");
+
+  return {
+    db_schema_version: typeof meta.db_schema_version === "string"
+      ? meta.db_schema_version
+      : typeof meta.schema_version === "string"
+        ? meta.schema_version
+        : null,
+    min_schema_version: typeof meta.min_schema_version === "string" ? meta.min_schema_version : null,
+    backup_format_version: typeof meta.backup_format_version === "string"
+      ? meta.backup_format_version
+      : meta.version,
+    tables,
+  };
 }
 
 const PAGE_SIZE = 5000;
@@ -64,6 +164,93 @@ async function fetchAllRows(supabase: ReturnType<typeof createClient>, table: st
   return allRows;
 }
 
+async function runImportPreflight(input: {
+  supabase: ReturnType<typeof createClient>;
+  manifestJson: Record<string, unknown>;
+  mode: string;
+}) {
+  const issues: string[] = [];
+  const checks = {
+    schema_version_ok: false,
+    min_schema_version_ok: false,
+    backup_format_ok: false,
+    tables_present: false,
+    issues,
+  };
+
+  if (input.mode !== "restore" && input.mode !== "seed") {
+    issues.push("unsupported_mode");
+  }
+
+  const { data: schemaRow, error: schemaError } = await input.supabase
+    .from("app_settings")
+    .select("value")
+    .eq("key", "platform.db_schema_version")
+    .maybeSingle();
+
+  if (schemaError) {
+    issues.push("current_schema_version_read_failed");
+  }
+
+  const currentSchemaVersion = extractSchemaVersion(schemaRow?.value ?? null);
+  const manifestSchemaVersion = typeof input.manifestJson.db_schema_version === "string"
+    ? input.manifestJson.db_schema_version
+    : null;
+
+  const currentMajorMinor = normalizeMajorMinor(currentSchemaVersion);
+  const manifestMajorMinor = normalizeMajorMinor(manifestSchemaVersion);
+  checks.schema_version_ok = Boolean(currentMajorMinor && manifestMajorMinor && currentMajorMinor === manifestMajorMinor);
+  if (!checks.schema_version_ok) {
+    issues.push("schema_version_mismatch");
+  }
+
+  const minSchemaVersion = typeof input.manifestJson.min_schema_version === "string"
+    ? input.manifestJson.min_schema_version
+    : manifestSchemaVersion;
+
+  checks.min_schema_version_ok = compareVersions(currentSchemaVersion, minSchemaVersion) >= 0;
+  if (!checks.min_schema_version_ok) {
+    issues.push("min_schema_version_not_met");
+  }
+
+  const formatRaw = input.manifestJson.backup_format_version;
+  const formatNormalized = typeof formatRaw === "number" ? String(formatRaw) : String(formatRaw ?? "").toLowerCase();
+  checks.backup_format_ok = SUPPORTED_BACKUP_FORMATS.has(formatNormalized);
+  if (!checks.backup_format_ok) {
+    issues.push("unsupported_backup_format");
+  }
+
+  const manifestTables = asStringArray(input.manifestJson.tables);
+  if (manifestTables.length === 0) {
+    checks.tables_present = false;
+    issues.push("manifest_tables_missing");
+  } else {
+    const { data: tableList, error: tableError } = await input.supabase.rpc("get_public_tables");
+    if (tableError || !tableList) {
+      checks.tables_present = false;
+      issues.push("public_tables_probe_failed");
+    } else {
+      const currentTables = new Set(
+        (tableList as Array<{ table_name: string }>).map((entry) => entry.table_name),
+      );
+      const missingTables = manifestTables.filter((table) => !currentTables.has(table));
+      checks.tables_present = missingTables.length === 0;
+      if (missingTables.length > 0) {
+        issues.push(`missing_tables:${missingTables.join(",")}`);
+      }
+    }
+  }
+
+  return {
+    compatible: checks.schema_version_ok
+      && checks.min_schema_version_ok
+      && checks.backup_format_ok
+      && checks.tables_present
+      && issues.length === 0,
+    checks,
+  };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -77,7 +264,7 @@ Deno.serve(async (req) => {
     const body = await req.json();
     const { action } = body;
 
-    // ── status ──────────────────────────────────────────────
+    // status
     if (action === "status") {
       const { data, error } = await supabase
         .from("app_setup_config")
@@ -89,7 +276,6 @@ Deno.serve(async (req) => {
         return jsonResponse({ initialized: true, config: data });
       }
 
-      // Auto-detect: check if core tables are responsive
       const { error: probeError } = await supabase
         .from("profiles")
         .select("id")
@@ -112,27 +298,27 @@ Deno.serve(async (req) => {
       return jsonResponse({ initialized: false, config: data ?? null });
     }
 
-    // ── test-connection ─────────────────────────────────────
+    // test-connection
     if (action === "test-connection") {
       const { db_type, host, database, username, supabase_url, service_role_key } = body;
 
       if (db_type === "current") {
-        return jsonResponse({ success: true, message: "Aktualna baza danych jest już połączona." });
+        return jsonResponse({ success: true, message: "Aktualna baza danych jest juz polaczona." });
       }
 
       if (db_type === "postgres") {
         if (!host || !database || !username) {
-          return jsonResponse({ success: false, error: "Brakuje wymaganych pól: host, database, username" }, 400);
+          return jsonResponse({ success: false, error: "Brakuje wymaganych pol: host, database, username" }, 400);
         }
         return jsonResponse({
           success: true,
-          message: "Parametry połączenia PostgreSQL zweryfikowane. Pełne połączenie zostanie nawiązane podczas inicjalizacji.",
+          message: "Parametry PostgreSQL zweryfikowane. Pelne polaczenie nastapi podczas inicjalizacji.",
         });
       }
 
       if (db_type === "supabase") {
         if (!supabase_url || !service_role_key) {
-          return jsonResponse({ success: false, error: "Brakuje wymaganych pól: URL i Service Role Key" }, 400);
+          return jsonResponse({ success: false, error: "Brakuje wymaganych pol: URL i Service Role Key" }, 400);
         }
         try {
           const extClient = createClient(supabase_url, service_role_key);
@@ -140,16 +326,15 @@ Deno.serve(async (req) => {
           if (testError && !testError.message.includes("does not exist") && !testError.message.includes("permission denied")) {
             return jsonResponse({ success: false, error: testError.message }, 400);
           }
-          return jsonResponse({ success: true, message: "Połączenie z Supabase nawiązane pomyślnie." });
-        } catch (e) {
-          return jsonResponse({ success: false, error: `Nie można połączyć: ${(e as Error).message}` }, 400);
+          return jsonResponse({ success: true, message: "Polaczenie z Supabase nawiazane pomyslnie." });
+        } catch (error) {
+          return jsonResponse({ success: false, error: `Nie mozna polaczyc: ${(error as Error).message}` }, 400);
         }
       }
 
       return jsonResponse({ error: "Nieznany typ bazy danych" }, 400);
     }
 
-    // ── Auth check for remaining actions ────────────────────
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
       return jsonResponse({ error: "Brak autoryzacji" }, 401);
@@ -158,20 +343,38 @@ Deno.serve(async (req) => {
     const authClient = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, {
       global: { headers: { Authorization: authHeader } },
     });
-    const { data: { user }, error: authError } = await authClient.auth.getUser();
+    const {
+      data: { user },
+      error: authError,
+    } = await authClient.auth.getUser();
     if (authError || !user) {
       return jsonResponse({ error: "Nieautoryzowany" }, 401);
     }
 
-    // Check super_admin
     const { data: roleData } = await supabase
       .from("user_roles")
       .select("role")
       .eq("user_id", user.id);
-    const roles = (roleData ?? []).map((r: { role: string }) => r.role);
+    const roles = (roleData ?? []).map((entry: { role: string }) => entry.role);
     const isSuperAdmin = roles.includes("super_admin");
 
-    // ── seed ────────────────────────────────────────────────
+    if (action === "preflight-import") {
+      if (!isSuperAdmin) {
+        return jsonResponse({ error: "Brak uprawnien" }, 403);
+      }
+
+      const manifestJson = asRecord(body.manifest_json);
+      const mode = body.mode === "seed" ? "seed" : "restore";
+      const preflight = await runImportPreflight({
+        supabase,
+        manifestJson,
+        mode,
+      });
+
+      return jsonResponse(preflight, preflight.compatible ? 200 : 409);
+    }
+
+    // seed
     if (action === "seed") {
       if (!isSuperAdmin) {
         const { data: existingConfig } = await supabase
@@ -180,7 +383,7 @@ Deno.serve(async (req) => {
           .limit(1)
           .maybeSingle();
         if (existingConfig?.is_initialized) {
-          return jsonResponse({ error: "Brak uprawnień" }, 403);
+          return jsonResponse({ error: "Brak uprawnien" }, 403);
         }
       }
 
@@ -221,31 +424,30 @@ Deno.serve(async (req) => {
         logs.push("Branding zaktualizowany.");
       }
 
-      logs.push("Weryfikacja uprawnień domyślnych...");
+      logs.push("Weryfikacja uprawnien domyslnych...");
       const defaultPermissions = [
-        { code: "users.read", name: "Odczyt użytkowników", category: "Użytkownicy" },
-        { code: "users.manage", name: "Zarządzanie użytkownikami", category: "Użytkownicy" },
+        { code: "users.read", name: "Odczyt uzytkownikow", category: "Uzytkownicy" },
+        { code: "users.manage", name: "Zarzadzanie uzytkownikami", category: "Uzytkownicy" },
         { code: "groups.read", name: "Odczyt grup", category: "Grupy" },
-        { code: "roles.read", name: "Odczyt ról", category: "Role" },
-        { code: "audit.read", name: "Odczyt logów", category: "Audyt" },
-        { code: "settings.read", name: "Odczyt ustawień", category: "Ustawienia" },
-        { code: "modules.read", name: "Odczyt modułów", category: "System" },
+        { code: "roles.read", name: "Odczyt rol", category: "Role" },
+        { code: "audit.read", name: "Odczyt logow", category: "Audyt" },
+        { code: "settings.read", name: "Odczyt ustawien", category: "Ustawienia" },
+        { code: "modules.read", name: "Odczyt modulow", category: "System" },
       ];
-      for (const perm of defaultPermissions) {
-        const { data: existing } = await supabase.from("permissions").select("id").eq("code", perm.code).limit(1);
+      for (const permission of defaultPermissions) {
+        const { data: existing } = await supabase.from("permissions").select("id").eq("code", permission.code).limit(1);
         if (!existing || existing.length === 0) {
-          await supabase.from("permissions").insert(perm);
-          logs.push(`Dodano uprawnienie: ${perm.code}`);
+          await supabase.from("permissions").insert(permission);
+          logs.push(`Dodano uprawnienie: ${permission.code}`);
         }
       }
 
       const { data: regSettings } = await supabase.from("registration_settings").select("id").limit(1);
       if (!regSettings || regSettings.length === 0) {
         await supabase.from("registration_settings").insert({});
-        logs.push("Dodano domyślne ustawienia rejestracji.");
+        logs.push("Dodano domyslne ustawienia rejestracji.");
       }
 
-      // Assign super_admin role to the authenticated user
       const { data: existingRole } = await supabase
         .from("user_roles")
         .select("id")
@@ -255,38 +457,39 @@ Deno.serve(async (req) => {
       if (!existingRole || existingRole.length === 0) {
         await supabase.from("user_roles").upsert(
           { user_id: user.id, role: "super_admin" },
-          { onConflict: "user_id,role" }
+          { onConflict: "user_id,role" },
         );
-        logs.push("Przypisano rolę super_admin.");
+        logs.push("Przypisano role super_admin.");
       }
 
-      logs.push("Inicjalizacja zakończona pomyślnie.");
+      logs.push("Inicjalizacja zakonczona pomyslnie.");
       return jsonResponse({ success: true, logs });
     }
 
-    // ── export-data (dynamic) ───────────────────────────────
+    // export-data
     if (action === "export-data") {
-      if (!isSuperAdmin) return jsonResponse({ error: "Brak uprawnień" }, 403);
-
-      // Dynamically discover all public tables
-      const { data: tableList, error: rpcError } = await supabase.rpc("get_public_tables");
-      if (rpcError || !tableList) {
-        return jsonResponse({ error: `Nie można pobrać listy tabel: ${rpcError?.message}` }, 500);
+      if (!isSuperAdmin) {
+        return jsonResponse({ error: "Brak uprawnien" }, 403);
       }
 
-      const tables: string[] = tableList.map((r: { table_name: string }) => r.table_name);
+      const { data: tableList, error: rpcError } = await supabase.rpc("get_public_tables");
+      if (rpcError || !tableList) {
+        return jsonResponse({ error: `Nie mozna pobrac listy tabel: ${rpcError?.message}` }, 500);
+      }
+
+      const tables: string[] = (tableList as Array<{ table_name: string }>).map((entry) => entry.table_name);
       const exportData: Record<string, unknown> = {};
       const rowCounts: Record<string, number> = {};
 
       for (const table of tables) {
-        const rows = await fetchAllRows(supabase as any, table);
+        const rows = await fetchAllRows(supabase as ReturnType<typeof createClient>, table);
         exportData[table] = rows;
         rowCounts[table] = rows.length;
       }
 
-      const totalRows = Object.values(rowCounts).reduce((a, b) => a + b, 0);
+      const totalRows = Object.values(rowCounts).reduce((sum, count) => sum + count, 0);
 
-      exportData["_meta"] = {
+      exportData._meta = {
         version: 2,
         created_at: new Date().toISOString(),
         tables,
@@ -316,58 +519,100 @@ Deno.serve(async (req) => {
       });
     }
 
-    // ── import-data (FK-aware) ──────────────────────────────
+    // import-data
     if (action === "import-data") {
-      if (!isSuperAdmin) return jsonResponse({ error: "Brak uprawnień" }, 403);
+      if (!isSuperAdmin) {
+        return jsonResponse({ error: "Brak uprawnien" }, 403);
+      }
 
-      const { backup_data } = body;
-      if (!backup_data || typeof backup_data !== "object") {
+      const backupData = asRecord(body.backup_data);
+      if (Object.keys(backupData).length === 0) {
         return jsonResponse({ error: "Brak danych backupu" }, 400);
+      }
+
+      const force = body.force === true;
+      if (force && !isSuperAdmin) {
+        return jsonResponse({ error: "Brak uprawnien do force import" }, 403);
+      }
+
+      const manifestJson = asRecord(body.manifest_json);
+      const derivedManifest = Object.keys(manifestJson).length > 0
+        ? manifestJson
+        : deriveManifestFromBackupData(backupData);
+
+      const mode = body.mode === "seed" ? "seed" : "restore";
+      const preflight = await runImportPreflight({
+        supabase,
+        manifestJson: derivedManifest,
+        mode,
+      });
+
+      if (!preflight.compatible && !force) {
+        return jsonResponse({
+          error: "preflight_failed",
+          code: "preflight_failed",
+          issues: preflight.checks.issues,
+          preflight,
+        }, 409);
+      }
+
+      if (!preflight.compatible && force) {
+        await supabase.from("audit_logs").insert({
+          user_id: user.id,
+          action: "db.import_forced",
+          entity_type: "db_management",
+          details: {
+            mode,
+            issues: preflight.checks.issues,
+          },
+        });
       }
 
       const logs: string[] = [];
       const restoredCounts: Record<string, number> = {};
 
-      // Collect table names from backup (skip _meta)
-      const backupTables = Object.keys(backup_data).filter((k) => k !== "_meta");
-
-      // Sort by FK tier
-      backupTables.sort((a, b) => getTier(a) - getTier(b));
+      const backupTables = Object.keys(backupData).filter((key) => key !== "_meta");
+      backupTables.sort((left, right) => getTier(left) - getTier(right));
 
       for (const table of backupTables) {
-        const rows = backup_data[table];
+        const rows = backupData[table];
         if (!Array.isArray(rows) || rows.length === 0) continue;
 
         const pk = getPk(table);
         const { error } = await supabase.from(table).upsert(rows, { onConflict: pk });
         if (error) {
-          logs.push(`⚠️ ${table}: ${error.message}`);
+          logs.push(`WARN ${table}: ${error.message}`);
         } else {
-          logs.push(`✅ ${table}: ${rows.length} rekordów`);
+          logs.push(`OK ${table}: ${rows.length} rekordow`);
           restoredCounts[table] = rows.length;
         }
       }
 
-      // Mark as initialized
       const { data: configs } = await supabase.from("app_setup_config").select("id").limit(1);
       if (configs && configs.length > 0) {
-        await supabase.from("app_setup_config").update({ is_initialized: true, initialized_at: new Date().toISOString() }).eq("id", configs[0].id);
+        await supabase
+          .from("app_setup_config")
+          .update({ is_initialized: true, initialized_at: new Date().toISOString() })
+          .eq("id", configs[0].id);
       } else {
-        await supabase.from("app_setup_config").insert({ is_initialized: true, initialized_at: new Date().toISOString() });
+        await supabase
+          .from("app_setup_config")
+          .insert({ is_initialized: true, initialized_at: new Date().toISOString() });
       }
 
-      const totalRestored = Object.values(restoredCounts).reduce((a, b) => a + b, 0);
-      logs.push("Import zakończony.");
+      const totalRestored = Object.values(restoredCounts).reduce((sum, count) => sum + count, 0);
+      logs.push("Import zakonczony.");
       return jsonResponse({
         success: true,
         logs,
         tablesRestored: Object.keys(restoredCounts).length,
         totalRows: totalRestored,
+        preflight,
       });
     }
 
     return jsonResponse({ error: "Nieznana akcja" }, 400);
-  } catch (err) {
-    return jsonResponse({ error: (err as Error).message }, 500);
+  } catch (error) {
+    return jsonResponse({ error: (error as Error).message }, 500);
   }
 });
