@@ -135,6 +135,11 @@ Kontrole:
 - retry limit
 - logs
 
+## Znane luki audytu (do domknięcia)
+- policy `audit_logs INSERT` dla roli `authenticated` nadal aktywna w produkcji — wbrew planowi C-03 (audit log miał być zapisywany wyłącznie przez `service_role` lub funkcję `log_audit_event`).
+- zdefiniowane funkcje trigger (`audit_webhook_change`, `log_settings_change`) **nie są podpięte** — audit zmian webhooków i settings odbywa się obecnie inline w warstwie UI (`auditSafe`).
+- backlog: stworzyć `log_audit_event()` (security definer) i odebrać INSERT roli `authenticated`.
+
 ## Testy bezpieczeństwa MVP
 - user nie czyta cudzych profili
 - user nie czyta cudzych notifications

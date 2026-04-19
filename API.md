@@ -157,11 +157,11 @@ Operacje:
 - testDispatch
 
 Zasady:
-- HMAC signing
-- timeout
-- retry
-- logging
-- brak ujawnienia sekretów
+- HMAC signing (sekret pobierany z `vault.secrets` po `webhooks.secret_ref` — UUID wpisu vault)
+- timeout konfigurowalny per webhook (`webhooks.timeout_seconds`, 1-30s)
+- retry konfigurowalne per webhook (`webhooks.retry_count`, 0-10) z exponential backoff
+- logging do `webhook_logs` (kolumny `event`, `payload`, `response_body`, `attempt_number`, `success`)
+- brak ujawnienia sekretów (kolumna `secret_ref` zamiast plaintextu — kontrakt po Phase 2 C-07)
 
 ## Standardy błędów
 - forbidden

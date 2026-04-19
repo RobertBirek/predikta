@@ -89,8 +89,8 @@ function renderGuard(requireAdmin = false) {
       MemoryRouter,
       null,
       createElement(
-        ProtectedRoute,
-        { requireAdmin },
+      ProtectedRoute,
+        { requireAdmin, children: createElement("div", { "data-testid": "guarded-content" }, "Chronione") } as never,
         createElement("div", { "data-testid": "guarded-content" }, "Chronione"),
       ),
     ),
