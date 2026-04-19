@@ -160,10 +160,12 @@ describe("Phase 3 smoke: onboarding redirect", () => {
     });
   });
 
-  it("P3-OB-06: profileLoading=true pokazuje loader, nie redirectuje przedwcześnie", () => {
+  it("P3-OB-06: profileLoading=true pokazuje loader, nie redirectuje przedwcześnie", async () => {
     mockUseProfile.mockReturnValue({ profile: null, loading: true });
     const { container } = renderGuard();
-    expect(container.querySelector(".animate-spin")).toBeTruthy();
+    await waitFor(() => {
+      expect(container.querySelector(".animate-spin")).toBeTruthy();
+    });
     expect(screen.queryByTestId("redirect")).toBeNull();
   });
 });
