@@ -165,7 +165,8 @@ async function fetchAllRows(supabase: ReturnType<typeof createClient>, table: st
 }
 
 async function runImportPreflight(input: {
-  supabase: ReturnType<typeof createClient>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any;
   manifestJson: Record<string, unknown>;
   mode: string;
 }) {
