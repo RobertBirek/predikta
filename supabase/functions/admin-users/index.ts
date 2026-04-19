@@ -93,7 +93,7 @@ serve(async (req) => {
       throw new AppError("forbidden", "Forbidden", 403);
     }
 
-    const adminClient = createClient(supabaseUrl, serviceRoleKey);
+    const adminClient = createServiceClient();
     const permissionCache = new Map<string, boolean>();
 
     const ensurePermission = async (permissionCode: string) => {
