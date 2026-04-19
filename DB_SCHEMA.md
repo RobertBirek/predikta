@@ -357,7 +357,18 @@ RLS: read admin, manage super_admin.
 
 RLS: read admin, INSERT przez admina (faktycznie powinno być service-role-only — backlog).
 
-> ⚠️ Brak `request_headers_json`, `duration_ms`, FK do `webhook_events` (sama tabela `webhook_events` nie istnieje).
+> ⚠️ Brak `request_headers_json`, `duration_ms`, FK do `webhook_events`.
+
+### webhook_events
+- code text not null pk
+- name text not null
+- description text default ''
+- payload_schema_json jsonb default '{}'
+- is_active boolean default true not null
+- created_at timestamptz default now() not null
+- updated_at timestamptz default now() not null
+
+RLS: admin SELECT, super_admin manage. Tabela jest źródłem prawdy listy zdarzeń webhooków w UI (`WebhooksSettingsPage` ładuje aktywne kody przez `useQuery`).
 
 ---
 
@@ -369,29 +380,39 @@ Funkcje aktualnie zarejestrowane w schemacie `public`:
 - `has_permission(_user_id uuid, _permission text) -> boolean` — przez `user_roles` ↔ `role_permissions` ↔ `permissions.code`
 - `check_user_active(_user_id uuid) -> boolean` — `account_status='active' AND deleted_at IS NULL`
 - `update_smtp_settings(...)` — jedyna ścieżka zapisu hasła SMTP (zapis do `vault.secrets`)
-- `update_updated_at_column()` — generyczny trigger handler (zdefiniowany, nie podpięty)
-- `log_settings_change()` — zdefiniowany pod trigger `app_settings`, ale **nie podpięty**
-- `audit_webhook_change()` — zdefiniowany pod trigger `webhooks`, **nie podpięty**
-- `normalize_webhook_secret_ref()` — zdefiniowany pod trigger `webhooks`, **nie podpięty**
-- `handle_new_user()` — handler dla `auth.users` AFTER INSERT (tworzy profile + nadaje rolę 'user'); umiejscowiony w `public`, podpięcie po stronie `auth` zarządza Supabase
+- `update_updated_at_column()` — generyczny trigger handler (podpięty pod `app_settings`, `webhooks`, `smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings`)
+- `log_settings_change()` — trigger AFTER INSERT/UPDATE na `app_settings`; wpis do `audit_logs` (`settings.updated`) + `setting_history` (`setting_domain='app_settings'`)
+- `audit_webhook_change()` — trigger AFTER INSERT/UPDATE/DELETE na `webhooks`; wpisy `webhook.created/updated/deleted` w `audit_logs` (z odredagowanym `secret_ref`)
+- `normalize_webhook_secret_ref()` — trigger BEFORE INSERT/UPDATE OF `secret_ref` na `webhooks`; przenosi raw secret do `vault.secrets` i zostawia w kolumnie UUID
+- `audit_table_change()` — generyczny trigger AFTER INSERT/UPDATE/DELETE na pełnowymiarowych tabelach ustawień (`smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings`); wpis do `audit_logs` + `setting_history` z `setting_domain = TG_TABLE_NAME` i `setting_key = NEW.id::text`. Pomija UPDATE bez realnych zmian (poza `updated_at`). Redaguje pola wrażliwe: `auth_providers.config`, `smtp_settings.password`.
+- `log_audit_event(_action, _entity_type, _entity_id, _details, _ip_address) -> uuid` — kontrolowany INSERT do `audit_logs` z poziomu aplikacji (jedyna sankcjonowana ścieżka po C-03; używa `auth.uid()`). EXECUTE nadane roli `authenticated`.
+- `get_smtp_password_for_runtime() -> text` — odczyt hasła SMTP z `vault.secrets` dla Edge Functions
+- `get_webhook_secret(_secret_ref text) -> text` — odczyt sekretu webhooka z `vault.secrets`
+- `handle_new_user()` — handler dla `auth.users` AFTER INSERT (tworzy profile + nadaje rolę 'user')
 - `get_public_tables()` — pomocnicze API dla Edge Function `db-management`
-
-Funkcje **wymienione w planie, ale NIEOBECNE w bazie**:
-- `get_smtp_password_for_runtime()` (planowane C-08)
-- `get_webhook_secret(text)` (planowane C-07)
-- `log_audit_event(...)` (planowane C-03)
 
 ---
 
 ## Triggery aktywne
-W schemacie `public` **brak aktywnych triggerów** (`information_schema.triggers` zwraca pusty wynik dla `trigger_schema='public'`).
+W schemacie `public` aktywne są następujące triggery:
 
-Wszystkie funkcje typu trigger powyżej są zdefiniowane i gotowe do podpięcia, ale obecnie:
-- audit zmian webhooków → robione inline w UI (`auditSafe`, `notifyAdmins`)
-- migracja sekretu webhooka do vault → backlog
-- log zmian app_settings → robione inline w UI
+| Tabela | Trigger | Kiedy | Funkcja |
+|---|---|---|---|
+| `app_settings` | `trg_app_settings_log` | AFTER INSERT/UPDATE | `log_settings_change()` |
+| `app_settings` | `trg_app_settings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `webhooks` | `trg_webhooks_audit` | AFTER INSERT/UPDATE/DELETE | `audit_webhook_change()` |
+| `webhooks` | `trg_webhooks_normalize_secret_ref` | BEFORE INSERT/UPDATE OF `secret_ref` | `normalize_webhook_secret_ref()` |
+| `webhooks` | `trg_webhooks_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `smtp_settings` | `trg_smtp_settings_audit` | AFTER INSERT/UPDATE/DELETE | `audit_table_change()` |
+| `smtp_settings` | `trg_smtp_settings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `branding_settings` | `trg_branding_settings_audit` | AFTER INSERT/UPDATE/DELETE | `audit_table_change()` |
+| `branding_settings` | `trg_branding_settings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `auth_providers` | `trg_auth_providers_audit` | AFTER INSERT/UPDATE/DELETE | `audit_table_change()` |
+| `auth_providers` | `trg_auth_providers_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `registration_settings` | `trg_registration_settings_audit` | AFTER INSERT/UPDATE/DELETE | `audit_table_change()` |
+| `registration_settings` | `trg_registration_settings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
 
-> ⚠️ Backlog Codex: podpiąć aktywne triggery (`audit_webhook_change`, `normalize_webhook_secret_ref`, `log_settings_change`) lub świadomie usunąć nieużywane funkcje.
+Skutek dla UI: ręczne `auditSafe('settings.updated', ...)` na stronach SMTP, Auth Providers, app_settings (Auth/MFA, Maintenance) zostało usunięte — wpisy audit/history powstają na poziomie bazy.
 
 ---
 
