@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { buildWebhookSignatureHeader } from "../../../src/lib/webhookHmac.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -20,14 +21,6 @@ type WebhookRow = {
   timeout_seconds?: number | null;
   secret?: string | null;
 };
-
-function hmacSign(secret: string, payload: string): Promise<string> {
-  const enc = new TextEncoder();
-  return crypto.subtle
-    .importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
-    .then((key) => crypto.subtle.sign("HMAC", key, enc.encode(payload)))
-    .then((sig) => Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join(""));
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -119,8 +112,9 @@ async function dispatchToWebhook(input: {
     const body = JSON.stringify({ event: input.event, payload: input.payload, timestamp: new Date().toISOString() });
     const headers: Record<string, string> = { "Content-Type": "application/json" };
 
-    if (secret) {
-      headers["X-Webhook-Signature"] = await hmacSign(secret, body);
+    const signatureHeader = await buildWebhookSignatureHeader(secret, body);
+    if (signatureHeader) {
+      headers["X-Webhook-Signature"] = signatureHeader;
     }
 
     const controller = new AbortController();

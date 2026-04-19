@@ -16,6 +16,7 @@ export type AuditAction =
   | 'user.bulk_deactivated'
   | 'user.bulk_role_changed'
   | 'user.bulk_groups_changed'
+  | 'role.permissions_updated'
   | 'settings.updated'
   | 'branding.updated'
   | 'maintenance.toggled'

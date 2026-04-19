@@ -1,0 +1,117 @@
+import { createElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, waitFor } from "@testing-library/react";
+
+import { BrandingProvider, hexToHSL } from "@/contexts/BrandingContext";
+
+const mockFrom = vi.fn();
+
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: {
+    from: (...args: unknown[]) => mockFrom(...args),
+  },
+}));
+
+function setBrandingResponses(...responses: Array<Record<string, unknown>>) {
+  const singleMock = vi.fn();
+  responses.forEach((response) => {
+    singleMock.mockResolvedValueOnce({ data: response, error: null });
+  });
+  if (responses.length === 1) {
+    singleMock.mockResolvedValue({ data: responses[0], error: null });
+  }
+
+  mockFrom.mockReturnValue({
+    select: () => ({
+      limit: () => ({
+        single: singleMock,
+      }),
+    }),
+  });
+}
+
+function renderBrandingProvider() {
+  return render(
+    createElement(
+      BrandingProvider,
+      null,
+      createElement("div", { "data-testid": "branding-child" }, "child"),
+    ),
+  );
+}
+
+describe("Branding theme activation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.documentElement.removeAttribute("style");
+    document.documentElement.classList.remove("dark");
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.documentElement.removeAttribute("style");
+    document.documentElement.classList.remove("dark");
+  });
+
+  it("T-20: aplikuje CSS variables z branding_settings", async () => {
+    setBrandingResponses({
+      app_name: "Core Admin",
+      primary_color: "#112233",
+      background_color: "#fefefe",
+      dark_primary_color: "#abcdef",
+      dark_background_color: "#111111",
+    });
+
+    renderBrandingProvider();
+
+    await waitFor(() => {
+      expect(document.documentElement.style.getPropertyValue("--primary")).toBe(hexToHSL("#112233"));
+      expect(document.documentElement.style.getPropertyValue("--background")).toBe(hexToHSL("#fefefe"));
+    });
+  });
+
+  it("T-20: ponowna aktywacja motywu aktualizuje CSS variables", async () => {
+    setBrandingResponses(
+      {
+        app_name: "Core Admin A",
+        primary_color: "#112233",
+        dark_primary_color: "#abcdef",
+      },
+      {
+        app_name: "Core Admin B",
+        primary_color: "#334455",
+        dark_primary_color: "#fedcba",
+      },
+    );
+
+    const firstRender = renderBrandingProvider();
+    await waitFor(() => {
+      expect(document.documentElement.style.getPropertyValue("--primary")).toBe(hexToHSL("#112233"));
+    });
+
+    firstRender.unmount();
+    renderBrandingProvider();
+
+    await waitFor(() => {
+      expect(document.documentElement.style.getPropertyValue("--primary")).toBe(hexToHSL("#334455"));
+    });
+  });
+
+  it("T-20: w trybie dark stosuje dark mode variables", async () => {
+    document.documentElement.classList.add("dark");
+    setBrandingResponses({
+      app_name: "Core Admin Dark",
+      primary_color: "#0000ff",
+      dark_primary_color: "#ff00ff",
+      background_color: "#ffffff",
+      dark_background_color: "#111111",
+    });
+
+    renderBrandingProvider();
+
+    await waitFor(() => {
+      expect(document.documentElement.style.getPropertyValue("--primary")).toBe(hexToHSL("#ff00ff"));
+      expect(document.documentElement.style.getPropertyValue("--background")).toBe(hexToHSL("#111111"));
+    });
+  });
+});

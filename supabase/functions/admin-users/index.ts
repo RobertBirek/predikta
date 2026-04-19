@@ -1,5 +1,11 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  isSelfAdminRoleDowngradeBlocked,
+  isStatusTransitionAllowed,
+  type EffectiveStatus,
+  type ProfileStatus,
+} from "./guards.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -15,9 +21,6 @@ type ErrorCode =
   | "critical_safety_rule_blocked"
   | "internal_error";
 
-type ProfileStatus = "active" | "inactive" | "suspended" | "invited";
-type EffectiveStatus = ProfileStatus | "deleted";
-
 type ProfileRow = {
   user_id: string;
   account_status: string | null;
@@ -31,14 +34,6 @@ const allowedTargetStatuses = new Set<EffectiveStatus>([
   "invited",
   "deleted",
 ]);
-
-const legalTransitions: Record<EffectiveStatus, EffectiveStatus[]> = {
-  invited: ["active"],
-  active: ["inactive", "suspended", "deleted"],
-  inactive: ["active", "suspended", "deleted"],
-  suspended: ["active", "deleted"],
-  deleted: [],
-};
 
 class AppError extends Error {
   code: ErrorCode;
@@ -288,8 +283,7 @@ serve(async (req) => {
         );
       }
 
-      const allowed = legalTransitions[fromStatus] || [];
-      if (!allowed.includes(targetStatus)) {
+      if (!isStatusTransitionAllowed(fromStatus, targetStatus)) {
         throw new AppError(
           "invalid_state_transition",
           `Nielegalne przejscie statusu z ${fromStatus} do ${targetStatus}`,
@@ -527,7 +521,7 @@ serve(async (req) => {
         const { user_id, role } = params;
         await ensureRoleChangeSuperAdminSafe(user_id, role);
 
-        if (user_id === caller.id && role === "user") {
+        if (isSelfAdminRoleDowngradeBlocked({ actorUserId: caller.id, targetUserId: user_id, nextRole: role })) {
           throw new AppError("critical_safety_rule_blocked", "Nie mozesz odebrac sobie dostepu administracyjnego", 409);
         }
 
