@@ -434,13 +434,13 @@ serve(async (req) => {
 
     switch (action) {
       case "create_user": {
-        const { email, password, first_name, last_name, role } = params;
+        const { email, password, first_name, last_name, role } = parseParams("create_user");
         const { data: existingUsers, error: listUsersError } = await adminClient.auth.admin.listUsers();
         if (listUsersError) {
           throw new AppError("internal_error", "Nie udalo sie zweryfikowac duplikatu email", 500);
         }
 
-        const exists = existingUsers?.users?.find((u: any) => u.email === email);
+        const exists = (existingUsers?.users as AuthUser[] | undefined)?.find((u) => u.email === email);
         if (exists) {
           throw new AppError("validation_error", "Uzytkownik z tym adresem email juz istnieje", 400);
         }
@@ -472,13 +472,13 @@ serve(async (req) => {
       }
 
       case "invite_user": {
-        const { email } = params;
+        const { email } = parseParams("invite_user");
         const { data: existingUsers, error: listUsersError } = await adminClient.auth.admin.listUsers();
         if (listUsersError) {
           throw new AppError("internal_error", "Nie udalo sie zweryfikowac duplikatu email", 500);
         }
 
-        const exists = existingUsers?.users?.find((u: any) => u.email === email);
+        const exists = (existingUsers?.users as AuthUser[] | undefined)?.find((u) => u.email === email);
         if (exists) {
           throw new AppError("validation_error", "Uzytkownik z tym adresem email juz istnieje", 400);
         }
@@ -518,43 +518,43 @@ serve(async (req) => {
       }
 
       case "change_user_status": {
-        const { user_id, status } = params;
+        const { user_id, status } = parseParams("change_user_status");
         result = await changeUserStatus(user_id, status, "change_user_status");
         break;
       }
 
       case "deactivate_user": {
-        const { user_id } = params;
+        const { user_id } = parseParams("deactivate_user");
         result = await changeUserStatus(user_id, "inactive", "deactivate_user");
         break;
       }
 
       case "activate_user": {
-        const { user_id } = params;
+        const { user_id } = parseParams("activate_user");
         result = await changeUserStatus(user_id, "active", "activate_user");
         break;
       }
 
       case "suspend_user": {
-        const { user_id } = params;
+        const { user_id } = parseParams("suspend_user");
         result = await changeUserStatus(user_id, "suspended", "suspend_user");
         break;
       }
 
       case "soft_delete_user": {
-        const { user_id } = params;
+        const { user_id } = parseParams("soft_delete_user");
         result = await changeUserStatus(user_id, "deleted", "soft_delete_user");
         break;
       }
 
       case "restore_user": {
-        const { user_id } = params;
+        const { user_id } = parseParams("restore_user");
         result = await restoreDeletedUser(user_id, "restore_user");
         break;
       }
 
       case "reset_user_password": {
-        const { user_id, new_password } = params;
+        const { user_id, new_password } = parseParams("reset_user_password");
         const { error: pwError } = await adminClient.auth.admin.updateUserById(user_id, {
           password: new_password,
         });
@@ -566,7 +566,7 @@ serve(async (req) => {
       }
 
       case "update_user_role": {
-        const { user_id, role } = params;
+        const { user_id, role } = parseParams("update_user_role");
         await ensureRoleChangeSuperAdminSafe(user_id, role);
 
         if (isSelfAdminRoleDowngradeBlocked({ actorUserId: caller.id, targetUserId: user_id, nextRole: role })) {
@@ -588,15 +588,15 @@ serve(async (req) => {
       }
 
       case "assign_groups": {
-        const { user_id, group_ids } = params;
+        const { user_id, group_ids } = parseParams("assign_groups");
 
         const { error: clearGroupsError } = await adminClient.from("user_groups").delete().eq("user_id", user_id);
         if (clearGroupsError) {
           throw new AppError("internal_error", "Nie udalo sie usunac istniejacych grup", 500);
         }
 
-        if (group_ids?.length) {
-          const rows = group_ids.map((gid: string) => ({ user_id, group_id: gid }));
+        if (group_ids.length) {
+          const rows = group_ids.map((gid) => ({ user_id, group_id: gid }));
           const { error: groupError } = await adminClient.from("user_groups").insert(rows);
           if (groupError) {
             throw new AppError("validation_error", "Nie udalo sie przypisac grup", 400);
@@ -608,11 +608,7 @@ serve(async (req) => {
       }
 
       case "bulk_user_operation": {
-        const { operation, user_ids, role, group_ids } = params;
-
-        if (!Array.isArray(user_ids) || user_ids.length === 0) {
-          throw new AppError("validation_error", "Brak uzytkownikow do aktualizacji", 400);
-        }
+        const { operation, user_ids, role, group_ids } = parseParams("bulk_user_operation");
 
         if (operation === "activate" || operation === "deactivate" || operation === "suspend") {
           await ensurePermission("users.status.update");
@@ -655,7 +651,7 @@ serve(async (req) => {
               }
 
               if (group_ids?.length) {
-                const rows = group_ids.map((gid: string) => ({ user_id, group_id: gid }));
+                const rows = group_ids.map((gid) => ({ user_id, group_id: gid }));
                 const { error: groupError } = await adminClient.from("user_groups").insert(rows);
                 if (groupError) {
                   throw new AppError("validation_error", "Nie udalo sie przypisac grup", 400);
@@ -696,16 +692,18 @@ serve(async (req) => {
           throw new AppError("internal_error", "Nie udalo sie pobrac danych uzytkownikow", 500);
         }
 
+        const profileRows = (profiles ?? []) as ProfileFullRow[];
+        const roleRows = (userRoles ?? []) as RoleRow[];
+        const groupRows = (userGroups ?? []) as UserGroupRow[];
+
         const users =
-          authUsers?.users?.map((u: any) => {
-            const profile = profiles?.find((p: any) => p.user_id === u.id);
-            const roles = userRoles?.filter((r: any) => r.user_id === u.id).map((r: any) => r.role) || [];
-            const groups =
-              userGroups?.filter((g: any) => g.user_id === u.id).map((g: any) => ({
-                id: g.group_id,
-                name: g.groups?.name,
-              })) || [];
-            return { ...u, profile, roles, groups };
+          (authUsers?.users as AuthUser[] | undefined)?.map((u) => {
+            const profile = profileRows.find((p) => p.user_id === u.id);
+            const userRolesList = roleRows.filter((r) => r.user_id === u.id).map((r) => r.role);
+            const groups = groupRows
+              .filter((g) => g.user_id === u.id)
+              .map((g) => ({ id: g.group_id, name: g.groups?.name ?? null }));
+            return { ...u, profile, roles: userRolesList, groups };
           }) || [];
 
         result = { users };
