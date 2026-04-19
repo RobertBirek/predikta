@@ -2,6 +2,14 @@
 
 ## [0.1.2-alpha] - Unreleased
 
+### Added (Phase 4 DX/Tooling — 2026-04-19)
+- **TypeScript strict mode**: `strict: true` w `tsconfig.json` i `tsconfig.app.json` — 0 błędów po włączeniu (codebase był już zgodny)
+- **Code splitting**: `manualChunks` w `vite.config.ts` — bundle rozbity z 1 chunka 1.46 MB na 6 chunków: `vendor-react` (178 kB), `vendor-ui` (176 kB), `vendor-charts` (408 kB), `vendor-query` (32 kB), app code (692 kB); vendor chunks cache'owane niezależnie od deployów
+
+### Known gaps po Phase 4
+- `@vitejs/plugin-react-swc` v3 nie wspiera Vite 8 — warning o deprecated `esbuild` opcji pozostaje; migracja na `@vitejs/plugin-react-oxc` wstrzymana (brak stabilnego release dla Vite 8)
+- Browserslist update niemożliwy w tym środowisku (`bun` wymagany przez `update-browserslist-db`)
+
 ### Added (Phase 3 hardening — 2026-04-19)
 - **C-03 zamknięte**: dodana funkcja `public.log_audit_event(_action, _entity_type, _entity_id, _details, _ip_address)` (`SECURITY DEFINER`) jako jedyna ścieżka zapisu do `audit_logs` z UI
 - **C-03 zamknięte**: cofnięta polityka `INSERT` dla roli `authenticated` na `public.audit_logs` — zapis tylko przez `log_audit_event()` lub triggery `SECURITY DEFINER`

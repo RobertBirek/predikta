@@ -196,13 +196,21 @@ Status: done
 - [x] P0 | Codex | Dodać restore jobs i audit log
 
 ## Epic 16 — DB Migration Manager
-Status: in_progress
+Status: done
 
 - [x] P1 | Lovable | Zaprojektować ekran migracji DB
 - [x] P1 | Lovable | Zaprojektować ekran statusów migration jobs
 - [x] P0 | Codex | Dodać profile połączeń docelowych (`connection_profiles_meta`)
 - [x] P0 | Codex | Dodać migration preflight
 - [x] P0 | Codex | Dodać export/restore pipeline (endpoints `/api/migrations/*`)
-- [ ] P0 | Codex | Dodać storage sync step
-- [ ] P0 | Codex | Dodać cutover aktywnego runtime profile (endpoint `/api/migrations/jobs/:id/cutover`)
-- [ ] P0 | Codex | Dodać post-check i rollback guidance
+- [x] P0 | Codex | Dodać storage sync step
+- [x] P0 | Codex | Dodać cutover aktywnego runtime profile (endpoint `/api/migrations/jobs/:id/cutover`)
+- [x] P0 | Codex | Dodać post-check i rollback guidance
+
+## Epic 17 — DX / Tooling (Phase 4)
+Status: done
+
+- [x] P1 | Claude Code | TypeScript strict mode (`strict: true` w tsconfig.json + tsconfig.app.json)
+- [x] P1 | Claude Code | Code splitting — `manualChunks` w vite.config.ts (1 chunk 1.46 MB → 6 chunków)
+- [~] P2 | Claude Code | Vite plugin upgrade (`@vitejs/plugin-react-swc`) — skip, v3 nie wspiera Vite 8, brak kompatybilnego zamiennika
+- [~] P2 | Claude Code | Browserslist update — skip, `bun` niedostępny w tym środowisku

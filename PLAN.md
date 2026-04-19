@@ -148,15 +148,15 @@ Zakres:
 - diff w `SettingsHistoryList` (zmienione klucze zamiast pełnego JSON-a) ⏳ — Phase 3
 - indeks `(setting_domain, setting_key, changed_at desc)` na `setting_history` ⏳ — Phase 3
 
-## Etap 11 — Starter readiness ⏳ in_progress
-Owner: Lovable + Codex
+## Etap 11 — Starter readiness ✅
+Owner: Lovable + Codex + Claude Code
 Cel:
 - produkt nadaje się do ponownego użycia,
 - UI jest spójne,
 - backend jest bezpieczny,
 - dokumentacja jest kompletna.
 
-Pozostałe do zamknięcia:
-- TypeScript strict mode
-- code splitting
-- rozszerzenie pokrycia testami (Phase 3)
+Zrealizowane:
+- TypeScript strict mode (`strict: true`) ✅
+- code splitting (6 chunków, vendor cache) ✅
+- rozszerzenie pokrycia testami (81 testów, Phase 3) ✅
