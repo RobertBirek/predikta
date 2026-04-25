@@ -1,12 +1,17 @@
 import { z } from "zod";
 
 /**
- * Walidacja i mapowanie motywów eksportowanych z WidgetLab (schema_version 1.0)
+ * Walidacja i mapowanie motywów eksportowanych z WidgetLab (schema_version 1.1)
  * do struktury tabeli `branding_themes` w Core Admin Panel.
  *
- * Etap 2: importuje kolory + radius + shadow + typografię + spacing + nadpisania
- * komponentów (whitelist) oraz obsługuje theme_type "paired" z osobnymi paletami
- * light/dark. Custom CSS jest świadomie pomijany.
+ * v1.1 dodaje:
+ *  - sidebar-* kolory (mapowane do natywnych pól sidebar w branding_settings)
+ *  - status colors: success/warning/info/overlay (zapisywane w overrides_json.global)
+ *  - rozszerzone borders (borderWidthDefault/Strong, borderStyleDefault)
+ *  - zIndex i motion (zapisywane w overrides_json.global)
+ *  - rozszerzone componentOverrides z aliasami (radius→borderRadius, shadow→boxShadow, paddingX/Y, fontWeight, borderColor)
+ *  - płaską typografię z fontFamilyHeading
+ *  - extended radius scale (xs/sm/md/lg/xl/2xl/full)
  */
 
 const HEX_COLOR_REGEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -27,24 +32,40 @@ const colorsSchema = z
 
 // Typography schema akceptuje OBA kształty:
 //  - zagnieżdżony: { fontFamily: { sans: "Inter", mono: "JetBrains" } }
-//  - płaski:      { fontFamily: "Inter", fontFamilyMono: "JetBrains" }
+//  - płaski:      { fontFamily: "Inter", fontFamilyMono: "JetBrains", fontSize: "16px" }
 const typographyShape = z.record(z.string(), z.unknown());
 
-// Spacing: prosty słownik string→string (limit długości po stronie sanitizera)
+// Spacing: prosty słownik string→string
 const spacingShape = z.record(z.string(), z.string().max(50));
 
 // Component overrides: { component: { property: value } }
 const overridesShape = z.record(z.string(), z.record(z.string(), z.string().max(500)));
 
-// Borders: { color?: hex, width?: string }
-const bordersShape = z.object({
-  color: hexColor.optional(),
-  width: z.string().max(50).optional(),
-}).partial();
+// Borders: { color?, width?, borderWidthDefault?, borderWidthStrong?, borderStyleDefault? }
+const bordersShape = z
+  .object({
+    color: hexColor.optional(),
+    width: z.string().max(50).optional(),
+    borderWidthDefault: z.string().max(50).optional(),
+    borderWidthStrong: z.string().max(50).optional(),
+    borderStyleDefault: z.string().max(50).optional(),
+  })
+  .partial();
+
+// zIndex: słownik nazwa→wartość liczbowa (string)
+const zIndexShape = z.record(z.string(), z.string().max(20));
+
+// motion: { durations?: {...}, easings?: {...} }
+const motionShape = z
+  .object({
+    durations: z.record(z.string(), z.string().max(40)).optional(),
+    easings: z.record(z.string(), z.string().max(120)).optional(),
+  })
+  .partial();
 
 export const WidgetLabThemeSchema = z.object({
-  schema_version: z.literal("1.0", {
-    errorMap: () => ({ message: "Wymagane schema_version: '1.0'" }),
+  schema_version: z.literal("1.1", {
+    errorMap: () => ({ message: "Wymagane schema_version: '1.1'" }),
   }),
   name: z.string().trim().min(1).max(120),
   slug: z
@@ -64,6 +85,8 @@ export const WidgetLabThemeSchema = z.object({
     radius: z.record(z.string(), z.string().max(50)).optional(),
     borders: bordersShape.optional(),
     shadows: z.record(z.string(), z.string().max(500)).optional(),
+    zIndex: zIndexShape.optional(),
+    motion: motionShape.optional(),
     componentOverrides: overridesShape.optional(),
   }),
   custom_css: z.string().optional(),
@@ -85,10 +108,17 @@ const COLOR_KEY_MAP: Record<string, string> = {
   muted: "muted_color",
   border: "border_color",
   destructive: "destructive_color",
-  // shadcn extras — częściowe mapowanie (CAP nie ma osobnych pól dla card/popover/ring/input)
+  // shadcn extras
   accent: "sidebar_hover_color",
   "accent-foreground": "sidebar_foreground_hover_color",
   "muted-foreground": "sidebar_muted_foreground_color",
+  // sidebar (v1.1) — pełne mapowanie do natywnych pól
+  "sidebar-background": "sidebar_color",
+  "sidebar-foreground": "sidebar_foreground_color",
+  "sidebar-primary": "sidebar_active_color",
+  "sidebar-primary-foreground": "sidebar_foreground_active_color",
+  "sidebar-accent": "sidebar_hover_color",
+  "sidebar-accent-foreground": "sidebar_foreground_hover_color",
   // chart palette
   "chart-1": "chart_1_color",
   "chart-2": "chart_2_color",
@@ -98,8 +128,21 @@ const COLOR_KEY_MAP: Record<string, string> = {
 };
 
 /**
- * Klucze świadomie pomijane z opisem — trafiają do ignored_fields, by UI mogło
- * przejrzyście pokazać użytkownikowi, czego nie zaimportowano.
+ * Kolory zapisywane w overrides_json.global jako custom tokens (brak natywnych pól w DB).
+ * Mapowanie: klucz źródłowy → nazwa property w globals.
+ */
+const STATUS_COLOR_KEYS: Record<string, string> = {
+  success: "successColor",
+  "success-foreground": "successForegroundColor",
+  warning: "warningColor",
+  "warning-foreground": "warningForegroundColor",
+  info: "infoColor",
+  "info-foreground": "infoForegroundColor",
+  overlay: "overlayColor",
+};
+
+/**
+ * Klucze świadomie pomijane z opisem — trafiają do ignored_fields.
  */
 export const UNMAPPED_COLOR_KEY_DESCRIPTIONS: Record<string, string> = {
   card: "Brak osobnego pola karty w Core Admin Panel",
@@ -111,6 +154,8 @@ export const UNMAPPED_COLOR_KEY_DESCRIPTIONS: Record<string, string> = {
   "secondary-foreground": "Foreground secondary jest wyliczany dynamicznie",
   "destructive-foreground": "Foreground destructive jest wyliczany dynamicznie",
   input: "Brak osobnego pola input w Core Admin Panel (używamy border_color)",
+  "sidebar-border": "Brak osobnego pola border sidebar (używamy border_color)",
+  "sidebar-ring": "Brak osobnego pola ring focus sidebar",
 };
 
 const KNOWN_TOKEN_GROUPS = new Set([
@@ -121,12 +166,14 @@ const KNOWN_TOKEN_GROUPS = new Set([
   "radius",
   "borders",
   "shadows",
+  "zIndex",
+  "motion",
   "componentOverrides",
 ]);
 
 const IGNORED_TOP_LEVEL_OPTIONAL = new Set(["custom_css", "source_type"]);
 
-// Whitelist nadpisań komponentów (Etap 2)
+// Whitelist nadpisań komponentów (rozszerzona w v1.1)
 const ALLOWED_COMPONENTS = new Set([
   "button",
   "card",
@@ -138,10 +185,26 @@ const ALLOWED_COMPONENTS = new Set([
   "popover",
   "dropdown",
 ]);
-const ALLOWED_PROPS = new Set(["borderRadius", "boxShadow", "padding", "fontSize"]);
+
+// Aliasy v1.1 → kanoniczne nazwy property
+const PROP_ALIASES: Record<string, string> = {
+  radius: "borderRadius",
+  shadow: "boxShadow",
+};
+
+const ALLOWED_PROPS = new Set([
+  "borderRadius",
+  "boxShadow",
+  "padding",
+  "paddingX",
+  "paddingY",
+  "fontSize",
+  "fontWeight",
+  "borderColor",
+]);
 
 export interface NormalizedTypography {
-  fontFamily?: { sans?: string; mono?: string; serif?: string };
+  fontFamily?: { sans?: string; mono?: string; serif?: string; heading?: string };
   fontSize?: Record<string, string>;
   fontWeight?: Record<string, string>;
   lineHeight?: Record<string, string>;
@@ -178,11 +241,21 @@ export interface MapResult {
 
 function applyColorSet(
   target: Record<string, string>,
+  globals: Record<string, string>,
   colors: Record<string, string>,
   prefix: "" | "dark_",
 ): string[] {
   const skipped: string[] = [];
   for (const [key, value] of Object.entries(colors)) {
+    // Status colors → globals (tylko wariant light, dark byłby nadpisany)
+    if (STATUS_COLOR_KEYS[key]) {
+      if (prefix === "") {
+        globals[STATUS_COLOR_KEYS[key]] = value;
+      } else {
+        globals[`dark${STATUS_COLOR_KEYS[key].charAt(0).toUpperCase()}${STATUS_COLOR_KEYS[key].slice(1)}`] = value;
+      }
+      continue;
+    }
     const mapped = COLOR_KEY_MAP[key];
     if (!mapped) {
       const desc = UNMAPPED_COLOR_KEY_DESCRIPTIONS[key];
@@ -196,31 +269,40 @@ function applyColorSet(
 }
 
 /**
- * Normalizuje typografię z formatu zagnieżdżonego ORAZ płaskiego do wspólnego
- * kształtu. Zachowuje wagi fontów jako stringi (kompatybilność z WidgetLab).
+ * Normalizuje typografię z formatu zagnieżdżonego ORAZ płaskiego do wspólnego kształtu.
+ * Płaskie wartości stringów (fontSize:"16px", fontWeight:"400", lineHeight:"1.5", letterSpacing:"0")
+ * trafiają do klucza `base`.
  */
 function mapTypography(typo: Record<string, unknown> | undefined): NormalizedTypography {
   if (!typo || typeof typo !== "object") return {};
   const result: NormalizedTypography = {};
 
   const ff: NonNullable<NormalizedTypography["fontFamily"]> = {};
-  // Zagnieżdżony format
   const ffNested = typo.fontFamily;
   if (ffNested && typeof ffNested === "object" && !Array.isArray(ffNested)) {
     const o = ffNested as Record<string, unknown>;
     if (typeof o.sans === "string") ff.sans = o.sans.slice(0, 200);
     if (typeof o.mono === "string") ff.mono = o.mono.slice(0, 200);
     if (typeof o.serif === "string") ff.serif = o.serif.slice(0, 200);
+    if (typeof o.heading === "string") ff.heading = o.heading.slice(0, 200);
   } else if (typeof ffNested === "string") {
-    // Format płaski: { fontFamily: "Inter" }
     ff.sans = ffNested.slice(0, 200);
   }
   if (typeof typo.fontFamilyMono === "string") ff.mono = typo.fontFamilyMono.slice(0, 200);
   if (typeof typo.fontFamilySerif === "string") ff.serif = typo.fontFamilySerif.slice(0, 200);
+  if (typeof typo.fontFamilyHeading === "string") ff.heading = typo.fontFamilyHeading.slice(0, 200);
   if (Object.keys(ff).length > 0) result.fontFamily = ff;
 
   const copyRecord = (source: unknown): Record<string, string> | undefined => {
-    if (!source || typeof source !== "object" || Array.isArray(source)) return undefined;
+    if (source === undefined || source === null) return undefined;
+    // Płaska wartość: string lub liczba → { base: value }
+    if (typeof source === "string" && source.length <= 50) {
+      return { base: source };
+    }
+    if (typeof source === "number") {
+      return { base: String(source) };
+    }
+    if (typeof source !== "object" || Array.isArray(source)) return undefined;
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(source as Record<string, unknown>)) {
       if (typeof v === "string" && v.length <= 50) out[k] = v;
@@ -269,10 +351,11 @@ function mapOverrides(
     }
     if (!props || typeof props !== "object") continue;
     const filtered: Record<string, string> = {};
-    for (const [prop, value] of Object.entries(props)) {
+    for (const [propRaw, value] of Object.entries(props)) {
+      const prop = PROP_ALIASES[propRaw] ?? propRaw;
       if (!ALLOWED_PROPS.has(prop)) {
         skipped.push(
-          `tokens.componentOverrides.${component}.${prop} — właściwość spoza obsługiwanej listy`,
+          `tokens.componentOverrides.${component}.${propRaw} — właściwość spoza obsługiwanej listy`,
         );
         continue;
       }
@@ -302,19 +385,20 @@ export function mapWidgetLabToBrandingTheme(
   target: ImportTargetMode,
 ): MapResult {
   const tokens_json: Record<string, string> = {};
+  const globalOverrides: Record<string, string> = {};
   const skipped: string[] = [];
 
   const isPairedAuto = theme.theme_type === "paired" && !!theme.tokens.dark?.colors;
 
   if (isPairedAuto) {
-    skipped.push(...applyColorSet(tokens_json, theme.tokens.colors, ""));
-    skipped.push(...applyColorSet(tokens_json, theme.tokens.dark!.colors, "dark_"));
+    skipped.push(...applyColorSet(tokens_json, globalOverrides, theme.tokens.colors, ""));
+    skipped.push(...applyColorSet(tokens_json, globalOverrides, theme.tokens.dark!.colors, "dark_"));
   } else {
     if (target === "light" || target === "both") {
-      skipped.push(...applyColorSet(tokens_json, theme.tokens.colors, ""));
+      skipped.push(...applyColorSet(tokens_json, globalOverrides, theme.tokens.colors, ""));
     }
     if (target === "dark" || target === "both") {
-      skipped.push(...applyColorSet(tokens_json, theme.tokens.colors, "dark_"));
+      skipped.push(...applyColorSet(tokens_json, globalOverrides, theme.tokens.colors, "dark_"));
     }
   }
 
@@ -338,19 +422,38 @@ export function mapWidgetLabToBrandingTheme(
       null;
   }
 
-  // Borders (semantyczne, opcjonalne):
-  //  - color jako fallback dla border_color jeśli brak w tokens.colors
-  //  - width → overrides_json.global.borderWidth
+  // Borders (semantyczne, opcjonalne)
   const borders = theme.tokens.borders;
-  const globalOverrides: Record<string, string> = {};
   if (borders?.color) {
     if (!tokens_json.border_color) tokens_json.border_color = borders.color;
     if (!tokens_json.dark_border_color && (target === "dark" || target === "both" || isPairedAuto)) {
       tokens_json.dark_border_color = borders.color;
     }
   }
-  if (borders?.width) {
-    globalOverrides.borderWidth = borders.width;
+  if (borders?.width) globalOverrides.borderWidth = borders.width;
+  if (borders?.borderWidthDefault) globalOverrides.borderWidthDefault = borders.borderWidthDefault;
+  if (borders?.borderWidthStrong) globalOverrides.borderWidthStrong = borders.borderWidthStrong;
+  if (borders?.borderStyleDefault) globalOverrides.borderStyleDefault = borders.borderStyleDefault;
+
+  // zIndex → overrides_json.global (z prefixem)
+  if (theme.tokens.zIndex) {
+    for (const [k, v] of Object.entries(theme.tokens.zIndex)) {
+      if (typeof v === "string") globalOverrides[`zIndex.${k}`] = v;
+    }
+  }
+
+  // motion → overrides_json.global (z prefixem)
+  if (theme.tokens.motion) {
+    if (theme.tokens.motion.durations) {
+      for (const [k, v] of Object.entries(theme.tokens.motion.durations)) {
+        if (typeof v === "string") globalOverrides[`motion.duration.${k}`] = v;
+      }
+    }
+    if (theme.tokens.motion.easings) {
+      for (const [k, v] of Object.entries(theme.tokens.motion.easings)) {
+        if (typeof v === "string") globalOverrides[`motion.easing.${k}`] = v;
+      }
+    }
   }
 
   // Typography / Spacing / Overrides
@@ -455,7 +558,6 @@ export function parseWidgetLabJson(input: string): {
 export function defaultTargetMode(theme: WidgetLabTheme): ImportTargetMode {
   if (theme.theme_type === "light") return "light";
   if (theme.theme_type === "dark") return "dark";
-  // "custom" lub "paired"
   return "both";
 }
 
