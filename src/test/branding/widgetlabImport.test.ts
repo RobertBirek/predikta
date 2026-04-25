@@ -394,3 +394,176 @@ describe("API integration — insert payload zawiera nowe pola", () => {
     );
   });
 });
+
+describe("v1.1 — sidebar colors mapowane do natywnych pól", () => {
+  it("sidebar-background/foreground/primary/accent → sidebar_*_color", () => {
+    const withSidebar = {
+      ...validTheme,
+      tokens: {
+        ...validTheme.tokens,
+        colors: {
+          ...validTheme.tokens.colors,
+          "sidebar-background": "#0F172A",
+          "sidebar-foreground": "#CBD5E1",
+          "sidebar-primary": "#818CF8",
+          "sidebar-primary-foreground": "#FFFFFF",
+          "sidebar-accent": "#1E293B",
+          "sidebar-accent-foreground": "#F8FAFC",
+        },
+      },
+    };
+    const parsed = WidgetLabThemeSchema.parse(withSidebar);
+    const result = mapWidgetLabToBrandingTheme(parsed, "light");
+    expect(result.tokens_json.sidebar_color).toBe("#0F172A");
+    expect(result.tokens_json.sidebar_foreground_color).toBe("#CBD5E1");
+    expect(result.tokens_json.sidebar_active_color).toBe("#818CF8");
+    expect(result.tokens_json.sidebar_foreground_active_color).toBe("#FFFFFF");
+    expect(result.tokens_json.sidebar_hover_color).toBe("#1E293B");
+    expect(result.tokens_json.sidebar_foreground_hover_color).toBe("#F8FAFC");
+  });
+});
+
+describe("v1.1 — status colors → overrides_json.global", () => {
+  it("success/warning/info/overlay zapisywane jako custom tokens w globals", () => {
+    const withStatus = {
+      ...validTheme,
+      tokens: {
+        ...validTheme.tokens,
+        colors: {
+          ...validTheme.tokens.colors,
+          success: "#22C55E",
+          "success-foreground": "#FFFFFF",
+          warning: "#F59E0B",
+          info: "#3B82F6",
+          overlay: "#0F172A80",
+        },
+      },
+    };
+    const parsed = WidgetLabThemeSchema.parse(withStatus);
+    const result = mapWidgetLabToBrandingTheme(parsed, "light");
+    expect(result.overrides_json.global?.successColor).toBe("#22C55E");
+    expect(result.overrides_json.global?.successForegroundColor).toBe("#FFFFFF");
+    expect(result.overrides_json.global?.warningColor).toBe("#F59E0B");
+    expect(result.overrides_json.global?.infoColor).toBe("#3B82F6");
+    expect(result.overrides_json.global?.overlayColor).toBe("#0F172A80");
+  });
+});
+
+describe("v1.1 — borders rozszerzone", () => {
+  it("borderWidthDefault/Strong/Style → overrides_json.global", () => {
+    const withBorders = {
+      ...validTheme,
+      tokens: {
+        ...validTheme.tokens,
+        borders: {
+          borderWidthDefault: "1px",
+          borderWidthStrong: "2px",
+          borderStyleDefault: "solid",
+        },
+      },
+    };
+    const parsed = WidgetLabThemeSchema.parse(withBorders);
+    const result = mapWidgetLabToBrandingTheme(parsed, "light");
+    expect(result.overrides_json.global?.borderWidthDefault).toBe("1px");
+    expect(result.overrides_json.global?.borderWidthStrong).toBe("2px");
+    expect(result.overrides_json.global?.borderStyleDefault).toBe("solid");
+  });
+});
+
+describe("v1.1 — zIndex i motion → overrides_json.global", () => {
+  it("zIndex.* zapisywane z prefixem 'zIndex.'", () => {
+    const withZ = {
+      ...validTheme,
+      tokens: {
+        ...validTheme.tokens,
+        zIndex: { dropdown: "1000", modal: "1040", toast: "1060" },
+      },
+    };
+    const parsed = WidgetLabThemeSchema.parse(withZ);
+    const result = mapWidgetLabToBrandingTheme(parsed, "light");
+    expect(result.overrides_json.global?.["zIndex.dropdown"]).toBe("1000");
+    expect(result.overrides_json.global?.["zIndex.modal"]).toBe("1040");
+    expect(result.overrides_json.global?.["zIndex.toast"]).toBe("1060");
+  });
+
+  it("motion.durations/easings → 'motion.duration.*' / 'motion.easing.*'", () => {
+    const withMotion = {
+      ...validTheme,
+      tokens: {
+        ...validTheme.tokens,
+        motion: {
+          durations: { fast: "150ms", base: "250ms" },
+          easings: { standard: "cubic-bezier(0.4, 0, 0.2, 1)" },
+        },
+      },
+    };
+    const parsed = WidgetLabThemeSchema.parse(withMotion);
+    const result = mapWidgetLabToBrandingTheme(parsed, "light");
+    expect(result.overrides_json.global?.["motion.duration.fast"]).toBe("150ms");
+    expect(result.overrides_json.global?.["motion.duration.base"]).toBe("250ms");
+    expect(result.overrides_json.global?.["motion.easing.standard"]).toBe("cubic-bezier(0.4, 0, 0.2, 1)");
+  });
+});
+
+describe("v1.1 — aliasy properties w componentOverrides", () => {
+  it("radius → borderRadius, shadow → boxShadow", () => {
+    const withAliases = {
+      ...validTheme,
+      tokens: {
+        ...validTheme.tokens,
+        componentOverrides: {
+          button: { radius: "8px", paddingX: "16px", paddingY: "8px", fontWeight: "500" },
+          card: { radius: "12px", shadow: "0 4px 6px rgba(0,0,0,0.1)", padding: "24px" },
+          input: { radius: "6px", borderColor: "#e2e8f0" },
+        },
+      },
+    };
+    const parsed = WidgetLabThemeSchema.parse(withAliases);
+    const result = mapWidgetLabToBrandingTheme(parsed, "light");
+    expect(result.overrides_json.button).toEqual({
+      borderRadius: "8px",
+      paddingX: "16px",
+      paddingY: "8px",
+      fontWeight: "500",
+    });
+    expect(result.overrides_json.card).toEqual({
+      borderRadius: "12px",
+      boxShadow: "0 4px 6px rgba(0,0,0,0.1)",
+      padding: "24px",
+    });
+    expect(result.overrides_json.input).toEqual({
+      borderRadius: "6px",
+      borderColor: "#e2e8f0",
+    });
+  });
+});
+
+describe("v1.1 — typografia płaska z fontFamilyHeading + fontSize jako string", () => {
+  it("fontFamilyHeading → fontFamily.heading; fontSize:'16px' → fontSize.base", () => {
+    const flat = {
+      ...validTheme,
+      tokens: {
+        ...validTheme.tokens,
+        typography: {
+          fontFamily: "Inter, system-ui, sans-serif",
+          fontFamilyHeading: "Space Grotesk, system-ui, sans-serif",
+          fontFamilyMono: "'JetBrains Mono', monospace",
+          fontSize: "16px",
+          fontWeight: "400",
+          lineHeight: "1.5",
+          letterSpacing: "0",
+        },
+      },
+    };
+    const parsed = WidgetLabThemeSchema.parse(flat);
+    const result = mapWidgetLabToBrandingTheme(parsed, "light");
+    expect(result.typography_json.fontFamily?.sans).toContain("Inter");
+    expect(result.typography_json.fontFamily?.heading).toContain("Space Grotesk");
+    expect(result.typography_json.fontFamily?.mono).toContain("JetBrains Mono");
+    expect(result.typography_json.fontSize?.base).toBe("16px");
+    expect(result.typography_json.fontWeight?.base).toBe("400");
+    expect(result.typography_json.lineHeight?.base).toBe("1.5");
+    expect(result.typography_json.letterSpacing?.base).toBe("0");
+  });
+});
+
