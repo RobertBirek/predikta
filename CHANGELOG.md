@@ -2,6 +2,15 @@
 
 ## [0.1.2-alpha] - Unreleased
 
+### Added (WidgetLab integration MVP — 2026-04-25)
+- **Integracja WidgetLab Themes (import-only)**: nowa zakładka `/admin/settings/widgetlab` umożliwia import motywów z aplikacji WidgetLab (schema_version 1.0)
+- `src/lib/widgetlabThemeMapper.ts`: zod-walidowany parser + funkcja `mapWidgetLabToBrandingTheme(theme, target)` mapująca semantyczne tokeny WidgetLab (primary, secondary, background, foreground, muted, accent, border, destructive, chart-1..5) na pola `branding_themes.tokens_json` (light/dark)
+- `src/lib/widgetlabThemeApi.ts`: `importWidgetLabTheme(theme, target)` — INSERT do `branding_themes` z auto-suffix przy kolizji nazwy + audit event `branding_theme.imported`
+- UI z trzema trybami mapowania (light / dark / oba), preview kolorów, listą pominiętych pól (typography, spacing, componentOverrides, custom_css — etap 2) i ConfirmDialog
+- Limit pliku 100 KB (anty-DoS), walidacja regex hex, wymagane `primary` i `background` w `tokens.colors`
+- 14 testów jednostkowych w `src/test/branding/widgetlabImport.test.ts` (walidacja zod, mapping light/dark/both, lista ignored_fields, defaultTargetMode)
+- Bez zmian w DB, bez zmian w `BrandingThemeManager` ani `BrandingSettingsPage` (chronione UI wg AGENTS.md)
+
 ### Added (Phase 4 DX/Tooling — 2026-04-19)
 - **TypeScript strict mode**: `strict: true` w `tsconfig.json` i `tsconfig.app.json` — 0 błędów po włączeniu (codebase był już zgodny)
 - **Code splitting**: `manualChunks` w `vite.config.ts` — bundle rozbity z 1 chunka 1.46 MB na 6 chunków: `vendor-react` (178 kB), `vendor-ui` (176 kB), `vendor-charts` (408 kB), `vendor-query` (32 kB), app code (692 kB); vendor chunks cache'owane niezależnie od deployów

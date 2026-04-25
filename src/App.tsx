@@ -49,6 +49,7 @@ import EmailTemplatesPage from "@/pages/admin/settings/EmailTemplatesPage";
 import MaintenanceSettingsPage from "@/pages/admin/settings/MaintenanceSettingsPage";
 import WebhooksSettingsPage from "@/pages/admin/settings/WebhooksSettingsPage";
 import DatabaseSettingsPage from "@/pages/admin/settings/DatabaseSettingsPage";
+import WidgetLabSettingsPage from "@/pages/admin/settings/WidgetLabSettingsPage";
 
 // Setup
 import SetupWizardPage from "@/pages/SetupWizardPage";
@@ -110,6 +111,7 @@ const App = () => (
                     <Route path="maintenance" element={<MaintenanceSettingsPage />} />
                     <Route path="webhooks" element={<WebhooksSettingsPage />} />
                     <Route path="database" element={<DatabaseSettingsPage />} />
+                    <Route path="widgetlab" element={<WidgetLabSettingsPage />} />
                   </Route>
                 </Route>
 
