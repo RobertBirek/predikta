@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon, Monitor, AlertTriangle } from "lucide-react";
-import BrandingThemeManager from "@/components/admin/BrandingThemeManager";
+import BrandingThemeManager, { type ThemeExtras } from "@/components/admin/BrandingThemeManager";
 import { validateImage, type ImageValidationError } from "@/lib/imageValidation";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { applyColorVariable, generateForegroundColor } from "@/contexts/BrandingContext";
@@ -209,6 +209,7 @@ export default function BrandingSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [branding, setBranding] = useState<BrandingRow | null>(null);
   const [confirmSave, setConfirmSave] = useState(false);
+  const [themeExtras, setThemeExtras] = useState<ThemeExtras | null>(null);
 
   useEffect(() => {
     const fetchData = async () => {
