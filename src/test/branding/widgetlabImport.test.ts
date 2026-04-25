@@ -264,7 +264,7 @@ describe("source_meta", () => {
   it("zawiera schema_version, slug, name, theme_type, target_mode, imported_at", () => {
     const parsed = WidgetLabThemeSchema.parse(validTheme);
     const result = mapWidgetLabToBrandingTheme(parsed, "light");
-    expect(result.source_meta.schema_version).toBe("1.0");
+    expect(result.source_meta.schema_version).toBe("1.1");
     expect(result.source_meta.original_slug).toBe("calm-data-lab");
     expect(result.source_meta.original_name).toBe("Calm Data Lab");
     expect(result.source_meta.theme_type).toBe("light");
