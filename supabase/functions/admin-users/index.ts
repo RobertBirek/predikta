@@ -51,6 +51,13 @@ const actionSchemas = {
   list_users: z.object({}).optional().default({}),
 } as const;
 
+const requestSchema = z.object({
+  action: z.enum(
+    Object.keys(actionSchemas) as [keyof typeof actionSchemas, ...Array<keyof typeof actionSchemas>],
+    { errorMap: () => ({ message: "Pole action jest wymagane" }) },
+  ),
+}).passthrough();
+
 type ActionName = keyof typeof actionSchemas;
 type ActionParams<K extends ActionName> = z.infer<(typeof actionSchemas)[K]>;
 
@@ -440,7 +447,7 @@ serve(async (req) => {
           throw new AppError("internal_error", "Nie udalo sie zweryfikowac duplikatu email", 500);
         }
 
-        const exists = (existingUsers?.users as AuthUser[] | undefined)?.find((u) => u.email === email);
+        const exists = (existingUsers?.users as unknown as AuthUser[] | undefined)?.find((u) => u.email === email);
         if (exists) {
           throw new AppError("validation_error", "Uzytkownik z tym adresem email juz istnieje", 400);
         }
@@ -478,7 +485,7 @@ serve(async (req) => {
           throw new AppError("internal_error", "Nie udalo sie zweryfikowac duplikatu email", 500);
         }
 
-        const exists = (existingUsers?.users as AuthUser[] | undefined)?.find((u) => u.email === email);
+        const exists = (existingUsers?.users as unknown as AuthUser[] | undefined)?.find((u) => u.email === email);
         if (exists) {
           throw new AppError("validation_error", "Uzytkownik z tym adresem email juz istnieje", 400);
         }
@@ -697,7 +704,7 @@ serve(async (req) => {
         const groupRows = (userGroups ?? []) as UserGroupRow[];
 
         const users =
-          (authUsers?.users as AuthUser[] | undefined)?.map((u) => {
+          (authUsers?.users as unknown as AuthUser[] | undefined)?.map((u) => {
             const profile = profileRows.find((p) => p.user_id === u.id);
             const userRolesList = roleRows.filter((r) => r.user_id === u.id).map((r) => r.role);
             const groups = groupRows

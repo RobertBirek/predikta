@@ -9,6 +9,8 @@ export interface ImportResult {
   id: string;
   name: string;
   ignored_fields: string[];
+  is_paired_auto: boolean;
+  has_extended_data: boolean;
 }
 
 /**
@@ -29,14 +31,19 @@ export async function importWidgetLabTheme(
     name: finalName,
     description: mapped.description || `Zaimportowano z WidgetLab (${theme.theme_type})`,
     tokens_json: mapped.tokens_json,
+    typography_json: mapped.typography_json as unknown as Record<string, unknown>,
+    spacing_json: mapped.spacing_json,
+    overrides_json: mapped.overrides_json,
     border_radius: mapped.border_radius ?? "0.5rem",
     box_shadow: mapped.box_shadow ?? "none",
     is_default: false,
+    source: "widgetlab",
+    source_meta: mapped.source_meta as unknown as Record<string, unknown>,
   };
 
   const { data, error } = await supabase
     .from("branding_themes")
-    .insert(insertPayload)
+    .insert(insertPayload as never)
     .select("id, name")
     .single();
 
@@ -54,10 +61,14 @@ export async function importWidgetLabTheme(
       _entity_id: data.id,
       _details: {
         source: "widgetlab",
-        target_mode: target,
+        target_mode: mapped.source_meta.target_mode,
         original_name: theme.name,
         original_slug: theme.slug,
         theme_type: theme.theme_type,
+        is_paired_auto: mapped.is_paired_auto,
+        has_typography: Object.keys(mapped.typography_json).length > 0,
+        has_spacing: Object.keys(mapped.spacing_json).length > 0,
+        has_overrides: Object.keys(mapped.overrides_json).length > 0,
         ignored_fields: mapped.ignored_fields,
       },
       _ip_address: null,
@@ -70,6 +81,8 @@ export async function importWidgetLabTheme(
     id: data.id,
     name: data.name,
     ignored_fields: mapped.ignored_fields,
+    is_paired_auto: mapped.is_paired_auto,
+    has_extended_data: mapped.has_extended_data,
   };
 }
 
