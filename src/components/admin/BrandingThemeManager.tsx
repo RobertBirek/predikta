@@ -271,7 +271,7 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
                       <div className="min-w-0">
                         <p className="text-sm font-medium truncate">{theme.name}</p>
                         {theme.description && (
-                          <p className="text-xs text-muted-foreground truncate">{theme.description}</p>
+                          <p className="text-xs text-muted-foreground break-words">{theme.description}</p>
                         )}
                       </div>
                       <Badge variant="outline" className="text-[10px] shrink-0">{theme.border_radius}</Badge>
