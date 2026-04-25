@@ -943,6 +943,7 @@ export type Database = {
           table_name: string
         }[]
       }
+      get_setup_status: { Args: never; Returns: boolean }
       get_smtp_password_for_runtime: { Args: never; Returns: string }
       get_webhook_secret: { Args: { _secret_ref: string }; Returns: string }
       has_permission: {
