@@ -16,11 +16,13 @@ import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { User, LogOut, Shield } from 'lucide-react';
 import NotificationBell from '@/components/NotificationBell';
 import { PermissionGate } from '@/features/shared/auth/PermissionGate';
+import { useThemeSync } from '@/hooks/useThemeSync';
 
 export default function UserLayout() {
   const { user, signOut } = useAuth();
   const { profile } = useProfile();
   const navigate = useNavigate();
+  useThemeSync();
 
   const initials = profile
     ? `${profile.first_name?.[0] || ''}${profile.last_name?.[0] || ''}`.toUpperCase() || 'U'
