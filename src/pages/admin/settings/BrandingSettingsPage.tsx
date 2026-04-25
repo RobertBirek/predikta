@@ -452,7 +452,7 @@ export default function BrandingSettingsPage() {
       {/* Theme Manager */}
       <BrandingThemeManager
         branding={branding as unknown as Record<string, string | null>}
-        onLoadTheme={(colorData, borderRadius, boxShadow) => {
+        onLoadTheme={(colorData, borderRadius, boxShadow, extras) => {
           setBranding((b) => {
             if (!b) return b;
             const updated = { ...b };
@@ -463,6 +463,15 @@ export default function BrandingSettingsPage() {
             updated.box_shadow = boxShadow;
             return updated;
           });
+          if (extras) {
+            const hasAny =
+              Object.keys(extras.typography).length > 0 ||
+              Object.keys(extras.spacing).length > 0 ||
+              Object.keys(extras.overrides).length > 0;
+            setThemeExtras(hasAny ? extras : null);
+          } else {
+            setThemeExtras(null);
+          }
         }}
       />
 
