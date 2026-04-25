@@ -240,7 +240,14 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
   };
 
   const handleLoadTheme = (theme: Theme) => {
-    onLoadTheme(theme.tokens_json, theme.border_radius, theme.box_shadow);
+    const extras: ThemeExtras = {
+      typography: (theme.typography_json ?? {}) as JsonObj,
+      spacing: (theme.spacing_json ?? {}) as JsonObj,
+      overrides: (theme.overrides_json ?? {}) as JsonObj,
+      source: theme.source ?? null,
+      sourceMeta: (theme.source_meta ?? {}) as JsonObj,
+    };
+    onLoadTheme(theme.tokens_json, theme.border_radius, theme.box_shadow, extras);
     toast.success(`Wczytano motyw "${theme.name}" — pamiętaj o zapisaniu brandingu`);
   };
 
