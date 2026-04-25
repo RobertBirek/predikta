@@ -12,6 +12,7 @@ const SETTINGS_SECTIONS: Record<string, { label: string; group: string }> = {
   '/admin/settings/maintenance': { label: 'Konserwacja', group: 'System' },
   '/admin/settings/webhooks': { label: 'Webhooks', group: 'System' },
   '/admin/settings/database': { label: 'Baza danych', group: 'System' },
+  '/admin/settings/widgetlab': { label: 'WidgetLab', group: 'Integracje' },
 };
 
 export default function AdminSettingsLayout() {
