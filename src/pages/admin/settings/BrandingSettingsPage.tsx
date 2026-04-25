@@ -324,7 +324,26 @@ export default function BrandingSettingsPage() {
       document.documentElement.style.setProperty("--radius", branding.border_radius);
     }
     document.documentElement.style.setProperty("--box-shadow", branding.box_shadow || "none");
-  }, [branding]);
+
+    // Status colors z motywu (overrides.global) — tylko podgląd, nie zapisywane do branding_settings
+    const globalOverrides = (themeExtras?.overrides?.global ?? {}) as Record<string, unknown>;
+    const statusMap: Array<[string, string]> = [
+      ['success', '--success'],
+      ['warning', '--warning'],
+      ['info', '--info'],
+      ['overlay', '--overlay'],
+    ];
+    statusMap.forEach(([key, cssVar]) => {
+      const v = globalOverrides[key];
+      if (typeof v === 'string' && v) {
+        applyColorVariable(cssVar, v);
+        if (key !== 'overlay') {
+          const fg = generateForegroundColor(v);
+          if (fg) document.documentElement.style.setProperty(`${cssVar}-foreground`, fg);
+        }
+      }
+    });
+  }, [branding, themeExtras]);
 
   useEffect(() => {
     applyLiveColors();
