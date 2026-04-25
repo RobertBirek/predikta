@@ -2,6 +2,18 @@
 
 ## [0.1.2-alpha] - Unreleased
 
+### Added (WidgetLab integration Etap 2 — 2026-04-25)
+- **Pełen model importu z WidgetLab** — rozszerzenie tabeli `branding_themes` o `typography_json`, `spacing_json`, `overrides_json`, `source`, `source_meta` (migracja z defaultami `'{}'::jsonb` — wsteczna kompatybilność)
+- Obsługa `theme_type: "paired"` z `tokens.dark.colors` → automatyczny import obu palet (badge "paired auto" w UI, target ignorowany)
+- Mapowanie typografii akceptuje format zagnieżdżony (`fontFamily.sans`) i płaski (`fontFamily: "Inter"` + `fontFamilyMono`)
+- Whitelist nadpisań komponentów: `button|card|input|dialog|tooltip|badge|select|popover|dropdown` × `borderRadius|boxShadow|padding|fontSize` (wszystko spoza → `ignored_fields` z opisem)
+- `tokens.borders.color` jako fallback dla `border_color`, `tokens.borders.width` → `overrides_json.global.borderWidth`
+- Klucze bez odpowiednika w CAP (`card`, `popover`, `ring`, `*-foreground`, `input`) → `ignored_fields` z czytelnym opisem dlaczego
+- Custom CSS świadomie pomijany (zawsze w `ignored_fields`)
+- UI: ukrycie RadioGroup gdy `paired` z dwiema paletami (alert info), tabs Light/Dark dla podglądu kolorów paired, sekcje Typografia/Spacing/Nadpisania komponentów
+- Audit `branding_theme.imported` rozszerzony o flagi `has_typography`, `has_spacing`, `has_overrides`, `is_paired_auto`, `target_mode`
+- 29 testów (z 14 → 29) w `src/test/branding/widgetlabImport.test.ts` — typografia (oba formaty), spacing, whitelist, paired, source_meta, borders fallback, API integration
+
 ### Added (WidgetLab integration MVP — 2026-04-25)
 - **Integracja WidgetLab Themes (import-only)**: nowa zakładka `/admin/settings/widgetlab` umożliwia import motywów z aplikacji WidgetLab (schema_version 1.0)
 - `src/lib/widgetlabThemeMapper.ts`: zod-walidowany parser + funkcja `mapWidgetLabToBrandingTheme(theme, target)` mapująca semantyczne tokeny WidgetLab (primary, secondary, background, foreground, muted, accent, border, destructive, chart-1..5) na pola `branding_themes.tokens_json` (light/dark)
