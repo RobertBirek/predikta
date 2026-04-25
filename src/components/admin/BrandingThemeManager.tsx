@@ -348,28 +348,32 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
                 onOpenChange={(open) => setExpandedId(open ? theme.id : null)}
               >
                 <div className="rounded-lg border border-border overflow-hidden">
-                  <div className="flex items-center justify-between p-3 hover:bg-muted/30 transition-colors">
-                    <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-start gap-4 p-3 hover:bg-muted/30 transition-colors">
+                    <div className="shrink-0">
                       <ThemePreview colorData={theme.tokens_json} borderRadius={theme.border_radius} />
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium truncate">{theme.name}</p>
-                        {theme.description && (
-                          <p className="text-xs text-muted-foreground break-words">{theme.description}</p>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium break-words">{theme.name}</p>
+                      {theme.description && (
+                        <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2 break-words">
+                          {theme.description}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                        <Badge variant="outline" className="text-[10px]">{theme.border_radius}</Badge>
+                        {theme.source === 'widgetlab' ? (
+                          <Badge variant="secondary" className="text-[10px]">
+                            WidgetLab{(theme.source_meta as JsonObj | null)?.schema_version ? ` v${String((theme.source_meta as JsonObj).schema_version)}` : ''}
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-[10px]">Manualny</Badge>
+                        )}
+                        {theme.is_default && (
+                          <Badge className="text-[10px] bg-primary text-primary-foreground">Domyślny</Badge>
                         )}
                       </div>
-                      <Badge variant="outline" className="text-[10px] shrink-0">{theme.border_radius}</Badge>
-                      {theme.source === 'widgetlab' ? (
-                        <Badge variant="secondary" className="text-[10px] shrink-0">
-                          WidgetLab{(theme.source_meta as JsonObj | null)?.schema_version ? ` v${String((theme.source_meta as JsonObj).schema_version)}` : ''}
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="text-[10px] shrink-0">Manualny</Badge>
-                      )}
-                      {theme.is_default && (
-                        <Badge className="text-[10px] shrink-0 bg-primary text-primary-foreground">Domyślny</Badge>
-                      )}
                     </div>
-                    <div className="flex items-center gap-1 shrink-0 ml-2">
+                    <div className="flex items-center gap-0.5 shrink-0">
                       <CollapsibleTrigger asChild>
                         <Button variant="ghost" size="icon" className="h-8 w-8" title="Pokaż szczegóły">
                           <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expandedId === theme.id ? 'rotate-180' : ''}`} />
