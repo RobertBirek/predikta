@@ -327,7 +327,12 @@ export type Database = {
           id: string
           is_default: boolean
           name: string
+          overrides_json: Json
+          source: string | null
+          source_meta: Json
+          spacing_json: Json
           tokens_json: Json
+          typography_json: Json
           updated_at: string
         }
         Insert: {
@@ -339,7 +344,12 @@ export type Database = {
           id?: string
           is_default?: boolean
           name: string
+          overrides_json?: Json
+          source?: string | null
+          source_meta?: Json
+          spacing_json?: Json
           tokens_json?: Json
+          typography_json?: Json
           updated_at?: string
         }
         Update: {
@@ -351,7 +361,12 @@ export type Database = {
           id?: string
           is_default?: boolean
           name?: string
+          overrides_json?: Json
+          source?: string | null
+          source_meta?: Json
+          spacing_json?: Json
           tokens_json?: Json
+          typography_json?: Json
           updated_at?: string
         }
         Relationships: []
