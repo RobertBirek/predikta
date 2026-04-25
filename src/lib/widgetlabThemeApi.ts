@@ -43,7 +43,7 @@ export async function importWidgetLabTheme(
 
   const { data, error } = await supabase
     .from("branding_themes")
-    .insert(insertPayload)
+    .insert(insertPayload as never)
     .select("id, name")
     .single();
 
