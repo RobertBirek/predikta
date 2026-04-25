@@ -22,7 +22,7 @@ const baseColors = {
 };
 
 const validTheme = {
-  schema_version: "1.0",
+  schema_version: "1.1",
   name: "Calm Data Lab",
   slug: "calm-data-lab",
   description: "Spokojny motyw dla aplikacji analitycznych",
@@ -48,7 +48,7 @@ const validTheme = {
 };
 
 const pairedTheme = {
-  schema_version: "1.0",
+  schema_version: "1.1",
   name: "Calm Data Lab Paired",
   slug: "calm-data-lab-paired",
   description: "Para light + dark",
