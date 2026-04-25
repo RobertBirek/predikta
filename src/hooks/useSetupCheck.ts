@@ -9,20 +9,18 @@ export function useSetupCheck() {
 
   useEffect(() => {
     async function check() {
-      // 1. Primary: query app_setup_config directly via Supabase
+      // 1. Primary: call SECURITY DEFINER RPC that returns only the
+      //    boolean initialization status. This avoids exposing
+      //    infrastructure details (host/port/db name) to anonymous users.
       try {
-        const { data } = await supabase
-          .from("app_setup_config")
-          .select("is_initialized")
-          .limit(1)
-          .maybeSingle();
+        const { data } = await supabase.rpc("get_setup_status" as never);
 
-        if (data?.is_initialized) {
+        if (data === true) {
           setStatus("initialized");
           return;
         }
       } catch {
-        // Supabase query failed — fall through to bootstrap API
+        // RPC failed — fall through to bootstrap API
       }
 
       // 2. Fallback: bootstrap API (for environments with Node server)
