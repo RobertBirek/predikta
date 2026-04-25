@@ -494,6 +494,47 @@ export default function BrandingSettingsPage() {
         }}
       />
 
+      {/* Theme extras (typography / spacing / overrides) — read-only z zaimportowanego motywu */}
+      {themeExtras && Object.keys(themeExtras.typography).length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Typografia (z motywu)</CardTitle>
+            <CardDescription>
+              Dane z zaimportowanego motywu. Edycja niedostępna w MVP — wartości zostaną zachowane w rekordzie motywu.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ReadonlyTokenList data={themeExtras.typography} />
+          </CardContent>
+        </Card>
+      )}
+
+      {themeExtras && Object.keys(themeExtras.spacing).length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Spacing (z motywu)</CardTitle>
+            <CardDescription>Skala odstępów z motywu (read-only).</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ReadonlyTokenList data={themeExtras.spacing} />
+          </CardContent>
+        </Card>
+      )}
+
+      {themeExtras && Object.keys(themeExtras.overrides).length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Component overrides (z motywu)</CardTitle>
+            <CardDescription>
+              Status colors, zIndex, motion oraz nadpisania per komponent. Status colors widoczne w podglądzie aplikacji.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ReadonlyOverrides data={themeExtras.overrides} />
+          </CardContent>
+        </Card>
+      )}
+
       {/* Colors */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
