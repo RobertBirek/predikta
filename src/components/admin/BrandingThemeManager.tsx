@@ -358,6 +358,13 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
                         )}
                       </div>
                       <Badge variant="outline" className="text-[10px] shrink-0">{theme.border_radius}</Badge>
+                      {theme.source === 'widgetlab' ? (
+                        <Badge variant="secondary" className="text-[10px] shrink-0">
+                          WidgetLab{(theme.source_meta as JsonObj | null)?.schema_version ? ` v${String((theme.source_meta as JsonObj).schema_version)}` : ''}
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-[10px] shrink-0">Manualny</Badge>
+                      )}
                       {theme.is_default && (
                         <Badge className="text-[10px] shrink-0 bg-primary text-primary-foreground">Domyślny</Badge>
                       )}
