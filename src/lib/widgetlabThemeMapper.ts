@@ -4,9 +4,9 @@ import { z } from "zod";
  * Walidacja i mapowanie motywów eksportowanych z WidgetLab (schema_version 1.0)
  * do struktury tabeli `branding_themes` w Core Admin Panel.
  *
- * MVP: importuje wyłącznie kolory + border_radius + box_shadow.
- * Pola typografii, spacingu, component overrides oraz custom_css są
- * świadomie ignorowane (zwracane w `ignored_fields` aby UI mogło ostrzec).
+ * Etap 2: importuje kolory + radius + shadow + typografię + spacing + nadpisania
+ * komponentów (whitelist) oraz obsługuje theme_type "paired" z osobnymi paletami
+ * light/dark. Custom CSS jest świadomie pomijany.
  */
 
 const HEX_COLOR_REGEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -25,6 +25,23 @@ const colorsSchema = z
     message: "Brak wymaganego koloru 'background' w tokens.colors",
   });
 
+// Typography schema akceptuje OBA kształty:
+//  - zagnieżdżony: { fontFamily: { sans: "Inter", mono: "JetBrains" } }
+//  - płaski:      { fontFamily: "Inter", fontFamilyMono: "JetBrains" }
+const typographyShape = z.record(z.string(), z.unknown());
+
+// Spacing: prosty słownik string→string (limit długości po stronie sanitizera)
+const spacingShape = z.record(z.string(), z.string().max(50));
+
+// Component overrides: { component: { property: value } }
+const overridesShape = z.record(z.string(), z.record(z.string(), z.string().max(500)));
+
+// Borders: { color?: hex, width?: string }
+const bordersShape = z.object({
+  color: hexColor.optional(),
+  width: z.string().max(50).optional(),
+}).partial();
+
 export const WidgetLabThemeSchema = z.object({
   schema_version: z.literal("1.0", {
     errorMap: () => ({ message: "Wymagane schema_version: '1.0'" }),
@@ -37,16 +54,17 @@ export const WidgetLabThemeSchema = z.object({
     .max(160)
     .regex(/^[a-z0-9-_]+$/i, { message: "Slug może zawierać tylko litery, cyfry, '-' i '_'" }),
   description: z.string().max(500).optional().default(""),
-  theme_type: z.enum(["light", "dark", "custom"]),
+  theme_type: z.enum(["light", "dark", "custom", "paired"]),
   source_type: z.string().max(60).optional(),
   tokens: z.object({
     colors: colorsSchema,
-    typography: z.unknown().optional(),
-    spacing: z.unknown().optional(),
-    radius: z.record(z.string(), z.string()).optional(),
-    borders: z.unknown().optional(),
-    shadows: z.record(z.string(), z.string()).optional(),
-    componentOverrides: z.unknown().optional(),
+    dark: z.object({ colors: colorsSchema }).optional(),
+    typography: typographyShape.optional(),
+    spacing: spacingShape.optional(),
+    radius: z.record(z.string(), z.string().max(50)).optional(),
+    borders: bordersShape.optional(),
+    shadows: z.record(z.string(), z.string().max(500)).optional(),
+    componentOverrides: overridesShape.optional(),
   }),
   custom_css: z.string().optional(),
 });
@@ -56,8 +74,8 @@ export type WidgetLabTheme = z.infer<typeof WidgetLabThemeSchema>;
 export type ImportTargetMode = "light" | "dark" | "both";
 
 /**
- * Mapowanie semantycznych kluczy WidgetLab → pola tokens_json branding_themes
- * (light variant). Klucze prefiksowane 'dark_' są stosowane analogicznie.
+ * Mapowanie semantycznych kluczy WidgetLab → pola tokens_json branding_themes (light variant).
+ * Klucze prefiksowane `dark_` są stosowane analogicznie.
  */
 const COLOR_KEY_MAP: Record<string, string> = {
   primary: "primary_color",
@@ -71,7 +89,7 @@ const COLOR_KEY_MAP: Record<string, string> = {
   accent: "sidebar_hover_color",
   "accent-foreground": "sidebar_foreground_hover_color",
   "muted-foreground": "sidebar_muted_foreground_color",
-  // chart palette (jeśli WidgetLab użyje takich kluczy)
+  // chart palette
   "chart-1": "chart_1_color",
   "chart-2": "chart_2_color",
   "chart-3": "chart_3_color",
@@ -79,8 +97,25 @@ const COLOR_KEY_MAP: Record<string, string> = {
   "chart-5": "chart_5_color",
 };
 
+/**
+ * Klucze świadomie pomijane z opisem — trafiają do ignored_fields, by UI mogło
+ * przejrzyście pokazać użytkownikowi, czego nie zaimportowano.
+ */
+export const UNMAPPED_COLOR_KEY_DESCRIPTIONS: Record<string, string> = {
+  card: "Brak osobnego pola karty w Core Admin Panel",
+  "card-foreground": "Brak osobnego pola karty w Core Admin Panel",
+  popover: "Brak osobnego pola popover w Core Admin Panel",
+  "popover-foreground": "Brak osobnego pola popover w Core Admin Panel",
+  ring: "Brak osobnego pola ring focus w Core Admin Panel",
+  "primary-foreground": "Foreground primary jest wyliczany dynamicznie",
+  "secondary-foreground": "Foreground secondary jest wyliczany dynamicznie",
+  "destructive-foreground": "Foreground destructive jest wyliczany dynamicznie",
+  input: "Brak osobnego pola input w Core Admin Panel (używamy border_color)",
+};
+
 const KNOWN_TOKEN_GROUPS = new Set([
   "colors",
+  "dark",
   "typography",
   "spacing",
   "radius",
@@ -91,6 +126,37 @@ const KNOWN_TOKEN_GROUPS = new Set([
 
 const IGNORED_TOP_LEVEL_OPTIONAL = new Set(["custom_css", "source_type"]);
 
+// Whitelist nadpisań komponentów (Etap 2)
+const ALLOWED_COMPONENTS = new Set([
+  "button",
+  "card",
+  "input",
+  "dialog",
+  "tooltip",
+  "badge",
+  "select",
+  "popover",
+  "dropdown",
+]);
+const ALLOWED_PROPS = new Set(["borderRadius", "boxShadow", "padding", "fontSize"]);
+
+export interface NormalizedTypography {
+  fontFamily?: { sans?: string; mono?: string; serif?: string };
+  fontSize?: Record<string, string>;
+  fontWeight?: Record<string, string>;
+  lineHeight?: Record<string, string>;
+  letterSpacing?: Record<string, string>;
+}
+
+export interface SourceMeta {
+  schema_version: string;
+  original_slug: string;
+  original_name: string;
+  theme_type: string;
+  target_mode: ImportTargetMode | "paired-auto";
+  imported_at: string;
+}
+
 export interface MapResult {
   /** Nazwa motywu (z opcjonalnym suffixem przy kolizji — dorzucany w API) */
   name: string;
@@ -98,10 +164,16 @@ export interface MapResult {
   tokens_json: Record<string, string>;
   border_radius: string | null;
   box_shadow: string | null;
-  /** Lista pól z WidgetLab świadomie pominiętych w MVP */
+  typography_json: NormalizedTypography;
+  spacing_json: Record<string, string>;
+  overrides_json: Record<string, Record<string, string>>;
+  source_meta: SourceMeta;
+  /** Lista pól z WidgetLab świadomie pominiętych z opisem */
   ignored_fields: string[];
-  /** Czy motyw zawiera dane typograficzne / overrides (komunikat dla użytkownika) */
+  /** Czy motyw zawiera dodatkowe dane (typografia/spacing/overrides) */
   has_extended_data: boolean;
+  /** Czy zastosowano automatyczny tryb paired (light + dark z tokens.dark) */
+  is_paired_auto: boolean;
 }
 
 function applyColorSet(
@@ -113,7 +185,8 @@ function applyColorSet(
   for (const [key, value] of Object.entries(colors)) {
     const mapped = COLOR_KEY_MAP[key];
     if (!mapped) {
-      skipped.push(`tokens.colors.${key}`);
+      const desc = UNMAPPED_COLOR_KEY_DESCRIPTIONS[key];
+      skipped.push(desc ? `tokens.colors.${key} — ${desc}` : `tokens.colors.${key}`);
       continue;
     }
     const finalKey = prefix === "dark_" ? `dark_${mapped.replace(/^dark_/, "")}` : mapped;
@@ -123,11 +196,106 @@ function applyColorSet(
 }
 
 /**
+ * Normalizuje typografię z formatu zagnieżdżonego ORAZ płaskiego do wspólnego
+ * kształtu. Zachowuje wagi fontów jako stringi (kompatybilność z WidgetLab).
+ */
+function mapTypography(typo: Record<string, unknown> | undefined): NormalizedTypography {
+  if (!typo || typeof typo !== "object") return {};
+  const result: NormalizedTypography = {};
+
+  const ff: NonNullable<NormalizedTypography["fontFamily"]> = {};
+  // Zagnieżdżony format
+  const ffNested = typo.fontFamily;
+  if (ffNested && typeof ffNested === "object" && !Array.isArray(ffNested)) {
+    const o = ffNested as Record<string, unknown>;
+    if (typeof o.sans === "string") ff.sans = o.sans.slice(0, 200);
+    if (typeof o.mono === "string") ff.mono = o.mono.slice(0, 200);
+    if (typeof o.serif === "string") ff.serif = o.serif.slice(0, 200);
+  } else if (typeof ffNested === "string") {
+    // Format płaski: { fontFamily: "Inter" }
+    ff.sans = ffNested.slice(0, 200);
+  }
+  if (typeof typo.fontFamilyMono === "string") ff.mono = typo.fontFamilyMono.slice(0, 200);
+  if (typeof typo.fontFamilySerif === "string") ff.serif = typo.fontFamilySerif.slice(0, 200);
+  if (Object.keys(ff).length > 0) result.fontFamily = ff;
+
+  const copyRecord = (source: unknown): Record<string, string> | undefined => {
+    if (!source || typeof source !== "object" || Array.isArray(source)) return undefined;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(source as Record<string, unknown>)) {
+      if (typeof v === "string" && v.length <= 50) out[k] = v;
+      else if (typeof v === "number") out[k] = String(v);
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  };
+
+  const fs = copyRecord(typo.fontSize);
+  if (fs) result.fontSize = fs;
+  const fw = copyRecord(typo.fontWeight);
+  if (fw) result.fontWeight = fw;
+  const lh = copyRecord(typo.lineHeight);
+  if (lh) result.lineHeight = lh;
+  const ls = copyRecord(typo.letterSpacing);
+  if (ls) result.letterSpacing = ls;
+
+  return result;
+}
+
+function mapSpacing(spacing: Record<string, string> | undefined): Record<string, string> {
+  if (!spacing) return {};
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(spacing)) {
+    if (count >= 50) break;
+    if (typeof v === "string" && v.length <= 50 && k.length <= 40) {
+      out[k] = v;
+      count++;
+    }
+  }
+  return out;
+}
+
+function mapOverrides(
+  overrides: Record<string, Record<string, string>> | undefined,
+): { overrides: Record<string, Record<string, string>>; skipped: string[] } {
+  const out: Record<string, Record<string, string>> = {};
+  const skipped: string[] = [];
+  if (!overrides) return { overrides: out, skipped };
+
+  for (const [component, props] of Object.entries(overrides)) {
+    if (!ALLOWED_COMPONENTS.has(component)) {
+      skipped.push(`tokens.componentOverrides.${component} — komponent spoza obsługiwanej listy`);
+      continue;
+    }
+    if (!props || typeof props !== "object") continue;
+    const filtered: Record<string, string> = {};
+    for (const [prop, value] of Object.entries(props)) {
+      if (!ALLOWED_PROPS.has(prop)) {
+        skipped.push(
+          `tokens.componentOverrides.${component}.${prop} — właściwość spoza obsługiwanej listy`,
+        );
+        continue;
+      }
+      if (typeof value === "string" && value.length <= 500) {
+        filtered[prop] = value;
+      }
+    }
+    if (Object.keys(filtered).length > 0) {
+      out[component] = filtered;
+    }
+  }
+  return { overrides: out, skipped };
+}
+
+/**
  * Mapuje sparsowany motyw WidgetLab na payload do `branding_themes`.
- * Strategia mapowania (target):
+ *
+ * Strategia mapowania:
+ *  - `theme_type === "paired"` AND `tokens.dark.colors` → AUTOMATYCZNIE wypełnia
+ *    light z `tokens.colors` i dark z `tokens.dark.colors` (target ignorowany)
  *  - `light`  → wypełnia tylko pola light
  *  - `dark`   → wypełnia tylko pola dark
- *  - `both`   → wypełnia oba zestawy tymi samymi kolorami (neutralny custom)
+ *  - `both`   → wypełnia oba zestawy tymi samymi kolorami
  */
 export function mapWidgetLabToBrandingTheme(
   theme: WidgetLabTheme,
@@ -136,11 +304,18 @@ export function mapWidgetLabToBrandingTheme(
   const tokens_json: Record<string, string> = {};
   const skipped: string[] = [];
 
-  if (target === "light" || target === "both") {
+  const isPairedAuto = theme.theme_type === "paired" && !!theme.tokens.dark?.colors;
+
+  if (isPairedAuto) {
     skipped.push(...applyColorSet(tokens_json, theme.tokens.colors, ""));
-  }
-  if (target === "dark" || target === "both") {
-    skipped.push(...applyColorSet(tokens_json, theme.tokens.colors, "dark_"));
+    skipped.push(...applyColorSet(tokens_json, theme.tokens.dark!.colors, "dark_"));
+  } else {
+    if (target === "light" || target === "both") {
+      skipped.push(...applyColorSet(tokens_json, theme.tokens.colors, ""));
+    }
+    if (target === "dark" || target === "both") {
+      skipped.push(...applyColorSet(tokens_json, theme.tokens.colors, "dark_"));
+    }
   }
 
   // Border radius (preferuj 'md', potem 'DEFAULT', potem pierwszy)
@@ -163,9 +338,37 @@ export function mapWidgetLabToBrandingTheme(
       null;
   }
 
-  // Ignorowane sekcje (świadomie poza MVP)
-  const ignored_fields = [...new Set(skipped)];
-  let has_extended_data = false;
+  // Borders (semantyczne, opcjonalne):
+  //  - color jako fallback dla border_color jeśli brak w tokens.colors
+  //  - width → overrides_json.global.borderWidth
+  const borders = theme.tokens.borders;
+  const globalOverrides: Record<string, string> = {};
+  if (borders?.color) {
+    if (!tokens_json.border_color) tokens_json.border_color = borders.color;
+    if (!tokens_json.dark_border_color && (target === "dark" || target === "both" || isPairedAuto)) {
+      tokens_json.dark_border_color = borders.color;
+    }
+  }
+  if (borders?.width) {
+    globalOverrides.borderWidth = borders.width;
+  }
+
+  // Typography / Spacing / Overrides
+  const typography_json = mapTypography(theme.tokens.typography as Record<string, unknown> | undefined);
+  const spacing_json = mapSpacing(theme.tokens.spacing);
+  const { overrides: overrides_json, skipped: overrideSkipped } = mapOverrides(
+    theme.tokens.componentOverrides,
+  );
+  if (Object.keys(globalOverrides).length > 0) {
+    overrides_json.global = { ...(overrides_json.global ?? {}), ...globalOverrides };
+  }
+
+  // Ignorowane sekcje
+  const ignored_fields = [...skipped, ...overrideSkipped];
+  let has_extended_data =
+    Object.keys(typography_json).length > 0 ||
+    Object.keys(spacing_json).length > 0 ||
+    Object.keys(overrides_json).length > 0;
 
   for (const group of Object.keys(theme.tokens)) {
     if (!KNOWN_TOKEN_GROUPS.has(group)) {
@@ -180,9 +383,6 @@ export function mapWidgetLabToBrandingTheme(
       ignored_fields.push("tokens.spacing");
       has_extended_data = true;
     }
-    if (group === "borders" && theme.tokens.borders) {
-      ignored_fields.push("tokens.borders");
-    }
     if (group === "componentOverrides" && theme.tokens.componentOverrides) {
       ignored_fields.push("tokens.componentOverrides");
       has_extended_data = true;
@@ -190,11 +390,24 @@ export function mapWidgetLabToBrandingTheme(
   }
 
   for (const k of IGNORED_TOP_LEVEL_OPTIONAL) {
-    if ((theme as unknown as Record<string, unknown>)[k]) {
-      ignored_fields.push(k);
-      if (k === "custom_css") has_extended_data = true;
+    const value = (theme as unknown as Record<string, unknown>)[k];
+    if (value) {
+      if (k === "custom_css") {
+        ignored_fields.push("custom_css — Custom CSS nie jest importowany w tej wersji");
+      } else {
+        ignored_fields.push(k);
+      }
     }
   }
+
+  const source_meta: SourceMeta = {
+    schema_version: theme.schema_version,
+    original_slug: theme.slug,
+    original_name: theme.name,
+    theme_type: theme.theme_type,
+    target_mode: isPairedAuto ? "paired-auto" : target,
+    imported_at: new Date().toISOString(),
+  };
 
   return {
     name: theme.name.trim(),
@@ -202,8 +415,13 @@ export function mapWidgetLabToBrandingTheme(
     tokens_json,
     border_radius,
     box_shadow,
+    typography_json,
+    spacing_json,
+    overrides_json,
+    source_meta,
     ignored_fields: [...new Set(ignored_fields)].sort(),
     has_extended_data,
+    is_paired_auto: isPairedAuto,
   };
 }
 
@@ -230,9 +448,18 @@ export function parseWidgetLabJson(input: string): {
   return { ok: true, theme: result.data };
 }
 
-/** Domyślny tryb importu na bazie theme_type WidgetLab. */
+/**
+ * Domyślny tryb importu na bazie theme_type WidgetLab.
+ * Dla `paired` z osobną paletą dark zwraca `both` (mapper i tak ignoruje target).
+ */
 export function defaultTargetMode(theme: WidgetLabTheme): ImportTargetMode {
   if (theme.theme_type === "light") return "light";
   if (theme.theme_type === "dark") return "dark";
+  // "custom" lub "paired"
   return "both";
+}
+
+/** Czy motyw zawiera pełną parę palet (light + dark) i nie wymaga wyboru target. */
+export function isPairedTheme(theme: WidgetLabTheme): boolean {
+  return theme.theme_type === "paired" && !!theme.tokens.dark?.colors;
 }
