@@ -18,11 +18,13 @@ import {
 import AdminSidebar from '@/components/admin/AdminSidebar';
 import { User, LogOut, LayoutDashboard } from 'lucide-react';
 import NotificationBell from '@/components/NotificationBell';
+import { useThemeSync } from '@/hooks/useThemeSync';
 
 export default function AdminLayout() {
   const { user, signOut } = useAuth();
   const { profile } = useProfile();
   const navigate = useNavigate();
+  useThemeSync();
 
   const initials = profile
     ? `${profile.first_name?.[0] || ''}${profile.last_name?.[0] || ''}`.toUpperCase() || 'A'

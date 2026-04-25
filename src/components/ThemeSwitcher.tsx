@@ -7,9 +7,23 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useAuth } from '@/contexts/AuthContext';
+import { useProfile } from '@/hooks/useProfile';
+
+type ThemeOption = 'light' | 'dark' | 'system';
 
 export default function ThemeSwitcher() {
   const { theme, setTheme } = useTheme();
+  const { user } = useAuth();
+  const { profile, updateProfile } = useProfile();
+
+  const handleSelect = async (next: ThemeOption) => {
+    setTheme(next);
+    if (user && profile && profile.theme_preference !== next) {
+      // Silent persistence — no toast spam on header switch
+      void updateProfile({ theme_preference: next });
+    }
+  };
 
   const icon = theme === 'dark' ? <Moon className="h-4 w-4" /> 
     : theme === 'light' ? <Sun className="h-4 w-4" /> 
@@ -21,13 +35,13 @@ export default function ThemeSwitcher() {
         <Button variant="ghost" size="icon">{icon}</Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => setTheme('light')}>
+        <DropdownMenuItem onClick={() => handleSelect('light')}>
           <Sun className="mr-2 h-4 w-4" /> Jasny
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme('dark')}>
+        <DropdownMenuItem onClick={() => handleSelect('dark')}>
           <Moon className="mr-2 h-4 w-4" /> Ciemny
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme('system')}>
+        <DropdownMenuItem onClick={() => handleSelect('system')}>
           <Monitor className="mr-2 h-4 w-4" /> Systemowy
         </DropdownMenuItem>
       </DropdownMenuContent>
