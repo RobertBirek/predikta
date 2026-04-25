@@ -435,6 +435,50 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
                         <span>Box shadow: <code className="bg-muted px-1 rounded">{theme.box_shadow || 'none'}</code> {theme.box_shadow !== (branding?.box_shadow || 'none') && <Badge variant="outline" className="text-[8px] px-1 py-0 h-4 ml-1">zmiana</Badge>}</span>
                       </div>
 
+                      {(() => {
+                        const typography = (theme.typography_json ?? {}) as JsonObj;
+                        const spacing = (theme.spacing_json ?? {}) as JsonObj;
+                        const overrides = (theme.overrides_json ?? {}) as JsonObj;
+                        const hasTypography = Object.keys(typography).length > 0;
+                        const hasSpacing = Object.keys(spacing).length > 0;
+                        const overrideKeys = Object.keys(overrides);
+                        const hasOverrides = overrideKeys.length > 0;
+                        if (!hasTypography && !hasSpacing && !hasOverrides) return null;
+                        return (
+                          <div className="mt-4 pt-3 border-t border-border space-y-4">
+                            {hasTypography && (
+                              <div>
+                                <p className="text-[11px] font-semibold mb-2 text-foreground uppercase tracking-wider">Typografia</p>
+                                <TokenKVList data={typography} />
+                              </div>
+                            )}
+                            {hasSpacing && (
+                              <div>
+                                <p className="text-[11px] font-semibold mb-2 text-foreground uppercase tracking-wider">Spacing</p>
+                                <TokenKVList data={spacing} />
+                              </div>
+                            )}
+                            {hasOverrides && (
+                              <div>
+                                <p className="text-[11px] font-semibold mb-2 text-foreground uppercase tracking-wider">Overrides komponentów</p>
+                                <div className="space-y-3">
+                                  {overrideKeys.sort().map((compKey) => {
+                                    const compVal = overrides[compKey];
+                                    if (!compVal || typeof compVal !== 'object') return null;
+                                    return (
+                                      <div key={compKey} className="rounded-md border border-border/60 bg-background/40 p-2.5">
+                                        <p className="text-[10px] font-mono font-semibold text-muted-foreground uppercase mb-1.5">{compKey}</p>
+                                        <TokenKVList data={compVal as JsonObj} />
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       <div className="flex justify-end mt-3">
                         <Button size="sm" onClick={() => handleLoadTheme(theme)}>
                           <Download className="mr-2 h-3.5 w-3.5" />
