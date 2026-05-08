@@ -366,12 +366,46 @@ Deno.serve(async (req) => {
     // seed
     if (action === "seed") {
       if (!isSuperAdmin) {
-        const { data: existingConfig } = await supabase
-          .from("app_setup_config")
-          .select("is_initialized")
-          .limit(1)
-          .maybeSingle();
-        if (existingConfig?.is_initialized) {
+        // First-run bootstrap is only allowed when:
+        //  (a) initialization has not completed yet, AND
+        //  (b) no super_admin exists in the system.
+        // This prevents privilege escalation if `app_setup_config` is ever wiped or
+        // restored to is_initialized=false by an import/restore operation.
+        const adminClient = createServiceClient();
+        const [{ data: existingConfig }, { data: existingSuperAdmins, error: superAdminErr }] = await Promise.all([
+          adminClient
+            .from("app_setup_config")
+            .select("is_initialized")
+            .limit(1)
+            .maybeSingle(),
+          adminClient
+            .from("user_roles")
+            .select("user_id")
+            .eq("role", "super_admin")
+            .limit(1),
+        ]);
+
+        if (superAdminErr) {
+          return jsonResponse({ error: "Nie mozna zweryfikowac stanu inicjalizacji" }, 500);
+        }
+
+        const alreadyInitialized = Boolean(existingConfig?.is_initialized);
+        const hasSuperAdmin = (existingSuperAdmins?.length ?? 0) > 0;
+
+        if (alreadyInitialized || hasSuperAdmin) {
+          // Audit the rejected attempt for forensics.
+          try {
+            await adminClient.from("audit_logs").insert({
+              user_id: user.id,
+              action: "setup.seed.denied",
+              entity_type: "app_setup_config",
+              details: {
+                reason: alreadyInitialized ? "already_initialized" : "super_admin_exists",
+              },
+            });
+          } catch (_) {
+            // best-effort audit
+          }
           return jsonResponse({ error: "Brak uprawnien" }, 403);
         }
       }
