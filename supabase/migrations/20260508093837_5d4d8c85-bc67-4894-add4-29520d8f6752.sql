@@ -1,0 +1,1 @@
+DROP POLICY IF EXISTS "Anyone authenticated can read setup config" ON public.app_setup_config;
