@@ -255,7 +255,38 @@ Deno.serve(async (req) => {
     const body = await req.json();
     const { action } = body;
 
-    // status
+    // ---------------------------------------------------------------------
+    // Authentication is required for every action. Previously the `status`
+    // and `test-connection` branches ran before the auth check and leaked
+    // the full app_setup_config row (supabase_url, host, port, db name)
+    // to unauthenticated callers. All actions now require a valid JWT and
+    // role-based authorization.
+    // ---------------------------------------------------------------------
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader) {
+      return jsonResponse({ error: "Brak autoryzacji" }, 401);
+    }
+
+    const authClient = createCallerClient(authHeader);
+    const {
+      data: { user },
+      error: authError,
+    } = await authClient.auth.getUser();
+    if (authError || !user) {
+      return jsonResponse({ error: "Nieautoryzowany" }, 401);
+    }
+
+    const { data: roleData } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", user.id);
+    const roles = (roleData ?? []).map((entry: { role: string }) => entry.role);
+    const isSuperAdmin = roles.includes("super_admin");
+    const isAdmin = isSuperAdmin || roles.includes("admin");
+
+    // status — admins get full config; other authenticated users get only
+    // a boolean flag. Self-heal initialization is restricted to admins to
+    // avoid arbitrary writes to app_setup_config.
     if (action === "status") {
       const { data, error } = await supabase
         .from("app_setup_config")
@@ -264,7 +295,15 @@ Deno.serve(async (req) => {
         .maybeSingle();
 
       if (!error && data?.is_initialized) {
-        return jsonResponse({ initialized: true, config: data });
+        return jsonResponse(
+          isAdmin
+            ? { initialized: true, config: data }
+            : { initialized: true },
+        );
+      }
+
+      if (!isAdmin) {
+        return jsonResponse({ initialized: Boolean(data?.is_initialized) });
       }
 
       const { error: probeError } = await supabase
@@ -289,8 +328,14 @@ Deno.serve(async (req) => {
       return jsonResponse({ initialized: false, config: data ?? null });
     }
 
-    // test-connection
+    // test-connection — admin-only. Probing arbitrary Supabase URLs with a
+    // service role key is a privileged operation only used by the admin
+    // database settings UI.
     if (action === "test-connection") {
+      if (!isAdmin) {
+        return jsonResponse({ error: "Brak uprawnien" }, 403);
+      }
+
       const { db_type, host, database, username, supabase_url, service_role_key } = body;
 
       if (db_type === "current") {
@@ -325,27 +370,6 @@ Deno.serve(async (req) => {
 
       return jsonResponse({ error: "Nieznany typ bazy danych" }, 400);
     }
-
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
-      return jsonResponse({ error: "Brak autoryzacji" }, 401);
-    }
-
-    const authClient = createCallerClient(authHeader);
-    const {
-      data: { user },
-      error: authError,
-    } = await authClient.auth.getUser();
-    if (authError || !user) {
-      return jsonResponse({ error: "Nieautoryzowany" }, 401);
-    }
-
-    const { data: roleData } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", user.id);
-    const roles = (roleData ?? []).map((entry: { role: string }) => entry.role);
-    const isSuperAdmin = roles.includes("super_admin");
 
     if (action === "preflight-import") {
       if (!isSuperAdmin) {
