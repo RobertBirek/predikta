@@ -157,6 +157,12 @@ serve(async (req) => {
     if (!isAdmin) {
       throw new AppError("forbidden", "Forbidden", 403);
     }
+    const isSuperAdmin = !!roles?.some((r: RoleRow) => r.role === "super_admin");
+    const guardSuperAdminAssignment = (targetRole: string | undefined | null) => {
+      if (targetRole === "super_admin" && !isSuperAdmin) {
+        throw new AppError("forbidden", "Brak uprawnien do przypisania roli super_admin", 403);
+      }
+    };
 
     const adminClient = createServiceClient();
     const permissionCache = new Map<string, boolean>();
