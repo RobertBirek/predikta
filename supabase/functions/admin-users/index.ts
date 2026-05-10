@@ -581,6 +581,7 @@ serve(async (req) => {
 
       case "update_user_role": {
         const { user_id, role } = parseParams("update_user_role");
+        guardSuperAdminAssignment(role);
         await ensureRoleChangeSuperAdminSafe(user_id, role);
 
         if (isSelfAdminRoleDowngradeBlocked({ actorUserId: caller.id, targetUserId: user_id, nextRole: role })) {
