@@ -644,6 +644,7 @@ serve(async (req) => {
               if (!role) {
                 throw new AppError("validation_error", "Brak roli docelowej", 400);
               }
+              guardSuperAdminAssignment(role);
               await ensureRoleChangeSuperAdminSafe(user_id, role);
               const { error: removeRolesError } = await adminClient
                 .from("user_roles")
