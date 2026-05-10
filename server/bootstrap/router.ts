@@ -140,7 +140,22 @@ export async function handleBootstrapApiRequest(req: IncomingMessage, res: Serve
       return true;
     }
 
+    // Once the runtime config exists, /test-connection and /initialize
+    // become privileged operations and require a super_admin JWT. Before
+    // initial setup (no config yet) they remain open so the setup wizard
+    // can complete the first-run bootstrap.
+    let configExists = false;
+    try {
+      configExists = (await runtimeConfigStore.load()) !== null;
+    } catch {
+      configExists = true; // fail closed if the store is unreadable
+    }
+
     if (req.method === "POST" && path === "/api/bootstrap/test-connection") {
+      if (configExists && !(await isCallerSuperAdmin(req))) {
+        writeJson(res, 403, { error: "Wymagane uprawnienia super_admin." });
+        return true;
+      }
       const body = await readJson(req);
       const result: BootstrapTestConnectionResponse = await bootstrapService.testConnection(
         body as Partial<BootstrapConnectionInput>,
@@ -150,8 +165,30 @@ export async function handleBootstrapApiRequest(req: IncomingMessage, res: Serve
     }
 
     if (req.method === "POST" && path === "/api/bootstrap/initialize") {
-      const body = await readJson(req);
-      const result = await bootstrapService.initialize(body as BootstrapInitializeRequest);
+      if (configExists) {
+        // Re-initialization is forbidden: it would overwrite the runtime
+        // config (Supabase URL + service role key) and could be used to
+        // assign an attacker super_admin via admin_user_id.
+        if (!(await isCallerSuperAdmin(req))) {
+          writeJson(res, 403, {
+            error: "Aplikacja jest juz zainicjalizowana. Re-inicjalizacja wymaga uprawnien super_admin.",
+          });
+          return true;
+        }
+      }
+      const body = await readJson(req) as BootstrapInitializeRequest;
+
+      // Prevent privilege escalation: the admin_user_id assigned the
+      // super_admin role must match the authenticated caller (when one
+      // is present). On first-run setup (no config yet) this is the
+      // freshly-signed-up wizard user, identified client-side.
+      if (configExists) {
+        // Re-init by an existing super_admin: do not allow promoting an
+        // arbitrary other user via this endpoint.
+        body.admin_user_id = undefined;
+      }
+
+      const result = await bootstrapService.initialize(body);
       writeJson(res, toStatusCode(result), result);
       return true;
     }
