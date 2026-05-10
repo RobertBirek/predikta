@@ -470,6 +470,7 @@ serve(async (req) => {
         }
 
         if (role && role !== "user") {
+          guardSuperAdminAssignment(role);
           const { error: roleAssignError } = await adminClient.from("user_roles").insert({
             user_id: newUser.user.id,
             role,
