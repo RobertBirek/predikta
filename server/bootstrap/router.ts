@@ -13,8 +13,62 @@ import type {
 } from "./types";
 
 const bootstrapService = new BootstrapService();
+const runtimeConfigStore = new RuntimeConfigStore();
 
 type JsonBody = Record<string, unknown>;
+
+/**
+ * After initial setup, the bootstrap endpoints become a privileged
+ * surface: an unauthenticated caller could otherwise overwrite the
+ * server's runtime config or assign themselves super_admin. We require
+ * the caller to present a Supabase JWT belonging to a super_admin of
+ * the currently configured project.
+ */
+async function isCallerSuperAdmin(req: IncomingMessage): Promise<boolean> {
+  const authHeader = req.headers["authorization"];
+  if (typeof authHeader !== "string" || !authHeader.toLowerCase().startsWith("bearer ")) {
+    return false;
+  }
+
+  let config;
+  try {
+    config = await runtimeConfigStore.load();
+  } catch {
+    return false;
+  }
+  if (!config) {
+    return false;
+  }
+
+  try {
+    const callerClient = createClient(config.supabase_url, config.anon_key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: authHeader } },
+    });
+
+    const {
+      data: { user },
+      error,
+    } = await callerClient.auth.getUser();
+    if (error || !user) {
+      return false;
+    }
+
+    const adminClient = createClient(config.supabase_url, config.service_role_key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: roles, error: rolesErr } = await adminClient
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", user.id)
+      .eq("role", "super_admin")
+      .limit(1);
+
+    return !rolesErr && (roles?.length ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
 
 function writeJson(res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
