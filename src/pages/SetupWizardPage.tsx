@@ -78,6 +78,7 @@ export default function SetupWizardPage() {
   const [executing, setExecuting] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
   const [progress, setProgress] = useState(0);
+  const [initError, setInitError] = useState<string | null>(null);
 
   // Environment auto-detection
   const [envDetected, setEnvDetected] = useState(false);
@@ -134,17 +135,24 @@ export default function SetupWizardPage() {
     init();
   }, [navigate]);
 
-  function useDetectedConnection() {
+  function handleDetectedConnection() {
     if (!envUrl || !envAnonKey) return;
+    const isCloud = envUrl.includes(".supabase.co");
     setSbUrl(envUrl);
     setSbAnonKey(envAnonKey);
-    setSbServiceKey("__CLOUD_MANAGED__");
-    setSbType("cloud");
-    setCloudManaged(true);
-    setConnectionTested(true);
+    setSbType(isCloud ? "cloud" : "selfhosted");
     setInstallMode("new");
-    // Skip type/connection/test — jump straight to data source
-    setStep(4);
+    if (isCloud) {
+      setSbServiceKey("__CLOUD_MANAGED__");
+      setCloudManaged(true);
+      setConnectionTested(true);
+      setStep(4); // skip type/connection/test
+    } else {
+      // Self-hosted: URL + anon key pre-filled, user still needs service key
+      setCloudManaged(false);
+      setConnectionTested(false);
+      setStep(2); // go to connection form for service key
+    }
   }
 
   const loadBackups = useCallback(async () => {
@@ -238,6 +246,7 @@ export default function SetupWizardPage() {
 
   async function executeSetup() {
     setExecuting(true);
+    setInitError(null);
     setLogs([]);
     setProgress(10);
     try {
@@ -426,9 +435,11 @@ export default function SetupWizardPage() {
 
       setProgress(100);
       setLogs((items) => [...items, "Instalacja zakończona pomyślnie."]);
-      setTimeout(() => navigate("/login"), 1500);
+      setTimeout(() => navigate("/login"), 3000);
     } catch (error: unknown) {
-      setLogs((items) => [...items, `Błąd: ${error instanceof Error ? error.message : "Nieznany błąd"}`]);
+      const msg = error instanceof Error ? error.message : "Nieznany błąd";
+      setLogs((items) => [...items, `Błąd: ${msg}`]);
+      setInitError(msg);
       setExecuting(false);
     }
   }
@@ -473,7 +484,6 @@ export default function SetupWizardPage() {
           (dataSource === "backup-list" && selectedBackup !== null)
         );
       case 5:
-        if (installMode === "connect") return false; // already at init
         return adminEmail.length > 0 && adminPassword.length >= 6;
       default: return false;
     }
@@ -521,7 +531,7 @@ export default function SetupWizardPage() {
                         {envCheckResult === "failed" && <Badge variant="destructive" className="text-[10px] px-1.5 py-0">Błąd połączenia</Badge>}
                       </div>
                       <CardDescription className="text-xs mt-0.5">
-                        Supabase Cloud — <span className="font-mono">{envUrl?.replace("https://", "").replace(".supabase.co", "")}</span>
+                        {envUrl?.includes(".supabase.co") ? "Supabase Cloud" : "Supabase Self-hosted"} — <span className="font-mono">{envUrl?.replace("https://", "").replace("http://", "")}</span>
                       </CardDescription>
                     </div>
                   </div>
@@ -531,7 +541,7 @@ export default function SetupWizardPage() {
                     <p className="text-xs text-muted-foreground mb-2">
                       Połączenie jest w pełni skonfigurowane — przejdź do wyboru źródła danych.
                     </p>
-                    <Button size="sm" onClick={useDetectedConnection} className="w-full">
+                    <Button size="sm" onClick={handleDetectedConnection} className="w-full">
                       Użyj tego połączenia <ArrowRight className="ml-2 h-4 w-4" />
                     </Button>
                   </CardContent>
@@ -958,28 +968,37 @@ export default function SetupWizardPage() {
         );
 
       // ── Step 6: Initialization ──
-      case 6:
+      case 6: {
+        const lastBeforeInit = installMode === "connect" ? 4 : 5;
         return (
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-foreground">
-              {progress === 100 ? "Instalacja zakończona" : "Wykonywanie instalacji"}
+              {progress === 100 ? "Instalacja zakończona" : initError ? "Błąd instalacji" : "Wykonywanie instalacji"}
             </h2>
             <Progress value={progress} className="h-2" />
             <div className="bg-muted rounded-lg p-4 max-h-64 overflow-y-auto space-y-1 font-mono text-xs">
               {logs.map((log, i) => (
-                <div key={i} className="text-muted-foreground">{log}</div>
+                <div key={i} className={log.startsWith("Błąd:") ? "text-destructive" : "text-muted-foreground"}>{log}</div>
               ))}
             </div>
             {progress === 100 && (
               <p className="text-sm text-primary font-medium">Przekierowanie do logowania za 3 sekundy...</p>
             )}
+            {initError && !executing && (
+              <div className="flex justify-start pt-2 border-t">
+                <Button variant="outline" onClick={() => { setInitError(null); setProgress(0); setLogs([]); setStep(lastBeforeInit); }}>
+                  <ArrowLeft className="mr-2 h-4 w-4" /> Wróć i popraw konfigurację
+                </Button>
+              </div>
+            )}
           </div>
         );
+      }
     }
   }
 
   const visibleSteps = getVisibleSteps();
-  const currentVisibleIdx = installMode === "connect" && step >= 4 ? step : step;
+  const currentVisibleIdx = step;
   const maxStep = installMode === "connect" ? 5 : 6;
   const lastStepBeforeInit = installMode === "connect" ? 4 : 5;
   const isOnInitStep = getEffectiveStep() === 6;

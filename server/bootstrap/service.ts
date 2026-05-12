@@ -130,24 +130,24 @@ async function upsertSetupConfig(client: SupabaseClient, config: Pick<BootstrapR
 }
 
 async function ensureDefaultPermissions(client: SupabaseClient): Promise<void> {
-  for (const permission of DEFAULT_PERMISSION_ROWS) {
-    const { data, error } = await client
-      .from("permissions")
-      .select("id")
-      .eq("code", permission.code)
-      .limit(1)
-      .maybeSingle();
+  const codes = DEFAULT_PERMISSION_ROWS.map((p) => p.code);
+  const { data: existing, error } = await client
+    .from("permissions")
+    .select("code")
+    .in("code", codes);
 
-    if (error) {
-      throw new Error(`Nie udało się sprawdzić permissions (${permission.code}): ${error.message}`);
-    }
+  if (error) {
+    throw new Error(`Nie udało się sprawdzić permissions: ${error.message}`);
+  }
 
-    if (!data) {
-      const { error: insertError } = await client.from("permissions").insert(permission);
-      if (insertError) {
-        throw new Error(`Nie udało się dodać permissions (${permission.code}): ${insertError.message}`);
-      }
-    }
+  const existingCodes = new Set((existing ?? []).map((r: { code: string }) => r.code));
+  const toInsert = DEFAULT_PERMISSION_ROWS.filter((p) => !existingCodes.has(p.code));
+
+  if (toInsert.length === 0) return;
+
+  const { error: insertError } = await client.from("permissions").insert(toInsert as Record<string, unknown>[]);
+  if (insertError) {
+    throw new Error(`Nie udało się dodać permissions: ${insertError.message}`);
   }
 }
 

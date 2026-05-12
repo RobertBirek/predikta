@@ -93,7 +93,11 @@ async function readJson(req: IncomingMessage): Promise<JsonBody> {
     return {};
   }
 
-  return JSON.parse(raw) as JsonBody;
+  try {
+    return JSON.parse(raw) as JsonBody;
+  } catch {
+    throw new Error("Nieprawidłowy format JSON w ciele żądania.");
+  }
 }
 
 function normalizePath(req: IncomingMessage): string {
