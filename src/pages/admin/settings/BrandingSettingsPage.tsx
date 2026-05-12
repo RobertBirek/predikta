@@ -12,7 +12,7 @@ import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon, Monitor, AlertTria
 import BrandingThemeManager, { type ThemeExtras } from "@/components/admin/BrandingThemeManager";
 import { validateImage, type ImageValidationError } from "@/lib/imageValidation";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { applyColorVariable, generateForegroundColor } from "@/contexts/BrandingContext";
+import { applyColorVariable, generateForegroundColor, useBranding } from "@/contexts/BrandingContext";
 import ColorPicker from "@/components/ColorPicker";
 import { SettingsHistoryList } from "@/features/shared/forms/SettingsHistoryList";
 
@@ -273,6 +273,7 @@ function ReadonlyOverrides({ data }: { data: Record<string, unknown> }) {
 }
 
 export default function BrandingSettingsPage() {
+  const { refetch: refetchBranding } = useBranding();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [branding, setBranding] = useState<BrandingRow | null>(null);
@@ -306,8 +307,8 @@ export default function BrandingSettingsPage() {
     if (error) {
       toast.error(error.message);
     } else {
-      toast.success("Branding zapisany — strona zostanie odświeżona");
-      setTimeout(() => window.location.reload(), 500);
+      await refetchBranding();
+      toast.success("Branding zapisany");
     }
   };
 
@@ -1000,7 +1001,7 @@ export default function BrandingSettingsPage() {
         <div className="flex items-start gap-2">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <p className="font-medium">Zapis brandingu odświeży stronę</p>
+            <p className="font-medium">Zapis brandingu zmieni wygląd aplikacji</p>
             <p className="text-xs mt-0.5 opacity-80">Zmiany kolorów, logotypów i motywu wpłyną na wygląd aplikacji dla wszystkich użytkowników natychmiast po zapisie.</p>
           </div>
         </div>
@@ -1021,7 +1022,7 @@ export default function BrandingSettingsPage() {
         open={confirmSave}
         onOpenChange={setConfirmSave}
         title="Zapisać zmiany brandingu?"
-        description="Zmiany kolorów, logotypów i motywu zostaną zastosowane globalnie dla wszystkich użytkowników. Strona zostanie odświeżona po zapisie."
+        description="Zmiany kolorów, logotypów i motywu zostaną zastosowane globalnie dla wszystkich użytkowników."
         confirmLabel="Zapisz branding"
         confirmVariant="default"
         loading={saving}

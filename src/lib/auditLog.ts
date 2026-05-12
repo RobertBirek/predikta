@@ -23,37 +23,21 @@ export type AuditAction =
   | 'profile.updated'
   | 'webhook.test_dispatched';
 
-let cachedIp: string | null = null;
-
-async function getClientIp(): Promise<string | null> {
-  if (cachedIp) return cachedIp;
-  try {
-    const res = await fetch('https://api.ipify.org?format=json');
-    const data = await res.json();
-    cachedIp = data.ip ?? null;
-    return cachedIp;
-  } catch {
-    return null;
-  }
-}
-
 export async function logAuditEvent(params: {
   action: AuditAction;
   entityType?: string;
   entityId?: string;
-  details?: Record<string, any>;
+  details?: Record<string, unknown>;
 }) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
 
-  const ip = await getClientIp();
-
-  const { error } = await (supabase.rpc as any)('log_audit_event', {
+  const { error } = await supabase.rpc('log_audit_event' as never, {
     _action: params.action,
     _entity_type: params.entityType ?? null,
     _entity_id: params.entityId ?? null,
     _details: params.details ?? {},
-    _ip_address: ip,
+    _ip_address: null,
   });
 
   if (error) {

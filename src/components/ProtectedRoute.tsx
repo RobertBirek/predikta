@@ -87,7 +87,7 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
     return <Navigate to={requireAdmin ? '/admin/profile' : '/profile'} replace />;
   }
 
-  if (profile && !(profile as any).onboarding_completed && location.pathname !== '/onboarding') {
+  if (profile && !profile.onboarding_completed && location.pathname !== '/onboarding') {
     return <Navigate to="/onboarding" replace />;
   }
 

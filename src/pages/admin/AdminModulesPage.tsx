@@ -12,7 +12,7 @@ import { auditSafe } from '@/features/shared/helpers/audit';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
 
 export default function AdminModulesPage() {
-  const { modules, loading } = useSystemModules();
+  const { modules, loading, refetch: refetchModules } = useSystemModules();
   const [pendingKey, setPendingKey] = useState<string | null>(null);
 
   const sortedModules = useMemo(() => {
@@ -29,7 +29,7 @@ export default function AdminModulesPage() {
     }
 
     setPendingKey(key);
-    const { error } = await (supabase.from('system_modules' as any).update({ is_enabled: enabled }).eq('id', moduleId) as any);
+    const { error } = await (supabase.from('system_modules' as never).update({ is_enabled: enabled }).eq('id', moduleId) as unknown as Promise<{ error: { message: string } | null }>);
     if (error) {
       toast.error('Nie udało się zaktualizować modułu', { description: error.message });
     } else {
@@ -39,7 +39,7 @@ export default function AdminModulesPage() {
         details: { key, is_enabled: enabled },
       });
       toast.success(`Moduł ${enabled ? 'włączony' : 'wyłączony'}`);
-      window.location.reload();
+      await refetchModules();
     }
     setPendingKey(null);
   };

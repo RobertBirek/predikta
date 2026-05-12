@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import { FC, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 
 type BrandingData = {
@@ -24,6 +24,8 @@ type BrandingData = {
   defaultTheme: string;
 };
 
+type BrandingContextValue = BrandingData & { refetch: () => Promise<void> };
+
 const defaultBranding: BrandingData = {
   appName: 'SaaS Starter',
   appDescription: '',
@@ -35,7 +37,7 @@ const defaultBranding: BrandingData = {
   defaultTheme: 'system',
 };
 
-const BrandingContext = createContext<BrandingData>(defaultBranding);
+const BrandingContext = createContext<BrandingContextValue>({ ...defaultBranding, refetch: async () => {} });
 
 export const useBranding = () => useContext(BrandingContext);
 
@@ -84,15 +86,16 @@ export function generateForegroundColor(hex: string | null): string | null {
   return luminance > 0.5 ? '222.2 47.4% 11.2%' : '210 40% 98%';
 }
 
-function applyBrandingColors(data: any, isDark: boolean) {
-  const p = isDark ? data.dark_primary_color : data.primary_color;
-  const s = isDark ? data.dark_secondary_color : data.secondary_color;
-  const bg = isDark ? data.dark_background_color : data.background_color;
-  const fg = isDark ? data.dark_foreground_color : data.foreground_color;
-  const border = isDark ? data.dark_border_color : data.border_color;
-  const sidebar = isDark ? data.dark_sidebar_color : data.sidebar_color;
-  const destructive = isDark ? data.dark_destructive_color : data.destructive_color;
-  const muted = isDark ? data.dark_muted_color : data.muted_color;
+function applyBrandingColors(data: Record<string, unknown>, isDark: boolean) {
+  const c = (k: string): string | null => { const v = data[k]; return typeof v === 'string' && v ? v : null; };
+  const p = isDark ? c('dark_primary_color') : c('primary_color');
+  const s = isDark ? c('dark_secondary_color') : c('secondary_color');
+  const bg = isDark ? c('dark_background_color') : c('background_color');
+  const fg = isDark ? c('dark_foreground_color') : c('foreground_color');
+  const border = isDark ? c('dark_border_color') : c('border_color');
+  const sidebar = isDark ? c('dark_sidebar_color') : c('sidebar_color');
+  const destructive = isDark ? c('dark_destructive_color') : c('destructive_color');
+  const muted = isDark ? c('dark_muted_color') : c('muted_color');
 
   if (p) {
     applyColorVariable('--primary', p);
@@ -134,12 +137,12 @@ function applyBrandingColors(data: any, isDark: boolean) {
     applyColorVariable('--muted', muted);
   }
 
-  const hover = isDark ? data.dark_sidebar_hover_color : data.sidebar_hover_color;
-  const active = isDark ? data.dark_sidebar_active_color : data.sidebar_active_color;
-  const sfg = isDark ? data.dark_sidebar_foreground_color : data.sidebar_foreground_color;
-  const sfgHover = isDark ? data.dark_sidebar_foreground_hover_color : data.sidebar_foreground_hover_color;
-  const sfgActive = isDark ? data.dark_sidebar_foreground_active_color : data.sidebar_foreground_active_color;
-  const smuted = isDark ? data.dark_sidebar_muted_foreground_color : data.sidebar_muted_foreground_color;
+  const hover = isDark ? c('dark_sidebar_hover_color') : c('sidebar_hover_color');
+  const active = isDark ? c('dark_sidebar_active_color') : c('sidebar_active_color');
+  const sfg = isDark ? c('dark_sidebar_foreground_color') : c('sidebar_foreground_color');
+  const sfgHover = isDark ? c('dark_sidebar_foreground_hover_color') : c('sidebar_foreground_hover_color');
+  const sfgActive = isDark ? c('dark_sidebar_foreground_active_color') : c('sidebar_foreground_active_color');
+  const smuted = isDark ? c('dark_sidebar_muted_foreground_color') : c('sidebar_muted_foreground_color');
   if (hover) {
     applyColorVariable('--sidebar-accent', hover);
   }
@@ -164,87 +167,105 @@ function applyBrandingColors(data: any, isDark: boolean) {
 
   // Chart colors
   for (let i = 1; i <= 5; i++) {
-    const chartColor = isDark ? data[`dark_chart_${i}_color`] : data[`chart_${i}_color`];
+    const chartColor = isDark ? c(`dark_chart_${i}_color`) : c(`chart_${i}_color`);
     if (chartColor) {
       applyColorVariable(`--chart-${i}`, chartColor);
     }
   }
 
   // Apply border radius
-  if (data.border_radius) {
-    document.documentElement.style.setProperty('--radius', data.border_radius);
+  const radius = c('border_radius');
+  if (radius) {
+    document.documentElement.style.setProperty('--radius', radius);
   }
   // Apply box shadow
-  document.documentElement.style.setProperty('--box-shadow', data.box_shadow || 'none');
+  document.documentElement.style.setProperty('--box-shadow', c('box_shadow') || 'none');
 }
 
-export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const BrandingProvider: FC<{ children: React.ReactNode }> = ({ children }) => {
   const [branding, setBranding] = useState<BrandingData>(defaultBranding);
+  const latestRow = useRef<Record<string, unknown> | null>(null);
 
-  useEffect(() => {
-    const fetchBranding = async () => {
-      const { data } = await supabase
-        .from('branding_settings')
-        .select('*')
-        .limit(1)
-        .single();
+  const fetchBranding = useCallback(async () => {
+    const { data } = await supabase
+      .from('branding_settings')
+      .select('*')
+      .limit(1)
+      .single();
 
-      if (!data) return;
+    if (!data) return;
 
-      setBranding({
-        appName: data.app_name || 'SaaS Starter',
-        appDescription: data.app_description || '',
-        primaryColor: data.primary_color,
-        secondaryColor: data.secondary_color,
-        backgroundColor: data.background_color,
-        foregroundColor: data.foreground_color,
-        borderColor: data.border_color,
-        sidebarColor: data.sidebar_color,
-        darkPrimaryColor: data.dark_primary_color,
-        darkSecondaryColor: data.dark_secondary_color,
-        darkBackgroundColor: data.dark_background_color,
-        darkForegroundColor: data.dark_foreground_color,
-        darkBorderColor: data.dark_border_color,
-        darkSidebarColor: data.dark_sidebar_color,
-        logoSquareUrl: data.logo_square_url,
-        logoHorizontalUrl: data.logo_horizontal_url,
-        logoDarkUrl: data.logo_dark_url,
-        logoDarkSquareUrl: (data as any).logo_dark_square_url,
-        faviconUrl: data.favicon_url,
-        defaultTheme: (data as any).default_theme || 'system',
-      });
+    const row = data as unknown as Record<string, unknown>;
+    latestRow.current = row;
 
-      const isDark = document.documentElement.classList.contains('dark');
-      applyBrandingColors(data, isDark);
-
-      // Watch for theme changes
-      const observer = new MutationObserver(() => {
-        const nowDark = document.documentElement.classList.contains('dark');
-        applyBrandingColors(data, nowDark);
-      });
-      observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-
-      // Apply favicon
-      if (data.favicon_url) {
-        let link = document.querySelector<HTMLLinkElement>("link[rel~='icon']");
-        if (!link) {
-          link = document.createElement('link');
-          link.rel = 'icon';
-          document.head.appendChild(link);
-        }
-        link.href = data.favicon_url;
-      }
-
-      if (data.app_name) {
-        document.title = data.app_name;
-      }
+    const str = (k: string): string | null => {
+      const v = row[k];
+      return typeof v === 'string' && v ? v : null;
     };
 
-    fetchBranding();
+    setBranding({
+      appName: str('app_name') || 'SaaS Starter',
+      appDescription: str('app_description') || '',
+      primaryColor: str('primary_color'),
+      secondaryColor: str('secondary_color'),
+      backgroundColor: str('background_color'),
+      foregroundColor: str('foreground_color'),
+      borderColor: str('border_color'),
+      sidebarColor: str('sidebar_color'),
+      darkPrimaryColor: str('dark_primary_color'),
+      darkSecondaryColor: str('dark_secondary_color'),
+      darkBackgroundColor: str('dark_background_color'),
+      darkForegroundColor: str('dark_foreground_color'),
+      darkBorderColor: str('dark_border_color'),
+      darkSidebarColor: str('dark_sidebar_color'),
+      logoSquareUrl: str('logo_square_url'),
+      logoHorizontalUrl: str('logo_horizontal_url'),
+      logoDarkUrl: str('logo_dark_url'),
+      logoDarkSquareUrl: str('logo_dark_square_url'),
+      faviconUrl: str('favicon_url'),
+      defaultTheme: str('default_theme') || 'system',
+    });
+
+    const isDark = document.documentElement.classList.contains('dark');
+    applyBrandingColors(row, isDark);
+
+    const faviconUrl = str('favicon_url');
+    if (faviconUrl) {
+      let link = document.querySelector<HTMLLinkElement>("link[rel~='icon']");
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = 'icon';
+        document.head.appendChild(link);
+      }
+      link.href = faviconUrl;
+    }
+
+    const appName = str('app_name');
+    if (appName) {
+      document.title = appName;
+    }
   }, []);
 
+  useEffect(() => {
+    fetchBranding();
+
+    const observer = new MutationObserver(() => {
+      if (!latestRow.current) return;
+      const nowDark = document.documentElement.classList.contains('dark');
+      applyBrandingColors(latestRow.current, nowDark);
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+    return () => observer.disconnect();
+  }, [fetchBranding]);
+
+  const value = useMemo<BrandingContextValue>(
+    () => ({ ...branding, refetch: fetchBranding }),
+    [branding, fetchBranding],
+  );
+
   return (
-    <BrandingContext.Provider value={branding}>
+    <BrandingContext.Provider value={value}>
       {children}
     </BrandingContext.Provider>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 
 export type SystemModule = {
@@ -16,19 +16,19 @@ export function useSystemModules() {
   const [modules, setModules] = useState<SystemModule[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const fetchModules = async () => {
-      const { data } = await (supabase
-        .from('system_modules' as any)
-        .select('id, key, name, description, nav_section, route_path, is_enabled, is_core')
-        .order('sort_order', { ascending: true }) as any);
+  const fetchModules = useCallback(async () => {
+    const { data } = await (supabase
+      .from('system_modules' as never)
+      .select('id, key, name, description, nav_section, route_path, is_enabled, is_core')
+      .order('sort_order', { ascending: true }) as unknown as Promise<{ data: SystemModule[] | null }>);
 
-      setModules((data as SystemModule[]) || []);
-      setLoading(false);
-    };
-
-    fetchModules();
+    setModules(data || []);
+    setLoading(false);
   }, []);
+
+  useEffect(() => {
+    fetchModules();
+  }, [fetchModules]);
 
   const moduleState = useMemo(() => {
     return modules.reduce<Record<string, boolean>>((acc, moduleRow) => {
@@ -37,5 +37,5 @@ export function useSystemModules() {
     }, {});
   }, [modules]);
 
-  return { modules, moduleState, loading };
+  return { modules, moduleState, loading, refetch: fetchModules };
 }
