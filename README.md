@@ -50,7 +50,9 @@ Projekt ma skrócić start kolejnych produktów przez dostarczenie gotowego admi
 - TanStack Query
 - react-hook-form
 - zod
-- Supabase / Lovable Cloud
+- Supabase self-hosted (Docker)
+- nginx (reverse proxy, Docker)
+- Node.js API server (Docker)
 
 ## Podział ról: Lovable i Codex
 
@@ -115,14 +117,14 @@ cp .env.example .env
 
 | Zmienna | Opis |
 |---------|------|
-| `VITE_SUPABASE_URL` | URL projektu Supabase (`https://<project>.supabase.co`) |
+| `VITE_SUPABASE_URL` | URL self-hosted Supabase (np. `http://localhost:8000`) |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Anon/public key projektu |
-| `VITE_SUPABASE_PROJECT_ID` | ID projektu (z URL lub dashboard) |
+| `VITE_SUPABASE_PROJECT_ID` | ID projektu |
 | `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` | Klucz szyfrowania runtime config (min. 32 znaki) |
 
 ### 2. Migracje Supabase
 ```bash
-supabase db push
+python3 /opt/admincore/scripts/apply-migrations.py
 ```
 
 ### 3. Uruchomienie lokalne

@@ -154,7 +154,7 @@ Dodać operacyjne zarządzanie połączeniem z Supabase, backupami, restore i mi
 - backup / restore center,
 - wersjonowanie backupów po app_version i db_schema_version,
 - migracja do innego projektu Supabase,
-- migracja do self-hosted Supabase.
+- migracja do self-hosted Supabase. ✅ (zrealizowane — projekt działa na self-hosted VPS)
 
 ### Reguły biznesowe
 - aplikacja nie uruchamia głównego UI, jeśli runtime DB nie jest poprawnie skonfigurowane,

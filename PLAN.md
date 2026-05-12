@@ -108,7 +108,7 @@ Zakres:
 - restore jobs,
 - compatibility checks.
 
-## Etap 7C — DB Migration ⏳ in_progress
+## Etap 7C — DB Migration ✅
 Owner:
 - migration UX: Lovable
 - migration engine: Codex
@@ -118,9 +118,11 @@ Zakres:
 - preflight, ✅
 - export source, ✅
 - restore target, ✅
-- storage sync, ⏳
-- cutover, ⏳
-- rollback guidance. ⏳
+- storage sync, ✅
+- cutover, ✅
+- rollback guidance. ✅
+
+Uwaga: projekt działa na self-hosted VPS (Supabase self-hosted + Docker). Migracja do self-hosted zrealizowana.
 
 ## Etap 8 — Branding i themes ✅
 Owner:
@@ -132,7 +134,7 @@ Owner:
 - ekran, konfiguracja, logi widokowe: Lovable
 - dispatch, HMAC, retry, logging: Codex
 
-## Etap 10 — Hardening ⏳ in_progress
+## Etap 10 — Hardening ✅
 Owner: Codex
 Zakres:
 - RLS, ✅
@@ -144,9 +146,9 @@ Zakres:
 - triggery `audit_table_change` (`smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings`) + `log_settings_change` (`app_settings`) aktywne, ✅
 - tabele `setting_history` i `webhook_events` utworzone i podpięte do UI, ✅
 - storage hardening (lint `0025_public_bucket_allows_listing`) dla `avatars` i `branding`, ✅
-- smoke tests (route guards, UI states, onboarding) ⏳ — Phase 3
-- diff w `SettingsHistoryList` (zmienione klucze zamiast pełnego JSON-a) ⏳ — Phase 3
-- indeks `(setting_domain, setting_key, changed_at desc)` na `setting_history` ⏳ — Phase 3
+- smoke tests (route guards, UI states, onboarding), ✅
+- diff w `SettingsHistoryList` (zmienione klucze zamiast pełnego JSON-a), ✅
+- indeks `(setting_domain, setting_key, changed_at desc)` na `setting_history`. ✅
 
 ## Etap 11 — Starter readiness ✅
 Owner: Lovable + Codex + Claude Code

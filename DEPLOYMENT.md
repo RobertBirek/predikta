@@ -3,82 +3,88 @@
 ## Cel dokumentu
 Opisać sposób wdrożenia Core Admin Panel jako stabilnego fundamentu dla kolejnych aplikacji.
 
-## Środowiska
-Minimalne środowiska:
-- local
-- staging / preview
-- production
+## Środowisko produkcyjne
+Projekt działa w trybie **fully self-hosted na VPS** z wykorzystaniem Docker Compose.
+Nie ma zależności od Lovable Cloud, Supabase Cloud, Netlify ani Vercel.
 
-## Wymagane komponenty
-- frontend aplikacji (Vite + React, serwowany statycznie),
-- serwer Node.js (`server/`) obsługujący `/api/bootstrap/*`, `/api/backups/*`, `/api/migrations/*`,
-- projekt Supabase / Lovable Cloud,
-- database migrations,
-- storage buckets,
-- edge functions,
-- auth providers,
-- secrets i environment variables.
+Środowiska:
+- local (dev)
+- production (VPS, Docker)
 
-## Zmienne środowiskowe
-Skopiuj `.env.example` do `.env` i uzupełnij:
-
-```
-VITE_SUPABASE_URL=https://<project-ref>.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=<anon-public-key>
-VITE_SUPABASE_PROJECT_ID=<project-ref>
-
-# Wymagane dla server/ (bootstrap, backup, migration API)
-BOOTSTRAP_CONFIG_ENCRYPTION_KEY=<random-256-bit-hex>
-PORT=3001  # opcjonalne, domyślnie 3001
-```
-
-## Architektura wdrożenia
+## Architektura produkcyjna (VPS)
 
 ```
 Browser
-  └── Frontend (Vite static build / Lovable Cloud)
-        └── Supabase (Auth, DB, RLS, Storage, Edge Functions)
-        └── Server API (Node.js server/)
-              ├── /api/bootstrap/*
-              ├── /api/backups/*
-              └── /api/migrations/*
+  └── nginx (Docker, /docker/admincore-frontend)
+        ├── / → frontend static dist (/opt/admincore/frontend/dist)
+        └── /api/* → admincore-api (Node.js, Docker)
+                        ├── /api/bootstrap/*
+                        ├── /api/backups/*
+                        └── /api/migrations/*
+              └── Supabase self-hosted (/docker/supabase, Docker Compose)
+                        ├── Auth (GoTrue)
+                        ├── DB (PostgreSQL)
+                        ├── Storage (imgproxy + S3-compatible)
+                        └── Edge Functions (Deno)
 ```
 
-### Frontend
-Zbudowany jako statyczny bundle przez `npm run build`.
-Może być hostowany na Lovable Cloud, Netlify, Vercel lub dowolnym CDN.
+## Komponenty na VPS
 
-### Server API (`server/`)
-Node.js HTTP server (Express-like) dostarczający API dla operacji wymagających
-dostępu do systemu plików (backupy) i uprzywilejowanych operacji DB.
-Wymaga dostępu do service_role key — **nie powinien być eksponowany publicznie bez auth**.
+| Komponent | Lokalizacja | Opis |
+|-----------|-------------|------|
+| Frontend dist | `/opt/admincore/frontend/dist` | Vite static build, podmieniane przez deploy.sh |
+| Nginx | `/docker/admincore-frontend` (Docker) | Reverse proxy + serwuje frontend |
+| API server | `admincore-api` (Docker container) | Node.js `server/`, endpointy `/api/*` |
+| Supabase | `/docker/supabase` (Docker Compose) | Auth, DB, Storage, Edge Functions |
+| Backupy | `./backups/` (persistent volume) | Lokalne archiwa backup |
+| Skrypty ops | `/opt/admincore/scripts/` | apply-migrations.py i inne |
 
-Uruchomienie:
+## Deploy
+
+Wdrożenie uruchamiamy skryptem:
 ```bash
-node server/api-server.js
-# lub
-npx tsx server/api-server.ts
+/opt/admincore/deploy.sh
 ```
 
-Wymagania serwera:
-- Node.js 18+
-- Persistent volume dla katalogu backupów
-- Katalog tymczasowy dla restore/migration jobs
-- Dostęp do SUPABASE_SERVICE_ROLE_KEY (tylko server-side, nigdy frontend)
+Skrypt wykonuje kolejno:
+1. `git pull origin main` — aktualizacja kodu,
+2. `npm ci` — tylko jeśli zmienił się `package-lock.json`,
+3. `npm run build` — build frontendu ze zmiennymi z `/opt/admincore/.env.build`,
+4. podmiana `/opt/admincore/frontend/dist` (bez kasowania katalogu — Docker trzyma inode),
+5. sync Edge Functions do `/docker/supabase/volumes/functions/` + restart kontenera `functions` jeśli były zmiany,
+6. aplikacja nowych migracji (`scripts/apply-migrations.py`),
+7. rebuild i restart `admincore-api` — tylko jeśli zmienił się katalog `server/`,
+8. `nginx -s reload` — przeładowanie nginx bez downtime.
 
-## Kolejność wdrożenia
+## Zmienne środowiskowe
 
-### 1. Infrastruktura backendowa
-- utworzyć projekt Supabase,
+### Build (frontend)
+Plik: `/opt/admincore/.env.build` — wczytywany przez `deploy.sh` przed `npm run build`.
+
+```
+VITE_SUPABASE_URL=http://<vps-ip-or-domain>:<supabase-port>
+VITE_SUPABASE_PUBLISHABLE_KEY=<anon-public-key>
+VITE_SUPABASE_PROJECT_ID=<project-ref>
+```
+
+### Runtime (API server)
+Ustawiany w konfiguracji Docker Compose kontenera `admincore-api`:
+
+```
+BOOTSTRAP_CONFIG_ENCRYPTION_KEY=<random-256-bit-hex>
+SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
+PORT=3001
+```
+
+## Kolejność pierwszego wdrożenia
+
+### 1. Supabase self-hosted
+- uruchomić Docker Compose Supabase w `/docker/supabase`,
 - skonfigurować auth (Email, Google OAuth),
-- skonfigurować storage buckets (branding, avatars, backups),
-- wdrożyć schemat bazy (migracje),
-- wdrożyć RLS,
-- wdrożyć SQL helpers / RPC,
-- wdrożyć edge functions (`admin-users`, `db-management`, `dispatch-webhook`, `test-smtp`).
+- skonfigurować storage buckets (branding, avatars, backups).
 
 ### 2. Migracje i seedy
-- uruchomić wszystkie migracje z `supabase/migrations/`,
+- uruchomić wszystkie migracje z `supabase/migrations/` przez `scripts/apply-migrations.py`,
 - zweryfikować że seed data została zaaplikowana (permissions, webhook_events, email_templates, system_modules, branding defaults).
 
 ### 3. Bootstrap administratora
@@ -86,11 +92,10 @@ Wymagania serwera:
   - wywołać `POST /api/bootstrap/initialize` z mode `seed_default`,
   - podać dane pierwszego super_admina.
 
-### 4. Konfiguracja server/
-- wdrożyć Node.js server na dedykowanym hoście lub jako sidecar,
-- upewnić się że `/api/*` jest dostępne dla frontendu (CORS lub reverse proxy),
-- skonfigurować BOOTSTRAP_CONFIG_ENCRYPTION_KEY w env serwera,
-- skonfigurować persistent volume dla `./backups/`.
+### 4. Konfiguracja API server
+- skonfigurować `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` w env kontenera,
+- skonfigurować persistent volume dla `./backups/`,
+- uruchomić kontener `admincore-api`.
 
 ### 5. Weryfikacja połączeń
 - sprawdzić że frontend łączy się z Supabase (anon key),
@@ -108,32 +113,21 @@ Wymagania serwera:
 - webhook test dispatch,
 - SMTP test connection.
 
-## Dodatkowe wymagania infrastrukturalne
+## Wymagania infrastrukturalne
 
 ### Runtime Control Plane
-Do obsługi setup wizard, backupów i migracji wymagane są:
-- serwerowy runtime config (BOOTSTRAP_CONFIG_ENCRYPTION_KEY),
+- serwerowy runtime config (`BOOTSTRAP_CONFIG_ENCRYPTION_KEY`),
 - persistent volume na backupy,
-- backend/worker do operacji dump/restore,
 - endpointy operacyjne `/api/bootstrap/*`, `/api/backups/*`, `/api/migrations/*`.
 
 ### Persistent storage
-Minimalnie:
 - katalog na backupy (domyślnie `./backups/`),
 - katalog tymczasowy na restore/migration jobs,
 - rotacja i monitoring miejsca.
 
-### Operacyjny rollout
+### Operacyjny rollout backup/restore
 Przed włączeniem funkcji backup/restore:
 - przetestować create backup,
 - przetestować restore do testowej bazy,
 - przetestować listę backupów w setup wizard,
 - przetestować zgodność app_version i db_schema_version.
-
-### Migracja do self-hosted
-Dodatkowo należy osobno zaplanować:
-- storage objects,
-- edge functions,
-- auth provider settings,
-- SMTP / env config,
-- redirect URLs dla OAuth.
