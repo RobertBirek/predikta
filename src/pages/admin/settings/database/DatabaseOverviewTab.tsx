@@ -33,7 +33,7 @@ export function DatabaseOverviewTab({
     : <Database className="h-5 w-5 text-primary" />;
 
   const dbLabel = config?.db_type === "current"
-    ? "Aktualna baza (Lovable Cloud)"
+    ? "Aktualna baza (self-hosted)"
     : config?.db_type === "supabase"
     ? "Supabase (zewnętrzny)"
     : "PostgreSQL";

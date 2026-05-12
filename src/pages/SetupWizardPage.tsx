@@ -270,7 +270,7 @@ export default function SetupWizardPage() {
 
       if (cloudManaged) {
         // Cloud-managed: use edge function which already has service role key
-        setLogs((items) => [...items, "Inicjalizacja przez Lovable Cloud..."]);
+        setLogs((items) => [...items, "Inicjalizacja przez Edge Function..."]);
         setProgress(60);
 
         // Sign in to get access token for edge function auth
