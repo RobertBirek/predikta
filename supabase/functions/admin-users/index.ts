@@ -44,7 +44,7 @@ const actionSchemas = {
   }),
   bulk_user_operation: z.object({
     operation: z.enum(BULK_OPS),
-    user_ids: z.array(z.string().uuid()).min(1, { message: "Brak uzytkownikow do aktualizacji" }),
+    user_ids: z.array(z.string().uuid()).min(1, { message: "Brak uzytkownikow do aktualizacji" }).max(100, { message: "Maksymalnie 100 użytkowników jednocześnie" }),
     role: roleSchema.optional(),
     group_ids: z.array(z.string().uuid()).optional(),
   }),

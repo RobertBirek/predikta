@@ -15,6 +15,20 @@ import type {
 const bootstrapService = new BootstrapService();
 const runtimeConfigStore = new RuntimeConfigStore();
 
+// Rate limiter for unauthenticated bootstrap endpoints (pre-setup phase only)
+const setupRateLimit = new Map<string, { count: number; resetAt: number }>();
+function checkSetupRateLimit(ip: string, maxRequests = 10, windowMs = 60_000): boolean {
+  const now = Date.now();
+  const entry = setupRateLimit.get(ip);
+  if (entry && now < entry.resetAt) {
+    if (entry.count >= maxRequests) return false;
+    entry.count++;
+  } else {
+    setupRateLimit.set(ip, { count: 1, resetAt: now + windowMs });
+  }
+  return true;
+}
+
 type JsonBody = Record<string, unknown>;
 
 /**
@@ -159,6 +173,13 @@ export async function handleBootstrapApiRequest(req: IncomingMessage, res: Serve
       if (configExists && !(await isCallerSuperAdmin(req))) {
         writeJson(res, 403, { error: "Wymagane uprawnienia super_admin." });
         return true;
+      }
+      if (!configExists) {
+        const ip = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim() ?? "unknown";
+        if (!checkSetupRateLimit(ip)) {
+          writeJson(res, 429, { error: "Zbyt wiele prób. Spróbuj ponownie za chwilę." });
+          return true;
+        }
       }
       const body = await readJson(req);
       const result: BootstrapTestConnectionResponse = await bootstrapService.testConnection(
