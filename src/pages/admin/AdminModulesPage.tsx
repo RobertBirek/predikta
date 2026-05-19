@@ -29,7 +29,7 @@ export default function AdminModulesPage() {
     }
 
     setPendingKey(key);
-    const { error } = await (supabase.from('system_modules' as never).update({ is_enabled: enabled }).eq('id', moduleId) as unknown as Promise<{ error: { message: string } | null }>);
+    const { error } = await (supabase.from('system_modules' as never).update({ is_enabled: enabled } as never).eq('id', moduleId) as unknown as Promise<{ error: { message: string } | null }>);
     if (error) {
       toast.error('Nie udało się zaktualizować modułu', { description: error.message });
     } else {
