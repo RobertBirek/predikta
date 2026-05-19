@@ -2,6 +2,17 @@
 
 ## [0.1.2-alpha] - Unreleased
 
+### Added (AI Providers Foundation — 2026-05-19)
+- **Admin Settings → AI Providers** (`/admin/settings/ai-providers`): nowy moduł konfiguracji providerów modeli AI
+- **DB migrations** (20260519130000–20260519134000): 7 tabel (ai_providers, ai_provider_models, ai_model_pricing, ai_provider_budgets, ai_provider_usage_snapshots, ai_provider_sync_jobs, fx_rates), RLS, 7 permisji `ai.*`, widok `ai_providers_safe`, vault helper functions (SECURITY DEFINER)
+- **Edge Function `ai-providers`**: 10 akcji — CRUD providerów, test połączenia, sync modeli, sync pricing, sync kursów walut (NBP)
+- **Provider adapters**: openai_native, openai_compatible, anthropic_native, google_native, local_runtime, custom
+- **NBP FX rates sync**: kursy walut do PLN z `api.nbp.pl`, tabela `fx_rates`, graceful fallback przy niedostępności API
+- **Bezpieczeństwo**: API keys przechowywane wyłącznie w Supabase Vault; widok `ai_providers_safe` nigdy nie eksponuje `secret_ref`; audit log redaguje sekrety
+- **Frontend**: `aiProvidersApi.ts` (typy, zod schemas, API client), `AiProvidersSettingsPage.tsx` (minimalna strona), routing
+- **Testy**: 10 testów (T-AI-01 do T-AI-10) — walidacja zod, maskowanie sekretów, kontrakt SQL vault, przeliczenie PLN
+- Rozszerzono `AuditAction` (11 nowych eventów `ai_provider.*`, `fx_rates.synced`) i `AppPermission` (7 typów `ai.*`)
+
 ### Added (Documentation self-hosted canon — 2026-05-19)
 - Stworzono `LOVABLE_PROJECT_KNOWLEDGE.md` — gotowy kanon zasad dla Lovable: self-hosted Supabase jako źródło prawdy, rola Lovable, źródła prawdy, zasady UI, bezpieczeństwo
 - Zaktualizowano `AGENTS.md`: nowa sekcja "Self-hosted Supabase — źródło prawdy" z zakazem Lovable Supabase Cloud i zakresem odpowiedzialności Claude Code

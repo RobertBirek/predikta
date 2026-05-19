@@ -288,3 +288,32 @@ Output:
 - wszystkie są auditowane,
 - restore i migration muszą mieć preflight,
 - sekrety nigdy nie wracają do klienta.
+
+---
+
+## AI Providers (Edge Function `ai-providers`)
+
+Endpoint: `supabase.functions.invoke('ai-providers', { body: { action, ... } })`
+
+Wszystkie akcje wymagają uwierzytelnienia. Uprawnienia sprawdzane przez `has_permission()` per akcja.
+
+| Akcja | Uprawnienie | Audit event |
+|---|---|---|
+| `list_providers` | `ai.providers.read` | — |
+| `get_provider` | `ai.providers.read` | — |
+| `create_provider` | `ai.providers.manage` | `ai_provider.created` |
+| `update_provider` | `ai.providers.manage` | `ai_provider.updated` / `.enabled` / `.disabled` |
+| `rotate_secret` | `ai.providers.manage` | `ai_provider.secret_rotated` |
+| `delete_provider` | `ai.providers.delete` | `ai_provider.deleted` |
+| `test_connection` | `ai.providers.test` | `ai_provider.connection_tested` |
+| `sync_models` | `ai.providers.sync` | `ai_provider.models_synced` |
+| `sync_pricing` | `ai.providers.sync` | `ai_provider.pricing_synced` |
+| `sync_fx_rates` | `ai.providers.sync` | `fx_rates.synced` |
+
+### Zasady
+- API key nigdy nie wraca do klienta — przechowywany w Vault, zwracany tylko przez `get_ai_provider_api_key_for_runtime()` (service_role)
+- Wszystkie zapisy (`create`, `rotate_secret`, `delete`) idą przez Edge Function (service_role client)
+- Odczyty listy i szczegółów używają widoku `ai_providers_safe` (brak `secret_ref`, jest `has_secret boolean`)
+- Szczegóły auditowe redagują klucze `api_key`, `secret`, `password`, `token`
+- Sync job failure nie zmienia statusu providera na `sync_failed` dla nieobsługiwanych operacji (np. brak pricing API)
+- `sync_fx_rates` używa NBP API; na błąd zewnętrzny zwraca `{success: false, error_code: 'nbp_unavailable'}` — nie rzuca wyjątku

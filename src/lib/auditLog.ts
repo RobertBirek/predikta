@@ -21,7 +21,18 @@ export type AuditAction =
   | 'branding.updated'
   | 'maintenance.toggled'
   | 'profile.updated'
-  | 'webhook.test_dispatched';
+  | 'webhook.test_dispatched'
+  | 'ai_provider.created'
+  | 'ai_provider.updated'
+  | 'ai_provider.deleted'
+  | 'ai_provider.enabled'
+  | 'ai_provider.disabled'
+  | 'ai_provider.connection_tested'
+  | 'ai_provider.models_synced'
+  | 'ai_provider.pricing_synced'
+  | 'ai_provider.secret_rotated'
+  | 'ai_provider.budget_updated'
+  | 'fx_rates.synced';
 
 export async function logAuditEvent(params: {
   action: AuditAction;

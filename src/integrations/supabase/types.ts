@@ -1,3 +1,23 @@
+Connecting to 172.29.0.9 5432
+v0.96.4: Pulling from supabase/postgres-meta
+152785d81423: Download complete
+593c78bce229: Pulling fs layer
+a16b673dcd4a: Pulling fs layer
+93461d182a2c: Pulling fs layer
+cc030da70bc9: Pulling fs layer
+51c15bd8bdc9: Pulling fs layer
+593c78bce229: Download complete
+a16b673dcd4a: Download complete
+51c15bd8bdc9: Download complete
+cc030da70bc9: Download complete
+93461d182a2c: Download complete
+93461d182a2c: Pull complete
+a16b673dcd4a: Pull complete
+cc030da70bc9: Pull complete
+51c15bd8bdc9: Pull complete
+593c78bce229: Pull complete
+Digest: sha256:4dd3e0ff3e9a0f9f62dd1a1a827f124645549b439ddb2a53598575744585e32d
+Status: Downloaded newer image for public.ecr.aws/supabase/postgres-meta:v0.96.4
 export type Json =
   | string
   | number
@@ -7,13 +27,452 @@ export type Json =
   | Json[]
 
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
-  __InternalSupabase: {
-    PostgrestVersion: "14.5"
-  }
   public: {
     Tables: {
+      ai_model_pricing: {
+        Row: {
+          created_at: string
+          currency: string
+          fx_rate: number | null
+          fx_rate_date: string | null
+          id: string
+          model_id: string
+          price: number
+          price_pln: number | null
+          provider_id: string
+          raw_pricing: Json
+          source: string
+          source_url: string | null
+          unit_type: string
+          updated_at: string
+          valid_from: string
+          valid_to: string | null
+        }
+        Insert: {
+          created_at?: string
+          currency?: string
+          fx_rate?: number | null
+          fx_rate_date?: string | null
+          id?: string
+          model_id: string
+          price?: number
+          price_pln?: number | null
+          provider_id: string
+          raw_pricing?: Json
+          source?: string
+          source_url?: string | null
+          unit_type: string
+          updated_at?: string
+          valid_from?: string
+          valid_to?: string | null
+        }
+        Update: {
+          created_at?: string
+          currency?: string
+          fx_rate?: number | null
+          fx_rate_date?: string | null
+          id?: string
+          model_id?: string
+          price?: number
+          price_pln?: number | null
+          provider_id?: string
+          raw_pricing?: Json
+          source?: string
+          source_url?: string | null
+          unit_type?: string
+          updated_at?: string
+          valid_from?: string
+          valid_to?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_model_pricing_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "ai_providers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_model_pricing_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "ai_providers_safe"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_provider_budgets: {
+        Row: {
+          budget_amount: number | null
+          budget_amount_pln: number | null
+          currency: string
+          current_usage_amount: number
+          current_usage_pln: number
+          hard_limit_enabled: boolean
+          id: string
+          period: string
+          period_ends_at: string | null
+          period_started_at: string | null
+          provider_id: string
+          updated_at: string
+          warning_threshold_percent: number
+        }
+        Insert: {
+          budget_amount?: number | null
+          budget_amount_pln?: number | null
+          currency?: string
+          current_usage_amount?: number
+          current_usage_pln?: number
+          hard_limit_enabled?: boolean
+          id?: string
+          period?: string
+          period_ends_at?: string | null
+          period_started_at?: string | null
+          provider_id: string
+          updated_at?: string
+          warning_threshold_percent?: number
+        }
+        Update: {
+          budget_amount?: number | null
+          budget_amount_pln?: number | null
+          currency?: string
+          current_usage_amount?: number
+          current_usage_pln?: number
+          hard_limit_enabled?: boolean
+          id?: string
+          period?: string
+          period_ends_at?: string | null
+          period_started_at?: string | null
+          provider_id?: string
+          updated_at?: string
+          warning_threshold_percent?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_provider_budgets_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "ai_providers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_provider_budgets_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "ai_providers_safe"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_provider_models: {
+        Row: {
+          capabilities: Json
+          context_window: number | null
+          created_at: string
+          display_name: string
+          first_seen_at: string
+          id: string
+          is_available: boolean
+          is_default: boolean
+          last_seen_at: string
+          lifecycle_status: string
+          max_output_tokens: number | null
+          modalities: Json
+          model_id: string
+          provider_id: string
+          raw_metadata: Json
+          supports_json: boolean
+          supports_tools: boolean
+          supports_vision: boolean
+          updated_at: string
+        }
+        Insert: {
+          capabilities?: Json
+          context_window?: number | null
+          created_at?: string
+          display_name?: string
+          first_seen_at?: string
+          id?: string
+          is_available?: boolean
+          is_default?: boolean
+          last_seen_at?: string
+          lifecycle_status?: string
+          max_output_tokens?: number | null
+          modalities?: Json
+          model_id: string
+          provider_id: string
+          raw_metadata?: Json
+          supports_json?: boolean
+          supports_tools?: boolean
+          supports_vision?: boolean
+          updated_at?: string
+        }
+        Update: {
+          capabilities?: Json
+          context_window?: number | null
+          created_at?: string
+          display_name?: string
+          first_seen_at?: string
+          id?: string
+          is_available?: boolean
+          is_default?: boolean
+          last_seen_at?: string
+          lifecycle_status?: string
+          max_output_tokens?: number | null
+          modalities?: Json
+          model_id?: string
+          provider_id?: string
+          raw_metadata?: Json
+          supports_json?: boolean
+          supports_tools?: boolean
+          supports_vision?: boolean
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_provider_models_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "ai_providers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_provider_models_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "ai_providers_safe"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_provider_sync_jobs: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          error_code: string | null
+          error_message: string | null
+          finished_at: string | null
+          id: string
+          job_type: string
+          provider_id: string | null
+          result: Json
+          started_at: string | null
+          status: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          error_code?: string | null
+          error_message?: string | null
+          finished_at?: string | null
+          id?: string
+          job_type: string
+          provider_id?: string | null
+          result?: Json
+          started_at?: string | null
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          error_code?: string | null
+          error_message?: string | null
+          finished_at?: string | null
+          id?: string
+          job_type?: string
+          provider_id?: string | null
+          result?: Json
+          started_at?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_provider_sync_jobs_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "ai_providers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_provider_sync_jobs_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "ai_providers_safe"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_provider_usage_snapshots: {
+        Row: {
+          captured_at: string
+          credits_used: number | null
+          currency: string | null
+          id: string
+          input_tokens: number
+          output_tokens: number
+          provider_id: string
+          raw_usage: Json
+          requests_count: number
+          source: string
+          total_usage_amount: number | null
+          total_usage_pln: number | null
+        }
+        Insert: {
+          captured_at?: string
+          credits_used?: number | null
+          currency?: string | null
+          id?: string
+          input_tokens?: number
+          output_tokens?: number
+          provider_id: string
+          raw_usage?: Json
+          requests_count?: number
+          source: string
+          total_usage_amount?: number | null
+          total_usage_pln?: number | null
+        }
+        Update: {
+          captured_at?: string
+          credits_used?: number | null
+          currency?: string | null
+          id?: string
+          input_tokens?: number
+          output_tokens?: number
+          provider_id?: string
+          raw_usage?: Json
+          requests_count?: number
+          source?: string
+          total_usage_amount?: number | null
+          total_usage_pln?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_provider_usage_snapshots_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "ai_providers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_provider_usage_snapshots_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "ai_providers_safe"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_providers: {
+        Row: {
+          azure_deployment_name: string | null
+          base_url: string | null
+          config: Json
+          created_at: string
+          created_by: string | null
+          default_currency: string
+          description: string
+          id: string
+          is_enabled: boolean
+          last_connection_checked_at: string | null
+          last_connection_error: string | null
+          last_connection_status: string | null
+          last_failure_at: string | null
+          last_models_sync_at: string | null
+          last_pricing_sync_at: string | null
+          last_success_at: string | null
+          name: string
+          organization_id: string | null
+          project_id: string | null
+          provider_type: string
+          region: string | null
+          secret_ref: string | null
+          status: string
+          updated_at: string
+          workspace_id: string | null
+        }
+        Insert: {
+          azure_deployment_name?: string | null
+          base_url?: string | null
+          config?: Json
+          created_at?: string
+          created_by?: string | null
+          default_currency?: string
+          description?: string
+          id?: string
+          is_enabled?: boolean
+          last_connection_checked_at?: string | null
+          last_connection_error?: string | null
+          last_connection_status?: string | null
+          last_failure_at?: string | null
+          last_models_sync_at?: string | null
+          last_pricing_sync_at?: string | null
+          last_success_at?: string | null
+          name: string
+          organization_id?: string | null
+          project_id?: string | null
+          provider_type: string
+          region?: string | null
+          secret_ref?: string | null
+          status?: string
+          updated_at?: string
+          workspace_id?: string | null
+        }
+        Update: {
+          azure_deployment_name?: string | null
+          base_url?: string | null
+          config?: Json
+          created_at?: string
+          created_by?: string | null
+          default_currency?: string
+          description?: string
+          id?: string
+          is_enabled?: boolean
+          last_connection_checked_at?: string | null
+          last_connection_error?: string | null
+          last_connection_status?: string | null
+          last_failure_at?: string | null
+          last_models_sync_at?: string | null
+          last_pricing_sync_at?: string | null
+          last_success_at?: string | null
+          name?: string
+          organization_id?: string | null
+          project_id?: string | null
+          provider_type?: string
+          region?: string | null
+          secret_ref?: string | null
+          status?: string
+          updated_at?: string
+          workspace_id?: string | null
+        }
+        Relationships: []
+      }
+      app_releases: {
+        Row: {
+          app_version: string
+          backup_format_version: string
+          created_at: string
+          db_schema_version: string
+          git_commit: string | null
+          id: string
+        }
+        Insert: {
+          app_version: string
+          backup_format_version: string
+          created_at?: string
+          db_schema_version: string
+          git_commit?: string | null
+          id?: string
+        }
+        Update: {
+          app_version?: string
+          backup_format_version?: string
+          created_at?: string
+          db_schema_version?: string
+          git_commit?: string | null
+          id?: string
+        }
+        Relationships: []
+      }
       app_settings: {
         Row: {
           created_at: string
@@ -143,6 +602,69 @@ export type Database = {
           provider_name?: string
           provider_type?: string
           updated_at?: string
+        }
+        Relationships: []
+      }
+      backup_catalog: {
+        Row: {
+          app_version: string
+          backup_key: string
+          backup_type: string
+          checksum_sha256: string | null
+          created_at: string
+          created_by: string | null
+          db_schema_version: string
+          id: string
+          includes_data: boolean
+          includes_roles: boolean
+          includes_schema: boolean
+          includes_storage: boolean
+          is_default_template: boolean
+          label: string
+          manifest_json: Json
+          size_bytes: number | null
+          source_kind: string
+          storage_path: string
+        }
+        Insert: {
+          app_version: string
+          backup_key: string
+          backup_type?: string
+          checksum_sha256?: string | null
+          created_at?: string
+          created_by?: string | null
+          db_schema_version: string
+          id?: string
+          includes_data?: boolean
+          includes_roles?: boolean
+          includes_schema?: boolean
+          includes_storage?: boolean
+          is_default_template?: boolean
+          label: string
+          manifest_json?: Json
+          size_bytes?: number | null
+          source_kind: string
+          storage_path: string
+        }
+        Update: {
+          app_version?: string
+          backup_key?: string
+          backup_type?: string
+          checksum_sha256?: string | null
+          created_at?: string
+          created_by?: string | null
+          db_schema_version?: string
+          id?: string
+          includes_data?: boolean
+          includes_roles?: boolean
+          includes_schema?: boolean
+          includes_storage?: boolean
+          is_default_template?: boolean
+          label?: string
+          manifest_json?: Json
+          size_bytes?: number | null
+          source_kind?: string
+          storage_path?: string
         }
         Relationships: []
       }
@@ -371,6 +893,48 @@ export type Database = {
         }
         Relationships: []
       }
+      connection_profiles_meta: {
+        Row: {
+          created_at: string
+          db_host: string | null
+          db_name: string | null
+          id: string
+          is_active: boolean
+          is_system: boolean
+          kind: string
+          label: string
+          project_ref: string | null
+          supabase_url: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          db_host?: string | null
+          db_name?: string | null
+          id?: string
+          is_active?: boolean
+          is_system?: boolean
+          kind: string
+          label: string
+          project_ref?: string | null
+          supabase_url?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          db_host?: string | null
+          db_name?: string | null
+          id?: string
+          is_active?: boolean
+          is_system?: boolean
+          kind?: string
+          label?: string
+          project_ref?: string | null
+          supabase_url?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       email_templates: {
         Row: {
           code: string
@@ -407,6 +971,72 @@ export type Database = {
         }
         Relationships: []
       }
+      feature_flags: {
+        Row: {
+          created_at: string
+          description: string | null
+          id: string
+          is_enabled: boolean
+          key: string
+          name: string
+          rollout_percentage: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_enabled?: boolean
+          key: string
+          name: string
+          rollout_percentage?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_enabled?: boolean
+          key?: string
+          name?: string
+          rollout_percentage?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      fx_rates: {
+        Row: {
+          base_currency: string
+          created_at: string
+          id: string
+          quote_currency: string
+          rate: number
+          rate_date: string
+          raw_payload: Json
+          source: string
+        }
+        Insert: {
+          base_currency: string
+          created_at?: string
+          id?: string
+          quote_currency?: string
+          rate: number
+          rate_date: string
+          raw_payload?: Json
+          source?: string
+        }
+        Update: {
+          base_currency?: string
+          created_at?: string
+          id?: string
+          quote_currency?: string
+          rate?: number
+          rate_date?: string
+          raw_payload?: Json
+          source?: string
+        }
+        Relationships: []
+      }
       groups: {
         Row: {
           created_at: string
@@ -430,6 +1060,65 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      migration_jobs: {
+        Row: {
+          cutover_result_json: Json | null
+          finished_at: string | null
+          freeze_writes: boolean
+          id: string
+          includes_storage: boolean
+          preflight_result_json: Json | null
+          requested_at: string
+          requested_by: string | null
+          source_kind: string | null
+          source_profile_ref: string | null
+          started_at: string | null
+          status: string
+          target_kind: string | null
+          target_profile_ref: string | null
+        }
+        Insert: {
+          cutover_result_json?: Json | null
+          finished_at?: string | null
+          freeze_writes?: boolean
+          id?: string
+          includes_storage?: boolean
+          preflight_result_json?: Json | null
+          requested_at?: string
+          requested_by?: string | null
+          source_kind?: string | null
+          source_profile_ref?: string | null
+          started_at?: string | null
+          status?: string
+          target_kind?: string | null
+          target_profile_ref?: string | null
+        }
+        Update: {
+          cutover_result_json?: Json | null
+          finished_at?: string | null
+          freeze_writes?: boolean
+          id?: string
+          includes_storage?: boolean
+          preflight_result_json?: Json | null
+          requested_at?: string
+          requested_by?: string | null
+          source_kind?: string | null
+          source_profile_ref?: string | null
+          started_at?: string | null
+          status?: string
+          target_kind?: string | null
+          target_profile_ref?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "migration_jobs_requested_by_fkey"
+            columns: ["requested_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       notifications: {
         Row: {
@@ -599,6 +1288,56 @@ export type Database = {
         }
         Relationships: []
       }
+      restore_jobs: {
+        Row: {
+          backup_id: string
+          finished_at: string | null
+          id: string
+          mode: string
+          preflight_result_json: Json | null
+          requested_at: string
+          requested_by: string
+          result_json: Json | null
+          started_at: string | null
+          status: string
+          target_profile_id: string | null
+        }
+        Insert: {
+          backup_id: string
+          finished_at?: string | null
+          id?: string
+          mode?: string
+          preflight_result_json?: Json | null
+          requested_at?: string
+          requested_by: string
+          result_json?: Json | null
+          started_at?: string | null
+          status: string
+          target_profile_id?: string | null
+        }
+        Update: {
+          backup_id?: string
+          finished_at?: string | null
+          id?: string
+          mode?: string
+          preflight_result_json?: Json | null
+          requested_at?: string
+          requested_by?: string
+          result_json?: Json | null
+          started_at?: string | null
+          status?: string
+          target_profile_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "restore_jobs_backup_id_fkey"
+            columns: ["backup_id"]
+            isOneToOne: false
+            referencedRelation: "backup_catalog"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       role_permissions: {
         Row: {
           created_at: string
@@ -700,6 +1439,48 @@ export type Database = {
         }
         Relationships: []
       }
+      system_modules: {
+        Row: {
+          created_at: string
+          description: string | null
+          id: string
+          is_core: boolean
+          is_enabled: boolean
+          key: string
+          name: string
+          nav_section: string
+          route_path: string | null
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_core?: boolean
+          is_enabled?: boolean
+          key: string
+          name: string
+          nav_section: string
+          route_path?: string | null
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_core?: boolean
+          is_enabled?: boolean
+          key?: string
+          name?: string
+          nav_section?: string
+          route_path?: string | null
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       user_groups: {
         Row: {
           created_at: string
@@ -753,30 +1534,24 @@ export type Database = {
       webhook_events: {
         Row: {
           code: string
-          created_at: string
           description: string | null
           is_active: boolean
           name: string
           payload_schema_json: Json | null
-          updated_at: string
         }
         Insert: {
           code: string
-          created_at?: string
           description?: string | null
           is_active?: boolean
           name: string
           payload_schema_json?: Json | null
-          updated_at?: string
         }
         Update: {
           code?: string
-          created_at?: string
           description?: string | null
           is_active?: boolean
           name?: string
           payload_schema_json?: Json | null
-          updated_at?: string
         }
         Relationships: []
       }
@@ -869,12 +1644,159 @@ export type Database = {
         }
         Relationships: []
       }
+      workspace_memberships: {
+        Row: {
+          created_at: string
+          id: string
+          role: string
+          user_id: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role?: string
+          user_id: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: string
+          user_id?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_memberships_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workspaces: {
+        Row: {
+          created_at: string
+          id: string
+          metadata: Json
+          name: string
+          slug: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          metadata?: Json
+          name: string
+          slug: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          metadata?: Json
+          name?: string
+          slug?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
+      ai_providers_safe: {
+        Row: {
+          azure_deployment_name: string | null
+          base_url: string | null
+          config: Json | null
+          created_at: string | null
+          created_by: string | null
+          default_currency: string | null
+          description: string | null
+          has_secret: boolean | null
+          id: string | null
+          is_enabled: boolean | null
+          last_connection_checked_at: string | null
+          last_connection_error: string | null
+          last_connection_status: string | null
+          last_failure_at: string | null
+          last_models_sync_at: string | null
+          last_pricing_sync_at: string | null
+          last_success_at: string | null
+          name: string | null
+          organization_id: string | null
+          project_id: string | null
+          provider_type: string | null
+          region: string | null
+          status: string | null
+          updated_at: string | null
+          workspace_id: string | null
+        }
+        Insert: {
+          azure_deployment_name?: string | null
+          base_url?: string | null
+          config?: Json | null
+          created_at?: string | null
+          created_by?: string | null
+          default_currency?: string | null
+          description?: string | null
+          has_secret?: never
+          id?: string | null
+          is_enabled?: boolean | null
+          last_connection_checked_at?: string | null
+          last_connection_error?: string | null
+          last_connection_status?: string | null
+          last_failure_at?: string | null
+          last_models_sync_at?: string | null
+          last_pricing_sync_at?: string | null
+          last_success_at?: string | null
+          name?: string | null
+          organization_id?: string | null
+          project_id?: string | null
+          provider_type?: string | null
+          region?: string | null
+          status?: string | null
+          updated_at?: string | null
+          workspace_id?: string | null
+        }
+        Update: {
+          azure_deployment_name?: string | null
+          base_url?: string | null
+          config?: Json | null
+          created_at?: string | null
+          created_by?: string | null
+          default_currency?: string | null
+          description?: string | null
+          has_secret?: never
+          id?: string | null
+          is_enabled?: boolean | null
+          last_connection_checked_at?: string | null
+          last_connection_error?: string | null
+          last_connection_status?: string | null
+          last_failure_at?: string | null
+          last_models_sync_at?: string | null
+          last_pricing_sync_at?: string | null
+          last_success_at?: string | null
+          name?: string | null
+          organization_id?: string | null
+          project_id?: string | null
+          provider_type?: string | null
+          region?: string | null
+          status?: string | null
+          updated_at?: string | null
+          workspace_id?: string | null
+        }
+        Relationships: []
+      }
       auth_providers_safe: {
         Row: {
           display_order: number | null
           id: string | null
+          is_configured: boolean | null
           is_enabled: boolean | null
           provider_name: string | null
           provider_type: string | null
@@ -882,6 +1804,7 @@ export type Database = {
         Insert: {
           display_order?: number | null
           id?: string | null
+          is_configured?: never
           is_enabled?: boolean | null
           provider_name?: string | null
           provider_type?: string | null
@@ -889,6 +1812,7 @@ export type Database = {
         Update: {
           display_order?: number | null
           id?: string | null
+          is_configured?: never
           is_enabled?: boolean | null
           provider_name?: string | null
           provider_type?: string | null
@@ -937,6 +1861,14 @@ export type Database = {
     }
     Functions: {
       check_user_active: { Args: { _user_id: string }; Returns: boolean }
+      delete_ai_provider_secret: {
+        Args: { p_provider_id: string }
+        Returns: undefined
+      }
+      get_ai_provider_api_key_for_runtime: {
+        Args: { p_provider_id: string }
+        Returns: string
+      }
       get_public_tables: {
         Args: never
         Returns: {
@@ -980,6 +1912,10 @@ export type Database = {
           _sender_name: string
           _username: string
         }
+        Returns: undefined
+      }
+      upsert_ai_provider_secret: {
+        Args: { p_provider_id: string; p_secret: string }
         Returns: undefined
       }
     }
@@ -1116,3 +2052,7 @@ export const Constants = {
     },
   },
 } as const
+
+<claude-code-hint v="1" type="plugin" value="supabase@claude-plugins-official" />
+A new version of Supabase CLI is available: v2.100.1 (currently installed v2.98.2)
+We recommend updating regularly for new features and bug fixes: https://supabase.com/docs/guides/cli/getting-started#updating-the-supabase-cli

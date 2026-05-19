@@ -13,7 +13,8 @@ Projekt ma skrócić start kolejnych produktów przez dostarczenie gotowego admi
 - branding,
 - audit log,
 - users management,
-- webhooki.
+- webhooki,
+- konfiguracja providerów AI.
 
 ## Co zawiera MVP
 - login / register / forgot / reset
@@ -32,6 +33,7 @@ Projekt ma skrócić start kolejnych produktów przez dostarczenie gotowego admi
 - registration settings
 - maintenance mode
 - webhooks
+- AI Providers (konfiguracja providerów modeli AI)
 
 ## Czego nie zawiera teraz
 - multi-tenant

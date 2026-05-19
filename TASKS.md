@@ -228,3 +228,22 @@ Owner: Claude Code
 - [x] P1 | Claude Code | Zaktualizowano DB_SCHEMA.md: zasada DB_SCHEMA vs DOMAIN_MODEL
 - [x] P1 | Claude Code | Zaktualizowano PLAN.md: status infrastruktury
 - [x] P1 | Claude Code | Zaktualizowano CHANGELOG.md: wpis o dokumentacji self-hosted
+
+## Epic 19 — AI Providers Foundation (2026-05-19)
+Status: done
+Owner: Claude Code
+
+- [x] P1 | Claude Code | Migracja 20260519130000: tabele ai_providers, ai_provider_models, ai_model_pricing, ai_provider_budgets, ai_provider_usage_snapshots, ai_provider_sync_jobs, fx_rates
+- [x] P1 | Claude Code | Migracja 20260519131000: RLS — SELECT za `has_permission`, wszystkie zapisy service_role
+- [x] P1 | Claude Code | Migracja 20260519132000: 7 permisji kategorii `ai`, grant do super_admin
+- [x] P1 | Claude Code | Migracja 20260519133000: widok `ai_providers_safe` (security_invoker, brak secret_ref, has_secret)
+- [x] P0 | Claude Code | Migracja 20260519134000: vault helpers SECURITY DEFINER (upsert/get/delete), service_role only
+- [x] P1 | Claude Code | Edge Function `ai-providers`: 10 akcji (CRUD + test_connection + sync_models/pricing/fx_rates)
+- [x] P1 | Claude Code | Provider adapters: openai_native, openai_compatible, anthropic_native, google_native, local_runtime, custom
+- [x] P1 | Claude Code | NBP FX rates sync (bez blokowania przy błędzie zewnętrznym)
+- [x] P1 | Claude Code | `src/lib/aiProvidersApi.ts`: typy, zod schemas, sanitizeAiProviderRow, calculatePricePln, API functions
+- [x] P1 | Claude Code | `src/pages/admin/settings/AiProvidersSettingsPage.tsx`: minimalna strona (lista, create/edit dialog, test, sync)
+- [x] P1 | Claude Code | Rozszerzono AuditAction (11 nowych event types)
+- [x] P1 | Claude Code | Rozszerzono AppPermission (7 typów ai.*), APP_ROUTES, AdminSettingsLayout, App.tsx
+- [x] P1 | Claude Code | 10 testów w `src/test/security/aiProviders.test.ts`
+- [x] P1 | Claude Code | Zaktualizowano DB_SCHEMA.md, API.md, SECURITY.md, PLAN.md, TASKS.md, CHANGELOG.md, README.md

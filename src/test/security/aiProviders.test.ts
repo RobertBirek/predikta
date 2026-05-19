@@ -1,0 +1,157 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+import {
+  PROVIDER_TYPES,
+  createProviderSchema,
+  sanitizeAiProviderRow,
+  calculatePricePln,
+  type AiProviderSafe,
+} from '@/lib/aiProvidersApi';
+
+describe('AI Providers — security and validation', () => {
+  it('T-AI-01: createProviderSchema rejects an unknown provider_type', () => {
+    const result = createProviderSchema.safeParse({
+      name: 'Test',
+      provider_type: 'unknown_provider',
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('T-AI-02: createProviderSchema accepts all known provider_types', () => {
+    for (const type of PROVIDER_TYPES) {
+      const result = createProviderSchema.safeParse({ name: 'Test', provider_type: type });
+      expect(result.success, `Should accept ${type}`).toBe(true);
+    }
+  });
+
+  it('T-AI-03: AiProviderSafe type does not contain secret_ref', () => {
+    // Compile-time check: verify the sanitize function strips secret_ref from a raw row
+    const rawRow: Record<string, unknown> = {
+      id: 'abc',
+      name: 'OpenAI',
+      description: '',
+      provider_type: 'openai_native',
+      base_url: null,
+      is_enabled: true,
+      status: 'connected',
+      default_currency: 'USD',
+      organization_id: null,
+      project_id: null,
+      workspace_id: null,
+      region: null,
+      azure_deployment_name: null,
+      config: {},
+      last_connection_status: null,
+      last_connection_checked_at: null,
+      last_connection_error: null,
+      last_success_at: null,
+      last_failure_at: null,
+      last_models_sync_at: null,
+      last_pricing_sync_at: null,
+      created_by: null,
+      created_at: '2026-05-19T00:00:00Z',
+      updated_at: '2026-05-19T00:00:00Z',
+      secret_ref: 'ai_provider_abc-123',
+      has_secret: true,
+    };
+
+    const safe: AiProviderSafe = sanitizeAiProviderRow(rawRow);
+
+    expect('secret_ref' in safe).toBe(false);
+    expect(safe.has_secret).toBe(true);
+  });
+
+  it('T-AI-04: sanitizeAiProviderRow strips api_key if present in raw row', () => {
+    const rawRow: Record<string, unknown> = {
+      id: 'abc',
+      name: 'Test',
+      description: '',
+      provider_type: 'openai_native',
+      base_url: null,
+      is_enabled: false,
+      status: 'draft',
+      default_currency: 'USD',
+      organization_id: null,
+      project_id: null,
+      workspace_id: null,
+      region: null,
+      azure_deployment_name: null,
+      config: {},
+      last_connection_status: null,
+      last_connection_checked_at: null,
+      last_connection_error: null,
+      last_success_at: null,
+      last_failure_at: null,
+      last_models_sync_at: null,
+      last_pricing_sync_at: null,
+      created_by: null,
+      created_at: '2026-05-19T00:00:00Z',
+      updated_at: '2026-05-19T00:00:00Z',
+      api_key: 'sk-super-secret-key',
+      secret_ref: null,
+      has_secret: false,
+    };
+
+    const safe = sanitizeAiProviderRow(rawRow);
+
+    expect('api_key' in safe).toBe(false);
+    expect('secret_ref' in safe).toBe(false);
+  });
+
+  it('T-AI-05: has_permission SQL contract present in permissions migration', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20260407053342_d116f398-172a-4876-bbf5-24b669c77c19.sql',
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.has_permission');
+    expect(sql).toContain('p.code = _permission');
+  });
+
+  it('T-AI-06: vault helpers migration restricts functions to service_role only', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20260519134000_ai_providers_vault_helpers.sql',
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.upsert_ai_provider_secret');
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.upsert_ai_provider_secret');
+    expect(sql).toContain('TO service_role');
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.get_ai_provider_api_key_for_runtime');
+    expect(sql).toContain('SECURITY DEFINER');
+  });
+
+  it('T-AI-07: calculatePricePln multiplies price by fx_rate', () => {
+    expect(calculatePricePln(0.000002, 4.05)).toBeCloseTo(0.0000081);
+    expect(calculatePricePln(1, 4.25)).toBeCloseTo(4.25);
+  });
+
+  it('T-AI-08: calculatePricePln returns null when fx_rate is null or zero', () => {
+    expect(calculatePricePln(1, null)).toBeNull();
+    expect(calculatePricePln(1, 0)).toBeNull();
+  });
+
+  it('T-AI-09: safe view migration uses security_invoker and excludes secret_ref', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20260519133000_ai_providers_safe_view.sql',
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+    expect(sql).toContain('security_invoker = on');
+    expect(sql).not.toContain('secret_ref,');
+    expect(sql).toContain('has_secret');
+  });
+
+  it('T-AI-10: AI permissions migration grants to super_admin', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20260519132000_ai_providers_permissions.sql',
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+    expect(sql).toContain("'ai.providers.read'");
+    expect(sql).toContain("'ai.providers.manage'");
+    expect(sql).toContain("'super_admin'");
+  });
+});

@@ -167,3 +167,20 @@ Zrealizowane:
 - Self-hosted Supabase: ✅ done
 - Lovable Supabase Cloud: nie używany
 - Starter readiness: ✅ done — LOVABLE_PROJECT_KNOWLEDGE.md stworzony, dokumentacja ujednolicona pod kanon self-hosted VPS
+
+## Etap 12 — AI Providers Foundation ✅
+Owner: Claude Code
+Data: 2026-05-19
+
+Cel: techniczny fundament konfiguracji providerów AI (brak AI Assistanta, czatu ani routingu zapytań).
+
+Zrealizowane:
+- 7 tabel (ai_providers, ai_provider_models, ai_model_pricing, ai_provider_budgets, ai_provider_usage_snapshots, ai_provider_sync_jobs, fx_rates) ✅
+- RLS: SELECT wymaga permission, zapisy przez service_role ✅
+- 7 permisji kategorii `ai`, grant dla super_admin ✅
+- Widok `ai_providers_safe` (security_invoker, bez secret_ref) ✅
+- Vault helper functions SECURITY DEFINER (service_role only) ✅
+- Edge Function `ai-providers` (10 akcji, 6 adapterów providerów, NBP FX rates) ✅
+- Frontend: `aiProvidersApi.ts`, `AiProvidersSettingsPage.tsx`, routing ✅
+- Testy: 10 testów bezpieczeństwa i walidacji ✅
+- Dokumentacja: DB_SCHEMA.md, API.md, SECURITY.md, TASKS.md zaktualizowane ✅

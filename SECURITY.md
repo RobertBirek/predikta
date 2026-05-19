@@ -223,3 +223,16 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 - Backend musi weryfikować uprawnienia przed każdą operacją (admin-only).
 - Każda operacja musi być zalogowana w audit log.
 - UI musi prezentować confirm dialog z opisem skutków i informacją o odwracalności.
+
+### AI Providers — sekrety i permissiony
+
+API keys providerów AI są przechowywane w Supabase Vault (`vault.secrets`) — nigdy jako plaintext w tabeli.
+
+- `ai_providers.secret_ref` zawiera tylko nazwę sekretu vault (`ai_provider_<uuid>`), nie wartość klucza.
+- Widok `ai_providers_safe` wyklucza `secret_ref`; eksponuje `has_secret boolean` — jedyna ścieżka dla UI.
+- `get_ai_provider_api_key_for_runtime()` — SECURITY DEFINER, dostępna tylko dla `service_role`.
+- `upsert_ai_provider_secret()` i `delete_ai_provider_secret()` — SECURITY DEFINER, `service_role` only.
+- Wszystkie zapisy i rotacje kluczy przechodzą przez Edge Function `ai-providers` (service_role client).
+- Audit log dla operacji AI redaguje pola `api_key`, `secret`, `password`, `token`.
+- Permissiony wymagane: `ai.providers.read` (odczyt), `ai.providers.manage` (create/update), `ai.providers.test` (test), `ai.providers.sync` (sync), `ai.providers.delete` (delete). Brak domyślnych grantów dla roli `admin`.
+- `user` nie ma dostępu do żadnych tabel AI (brak grant w RLS policies).

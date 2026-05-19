@@ -504,3 +504,51 @@ Tabele zaprojektowane, ale **jeszcze nie zaimplementowane w DB**:
 - INSERT do `webhook_logs` przez `service_role` (Edge Function) zamiast roli `authenticated`/`is_admin`.
 - migracja `audit_logs.ip_address` → `inet`, dodanie `user_agent`, `target_user_id`, `severity`.
 
+---
+
+## AI Providers — Phase 12 (2026-05-19)
+
+Migracje: `20260519130000` – `20260519134000`.
+
+### Tabele
+
+#### `ai_providers`
+Główna tabela konfiguracji providerów AI. Kolumna `secret_ref` przechowuje nazwę sekretu w Vault (format `ai_provider_<id>`), **nigdy** plaintext API key. RLS: SELECT wymaga `ai.providers.read`; wszystkie zapisy przez Edge Function (service_role).
+
+Kluczowe pola: `provider_type` (CHECK), `status` (CHECK), `is_enabled`, `last_connection_status`, `last_models_sync_at`, `last_pricing_sync_at`, `secret_ref`.
+
+Provider types: `openai_native`, `openai_compatible`, `anthropic_native`, `google_native`, `azure_openai`, `local_runtime`, `custom`.
+
+Statusy: `draft`, `connected`, `degraded`, `sync_failed`, `disabled`, `quota_warning`, `quota_exceeded`, `secret_missing`, `unsupported`.
+
+#### `ai_provider_models`
+Modele przypisane do providera (synk z API lub ręcznie). UNIQUE `(provider_id, model_id)`. RLS: SELECT wymaga `ai.providers.read`.
+
+#### `ai_model_pricing`
+Cenniki per model/unit_type. Pole `price_pln = price * fx_rate`. Pole `source` oznacza pochodzenie (manual/api/nbp). RLS: SELECT wymaga `ai.pricing.read`.
+
+#### `ai_provider_budgets`
+Budżety per provider/period. UNIQUE `(provider_id, period)`. RLS: SELECT wymaga `ai.budget.manage`.
+
+#### `ai_provider_usage_snapshots`
+Snapshoty użycia. Tylko INSERT przez Edge Function (service_role). RLS: SELECT wymaga `ai.providers.read`.
+
+#### `ai_provider_sync_jobs`
+Audit trail operacji sync. Job types: `test_connection`, `sync_models`, `sync_pricing`, `sync_limits`, `sync_usage`, `sync_fx_rates`, `sync_all`. Statusy: `pending`, `running`, `success`, `failed`, `partial`. RLS: SELECT wymaga `ai.providers.read`.
+
+#### `fx_rates`
+Kursy walut do PLN. Źródło: NBP API. UNIQUE `(base_currency, quote_currency, rate_date, source)`. RLS: SELECT wymaga `ai.pricing.read`.
+
+### Widok: `ai_providers_safe`
+`security_invoker = on` — wyklucza `secret_ref`, dodaje `has_secret boolean`. Jedyna ścieżka dla frontendu.
+
+### Vault helper functions (service_role only)
+- `upsert_ai_provider_secret(provider_id, secret)` — zapisuje/aktualizuje API key w Vault, ustawia `secret_ref`
+- `get_ai_provider_api_key_for_runtime(provider_id)` — zwraca odszyfrowany klucz (backend tylko)
+- `delete_ai_provider_secret(provider_id)` — usuwa sekret przy usuwaniu providera
+
+Wszystkie: `SECURITY DEFINER`, `REVOKE ALL FROM PUBLIC`, `GRANT EXECUTE TO service_role`.
+
+### Permissiony (kategoria `ai`)
+`ai.providers.read`, `ai.providers.manage`, `ai.providers.test`, `ai.providers.sync`, `ai.providers.delete`, `ai.pricing.read`, `ai.budget.manage` — wszystkie przyznane `super_admin`. Brak domyślnych grantów dla `admin`.
+

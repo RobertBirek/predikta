@@ -29,7 +29,14 @@ export type AppPermission =
   | 'roles.read'
   | 'audit.read'
   | 'settings.read'
-  | 'modules.read';
+  | 'modules.read'
+  | 'ai.providers.read'
+  | 'ai.providers.manage'
+  | 'ai.providers.test'
+  | 'ai.providers.sync'
+  | 'ai.providers.delete'
+  | 'ai.pricing.read'
+  | 'ai.budget.manage';
 
 export type AppRouteMeta = {
   path: string;
@@ -70,7 +77,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/settings/webhooks', label: 'Webhooks', icon: Webhook, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Webhooks'] },
   { path: '/admin/settings/database', label: 'Baza danych', icon: Database, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Baza danych'] },
   { path: '/admin/settings/widgetlab', label: 'WidgetLab', icon: Boxes, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'WidgetLab'] },
-  { path: '/admin/settings/ai/providers', label: 'AI Providers', icon: Bot, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'AI', 'Providers'] },
+  { path: '/admin/settings/ai/providers', label: 'AI Providers', icon: Bot, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['ai.providers.read'], breadcrumbs: ['Admin', 'Ustawienia', 'AI', 'Providers'] },
 ];
 
 export const getRouteMeta = (path: string) =>

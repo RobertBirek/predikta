@@ -1,0 +1,202 @@
+import { z } from 'zod';
+import { supabase } from '@/integrations/supabase/client';
+
+// ─── Types ───────────────────────────────────────────────────────────────────
+
+export const PROVIDER_TYPES = [
+  'openai_native',
+  'openai_compatible',
+  'anthropic_native',
+  'google_native',
+  'azure_openai',
+  'local_runtime',
+  'custom',
+] as const;
+
+export type ProviderType = typeof PROVIDER_TYPES[number];
+
+export const PROVIDER_STATUSES = [
+  'draft', 'connected', 'degraded', 'sync_failed', 'disabled',
+  'quota_warning', 'quota_exceeded', 'secret_missing', 'unsupported',
+] as const;
+
+export type ProviderStatus = typeof PROVIDER_STATUSES[number];
+
+// Matches the ai_providers_safe view (no secret_ref)
+export type AiProviderSafe = {
+  id: string;
+  name: string;
+  description: string;
+  provider_type: ProviderType;
+  base_url: string | null;
+  is_enabled: boolean;
+  status: ProviderStatus;
+  default_currency: string;
+  organization_id: string | null;
+  project_id: string | null;
+  workspace_id: string | null;
+  region: string | null;
+  azure_deployment_name: string | null;
+  config: Record<string, unknown>;
+  last_connection_status: string | null;
+  last_connection_checked_at: string | null;
+  last_connection_error: string | null;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  last_models_sync_at: string | null;
+  last_pricing_sync_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  has_secret: boolean;
+};
+
+export type AiProviderModel = {
+  id: string;
+  provider_id: string;
+  model_id: string;
+  display_name: string;
+  lifecycle_status: string;
+  is_available: boolean;
+  is_default: boolean;
+  supports_tools: boolean;
+  supports_json: boolean;
+  supports_vision: boolean;
+  context_window: number | null;
+  max_output_tokens: number | null;
+  last_seen_at: string;
+};
+
+export type SyncJob = {
+  id: string;
+  provider_id: string | null;
+  job_type: string;
+  status: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  result: Record<string, unknown>;
+  created_at: string;
+};
+
+export type ConnectionTestResult = {
+  success: boolean;
+  status: string;
+  latency_ms: number | null;
+  error_code?: string | null;
+  error_message?: string | null;
+};
+
+// ─── Zod schemas for forms ───────────────────────────────────────────────────
+
+export const createProviderSchema = z.object({
+  name: z.string().trim().min(1, 'Nazwa jest wymagana').max(120),
+  description: z.string().max(500).optional().default(''),
+  provider_type: z.enum(PROVIDER_TYPES, { errorMap: () => ({ message: 'Wybierz typ providera' }) }),
+  base_url: z.string().url('Nieprawidłowy URL').nullable().optional(),
+  api_key: z.string().optional(),
+  organization_id: z.string().max(200).nullable().optional(),
+  project_id: z.string().max(200).nullable().optional(),
+  workspace_id: z.string().max(200).nullable().optional(),
+  region: z.string().max(100).nullable().optional(),
+  azure_deployment_name: z.string().max(200).nullable().optional(),
+  default_currency: z.string().length(3, 'Waluta musi być 3-literowym kodem ISO 4217').optional().default('USD'),
+  is_enabled: z.boolean().optional().default(false),
+});
+
+export const updateProviderSchema = createProviderSchema.partial().omit({ provider_type: true });
+
+export type CreateProviderInput = z.infer<typeof createProviderSchema>;
+export type UpdateProviderInput = z.infer<typeof updateProviderSchema>;
+
+// ─── Helper: ensure secret_ref is never returned ─────────────────────────────
+
+export function sanitizeAiProviderRow(row: Record<string, unknown>): AiProviderSafe {
+  const { secret_ref: _stripped, api_key: _stripped2, ...safe } = row as Record<string, unknown> & { secret_ref?: unknown; api_key?: unknown };
+  return {
+    ...(safe as Omit<AiProviderSafe, 'has_secret'>),
+    has_secret: Boolean(row.has_secret),
+  };
+}
+
+// ─── API functions ───────────────────────────────────────────────────────────
+
+export async function listAiProviders(filters?: {
+  search?: string;
+  provider_type?: string;
+  status?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<{ data: AiProviderSafe[]; total: number }> {
+  const { data, error, count } = await supabase
+    .from('ai_providers_safe')
+    .select('*', { count: 'exact' })
+    .order('created_at', { ascending: false });
+
+  if (error) throw error;
+  return {
+    data: (data ?? []).map(row => sanitizeAiProviderRow(row as Record<string, unknown>)),
+    total: count ?? 0,
+  };
+}
+
+export async function listAiProvidersQuery(): Promise<AiProviderSafe[]> {
+  const { data, error } = await supabase
+    .from('ai_providers_safe')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) throw new Error(error.message);
+  return (data ?? []).map(row => sanitizeAiProviderRow(row as Record<string, unknown>));
+}
+
+async function invokeAiProviders(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { data, error } = await supabase.functions.invoke('ai-providers', { body });
+  if (error) throw new Error(error.message);
+  if ((data as Record<string, unknown>)?.error) throw new Error((data as Record<string, unknown>).error as string);
+  return data as Record<string, unknown>;
+}
+
+export async function createAiProvider(input: CreateProviderInput): Promise<{ id: string }> {
+  const validated = createProviderSchema.parse(input);
+  const result = await invokeAiProviders({ action: 'create_provider', ...validated });
+  return { id: result.id as string };
+}
+
+export async function updateAiProvider(providerId: string, input: UpdateProviderInput): Promise<void> {
+  const validated = updateProviderSchema.parse(input);
+  await invokeAiProviders({ action: 'update_provider', provider_id: providerId, ...validated });
+}
+
+export async function rotateAiProviderSecret(providerId: string, apiKey: string): Promise<void> {
+  await invokeAiProviders({ action: 'rotate_secret', provider_id: providerId, api_key: apiKey });
+}
+
+export async function deleteAiProvider(providerId: string): Promise<void> {
+  await invokeAiProviders({ action: 'delete_provider', provider_id: providerId });
+}
+
+export async function testAiProviderConnection(providerId: string): Promise<ConnectionTestResult> {
+  const result = await invokeAiProviders({ action: 'test_connection', provider_id: providerId });
+  return result as unknown as ConnectionTestResult;
+}
+
+export async function syncAiProviderModels(providerId: string): Promise<Record<string, unknown>> {
+  return invokeAiProviders({ action: 'sync_models', provider_id: providerId });
+}
+
+export async function syncAiProviderPricing(providerId: string): Promise<Record<string, unknown>> {
+  return invokeAiProviders({ action: 'sync_pricing', provider_id: providerId });
+}
+
+export async function syncFxRates(currencies?: string[]): Promise<Record<string, unknown>> {
+  return invokeAiProviders({ action: 'sync_fx_rates', currencies });
+}
+
+// ─── Price PLN calculation ────────────────────────────────────────────────────
+
+export function calculatePricePln(price: number, fxRate: number | null): number | null {
+  if (fxRate === null || fxRate <= 0) return null;
+  return price * fxRate;
+}
