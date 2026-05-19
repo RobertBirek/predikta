@@ -875,6 +875,7 @@ export type Database = {
         Row: {
           display_order: number | null
           id: string | null
+          is_configured: boolean | null
           is_enabled: boolean | null
           provider_name: string | null
           provider_type: string | null
@@ -882,6 +883,7 @@ export type Database = {
         Insert: {
           display_order?: number | null
           id?: string | null
+          is_configured?: boolean | null
           is_enabled?: boolean | null
           provider_name?: string | null
           provider_type?: string | null
@@ -889,6 +891,7 @@ export type Database = {
         Update: {
           display_order?: number | null
           id?: string | null
+          is_configured?: boolean | null
           is_enabled?: boolean | null
           provider_name?: string | null
           provider_type?: string | null

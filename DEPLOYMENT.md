@@ -102,6 +102,53 @@ PORT=3001
 - sprawdzić że `/api/bootstrap/status` zwraca `ready`,
 - sprawdzić że Edge Functions są wdrożone i dostępne.
 
+---
+
+## Konfiguracja Google OAuth (self-hosted)
+
+### Wymagania wstępne
+Google OAuth wymaga rejestracji aplikacji w Google Cloud Console i skonfigurowania
+zmiennych środowiskowych kontenera GoTrue. Sekrety OAuth **NIE są przechowywane w bazie danych**
+— trafiają wyłącznie do env kontenera `auth` (GoTrue).
+
+### Zmienne środowiskowe GoTrue
+Dodaj do konfiguracji kontenera `auth` w Docker Compose Supabase (`/docker/supabase`):
+
+```
+GOTRUE_EXTERNAL_GOOGLE_ENABLED=true
+GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID=<twoje-client-id>.apps.googleusercontent.com
+GOTRUE_EXTERNAL_GOOGLE_SECRET=<twój-client-secret>
+GOTRUE_SITE_URL=https://<twoja-domena>
+GOTRUE_URI_ALLOW_LIST=https://<twoja-domena>/dashboard
+```
+
+### Callback URL do rejestracji w Google Cloud Console
+```
+https://<SUPABASE_URL>/auth/v1/callback
+```
+Wartość dostępna w **Panelu Admina → Ustawienia → Autoryzacja** przy dostawcy Google (przycisk kopiowania).
+
+### Procedura konfiguracji krok po kroku
+1. Utwórz projekt w [Google Cloud Console](https://console.cloud.google.com/).
+2. Włącz **Google Identity** (dawniej Google+ API).
+3. W sekcji "Credentials" utwórz **OAuth 2.0 Client ID** (typ: _Web application_).
+4. W polu "Authorized redirect URIs" dodaj: `https://<SUPABASE_URL>/auth/v1/callback`
+5. Skopiuj **Client ID** i **Client Secret**.
+6. Ustaw zmienne GoTrue (patrz wyżej) i zrestartuj kontener `auth`:
+   ```bash
+   cd /docker/supabase && docker compose restart auth
+   ```
+7. W **Panelu Admina → Ustawienia → Autoryzacja** włącz dostawcę _google_ przełącznikiem.
+8. Na stronie logowania pojawi się przycisk „Zaloguj przez Google" — przetestuj flow.
+
+### Troubleshooting
+| Problem | Przyczyna | Rozwiązanie |
+|---|---|---|
+| Przycisk Google nie pojawia się | Dostawca wyłączony w panelu lub brak migracji | Sprawdź toggle w Autoryzacja; zastosuj migrację `20260519120000_*` |
+| `redirect_uri_mismatch` | Callback URL w Google Console nie pasuje | URI musi być dokładnie `https://<SUPABASE_URL>/auth/v1/callback` |
+| Komunikat błędu na stronie logowania | GoTrue zwrócił błąd OAuth (np. anulowanie) | Widoczny jako toast — szczegóły w parametrze `?error=` URL |
+| Profil nie tworzony po OAuth | Brak triggera `on_auth_user_created` | Sprawdź migrację `20260402114733_*` (trigger `handle_new_user`) |
+
 ### 6. Smoke tests po wdrożeniu
 - login,
 - register,

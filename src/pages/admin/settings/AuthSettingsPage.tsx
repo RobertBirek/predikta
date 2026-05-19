@@ -3,7 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { AlertTriangle, Shield, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Copy, Info, Shield, ShieldAlert } from 'lucide-react';
 import { auditSafe } from '@/features/shared/helpers/audit';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsHistoryList } from '@/features/shared/forms/SettingsHistoryList';
@@ -18,6 +18,7 @@ type ProviderSafe = {
   provider_type: string;
   is_enabled: boolean;
   display_order: number;
+  is_configured?: boolean | null;
 };
 
 export default function AuthSettingsPage() {
@@ -208,12 +209,50 @@ export default function AuthSettingsPage() {
           </div>
         )}
         {providers.map((p) => (
-          <div key={p.id} className="flex items-center justify-between rounded-md border p-3">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-medium">{p.provider_name}</span>
-              <Badge variant="secondary" className="text-xs">{p.provider_type}</Badge>
+          <div key={p.id} className="rounded-md border">
+            <div className="flex items-center justify-between p-3">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium">{p.provider_name}</span>
+                <Badge variant="secondary" className="text-xs">{p.provider_type}</Badge>
+              </div>
+              <Switch checked={p.is_enabled} onCheckedChange={() => handleProviderToggle(p)} />
             </div>
-            <Switch checked={p.is_enabled} onCheckedChange={() => handleProviderToggle(p)} />
+            {p.provider_type === 'oauth' && (
+              <div className="border-t bg-muted/30 px-3 pb-3 pt-2 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs text-muted-foreground font-medium">URL callback:</span>
+                  <div className="flex items-center gap-1">
+                    <code className="text-xs bg-background border rounded px-1.5 py-0.5 select-all">
+                      {`${import.meta.env.VITE_SUPABASE_URL ?? ''}/auth/v1/callback`}
+                    </code>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6 shrink-0"
+                      onClick={() => {
+                        navigator.clipboard.writeText(`${import.meta.env.VITE_SUPABASE_URL ?? ''}/auth/v1/callback`);
+                        toast.success('Skopiowano URL callback');
+                      }}
+                    >
+                      <Copy className="h-3 w-3" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">Konfiguracja:</span>
+                  {p.is_configured === true ? (
+                    <Badge variant="secondary" className="text-xs text-green-700 bg-green-100 dark:bg-green-900/30 dark:text-green-400">Skonfigurowany</Badge>
+                  ) : (
+                    <Badge variant="secondary" className="text-xs text-amber-700 bg-amber-100 dark:bg-amber-900/30 dark:text-amber-400">Wymaga konfiguracji</Badge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground flex items-start gap-1.5">
+                  <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                  Klucz i secret OAuth muszą być ustawione w zmiennych środowiskowych GoTrue
+                  (GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID, GOTRUE_EXTERNAL_GOOGLE_SECRET).
+                </p>
+              </div>
+            )}
           </div>
         ))}
       </SettingsSection>
