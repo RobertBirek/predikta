@@ -136,13 +136,7 @@ export default function AiProviderDetailsPage() {
     <div>
       <PageHeader
         title={provider.name}
-        description={
-          <span className="flex flex-wrap items-center gap-2 text-sm">
-            <Badge variant="outline">{PROVIDER_TYPE_LABELS[provider.provider_type]}</Badge>
-            <ProviderStatusBadge status={provider.status} />
-            <span className="text-muted-foreground">{provider.base_url}</span>
-          </span> as unknown as string
-        }
+        description={`${PROVIDER_TYPE_LABELS[provider.provider_type]} • ${provider.base_url}`}
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => navigate('/admin/settings/ai/providers')}>
