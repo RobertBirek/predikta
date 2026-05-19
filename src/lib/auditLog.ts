@@ -38,7 +38,7 @@ export async function logAuditEvent(params: {
     _entity_id: params.entityId ?? null,
     _details: params.details ?? {},
     _ip_address: null,
-  });
+  } as never);
 
   if (error) {
     throw error;
