@@ -2,6 +2,16 @@
 
 ## [0.1.2-alpha] - Unreleased
 
+### Added (Documentation self-hosted canon — 2026-05-19)
+- Stworzono `LOVABLE_PROJECT_KNOWLEDGE.md` — gotowy kanon zasad dla Lovable: self-hosted Supabase jako źródło prawdy, rola Lovable, źródła prawdy, zasady UI, bezpieczeństwo
+- Zaktualizowano `AGENTS.md`: nowa sekcja "Self-hosted Supabase — źródło prawdy" z zakazem Lovable Supabase Cloud i zakresem odpowiedzialności Claude Code
+- Zaktualizowano `PRD.md`: status infrastruktury (self-hosted Supabase done, Lovable Supabase Cloud nie używany)
+- Zaktualizowano `README.md`: tabela zmiennych ENV z podziałem frontend/backend i ostrzeżeniem o `service_role_key`
+- Zaktualizowano `API.md`: sekcja zasad dostępu (admincore-api backend-only, brak sekretów w UI, zakaz alternatywnych endpointów przez Lovable)
+- Zaktualizowano `SECURITY.md`: sekcja sekretów i zmiennych środowiskowych (service_role_key backend-only, runtime config, zakazy Lovable Project Knowledge)
+- Zaktualizowano `DB_SCHEMA.md`: zasada DB_SCHEMA.md vs DOMAIN_MODEL.md (stan obecny vs backlog)
+- Zaktualizowano `PLAN.md` i `TASKS.md`: status infrastruktury self-hosted i nowy Epic 18
+
 ### Added (WidgetLab integration Etap 2 — 2026-04-25)
 - **Pełen model importu z WidgetLab** — rozszerzenie tabeli `branding_themes` o `typography_json`, `spacing_json`, `overrides_json`, `source`, `source_meta` (migracja z defaultami `'{}'::jsonb` — wsteczna kompatybilność)
 - Obsługa `theme_type: "paired"` z `tokens.dark.colors` → automatyczny import obu palet (badge "paired auto" w UI, target ignorowany)

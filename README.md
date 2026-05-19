@@ -54,6 +54,24 @@ Projekt ma skrócić start kolejnych produktów przez dostarczenie gotowego admi
 - nginx (reverse proxy, Docker)
 - Node.js API server (Docker)
 
+## Zmienne środowiskowe
+
+### Frontend (publiczne — trafiają do buildu)
+| Zmienna | Opis |
+|---------|------|
+| `VITE_SUPABASE_URL` | URL self-hosted Supabase (np. `https://supabase.example.com`) |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Anon/publishable key projektu |
+| `VITE_SUPABASE_PROJECT_ID` | ID projektu Supabase |
+
+### Backend/API (serwerowe — nigdy do frontendu)
+| Zmienna | Opis |
+|---------|------|
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role key — wyłącznie dla admincore-api (Docker env) |
+| `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` | Klucz szyfrowania runtime config (min. 32 znaki) |
+
+> **Ważne:** `SUPABASE_SERVICE_ROLE_KEY` nigdy nie trafia do frontendu ani do Lovable Project Knowledge.
+> Operacje wymagające service role key są realizowane wyłącznie przez admincore-api po stronie serwera.
+
 ## Podział ról: Lovable i Codex
 
 ### Lovable

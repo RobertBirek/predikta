@@ -202,3 +202,24 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 - cutover musi być kontrolowany,
 - należy przewidzieć rollback guidance,
 - przy zmianie środowiska auth użytkownicy mogą wymagać ponownego logowania.
+
+## Sekrety i zmienne środowiskowe
+
+### service_role_key — backend-only
+- `SUPABASE_SERVICE_ROLE_KEY` jest wyłącznie zmienną serwerową (admincore-api, Docker env).
+- Nigdy nie trafia do frontendu, buildu Vite ani Lovable Project Knowledge.
+- Operacje wymagające uprawnień service role są realizowane wyłącznie przez admincore-api po stronie serwera.
+
+### Runtime connection secrets
+- Aktywna konfiguracja połączenia z Supabase (URL, anon key, service role key) jest przechowywana poza DB.
+- Sekret `service_role_key` jest szyfrowany kluczem `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` w pliku runtime config po stronie serwera.
+- Klucz szyfrowania musi być ustawiony jako zmienna środowiskowa Docker — nigdy nie może być commitowany do repozytorium.
+
+### Lovable Project Knowledge — zakazy
+- Lovable Project Knowledge nie może zawierać `service_role_key`, `client_secret` OAuth, hasła SMTP ani webhook secret.
+- `client_id` OAuth jest publiczny i może być zawarty w dokumentacji — `client_secret` NIE.
+
+### Backup / restore / migration — operacje destrukcyjne
+- Backend musi weryfikować uprawnienia przed każdą operacją (admin-only).
+- Każda operacja musi być zalogowana w audit log.
+- UI musi prezentować confirm dialog z opisem skutków i informacją o odwracalności.

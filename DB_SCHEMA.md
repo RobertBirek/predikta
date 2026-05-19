@@ -3,6 +3,13 @@
 > **Stan dokumentu:** 2026-04-19 — opisuje **rzeczywisty stan bazy** po migracjach P0 + Phase 2 (C-01 do C-14).
 > Sekcja "Backlog zmian schematu" na końcu pliku zbiera różnice między tym stanem a docelowym modelem domeny z `DOMAIN_MODEL.md`.
 
+## Zasada: DB_SCHEMA.md vs DOMAIN_MODEL.md
+
+- **DB_SCHEMA.md** opisuje faktyczny stan self-hosted Supabase po zastosowanych migracjach — to jest źródło prawdy dla aktualnego stanu bazy.
+- **DOMAIN_MODEL.md** opisuje model docelowy i backlog — propozycje przyszłych zmian wymagające osobnych migracji i zatwierdzenia.
+- W przypadku rozbieżności między plikami: DB_SCHEMA.md = stan obecny, DOMAIN_MODEL.md = propozycja przyszła.
+- Lovable projektuje UI pod faktyczny stan z DB_SCHEMA.md. Zmiany schematu wymagają osobnego zadania technicznego dla Codex.
+
 ## Założenia globalne
 - `profiles.user_id = auth.users.id` (`profiles.id` jest technicznym PK rekordu profilu)
 - RLS domyślnie aktywne na wszystkich tabelach

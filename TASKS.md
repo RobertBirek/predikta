@@ -214,3 +214,17 @@ Status: done
 - [x] P1 | Claude Code | Code splitting — `manualChunks` w vite.config.ts (1 chunk 1.46 MB → 6 chunków)
 - [~] P2 | Claude Code | Vite plugin upgrade (`@vitejs/plugin-react-swc`) — skip, v3 nie wspiera Vite 8, brak kompatybilnego zamiennika
 - [~] P2 | Claude Code | Browserslist update — skip, `bun` niedostępny w tym środowisku
+
+## Epic 18 — Dokumentacja self-hosted (2026-05-19)
+Status: done
+Owner: Claude Code
+
+- [x] P0 | Claude Code | Stworzono LOVABLE_PROJECT_KNOWLEDGE.md — gotowy kanon zasad dla Lovable
+- [x] P0 | Claude Code | Zaktualizowano AGENTS.md: sekcja o self-hosted Supabase i zakazie Lovable Supabase Cloud
+- [x] P1 | Claude Code | Zaktualizowano PRD.md: status infrastruktury (self-hosted done, Lovable Cloud: nie używany)
+- [x] P1 | Claude Code | Zaktualizowano README.md: tabela zmiennych ENV z ostrzeżeniem o service_role_key
+- [x] P1 | Claude Code | Zaktualizowano API.md: sekcja zasad dostępu (admincore-api, brak sekretów w UI)
+- [x] P1 | Claude Code | Zaktualizowano SECURITY.md: sekcja sekretów i zmiennych środowiskowych
+- [x] P1 | Claude Code | Zaktualizowano DB_SCHEMA.md: zasada DB_SCHEMA vs DOMAIN_MODEL
+- [x] P1 | Claude Code | Zaktualizowano PLAN.md: status infrastruktury
+- [x] P1 | Claude Code | Zaktualizowano CHANGELOG.md: wpis o dokumentacji self-hosted

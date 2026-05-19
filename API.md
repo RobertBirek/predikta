@@ -3,6 +3,16 @@
 ## Cel
 Zdefiniować kontrakty backendowe i operacje krytyczne dla Core Admin Panel.
 
+## Zasady dostępu
+
+### admincore-api (backend Node.js)
+Operacje `bootstrap`, `backups` i `migrations` są realizowane wyłącznie przez admincore-api — backend Node.js działający w Docker Compose po stronie serwera.
+
+- Frontend nie wykonuje operacji wymagających `service_role_key`.
+- UI korzysta z odpowiedzi już przetworzonych przez backend — bez surowych sekretów, kluczy ani poświadczeń.
+- Lovable nie tworzy alternatywnych endpointów — projektuje UI pod istniejące kontrakty z tego pliku.
+- Jeśli wymagany endpoint nie istnieje, Lovable opisuje wymagany kontrakt jako propozycję (TODO dla Codex).
+
 ## Zasada ogólna
 Operacje uprzywilejowane nie mogą być wykonywane wyłącznie z klienta. Dla działań krytycznych używamy Edge Functions, RPC lub innych bezpiecznych operacji backendowych.
 

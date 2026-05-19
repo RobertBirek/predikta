@@ -158,6 +158,26 @@ Claude Code to narzędzie do kontrolowanego audytu i zadań repozytoryjnych.
 
 ---
 
+## Self-hosted Supabase — źródło prawdy
+
+Faktyczny backend Core Admin Panel to self-hosted Supabase w Docker Compose na VPS.
+
+### Zasady dla Lovable
+- Lovable nie może zakładać, że backendem jest projekt Supabase utworzony przez Lovable (Lovable Supabase / Supabase Cloud).
+- Lovable nie może tworzyć nowych tabel ani migracji DB bez osobnego zadania technicznego zatwierdzonego przez Codex/Claude Code.
+- Lovable nie może zmieniać zmiennych środowiskowych ani konfiguracji Supabase.
+- Jeśli Lovable potrzebuje danych lub hooków, które nie istnieją w API.md, ma zostawić czytelne TODO dla Codex, a nie tworzyć alternatywny backend w Lovable.
+
+### Zasady dla Claude Code
+- Claude Code może aktualizować pliki wiedzy (.md) i sprawdzać spójność dokumentacji z faktycznym wdrożeniem self-hosted.
+- Claude Code może weryfikować spójność kodu z kontraktami z API.md, DB_SCHEMA.md i SECURITY.md.
+
+### Zasady dla Codex
+- Codex odpowiada za integrację z realnym self-hosted Supabase: migracje, RLS, Edge Functions, runtime config, backup/restore/migration engine.
+- Codex nie zmienia konfiguracji Supabase Cloud ani nie tworzy zależności od Lovable Supabase.
+
+---
+
 ## Runtime Bootstrap, Backupy i Migracje DB
 
 ### Lovable odpowiada za

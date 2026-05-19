@@ -156,6 +156,11 @@ Dodać operacyjne zarządzanie połączeniem z Supabase, backupami, restore i mi
 - migracja do innego projektu Supabase,
 - migracja do self-hosted Supabase. ✅ (zrealizowane — projekt działa na self-hosted VPS)
 
+### Status infrastruktury
+- Self-hosted Supabase: ✅ done
+- Lovable Supabase Cloud: nie używany
+- Dalszy rozwój jest neutralny wobec przyszłych instancji — dokumentacja nie może zawierać założeń specyficznych dla jednej instancji, poza przykładami oznaczonymi jako przykład.
+
 ### Reguły biznesowe
 - aplikacja nie uruchamia głównego UI, jeśli runtime DB nie jest poprawnie skonfigurowane,
 - backup jest wersjonowanym artefaktem aplikacji,

@@ -162,3 +162,8 @@ Zrealizowane:
 - TypeScript strict mode (`strict: true`) ✅
 - code splitting (6 chunków, vendor cache) ✅
 - rozszerzenie pokrycia testami (81 testów, Phase 3) ✅
+
+## Status infrastruktury (2026-05-19)
+- Self-hosted Supabase: ✅ done
+- Lovable Supabase Cloud: nie używany
+- Starter readiness: ✅ done — LOVABLE_PROJECT_KNOWLEDGE.md stworzony, dokumentacja ujednolicona pod kanon self-hosted VPS
