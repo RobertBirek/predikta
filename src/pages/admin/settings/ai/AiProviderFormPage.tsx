@@ -1,0 +1,465 @@
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'sonner';
+import { ArrowLeft, KeyRound, Plug, RefreshCw, Save } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Label } from '@/components/ui/label';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { PageHeader } from '@/features/shared/ui/PageHeader';
+import { SettingsSection } from '@/features/shared/forms/SettingsSection';
+import { SettingsField } from '@/features/shared/forms/SettingsField';
+import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
+import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { getProvider } from '@/features/ai-providers/mockApi';
+import {
+  BUDGET_OVERFLOW_LABELS,
+  BUDGET_THRESHOLDS,
+  PROVIDER_TYPE_HELP,
+  PROVIDER_TYPE_LABELS,
+  SYNC_SCHEDULE_LABELS,
+} from '@/features/ai-providers/constants';
+import type {
+  AiProvider,
+  AiProviderType,
+  BudgetOverflowMode,
+  SyncSchedule,
+} from '@/features/ai-providers/types';
+
+type FormState = {
+  name: string;
+  provider_type: AiProviderType;
+  description: string;
+  is_enabled: boolean;
+  base_url: string;
+  api_key_new: string;
+  rotate_secret: boolean;
+  organization_id: string;
+  project_id: string;
+  workspace_id: string;
+  region: string;
+  deployment_name: string;
+  extra_headers: string;
+  sync_models: boolean;
+  sync_pricing: boolean;
+  sync_limits: boolean;
+  sync_schedule: SyncSchedule;
+  default_currency: string;
+  budget_monthly: string;
+  budget_monthly_pln: string;
+  budget_warning_threshold: 70 | 85 | 95;
+  budget_overflow_mode: BudgetOverflowMode;
+};
+
+const EMPTY_FORM: FormState = {
+  name: '',
+  provider_type: 'openai_native',
+  description: '',
+  is_enabled: true,
+  base_url: '',
+  api_key_new: '',
+  rotate_secret: true,
+  organization_id: '',
+  project_id: '',
+  workspace_id: '',
+  region: '',
+  deployment_name: '',
+  extra_headers: '',
+  sync_models: true,
+  sync_pricing: true,
+  sync_limits: false,
+  sync_schedule: 'daily',
+  default_currency: 'USD',
+  budget_monthly: '',
+  budget_monthly_pln: '',
+  budget_warning_threshold: 85,
+  budget_overflow_mode: 'warn',
+};
+
+function providerToForm(p: AiProvider): FormState {
+  return {
+    name: p.name,
+    provider_type: p.provider_type,
+    description: p.description,
+    is_enabled: p.is_enabled,
+    base_url: p.base_url,
+    api_key_new: '',
+    rotate_secret: false,
+    organization_id: p.organization_id ?? '',
+    project_id: p.project_id ?? '',
+    workspace_id: p.workspace_id ?? '',
+    region: p.region ?? '',
+    deployment_name: p.deployment_name ?? '',
+    extra_headers: p.extra_headers ? JSON.stringify(p.extra_headers, null, 2) : '',
+    sync_models: p.sync_models,
+    sync_pricing: p.sync_pricing,
+    sync_limits: p.sync_limits,
+    sync_schedule: p.sync_schedule,
+    default_currency: p.default_currency,
+    budget_monthly: String(p.budget_monthly ?? ''),
+    budget_monthly_pln: String(p.budget_monthly_pln ?? ''),
+    budget_warning_threshold: p.budget_warning_threshold,
+    budget_overflow_mode: p.budget_overflow_mode,
+  };
+}
+
+export default function AiProviderFormPage() {
+  const { providerId } = useParams<{ providerId: string }>();
+  const navigate = useNavigate();
+  const isEdit = !!providerId;
+
+  const [loading, setLoading] = useState(isEdit);
+  const [original, setOriginal] = useState<AiProvider | null>(null);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [headerError, setHeaderError] = useState<string | null>(null);
+  const [confirmBaseUrl, setConfirmBaseUrl] = useState<{ from: string; to: string } | null>(null);
+  const [pendingSave, setPendingSave] = useState(false);
+
+  useEffect(() => {
+    if (!isEdit || !providerId) return;
+    let cancelled = false;
+    (async () => {
+      const p = await getProvider(providerId);
+      if (cancelled) return;
+      if (!p) {
+        toast.error('Nie znaleziono providera');
+        navigate('/admin/settings/ai/providers');
+        return;
+      }
+      setOriginal(p);
+      setForm(providerToForm(p));
+      setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isEdit, providerId, navigate]);
+
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+    setForm((f) => ({ ...f, [key]: value }));
+
+  const isAzure = form.provider_type === 'azure_openai';
+
+  const validate = (): string | null => {
+    if (!form.name.trim()) return 'Nazwa wewnętrzna jest wymagana';
+    if (!form.base_url.trim()) return 'Base URL jest wymagany';
+    try {
+      // eslint-disable-next-line no-new
+      new URL(form.base_url);
+    } catch {
+      return 'Base URL nie jest poprawnym adresem';
+    }
+    if (isAzure && !form.deployment_name.trim()) {
+      return 'Dla Azure OpenAI wymagana jest nazwa deploymentu';
+    }
+    if (form.extra_headers.trim()) {
+      try {
+        const parsed = JSON.parse(form.extra_headers);
+        if (typeof parsed !== 'object' || Array.isArray(parsed) || parsed === null) {
+          setHeaderError('Nagłówki muszą być obiektem JSON');
+          return 'Nagłówki muszą być obiektem JSON';
+        }
+      } catch {
+        setHeaderError('Nieprawidłowy JSON');
+        return 'Nieprawidłowy JSON w nagłówkach';
+      }
+    }
+    setHeaderError(null);
+    if (form.budget_monthly && Number(form.budget_monthly) < 0) return 'Budżet nie może być ujemny';
+    return null;
+  };
+
+  const doSave = () => {
+    setPendingSave(true);
+    // TODO(Codex): wywołanie supabase / edge function.
+    setTimeout(() => {
+      setPendingSave(false);
+      toast.success(isEdit ? 'Zapisano zmiany providera (mock).' : 'Utworzono providera (mock).');
+      navigate('/admin/settings/ai/providers');
+    }, 300);
+  };
+
+  const handleSave = () => {
+    const err = validate();
+    if (err) {
+      toast.error(err);
+      return;
+    }
+    if (isEdit && original && form.base_url !== original.base_url) {
+      setConfirmBaseUrl({ from: original.base_url, to: form.base_url });
+      return;
+    }
+    doSave();
+  };
+
+  const helpText = PROVIDER_TYPE_HELP[form.provider_type];
+
+  if (loading) {
+    return (
+      <>
+        <PageHeader title="Provider AI" />
+        <LoadingState />
+      </>
+    );
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title={isEdit ? `Edycja: ${original?.name ?? ''}` : 'Nowy provider AI'}
+        description="Konfiguracja providera AI używanego w systemie. Sekret jest zapisywany w bezpiecznym magazynie i nie będzie widoczny po zapisie."
+        actions={
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => navigate(-1)}>
+              <ArrowLeft className="mr-2 h-4 w-4" /> Wróć
+            </Button>
+            <Button onClick={handleSave} disabled={pendingSave}>
+              <Save className="mr-2 h-4 w-4" /> Zapisz
+            </Button>
+          </div>
+        }
+      />
+
+      <div className="space-y-6">
+        <SettingsSection title="Dane podstawowe" description="Identyfikacja providera w systemie.">
+          <SettingsField id="prv-name" label="Nazwa wewnętrzna" hint="Wyświetlana w panelu administracyjnym.">
+            <Input id="prv-name" value={form.name} onChange={(e) => set('name', e.target.value)} />
+          </SettingsField>
+          <SettingsField id="prv-type" label="Typ providera">
+            <Select value={form.provider_type} onValueChange={(v) => set('provider_type', v as AiProviderType)}>
+              <SelectTrigger id="prv-type"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {Object.entries(PROVIDER_TYPE_LABELS).map(([key, label]) => (
+                  <SelectItem key={key} value={key}>{label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </SettingsField>
+          {helpText && (
+            <p className="rounded-md border border-amber-300/40 bg-amber-50/40 p-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              {helpText}
+            </p>
+          )}
+          <div className="flex items-center justify-between rounded-md border p-3">
+            <div>
+              <Label htmlFor="prv-active" className="text-sm font-medium">Aktywny</Label>
+              <p className="text-xs text-muted-foreground">Wyłączony provider nie będzie dostępny dla przyszłych modułów AI.</p>
+            </div>
+            <Switch id="prv-active" checked={form.is_enabled} onCheckedChange={(v) => set('is_enabled', v)} />
+          </div>
+          <SettingsField id="prv-desc" label="Opis (opcjonalnie)">
+            <Textarea id="prv-desc" rows={2} value={form.description} onChange={(e) => set('description', e.target.value)} />
+          </SettingsField>
+        </SettingsSection>
+
+        <SettingsSection title="Połączenie" description="Adres endpointu i poświadczenia.">
+          <SettingsField id="prv-url" label="Base URL">
+            <Input id="prv-url" value={form.base_url} onChange={(e) => set('base_url', e.target.value)} placeholder="https://api.example.com/v1" />
+          </SettingsField>
+
+          <div className="space-y-2 rounded-md border p-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <Label className="text-sm font-medium">API key / token</Label>
+                {original?.masked_secret && (
+                  <p className="text-xs text-muted-foreground">Obecny sekret: <code>{original.masked_secret}</code></p>
+                )}
+              </div>
+              {isEdit && (
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="rotate" className="text-xs">Ustaw nowy sekret</Label>
+                  <Switch id="rotate" checked={form.rotate_secret} onCheckedChange={(v) => set('rotate_secret', v)} />
+                </div>
+              )}
+            </div>
+            {(form.rotate_secret || !isEdit) && (
+              <Input
+                type="password"
+                value={form.api_key_new}
+                onChange={(e) => set('api_key_new', e.target.value)}
+                placeholder="Wklej klucz API"
+              />
+            )}
+            <p className="text-xs text-muted-foreground">
+              <KeyRound className="mr-1 inline h-3 w-3" />
+              Sekret jest zapisywany w bezpiecznym magazynie. Po zapisie wyświetlana będzie wyłącznie maska.
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SettingsField id="prv-org" label="Organization ID (opcjonalnie)">
+              <Input id="prv-org" value={form.organization_id} onChange={(e) => set('organization_id', e.target.value)} />
+            </SettingsField>
+            <SettingsField id="prv-proj" label="Project ID (opcjonalnie)">
+              <Input id="prv-proj" value={form.project_id} onChange={(e) => set('project_id', e.target.value)} />
+            </SettingsField>
+            <SettingsField id="prv-ws" label="Workspace ID (opcjonalnie)">
+              <Input id="prv-ws" value={form.workspace_id} onChange={(e) => set('workspace_id', e.target.value)} />
+            </SettingsField>
+            <SettingsField id="prv-region" label="Region (opcjonalnie)">
+              <Input id="prv-region" value={form.region} onChange={(e) => set('region', e.target.value)} />
+            </SettingsField>
+            {isAzure && (
+              <SettingsField id="prv-dep" label="Deployment name" hint="Wymagane dla Azure OpenAI.">
+                <Input id="prv-dep" value={form.deployment_name} onChange={(e) => set('deployment_name', e.target.value)} />
+              </SettingsField>
+            )}
+          </div>
+
+          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen} className="rounded-md border">
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" className="w-full justify-between">
+                Zaawansowane: dodatkowe nagłówki
+                <span className="text-xs text-muted-foreground">{advancedOpen ? 'ukryj' : 'pokaż'}</span>
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="border-t p-3">
+              <SettingsField
+                id="prv-headers"
+                label="Nagłówki (JSON)"
+                hint='Przykład: {"X-Custom":"value"}'
+              >
+                <Textarea
+                  id="prv-headers"
+                  rows={4}
+                  value={form.extra_headers}
+                  onChange={(e) => set('extra_headers', e.target.value)}
+                  className="font-mono text-xs"
+                />
+              </SettingsField>
+              {headerError && <p className="text-xs text-destructive">{headerError}</p>}
+            </CollapsibleContent>
+          </Collapsible>
+        </SettingsSection>
+
+        <SettingsSection title="Synchronizacja" description="Automatyzacja pobierania modeli i cennika.">
+          <ToggleRow
+            label="Automatycznie synchronizuj modele"
+            value={form.sync_models}
+            onChange={(v) => set('sync_models', v)}
+          />
+          <ToggleRow
+            label="Automatycznie synchronizuj cennik"
+            value={form.sync_pricing}
+            onChange={(v) => set('sync_pricing', v)}
+          />
+          <ToggleRow
+            label="Automatycznie synchronizuj status limitów / budżetu"
+            hint="Tylko dla providerów wspierających odczyt budżetu (np. Anthropic, OpenAI billing)."
+            value={form.sync_limits}
+            onChange={(v) => set('sync_limits', v)}
+          />
+          <SettingsField id="prv-schedule" label="Harmonogram synchronizacji">
+            <Select value={form.sync_schedule} onValueChange={(v) => set('sync_schedule', v as SyncSchedule)}>
+              <SelectTrigger id="prv-schedule"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {Object.entries(SYNC_SCHEDULE_LABELS).map(([key, label]) => (
+                  <SelectItem key={key} value={key}>{label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </SettingsField>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" type="button" onClick={() => toast.success('Test połączenia (mock).')}>
+              <Plug className="mr-2 h-4 w-4" /> Testuj połączenie
+            </Button>
+            <Button variant="outline" type="button" onClick={() => toast.success('Synchronizacja uruchomiona (mock).')}>
+              <RefreshCw className="mr-2 h-4 w-4" /> Synchronizuj teraz
+            </Button>
+          </div>
+        </SettingsSection>
+
+        <SettingsSection title="Budżet" description="Limity miesięczne i zachowanie po przekroczeniu.">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <SettingsField id="prv-currency" label="Waluta bazowa">
+              <Input id="prv-currency" value={form.default_currency} onChange={(e) => set('default_currency', e.target.value.toUpperCase())} maxLength={3} />
+            </SettingsField>
+            <SettingsField id="prv-budget" label="Budżet miesięczny">
+              <Input id="prv-budget" type="number" min={0} step="0.01" value={form.budget_monthly} onChange={(e) => set('budget_monthly', e.target.value)} />
+            </SettingsField>
+            <SettingsField id="prv-budget-pln" label="Budżet miesięczny w PLN" hint="Przeliczane z kursu FX.">
+              <Input id="prv-budget-pln" type="number" min={0} step="0.01" value={form.budget_monthly_pln} onChange={(e) => set('budget_monthly_pln', e.target.value)} />
+            </SettingsField>
+          </div>
+
+          <div>
+            <Label className="mb-2 block text-sm font-medium">Próg ostrzeżenia</Label>
+            <RadioGroup
+              value={String(form.budget_warning_threshold)}
+              onValueChange={(v) => set('budget_warning_threshold', Number(v) as 70 | 85 | 95)}
+              className="flex gap-4"
+            >
+              {BUDGET_THRESHOLDS.map((t) => (
+                <label key={t} className="flex cursor-pointer items-center gap-2 text-sm">
+                  <RadioGroupItem value={String(t)} id={`thr-${t}`} />
+                  {t}%
+                </label>
+              ))}
+            </RadioGroup>
+          </div>
+
+          <div>
+            <Label className="mb-2 block text-sm font-medium">Tryb po przekroczeniu</Label>
+            <RadioGroup
+              value={form.budget_overflow_mode}
+              onValueChange={(v) => set('budget_overflow_mode', v as BudgetOverflowMode)}
+              className="space-y-2"
+            >
+              {(Object.entries(BUDGET_OVERFLOW_LABELS) as [BudgetOverflowMode, string][]).map(([key, label]) => (
+                <label key={key} className="flex cursor-pointer items-start gap-2 rounded-md border p-2 text-sm">
+                  <RadioGroupItem value={key} id={`ovf-${key}`} className="mt-0.5" />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </RadioGroup>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Blokada zostanie wykorzystana przez przyszłe moduły AI. Na tym etapie wpływa tylko na konfigurację providera.
+            </p>
+          </div>
+        </SettingsSection>
+      </div>
+
+      <ConfirmDialog
+        open={!!confirmBaseUrl}
+        onOpenChange={(open) => {
+          if (!open) setConfirmBaseUrl(null);
+        }}
+        title="Zmienić Base URL providera?"
+        description={`Zmieniasz endpoint z „${confirmBaseUrl?.from}" na „${confirmBaseUrl?.to}". Wszystkie zapytania będą trafiać pod nowy adres. Może to wpłynąć na zsynchronizowane modele i cennik — zalecane jest ponowne wykonanie synchronizacji.`}
+        confirmLabel="Zmień Base URL"
+        confirmVariant="destructive"
+        onConfirm={() => {
+          setConfirmBaseUrl(null);
+          doSave();
+        }}
+      />
+    </div>
+  );
+}
+
+function ToggleRow({
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between rounded-md border p-3">
+      <div>
+        <p className="text-sm font-medium">{label}</p>
+        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      </div>
+      <Switch checked={value} onCheckedChange={onChange} />
+    </div>
+  );
+}

@@ -50,6 +50,9 @@ import MaintenanceSettingsPage from "@/pages/admin/settings/MaintenanceSettingsP
 import WebhooksSettingsPage from "@/pages/admin/settings/WebhooksSettingsPage";
 import DatabaseSettingsPage from "@/pages/admin/settings/DatabaseSettingsPage";
 import WidgetLabSettingsPage from "@/pages/admin/settings/WidgetLabSettingsPage";
+import AiProvidersListPage from "@/pages/admin/settings/ai/AiProvidersListPage";
+import AiProviderFormPage from "@/pages/admin/settings/ai/AiProviderFormPage";
+import AiProviderDetailsPage from "@/pages/admin/settings/ai/AiProviderDetailsPage";
 
 // Setup
 import SetupWizardPage from "@/pages/SetupWizardPage";
@@ -112,6 +115,10 @@ const App = () => (
                     <Route path="webhooks" element={<WebhooksSettingsPage />} />
                     <Route path="database" element={<DatabaseSettingsPage />} />
                     <Route path="widgetlab" element={<WidgetLabSettingsPage />} />
+                    <Route path="ai/providers" element={<AiProvidersListPage />} />
+                    <Route path="ai/providers/new" element={<AiProviderFormPage />} />
+                    <Route path="ai/providers/:providerId" element={<AiProviderDetailsPage />} />
+                    <Route path="ai/providers/:providerId/edit" element={<AiProviderFormPage />} />
                   </Route>
                 </Route>
 

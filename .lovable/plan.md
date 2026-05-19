@@ -1,120 +1,104 @@
-## Cel
+# Plan: Sekcja AI → Providers (UI-only)
 
-Dopracować UX strony `/admin/settings/auth` tak, aby:
-- struktura nie była hardcoded pod jednego providera (Google),
-- każda metoda logowania (Email/password, Google OAuth, MFA, przyszli providerzy) miała czytelną, jednolitą kartę ze statusem, opisem i akcjami,
-- akcje krytyczne miały spójne ostrzeżenia i confirm dialogi,
-- przygotować generyczny wzorzec listy providerów pod kolejne integracje (Apple, Microsoft, Generic OIDC, Keycloak — jako „wkrótce / wymaga konfiguracji").
+## Zakres
+Frontend-only. Dodajemy nową sekcję ustawień admina „AI → Providers”. Backend (tabele, RLS, edge functions, sync, FX, audyt) zostawiamy do późniejszego zadania dla Codex — w UI używamy typowanych mocków + jasnych TODO. Zero AI chat/assistant/promptów/routingu.
 
-Zakres ograniczony do `src/pages/admin/settings/AuthSettingsPage.tsx` i nowych komponentów lokalnych w `src/pages/admin/settings/auth/`. Bez zmian layoutu, sidebara, routingu, design systemu i backendu.
+## Co dotyka, czego nie
 
-## Co jest nie tak dziś
+Nie zmieniamy:
+- globalnego layoutu, `AdminLayout`, `AdminSettingsLayout`, breadcrumbów (poza dodaniem nowych wpisów dla nowych route’ów),
+- designu (tokens, kolory, typografia, spacing) — wyłącznie istniejące komponenty: `PageHeader`, `DataTable`, `SettingsSection`, `SettingsField`, `SettingsHistoryList`, `ConfirmDialog`, `PermissionGate`, `StatusBadge`, `EmptyState`, `LoadingState`, `ErrorState`, `Card*`, `Tabs`, `Switch`, `Input`, `Badge`, `TablePagination`, `SortableTableHead`.
 
-- Wszystkie providery (włącznie z `email/password`) renderowane są tą samą pętlą — email dostaje switch jak OAuth i ten sam wzorzec, mimo że jego konfiguracja jest inna.
-- Blok OAuth (callback URL, env, status konfiguracji) jest wpisany w pętlę i pokazuje się dla każdego providera typu `oauth` w identycznej formie — brak miejsca na różnice (Google vs. przyszły OIDC).
-- Sekcja MFA nie pokazuje wyraźnego „statusu polityki" (Wyłączone / Opcjonalne / Wymagane dla adminów / Wymagane dla wszystkich) — tylko 3 switche.
-- Brak slotu „Wkrótce" / „Inni providerzy" — czyli nie ma generycznego wzorca, na którym da się dokleić kolejne integracje.
-- Brak wzmianki o admin reset MFA (funkcja istnieje w `admin-users`, ale nie jest tu zalinkowana).
-- `Button` używany w pliku nie jest zaimportowany (sic, linijka 228) — drobny bug do naprawienia przy okazji UX.
+Zmieniamy minimalnie:
+- `src/features/routing/route-config.ts` — dodajemy wpis `'/admin/settings/ai/providers'` w `navGroup: 'Konfiguracja'` (ikona `Sparkles` / `Bot` z `lucide-react`), `breadcrumbs: ['Admin','Ustawienia','AI','Providers']`. Sidebar wczyta się automatycznie.
+- `src/pages/admin/settings/AdminSettingsLayout.tsx` — dodanie pozycji w mapie `SETTINGS_SECTIONS` (`group: 'AI'`, `label: 'Providers'`). Bez zmian struktury layoutu.
+- `src/App.tsx` — rejestracja nowych route’ów pod `/admin/settings`:
+  - `ai/providers` → lista,
+  - `ai/providers/new` → kreator,
+  - `ai/providers/:providerId` → szczegóły (z zakładkami),
+  - `ai/providers/:providerId/edit` → edycja.
 
-## Nowa struktura ekranu
+## Nowe pliki
 
-```text
-PageHeader (bez zmian — dziedziczone z AdminSettingsLayout)
+```
+src/pages/admin/settings/ai/
+  AiProvidersListPage.tsx
+  AiProviderFormPage.tsx           // tryb create/edit, jeden komponent
+  AiProviderDetailsPage.tsx        // Tabs: Status | Konfiguracja | Limity | Modele | Cennik | Synchronizacja | Historia
+  components/
+    ProviderStatusBadge.tsx        // mapowanie statusów na StatusBadge
+    ProviderTypeBadge.tsx
+    BudgetUsageBar.tsx             // progres + ostrzeżenie wg threshold
+    ConnectionStatusCard.tsx
+    ProviderModelsTable.tsx
+    ProviderPricingTable.tsx
+    ProviderSyncHistoryList.tsx
+    ProviderFormSections/
+      BasicsSection.tsx
+      ConnectionSection.tsx        // pole sekretu z trybem „ustaw/rotuj”, helper o maskowaniu
+      SyncSection.tsx
+      BudgetSection.tsx
+    confirm/
+      providerCriticalDialogs.tsx  // wrappery na ConfirmDialog dla wszystkich akcji krytycznych
 
-┌─ Sekcja: Metody logowania ────────────────────────────────┐
-│ Ostrzeżenie globalne (jeśli ≤1 aktywna metoda)            │
-│                                                            │
-│ ┌─ Karta: Email / hasło ──────────────────────────────┐   │
-│ │ Ikona + nazwa + StatusBadge(Aktywna/Wyłączona)      │   │
-│ │ Krótki opis (PL)                                    │   │
-│ │ Switch (z confirm przy wyłączaniu)                  │   │
-│ └─────────────────────────────────────────────────────┘   │
-│                                                            │
-│ ┌─ Karta: Google OAuth ───────────────────────────────┐   │
-│ │ Ikona + nazwa + StatusBadge                          │   │
-│ │ Sub-badge konfiguracji: Skonfigurowany / Wymaga env  │   │
-│ │ Pole „URL callback" z przyciskiem Kopiuj             │   │
-│ │ Helper: w self-hosted Supabase sekrety ustawiane są  │   │
-│ │   przez zmienne GoTrue (GOTRUE_EXTERNAL_GOOGLE_*)    │   │
-│ │ Link „Jak skonfigurować?" (rozwijany Collapsible)    │   │
-│ │ Switch (confirm przy wyłączaniu)                     │   │
-│ └─────────────────────────────────────────────────────┘   │
-│                                                            │
-│ ┌─ Sekcja: Inni dostawcy (wkrótce) ───────────────────┐   │
-│ │ Lista placeholderów: Apple, Microsoft, GitHub,       │   │
-│ │ Generic OIDC / Keycloak                              │   │
-│ │ Każdy: nazwa, typ, StatusBadge „Wkrótce",            │   │
-│ │ krótki opis, disabled action „Skonfiguruj"           │   │
-│ └─────────────────────────────────────────────────────┘   │
-└────────────────────────────────────────────────────────────┘
-
-┌─ Sekcja: Uwierzytelnianie dwuskładnikowe (MFA / TOTP) ────┐
-│ Górny pasek statusu polityki:                              │
-│   StatusBadge: Wyłączone / Opcjonalne /                    │
-│   Wymagane dla adminów / Wymagane dla wszystkich           │
-│                                                            │
-│ Switch 1: Udostępnij MFA użytkownikom                      │
-│ Switch 2: Wymuś MFA dla administratorów (disabled jeśli #1)│
-│ Switch 3: Wymuś MFA dla wszystkich (disabled jeśli #1)     │
-│                                                            │
-│ Info-box: kto może wyłączyć MFA u siebie + link do         │
-│   /admin/users (admin reset MFA per użytkownik)            │
-│ Ostrzeżenie (amber) — bez zmian treściowych                │
-└────────────────────────────────────────────────────────────┘
-
-SettingsHistoryList × 2 (bez zmian)
+src/features/ai-providers/
+  types.ts                         // AiProvider, AiProviderModel, AiProviderPricing, AiSyncJob, enums
+  constants.ts                     // PROVIDER_TYPES, STATUSES, SYNC_SCHEDULES, BUDGET_THRESHOLDS, PRICING_SOURCES
+  mockApi.ts                       // listProviders/getProvider/listModels/listPricing/listSyncJobs (in-memory, deterministic) — wyraźny TODO(Codex)
+  validation.ts                    // zod schemas dla formularza
+  queryKeys.ts
 ```
 
-## Nowe / zmienione pliki
+## Lista providerów (`AiProvidersListPage`)
+- `PageHeader` z akcją „Dodaj providera” (`PermissionGate` na `settings.manage` jeśli istnieje, w przeciwnym razie `settings.read` + `is_admin` jak inne ekrany settings).
+- `DataTable` z kolumnami: Nazwa, Typ, Status (`ProviderStatusBadge`), Endpoint, Liczba modeli, Waluta, Budżet, Wykorzystanie (`BudgetUsageBar`), Ostatni test, Ostatnia sync, Akcje.
+- Search po nazwie/typie/endpoint, filtry: typ, status, „tylko z ostrzeżeniem limitu”. Sort + paginacja przez `TablePagination` + `SortableTableHead`.
+- Stany: `LoadingState`, `EmptyState` („Nie dodano jeszcze żadnego providera AI”), `ErrorState`.
+- Row actions: Szczegóły, Edytuj, Testuj połączenie, Synchronizuj teraz, Rotuj klucz, Włącz/Wyłącz, Usuń. Każda krytyczna akcja → `ConfirmDialog`.
 
-- `src/pages/admin/settings/AuthSettingsPage.tsx` — refactor renderu na sekcje + nowe podkomponenty. Logika danych (fetch, toggle, MFA actions, confirm dialogi, audit przez triggery) zostaje 1:1.
-- `src/pages/admin/settings/auth/LoginMethodCard.tsx` *(nowy)* — generyczna karta metody logowania: ikona, tytuł, opis, slot na metadane (callback URL, badge konfiguracji, helper), switch + obsługa `disabled`/`comingSoon`.
-- `src/pages/admin/settings/auth/GoogleProviderDetails.tsx` *(nowy)* — szczegóły specyficzne dla Google (callback URL + kopiuj + helper env + Collapsible „Jak skonfigurować"). Pozwala uniknąć dalszego rozrostu pętli.
-- `src/pages/admin/settings/auth/ComingSoonProviders.tsx` *(nowy)* — statyczna lista placeholderów (Apple, Microsoft, GitHub, Generic OIDC / Keycloak) z badge „Wkrótce".
-- `src/pages/admin/settings/auth/MfaPolicyStatus.tsx` *(nowy)* — wylicza i pokazuje aktualny status polityki MFA jako `StatusBadge`.
+## Formularz (`AiProviderFormPage`, create/edit)
+Sekcje renderowane przez `SettingsSection`:
+1. Dane podstawowe (Nazwa, Typ z `Select`, Status, Opis).
+2. Połączenie (Base URL, API key z trybem „ustaw/rotuj” + helper „Sekret nie będzie widoczny po zapisie”, Organization/Project/Workspace ID, Region, Deployment name — pokazywane warunkowo dla Azure, OpenAI Compatible, itd., Nagłówki dodatkowe jako JSON `Textarea` w „Zaawansowane”).
+3. Synchronizacja (switches modeli/cennika/limitów, `Select` harmonogramu, buttony „Testuj połączenie” i „Synchronizuj teraz” — w UI symulacja + toast).
+4. Budżet (waluta, kwota w walucie, kwota w PLN read-only z kursu, próg ostrzeżenia jako `RadioGroup` 70/85/95%, tryb po przekroczeniu jako `RadioGroup` ostrzeżenie/blokada + info o przyszłych modułach AI).
 
-Wszystko w istniejących komponentach `SettingsSection`, `ConfirmDialog`, `Switch`, `Badge`, `Button`, ikon Lucide — bez nowych zależności i bez zmian design systemu.
+Walidacja zod (URL, liczby ≥0, JSON-headers parsable). Dla Azure wymagany `deployment_name`. Helpery dla OpenAI Compatible i Local Runtime.
 
-## Flow admina (po zmianach)
+## Szczegóły (`AiProviderDetailsPage`)
+- `PageHeader` z nazwą, `ProviderStatusBadge`, akcjami: Edytuj, Testuj, Sync, Rotuj klucz, Wyłącz, Usuń.
+- `Tabs`:
+  - **Status** — `ConnectionStatusCard` (ostatni test, wynik, czas odp., kod/komunikat błędu, daty ostatniego sukcesu/porażki).
+  - **Konfiguracja** — read-only render konfiguracji (sekret jako maska).
+  - **Limity i budżet** — `BudgetUsageBar`, kwoty, próg, tryb po przekroczeniu.
+  - **Modele** — `ProviderModelsTable` (Model ID, Nazwa, Status lifecycle, Modalności jako badge’y, Context window, Max output, Tools/JSON/Vision, Ostatnia aktualizacja, Domyślny). Bez logiki użycia — wyłącznie konfiguracja.
+  - **Cennik** — `ProviderPricingTable` z PLN/FX/źródłem + helper o pochodzeniu cen.
+  - **Synchronizacja** — `ProviderSyncHistoryList` (typ joba, status, started/finished, error).
+  - **Historia** — `SettingsHistoryList` z `setting_domain = 'ai_providers'` (gotowy do podpięcia gdy backend wstawi rekordy; do tego czasu `EmptyState`).
 
-1. Admin wchodzi w `/admin/settings/auth` (lokalizacja, breadcrumbs, sidebar bez zmian).
-2. Widzi sekcję „Metody logowania" z osobnymi kartami Email/Google i listą „wkrótce".
-3. Próba wyłączenia ostatniej aktywnej metody → toast błędu + brak akcji (logika z `validateProviderToggleSafety`, bez zmian).
-4. Wyłączenie Email lub Google → `ConfirmDialog` z opisem skutku → po potwierdzeniu update + audit log (trigger) + notyfikacja innych adminów (już istnieje).
-5. Sekcja MFA: górny `StatusBadge` informuje o aktualnej polityce; każda zmiana wymuszenia (admins/all) i wyłączenie MFA → `ConfirmDialog` (już istnieje, treści bez zmian).
-6. Info-box pod MFA linkuje do listy użytkowników (`/admin/users`), gdzie admin może zresetować MFA konkretnemu kontu (funkcja techniczna już istnieje w `admin-users`).
+## Akcje krytyczne (wszystkie przez `ConfirmDialog`)
+Usunięcie, wyłączenie, rotacja klucza, wymuszenie sync, zmiana hard limitu, zmiana base URL, czyszczenie modeli/cennika. Dialog pokazuje: czego dotyczy, odwracalność, skutek systemowy, wpływ na przyszłe moduły AI.
 
-## Komunikaty i stany
+## Kontrakt dla Codex (sugestia, w TODO komentarzach + sekcja w PR)
 
-- **Loading**: `LoadingState` (bez zmian).
-- **Empty providers**: jeśli `auth_providers_safe` zwróci pustą listę → komunikat „Brak skonfigurowanych dostawców logowania" w sekcji.
-- **Error fetch**: dodać prosty `toast.error` przy błędzie odczytu providerów/MFA (dziś po cichu pomijane).
-- **Status providerów** (badge):
-  - Aktywna / Wyłączona
-  - Sub-badge konfiguracji OAuth: Skonfigurowany / Wymaga konfiguracji
-- **Status MFA** (badge nad switchami): Wyłączone / Opcjonalne / Wymagane dla adminów / Wymagane dla wszystkich.
-- **Helper text** przy Google: „W self-hosted Supabase Client ID i Secret ustawiasz przez zmienne środowiskowe GoTrue (`GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID`, `GOTRUE_EXTERNAL_GOOGLE_SECRET`). Po zmianie zrestartuj kontener `auth`."
-- **Sekrety**: nadal nie są wyświetlane — pokazujemy tylko status `is_configured` z widoku `auth_providers_safe`.
+Tabele:
+- `ai_providers` (kolumny zgodne z polami Provider z briefu; `api_key` w `vault`, w tabeli tylko `secret_ref`),
+- `ai_provider_models`,
+- `ai_provider_pricing` (+ `fx_rates` lub kolumny inline),
+- `ai_provider_sync_jobs`.
 
-## Akcje krytyczne z ConfirmDialog (bez zmian semantyki, tylko treści/UX)
+RLS: read — `is_admin`, manage — `has_role(super_admin)`. Audyt przez istniejący `audit_table_change` (dodać case `ai_providers` z `_sensitive_keys := ARRAY['secret_ref','config']`). Historia zmian przez istniejący `setting_history` z `setting_domain='ai_providers'`.
 
-- Wyłączenie Google OAuth
-- Wyłączenie Email / hasło
-- Wyłączenie MFA (kaskadowo wyłącza wymuszenia)
-- Wymuszenie MFA dla adminów / wszystkich
-- Próba wyłączenia ostatniej aktywnej metody → blokada + toast z wyjaśnieniem
+Edge functions (do napisania przez Codex): `ai-providers-test-connection`, `ai-providers-sync-models`, `ai-providers-sync-pricing`, `ai-providers-rotate-secret`. FX z dziennego kursu (cache w `app_settings`).
 
-## Do późniejszej realizacji (Codex / Claude Code)
+Dokumenty do aktualizacji przez Claude Code: `DB_SCHEMA.md` (4 nowe tabele), `API.md` (endpointy edge functions + RPC), `SECURITY.md` (sekret w vault, audyt sensitive keys, wymóg super_admin do rotacji), `TASKS.md` (Phase AI-Providers backend), `CHANGELOG.md` (frontend: dodano sekcję AI Providers — UI-only).
 
-- Realna weryfikacja `is_configured` po stronie self-hosted GoTrue (dziś flaga w DB) — np. health-check sprawdzający env.
-- Endpoint / akcja „Resetuj MFA użytkownika" wyciągnięta jako bezpośredni link/akcja w karcie Google → MFA (obecnie wymaga przejścia do listy użytkowników).
-- Faktyczna implementacja providerów oznaczonych „Wkrótce" (Apple/Microsoft/Generic OIDC) — wymaga rozszerzenia `auth_providers`, env GoTrue i route handlerów.
-- Drobny bugfix: brakujący import `Button` w obecnym pliku (zostanie naprawiony przy refactorze, ale wart wymienienia).
+## Walidacja po implementacji
+- Sidebar pokazuje nową pozycję w grupie „Konfiguracja”.
+- `/admin/settings/ai/providers` renderuje listę z mockiem, empty state przy wyczyszczeniu.
+- Formularz waliduje pola wg typu providera.
+- Wszystkie akcje krytyczne wymagają `ConfirmDialog`.
+- Brak zmian wizualnych w innych ekranach (regresja sidebara i innych settings).
 
-## Potwierdzenie ograniczeń
-
-- Layout (`AdminSettingsLayout`), sidebar (`AdminSidebar`), breadcrumbs, routing (`route-config.ts`), design system (`index.css`, `tailwind.config.ts`) — **bez zmian**.
-- Schemat bazy, RLS, edge functions, triggery audytu — **bez zmian**.
-- Logika `validateProviderToggleSafety`, `notifyAdmins`, fetch/update `auth_providers` i `app_settings` — **bez zmian**.
-- Zmiany ograniczone do jednego ekranu i nowych, lokalnych komponentów prezentacyjnych.
+## Out of scope
+AI chat/assistant, prompty, routing zapytań do modeli, billing, multi-tenant, marketplace, realna integracja z providerami.
