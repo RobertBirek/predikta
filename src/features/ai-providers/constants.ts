@@ -1,0 +1,93 @@
+import type {
+  AiProviderStatus,
+  AiProviderType,
+  BudgetOverflowMode,
+  ModelLifecycleStatus,
+  PricingSource,
+  PricingUnit,
+  SyncJobStatus,
+  SyncJobType,
+  SyncSchedule,
+} from './types';
+
+export const PROVIDER_TYPE_LABELS: Record<AiProviderType, string> = {
+  openai_native: 'OpenAI (natywny)',
+  openai_compatible: 'OpenAI Compatible',
+  anthropic_native: 'Anthropic (natywny)',
+  google_gemini_native: 'Google Gemini (natywny)',
+  azure_openai: 'Azure OpenAI',
+  local_runtime: 'Local Runtime',
+  custom_rest: 'Custom REST',
+};
+
+export const PROVIDER_STATUS_LABELS: Record<AiProviderStatus, { label: string; tone: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
+  draft: { label: 'Szkic', tone: 'outline' },
+  connected: { label: 'Połączony', tone: 'default' },
+  partial_problem: { label: 'Problem częściowy', tone: 'secondary' },
+  sync_error: { label: 'Błąd synchronizacji', tone: 'destructive' },
+  disabled: { label: 'Wyłączony', tone: 'secondary' },
+  missing_secret: { label: 'Brak sekretu', tone: 'destructive' },
+  budget_warning: { label: 'Ostrzeżenie limitu', tone: 'secondary' },
+  budget_exceeded: { label: 'Limit przekroczony', tone: 'destructive' },
+};
+
+export const SYNC_SCHEDULE_LABELS: Record<SyncSchedule, string> = {
+  manual: 'Ręcznie',
+  hourly: 'Co godzinę',
+  daily: 'Raz dziennie',
+};
+
+export const BUDGET_OVERFLOW_LABELS: Record<BudgetOverflowMode, string> = {
+  warn: 'Tylko ostrzeżenie',
+  block: 'Blokada przyszłego użycia providera',
+};
+
+export const BUDGET_THRESHOLDS = [70, 85, 95] as const;
+
+export const MODEL_LIFECYCLE_LABELS: Record<ModelLifecycleStatus, string> = {
+  active: 'Aktywny',
+  legacy: 'Legacy',
+  deprecated: 'Deprecated',
+  unavailable: 'Niedostępny',
+  unknown: 'Nieznany',
+};
+
+export const PRICING_UNIT_LABELS: Record<PricingUnit, string> = {
+  per_1k_tokens: 'za 1K tokenów',
+  per_1m_tokens: 'za 1M tokenów',
+  per_request: 'za zapytanie',
+  per_image: 'za obraz',
+  per_second_audio: 'za sekundę audio',
+};
+
+export const PRICING_SOURCE_LABELS: Record<PricingSource, string> = {
+  provider_api: 'API providera',
+  public_parser: 'Parser publicznego cennika',
+  manual: 'Wpis ręczny administratora',
+  compatible_aggregator: 'OpenAI-compatible agregator',
+};
+
+export const SYNC_JOB_TYPE_LABELS: Record<SyncJobType, string> = {
+  test_connection: 'Test połączenia',
+  sync_models: 'Synchronizacja modeli',
+  sync_pricing: 'Synchronizacja cennika',
+  sync_limits: 'Synchronizacja limitów',
+};
+
+export const SYNC_JOB_STATUS_LABELS: Record<SyncJobStatus, { label: string; tone: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
+  pending: { label: 'Oczekuje', tone: 'outline' },
+  running: { label: 'W trakcie', tone: 'secondary' },
+  success: { label: 'Sukces', tone: 'default' },
+  failed: { label: 'Błąd', tone: 'destructive' },
+};
+
+export const PROVIDER_TYPE_HELP: Partial<Record<AiProviderType, string>> = {
+  openai_compatible:
+    'Endpoint kompatybilny z OpenAI API (np. self-hosted vLLM, LiteLLM, agregator). Cennik często wymaga ręcznego wpisu lub parsera publicznego.',
+  local_runtime:
+    'Lokalny runtime (Ollama, LM Studio, llama.cpp). Cennik 0, ale wymaga konfiguracji base URL w sieci VPS.',
+  azure_openai:
+    'Wymaga nazwy deploymentu z Azure Portal. Sekret oraz region są obowiązkowe.',
+  custom_rest:
+    'Dowolny REST API. Mapowanie modeli i cennika musi zostać wykonane ręcznie.',
+};
