@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowLeft, Pencil, Plug, RefreshCw, KeyRound, Power, Trash2, Eraser } from 'lucide-react';
+import { ArrowLeft, Pencil, Plug, RefreshCw, Power, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -11,14 +11,21 @@ import { PageHeader } from '@/features/shared/ui/PageHeader';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsHistoryList } from '@/features/shared/forms/SettingsHistoryList';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
+import { PermissionGate } from '@/features/shared/auth/PermissionGate';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { ErrorState } from '@/features/shared/ui/states/ErrorState';
 import { EmptyState } from '@/features/shared/ui/states/EmptyState';
-import { getProvider, listModels, listPricing, listSyncJobs } from '@/features/ai-providers/mockApi';
+import {
+  getAiProvider,
+  deleteAiProvider,
+  updateAiProvider,
+  testAiProviderConnection,
+  syncAiProviderModels,
+  adaptSafeToProvider,
+} from '@/lib/aiProvidersApi';
 import {
   BUDGET_OVERFLOW_LABELS,
   MODEL_LIFECYCLE_LABELS,
-  PRICING_SOURCE_LABELS,
   PRICING_UNIT_LABELS,
   PROVIDER_TYPE_LABELS,
   SYNC_JOB_STATUS_LABELS,
@@ -28,8 +35,9 @@ import {
 
 import { BudgetUsageBar } from './components/BudgetUsageBar';
 import { ConnectionStatusCard } from './components/ConnectionStatusCard';
+import type { AiProviderModel } from '@/features/ai-providers/types';
 
-type CriticalType = 'delete' | 'disable' | 'rotate' | 'sync' | 'clear_data';
+type CriticalType = 'delete' | 'disable' | 'sync';
 
 function formatDate(value: string | null) {
   if (!value) return '—';
@@ -39,31 +47,74 @@ function formatDate(value: string | null) {
 export default function AiProviderDetailsPage() {
   const { providerId } = useParams<{ providerId: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [confirm, setConfirm] = useState<CriticalType | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
-  const { data: provider, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['ai-providers', providerId],
-    queryFn: () => getProvider(providerId!),
+    queryFn: () => getAiProvider(providerId!),
     enabled: !!providerId,
   });
 
-  const { data: models = [] } = useQuery({
-    queryKey: ['ai-providers', providerId, 'models'],
-    queryFn: () => listModels(providerId!),
-    enabled: !!providerId,
+  const provider = data ? adaptSafeToProvider(data.provider, data.models.length) : null;
+  const models = (data?.models ?? []) as AiProviderModel[];
+  const jobs = data?.sync_jobs ?? [];
+
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteAiProvider(providerId!),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['ai-providers'] });
+      toast.success('Provider został usunięty.');
+      navigate('/admin/settings/ai/providers');
+    },
+    onError: (e: Error) => toast.error(`Błąd usuwania: ${e.message}`),
   });
 
-  const { data: pricing = [] } = useQuery({
-    queryKey: ['ai-providers', providerId, 'pricing'],
-    queryFn: () => listPricing(providerId!),
-    enabled: !!providerId,
+  const toggleMutation = useMutation({
+    mutationFn: (enabled: boolean) => updateAiProvider(providerId!, { is_enabled: enabled }),
+    onSuccess: (_data, enabled) => {
+      queryClient.invalidateQueries({ queryKey: ['ai-providers', providerId] });
+      toast.success(enabled ? 'Provider włączony.' : 'Provider wyłączony.');
+      setConfirm(null);
+    },
+    onError: (e: Error) => toast.error(`Błąd: ${e.message}`),
   });
 
-  const { data: jobs = [] } = useQuery({
-    queryKey: ['ai-providers', providerId, 'jobs'],
-    queryFn: () => listSyncJobs(providerId!),
-    enabled: !!providerId,
-  });
+  const handleConfirm = () => {
+    if (!confirm || !provider) return;
+    if (confirm === 'delete') deleteMutation.mutate();
+    else if (confirm === 'disable') toggleMutation.mutate(false);
+    else if (confirm === 'sync') {
+      setSyncing(true);
+      setConfirm(null);
+      syncAiProviderModels(providerId!)
+        .then((res) => {
+          queryClient.invalidateQueries({ queryKey: ['ai-providers', providerId] });
+          const r = res as { models_added?: number; models_updated?: number };
+          toast.success(`Synchronizacja ukończona. Nowe: ${r.models_added ?? 0}, zaktualizowane: ${r.models_updated ?? 0}.`);
+        })
+        .catch((e: Error) => toast.error(`Błąd synchronizacji: ${e.message}`))
+        .finally(() => setSyncing(false));
+    }
+  };
+
+  const handleTest = () => {
+    if (!provider) return;
+    setTesting(true);
+    testAiProviderConnection(providerId!)
+      .then((res) => {
+        queryClient.invalidateQueries({ queryKey: ['ai-providers', providerId] });
+        if (res.success) {
+          toast.success(`Połączenie działa. Opóźnienie: ${res.latency_ms ?? '—'} ms.`);
+        } else {
+          toast.error(`Test nieudany: ${res.error_message ?? res.status}.`);
+        }
+      })
+      .catch((e: Error) => toast.error(`Błąd testu: ${e.message}`))
+      .finally(() => setTesting(false));
+  };
 
   if (isLoading) {
     return (
@@ -86,23 +137,10 @@ export default function AiProviderDetailsPage() {
     );
   }
 
-  const handleConfirm = () => {
-    const map: Record<CriticalType, string> = {
-      delete: `Provider „${provider.name}" został usunięty (mock).`,
-      disable: `Provider „${provider.name}" został wyłączony (mock).`,
-      rotate: `Sekret providera „${provider.name}" został zrotowany (mock).`,
-      sync: `Wymuszono synchronizację providera „${provider.name}" (mock).`,
-      clear_data: `Wyczyszczono modele i cennik providera „${provider.name}" (mock).`,
-    };
-    toast.success(map[confirm!]);
-    if (confirm === 'delete') navigate('/admin/settings/ai/providers');
-    setConfirm(null);
-  };
-
   const confirmMeta: Record<CriticalType, { title: string; description: string; label: string; variant: 'default' | 'destructive' }> = {
     delete: {
       title: 'Usunąć providera AI?',
-      description: `Provider „${provider.name}" wraz z konfiguracją, modelami i cennikiem zostanie trwale usunięty. Operacja jest nieodwracalna. Przyszłe moduły AI utracą do niego dostęp.`,
+      description: `Provider „${provider.name}" wraz z konfiguracją, modelami i cennikiem zostanie trwale usunięty. Operacja jest nieodwracalna.`,
       label: 'Usuń providera',
       variant: 'destructive',
     },
@@ -112,23 +150,11 @@ export default function AiProviderDetailsPage() {
       label: 'Wyłącz',
       variant: 'destructive',
     },
-    rotate: {
-      title: 'Zrotować klucz API providera?',
-      description: `Nowy sekret zastąpi obecny. Stary klucz przestanie działać natychmiast. Operacja jest nieodwracalna — upewnij się, że masz nowy klucz pod ręką.`,
-      label: 'Zrotuj klucz',
-      variant: 'destructive',
-    },
     sync: {
-      title: 'Wymusić synchronizację providera?',
-      description: `Pobrane zostaną świeże dane modeli i cennika. Może to chwilę potrwać. Operacja jest odwracalna — wystarczy uruchomić sync ponownie.`,
+      title: 'Wymusić synchronizację modeli?',
+      description: `Pobrane zostaną aktualne modele z API „${provider.name}". Modele nieobecne w odpowiedzi zostaną oznaczone jako niedostępne.`,
       label: 'Synchronizuj',
       variant: 'default',
-    },
-    clear_data: {
-      title: 'Wyczyścić dane modeli i cennika?',
-      description: `Lokalna kopia modeli i cennika providera „${provider.name}" zostanie usunięta. Następna synchronizacja odbuduje dane. Może to chwilowo wpłynąć na przyszłe moduły AI korzystające z tego providera.`,
-      label: 'Wyczyść dane',
-      variant: 'destructive',
     },
   };
 
@@ -136,35 +162,35 @@ export default function AiProviderDetailsPage() {
     <div>
       <PageHeader
         title={provider.name}
-        description={`${PROVIDER_TYPE_LABELS[provider.provider_type]} • ${provider.base_url}`}
+        description={`${PROVIDER_TYPE_LABELS[provider.provider_type]} • ${provider.base_url || '—'}`}
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => navigate('/admin/settings/ai/providers')}>
               <ArrowLeft className="mr-2 h-4 w-4" /> Lista
             </Button>
-            <Button variant="outline" onClick={() => navigate(`/admin/settings/ai/providers/${provider.id}/edit`)}>
-              <Pencil className="mr-2 h-4 w-4" /> Edytuj
-            </Button>
-            <Button variant="outline" onClick={() => toast.success('Test połączenia (mock).')}>
-              <Plug className="mr-2 h-4 w-4" /> Testuj
-            </Button>
-            <Button variant="outline" onClick={() => setConfirm('sync')}>
-              <RefreshCw className="mr-2 h-4 w-4" /> Sync
-            </Button>
-            <Button variant="outline" onClick={() => setConfirm('rotate')}>
-              <KeyRound className="mr-2 h-4 w-4" /> Rotuj klucz
-            </Button>
-            {provider.is_enabled && (
-              <Button variant="outline" onClick={() => setConfirm('disable')}>
-                <Power className="mr-2 h-4 w-4" /> Wyłącz
+            <PermissionGate requireAdmin>
+              <Button variant="outline" onClick={() => navigate(`/admin/settings/ai/providers/${provider.id}/edit`)}>
+                <Pencil className="mr-2 h-4 w-4" /> Edytuj
               </Button>
-            )}
-            <Button variant="outline" onClick={() => setConfirm('clear_data')}>
-              <Eraser className="mr-2 h-4 w-4" /> Wyczyść dane
-            </Button>
-            <Button variant="destructive" onClick={() => setConfirm('delete')}>
-              <Trash2 className="mr-2 h-4 w-4" /> Usuń
-            </Button>
+              <Button variant="outline" onClick={handleTest} disabled={testing}>
+                <Plug className="mr-2 h-4 w-4" /> {testing ? 'Testowanie…' : 'Testuj'}
+              </Button>
+              <Button variant="outline" onClick={() => setConfirm('sync')} disabled={syncing}>
+                <RefreshCw className="mr-2 h-4 w-4" /> {syncing ? 'Synchronizacja…' : 'Sync'}
+              </Button>
+              {provider.is_enabled ? (
+                <Button variant="outline" onClick={() => setConfirm('disable')}>
+                  <Power className="mr-2 h-4 w-4" /> Wyłącz
+                </Button>
+              ) : (
+                <Button variant="outline" onClick={() => toggleMutation.mutate(true)}>
+                  <Power className="mr-2 h-4 w-4" /> Włącz
+                </Button>
+              )}
+              <Button variant="destructive" onClick={() => setConfirm('delete')}>
+                <Trash2 className="mr-2 h-4 w-4" /> Usuń
+              </Button>
+            </PermissionGate>
           </div>
         }
       />
@@ -175,7 +201,6 @@ export default function AiProviderDetailsPage() {
           <TabsTrigger value="config">Konfiguracja</TabsTrigger>
           <TabsTrigger value="limits">Limity i budżet</TabsTrigger>
           <TabsTrigger value="models">Modele</TabsTrigger>
-          <TabsTrigger value="pricing">Cennik</TabsTrigger>
           <TabsTrigger value="sync">Synchronizacja</TabsTrigger>
           <TabsTrigger value="history">Historia</TabsTrigger>
         </TabsList>
@@ -235,7 +260,7 @@ export default function AiProviderDetailsPage() {
         </TabsContent>
 
         <TabsContent value="models">
-          <SettingsSection title="Modele providera" description="Konfiguracja modeli. Bez logiki używania w aplikacji.">
+          <SettingsSection title="Modele providera" description="Konfiguracja modeli. Uruchom synchronizację, aby pobrać aktualną listę.">
             {models.length === 0 ? (
               <EmptyState title="Brak modeli" description="Uruchom synchronizację, aby pobrać listę dostępnych modeli." />
             ) : (
@@ -246,7 +271,6 @@ export default function AiProviderDetailsPage() {
                       <TableHead>Model ID</TableHead>
                       <TableHead>Nazwa</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead>Modalności</TableHead>
                       <TableHead className="text-right">Context</TableHead>
                       <TableHead className="text-right">Max output</TableHead>
                       <TableHead>Możliwości</TableHead>
@@ -259,13 +283,10 @@ export default function AiProviderDetailsPage() {
                       <TableRow key={m.id}>
                         <TableCell className="font-mono text-xs">{m.model_id}</TableCell>
                         <TableCell>{m.display_name}</TableCell>
-                        <TableCell><Badge variant="outline">{MODEL_LIFECYCLE_LABELS[m.lifecycle_status]}</Badge></TableCell>
                         <TableCell>
-                          <div className="flex flex-wrap gap-1">
-                            {m.modalities.map((mod) => (
-                              <Badge key={mod} variant="secondary" className="text-[10px]">{mod}</Badge>
-                            ))}
-                          </div>
+                          <Badge variant="outline">
+                            {MODEL_LIFECYCLE_LABELS[m.lifecycle_status as keyof typeof MODEL_LIFECYCLE_LABELS] ?? m.lifecycle_status}
+                          </Badge>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{m.context_window?.toLocaleString('pl-PL') ?? '—'}</TableCell>
                         <TableCell className="text-right tabular-nums">{m.max_output_tokens?.toLocaleString('pl-PL') ?? '—'}</TableCell>
@@ -278,54 +299,6 @@ export default function AiProviderDetailsPage() {
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">{formatDate(m.last_seen_at)}</TableCell>
                         <TableCell>{m.is_default && <Badge>Domyślny</Badge>}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-          </SettingsSection>
-        </TabsContent>
-
-        <TabsContent value="pricing">
-          <SettingsSection title="Cennik modeli">
-            <p className="rounded-md border bg-muted/30 p-2 text-xs text-muted-foreground">
-              Ceny mogą pochodzić z: API providera, parsera publicznego cennika, wpisu ręcznego administratora lub agregatora OpenAI-compatible.
-            </p>
-            {pricing.length === 0 ? (
-              <EmptyState title="Brak cennika" description="Uruchom synchronizację cennika lub wprowadź ceny ręcznie." />
-            ) : (
-              <div className="rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Model</TableHead>
-                      <TableHead>Jednostka</TableHead>
-                      <TableHead className="text-right">Wejście</TableHead>
-                      <TableHead className="text-right">Wyjście</TableHead>
-                      <TableHead className="text-right">Cached</TableHead>
-                      <TableHead className="text-right">Wejście (PLN)</TableHead>
-                      <TableHead className="text-right">Wyjście (PLN)</TableHead>
-                      <TableHead>FX</TableHead>
-                      <TableHead>Źródło</TableHead>
-                      <TableHead>Aktualizacja</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {pricing.map((p) => (
-                      <TableRow key={p.id}>
-                        <TableCell className="font-mono text-xs">{p.model_id}</TableCell>
-                        <TableCell className="text-xs">{PRICING_UNIT_LABELS[p.unit_type]}</TableCell>
-                        <TableCell className="text-right tabular-nums">{p.price_input != null ? `${p.price_input} ${p.currency}` : '—'}</TableCell>
-                        <TableCell className="text-right tabular-nums">{p.price_output != null ? `${p.price_output} ${p.currency}` : '—'}</TableCell>
-                        <TableCell className="text-right tabular-nums">{p.price_cached_input != null ? `${p.price_cached_input} ${p.currency}` : '—'}</TableCell>
-                        <TableCell className="text-right tabular-nums">{p.price_input_pln?.toFixed(3) ?? '—'}</TableCell>
-                        <TableCell className="text-right tabular-nums">{p.price_output_pln?.toFixed(3) ?? '—'}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {p.fx_rate ? `${p.fx_rate} (${p.fx_rate_date ? new Date(p.fx_rate_date).toLocaleDateString('pl-PL') : '—'})` : '—'}
-                        </TableCell>
-                        <TableCell><Badge variant="outline" className="text-[10px]">{PRICING_SOURCE_LABELS[p.source]}</Badge></TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{formatDate(p.updated_at)}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -353,13 +326,15 @@ export default function AiProviderDetailsPage() {
                   </TableHeader>
                   <TableBody>
                     {jobs.map((j) => {
-                      const cfg = SYNC_JOB_STATUS_LABELS[j.status];
+                      const statusKey = j.status as keyof typeof SYNC_JOB_STATUS_LABELS;
+                      const jobTypeKey = j.job_type as keyof typeof SYNC_JOB_TYPE_LABELS;
+                      const cfg = SYNC_JOB_STATUS_LABELS[statusKey] ?? { label: j.status, tone: 'outline' as const };
                       return (
                         <TableRow key={j.id}>
-                          <TableCell>{SYNC_JOB_TYPE_LABELS[j.job_type]}</TableCell>
+                          <TableCell>{SYNC_JOB_TYPE_LABELS[jobTypeKey] ?? j.job_type}</TableCell>
                           <TableCell><Badge variant={cfg.tone}>{cfg.label}</Badge></TableCell>
                           <TableCell className="text-xs text-muted-foreground">{formatDate(j.started_at)}</TableCell>
-                          <TableCell className="text-xs text-muted-foreground">{formatDate(j.finished_at)}</TableCell>
+                          <TableCell className="text-xs text-muted-foreground">{formatDate(j.finished_at ?? null)}</TableCell>
                           <TableCell className="max-w-[280px] truncate text-xs text-destructive" title={j.error_message ?? ''}>
                             {j.error_message ?? '—'}
                           </TableCell>
@@ -374,7 +349,6 @@ export default function AiProviderDetailsPage() {
         </TabsContent>
 
         <TabsContent value="history">
-          {/* TODO(Codex): rekordy zaczną pojawiać się po podpięciu triggera audit_table_change dla ai_providers. */}
           <SettingsHistoryList
             domain="ai_providers"
             title="Historia zmian"
@@ -385,9 +359,7 @@ export default function AiProviderDetailsPage() {
 
       <ConfirmDialog
         open={!!confirm}
-        onOpenChange={(open) => {
-          if (!open) setConfirm(null);
-        }}
+        onOpenChange={(open) => { if (!open) setConfirm(null); }}
         title={confirm ? confirmMeta[confirm].title : ''}
         description={confirm ? confirmMeta[confirm].description : ''}
         confirmLabel={confirm ? confirmMeta[confirm].label : 'Potwierdź'}
@@ -406,3 +378,7 @@ function Row({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+
+// Cennik (zakładka) usunięta — sync_pricing zwraca tylko notę o wpisie ręcznym.
+// Tabela cennika zostanie dodana gdy backend będzie posiadał realne dane.
+void PRICING_UNIT_LABELS; // suppress unused import warning until pricing tab is implemented

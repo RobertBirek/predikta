@@ -14,21 +14,22 @@ export const PROVIDER_TYPE_LABELS: Record<AiProviderType, string> = {
   openai_native: 'OpenAI (natywny)',
   openai_compatible: 'OpenAI Compatible',
   anthropic_native: 'Anthropic (natywny)',
-  google_gemini_native: 'Google Gemini (natywny)',
+  google_native: 'Google Gemini (natywny)',
   azure_openai: 'Azure OpenAI',
   local_runtime: 'Local Runtime',
-  custom_rest: 'Custom REST',
+  custom: 'Custom REST',
 };
 
 export const PROVIDER_STATUS_LABELS: Record<AiProviderStatus, { label: string; tone: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
   draft: { label: 'Szkic', tone: 'outline' },
   connected: { label: 'Połączony', tone: 'default' },
-  partial_problem: { label: 'Problem częściowy', tone: 'secondary' },
-  sync_error: { label: 'Błąd synchronizacji', tone: 'destructive' },
+  degraded: { label: 'Problem częściowy', tone: 'secondary' },
+  sync_failed: { label: 'Błąd synchronizacji', tone: 'destructive' },
   disabled: { label: 'Wyłączony', tone: 'secondary' },
-  missing_secret: { label: 'Brak sekretu', tone: 'destructive' },
-  budget_warning: { label: 'Ostrzeżenie limitu', tone: 'secondary' },
-  budget_exceeded: { label: 'Limit przekroczony', tone: 'destructive' },
+  secret_missing: { label: 'Brak sekretu', tone: 'destructive' },
+  quota_warning: { label: 'Ostrzeżenie limitu', tone: 'secondary' },
+  quota_exceeded: { label: 'Limit przekroczony', tone: 'destructive' },
+  unsupported: { label: 'Nieobsługiwany', tone: 'outline' },
 };
 
 export const SYNC_SCHEDULE_LABELS: Record<SyncSchedule, string> = {
@@ -88,6 +89,6 @@ export const PROVIDER_TYPE_HELP: Partial<Record<AiProviderType, string>> = {
     'Lokalny runtime (Ollama, LM Studio, llama.cpp). Cennik 0, ale wymaga konfiguracji base URL w sieci VPS.',
   azure_openai:
     'Wymaga nazwy deploymentu z Azure Portal. Sekret oraz region są obowiązkowe.',
-  custom_rest:
+  custom:
     'Dowolny REST API. Mapowanie modeli i cennika musi zostać wykonane ręcznie.',
 };

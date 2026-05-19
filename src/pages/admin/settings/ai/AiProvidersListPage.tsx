@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Eye, Pencil, Plug, RefreshCw, KeyRound, Power, Trash2, Bot } from 'lucide-react';
+import { Plus, Eye, Pencil, Plug, RefreshCw, Power, Trash2, Bot } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
@@ -9,8 +9,16 @@ import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { ErrorState } from '@/features/shared/ui/states/ErrorState';
 import { EmptyState } from '@/features/shared/ui/states/EmptyState';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
-import { listProviders } from '@/features/ai-providers/mockApi';
-import { PROVIDER_TYPE_LABELS } from '@/features/ai-providers/constants';
+import { PermissionGate } from '@/features/shared/auth/PermissionGate';
+import {
+  listAiProviders,
+  deleteAiProvider,
+  updateAiProvider,
+  testAiProviderConnection,
+  syncAiProviderModels,
+  adaptSafeToProvider,
+} from '@/lib/aiProvidersApi';
+import { PROVIDER_TYPE_LABELS, PROVIDER_STATUS_LABELS } from '@/features/ai-providers/constants';
 import { ProviderStatusBadge } from './components/ProviderStatusBadge';
 import { BudgetUsageBar } from './components/BudgetUsageBar';
 import type { AiProvider } from '@/features/ai-providers/types';
@@ -19,7 +27,7 @@ import { toast } from 'sonner';
 
 type CriticalAction = {
   provider: AiProvider;
-  type: 'delete' | 'disable' | 'rotate' | 'sync';
+  type: 'delete' | 'disable' | 'sync';
 };
 
 function formatDate(value: string | null) {
@@ -29,24 +37,73 @@ function formatDate(value: string | null) {
 
 export default function AiProvidersListPage() {
   const navigate = useNavigate();
-  const { data, isLoading, isError, refetch } = useQuery({
+  const queryClient = useQueryClient();
+
+  const { data: listData, isLoading, isError, refetch } = useQuery({
     queryKey: ['ai-providers', 'list'],
-    queryFn: listProviders,
+    queryFn: () => listAiProviders(),
   });
 
+  const providers = (listData?.data ?? []).map(p => adaptSafeToProvider(p));
+
   const [confirm, setConfirm] = useState<CriticalAction | null>(null);
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [syncingId, setSyncingId] = useState<string | null>(null);
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteAiProvider(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['ai-providers'] });
+      toast.success('Provider został usunięty.');
+      setConfirm(null);
+    },
+    onError: (e: Error) => toast.error(`Błąd usuwania: ${e.message}`),
+  });
+
+  const toggleMutation = useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+      updateAiProvider(id, { is_enabled: enabled }),
+    onSuccess: (_data, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['ai-providers'] });
+      toast.success(vars.enabled ? 'Provider został włączony.' : 'Provider został wyłączony.');
+      setConfirm(null);
+    },
+    onError: (e: Error) => toast.error(`Błąd: ${e.message}`),
+  });
 
   const handleConfirm = () => {
     if (!confirm) return;
-    // TODO(Codex): wywołaj realne API. Tutaj tylko UX feedback.
-    const msgMap: Record<CriticalAction['type'], string> = {
-      delete: `Provider „${confirm.provider.name}" zostanie usunięty (mock).`,
-      disable: `Provider „${confirm.provider.name}" został wyłączony (mock).`,
-      rotate: `Sekret providera „${confirm.provider.name}" został zrotowany (mock).`,
-      sync: `Wymuszono synchronizację providera „${confirm.provider.name}" (mock).`,
-    };
-    toast.success(msgMap[confirm.type]);
-    setConfirm(null);
+    if (confirm.type === 'delete') {
+      deleteMutation.mutate(confirm.provider.id);
+    } else if (confirm.type === 'disable') {
+      toggleMutation.mutate({ id: confirm.provider.id, enabled: false });
+    } else if (confirm.type === 'sync') {
+      setSyncingId(confirm.provider.id);
+      setConfirm(null);
+      syncAiProviderModels(confirm.provider.id)
+        .then((res) => {
+          queryClient.invalidateQueries({ queryKey: ['ai-providers'] });
+          const r = res as { models_added?: number; models_updated?: number; total?: number };
+          toast.success(`Synchronizacja ukończona. Nowe: ${r.models_added ?? 0}, zaktualizowane: ${r.models_updated ?? 0}.`);
+        })
+        .catch((e: Error) => toast.error(`Błąd synchronizacji: ${e.message}`))
+        .finally(() => setSyncingId(null));
+    }
+  };
+
+  const handleTest = (p: AiProvider) => {
+    setTestingId(p.id);
+    testAiProviderConnection(p.id)
+      .then((res) => {
+        if (res.success) {
+          toast.success(`Połączenie z „${p.name}" działa. Opóźnienie: ${res.latency_ms ?? '—'} ms.`);
+        } else {
+          toast.error(`Test nieudany dla „${p.name}": ${res.error_message ?? res.status}.`);
+        }
+        queryClient.invalidateQueries({ queryKey: ['ai-providers'] });
+      })
+      .catch((e: Error) => toast.error(`Błąd testu: ${e.message}`))
+      .finally(() => setTestingId(null));
   };
 
   if (isLoading) {
@@ -67,17 +124,17 @@ export default function AiProvidersListPage() {
     );
   }
 
-  const providers = data ?? [];
-
   return (
     <div>
       <PageHeader
         title="Providers AI"
         description="Konfiguracja providerów modeli AI. Tylko zarządzanie — moduły używające modeli powstaną w kolejnych etapach."
         actions={
-          <Button onClick={() => navigate('/admin/settings/ai/providers/new')}>
-            <Plus className="mr-2 h-4 w-4" /> Dodaj providera
-          </Button>
+          <PermissionGate requireAdmin>
+            <Button onClick={() => navigate('/admin/settings/ai/providers/new')}>
+              <Plus className="mr-2 h-4 w-4" /> Dodaj providera
+            </Button>
+          </PermissionGate>
         }
       />
 
@@ -87,9 +144,11 @@ export default function AiProvidersListPage() {
           title="Nie dodano jeszcze żadnego providera AI"
           description="Dodaj pierwszego providera, aby zarządzać modelami, cennikiem i limitami w jednym miejscu."
           action={
-            <Button onClick={() => navigate('/admin/settings/ai/providers/new')}>
-              <Plus className="mr-2 h-4 w-4" /> Dodaj providera
-            </Button>
+            <PermissionGate requireAdmin>
+              <Button onClick={() => navigate('/admin/settings/ai/providers/new')}>
+                <Plus className="mr-2 h-4 w-4" /> Dodaj providera
+              </Button>
+            </PermissionGate>
           }
         />
       ) : (
@@ -178,53 +237,49 @@ export default function AiProvidersListPage() {
                   <Button variant="ghost" size="icon" title="Szczegóły" onClick={() => navigate(`/admin/settings/ai/providers/${p.id}`)}>
                     <Eye className="h-4 w-4" />
                   </Button>
-                  <Button variant="ghost" size="icon" title="Edytuj" onClick={() => navigate(`/admin/settings/ai/providers/${p.id}/edit`)}>
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title="Testuj połączenie"
-                    onClick={() => toast.success(`Test połączenia dla „${p.name}" (mock).`)}
-                  >
-                    <Plug className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title="Synchronizuj teraz"
-                    onClick={() => setConfirm({ provider: p, type: 'sync' })}
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title="Rotuj klucz API"
-                    onClick={() => setConfirm({ provider: p, type: 'rotate' })}
-                  >
-                    <KeyRound className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title={p.is_enabled ? 'Wyłącz' : 'Włącz'}
-                    onClick={() =>
-                      p.is_enabled
-                        ? setConfirm({ provider: p, type: 'disable' })
-                        : toast.success(`Włączono „${p.name}" (mock).`)
-                    }
-                  >
-                    <Power className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title="Usuń"
-                    onClick={() => setConfirm({ provider: p, type: 'delete' })}
-                  >
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
+                  <PermissionGate requireAdmin>
+                    <Button variant="ghost" size="icon" title="Edytuj" onClick={() => navigate(`/admin/settings/ai/providers/${p.id}/edit`)}>
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Testuj połączenie"
+                      disabled={testingId === p.id}
+                      onClick={() => handleTest(p)}
+                    >
+                      <Plug className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Synchronizuj modele"
+                      disabled={syncingId === p.id}
+                      onClick={() => setConfirm({ provider: p, type: 'sync' })}
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title={p.is_enabled ? 'Wyłącz' : 'Włącz'}
+                      onClick={() =>
+                        p.is_enabled
+                          ? setConfirm({ provider: p, type: 'disable' })
+                          : toggleMutation.mutate({ id: p.id, enabled: true })
+                      }
+                    >
+                      <Power className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Usuń"
+                      onClick={() => setConfirm({ provider: p, type: 'delete' })}
+                    >
+                      <Trash2 className="h-4 w-4 text-destructive" />
+                    </Button>
+                  </PermissionGate>
                 </div>
               ),
             },
@@ -234,35 +289,25 @@ export default function AiProvidersListPage() {
 
       <ConfirmDialog
         open={!!confirm}
-        onOpenChange={(open) => {
-          if (!open) setConfirm(null);
-        }}
+        onOpenChange={(open) => { if (!open) setConfirm(null); }}
         title={
           confirm?.type === 'delete'
             ? 'Usunąć providera AI?'
             : confirm?.type === 'disable'
               ? 'Wyłączyć providera AI?'
-              : confirm?.type === 'rotate'
-                ? 'Zrotować klucz API providera?'
-                : 'Wymusić synchronizację providera?'
+              : 'Wymusić synchronizację modeli?'
         }
         description={
           confirm?.type === 'delete'
-            ? `Provider „${confirm.provider.name}" wraz z konfiguracją, modelami i cennikiem zostanie trwale usunięty. Tej operacji nie można cofnąć. Przyszłe moduły AI utracą do niego dostęp.`
+            ? `Provider „${confirm.provider.name}" wraz z konfiguracją, modelami i cennikiem zostanie trwale usunięty. Tej operacji nie można cofnąć.`
             : confirm?.type === 'disable'
-              ? `Provider „${confirm?.provider.name}" przestanie być dostępny dla przyszłych modułów AI. Operacja jest odwracalna — możesz go ponownie włączyć.`
-              : confirm?.type === 'rotate'
-                ? `Nowy sekret zastąpi obecny dla providera „${confirm?.provider.name}". Stary klucz przestanie działać natychmiast. Operacja jest nieodwracalna — upewnij się, że masz nowy klucz pod ręką.`
-                : `Wymuszone zostanie pobranie modeli, cennika i statusu limitów dla „${confirm?.provider.name}". Operacja może chwilę potrwać. Skutek systemowy: odświeżenie danych konfiguracyjnych providera.`
+              ? `Provider „${confirm?.provider.name}" przestanie być dostępny dla przyszłych modułów AI. Operacja jest odwracalna.`
+              : `Pobrane zostaną aktualne modele dla „${confirm?.provider.name}". Modele nieobecne w odpowiedzi API zostaną oznaczone jako niedostępne.`
         }
         confirmLabel={
-          confirm?.type === 'delete'
-            ? 'Usuń providera'
-            : confirm?.type === 'disable'
-              ? 'Wyłącz'
-              : confirm?.type === 'rotate'
-                ? 'Zrotuj klucz'
-                : 'Synchronizuj'
+          confirm?.type === 'delete' ? 'Usuń providera'
+            : confirm?.type === 'disable' ? 'Wyłącz'
+              : 'Synchronizuj'
         }
         confirmVariant={confirm?.type === 'sync' ? 'default' : 'destructive'}
         onConfirm={handleConfirm}

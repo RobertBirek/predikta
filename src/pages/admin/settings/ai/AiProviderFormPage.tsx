@@ -15,7 +15,15 @@ import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsField } from '@/features/shared/forms/SettingsField';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
-import { getProvider } from '@/features/ai-providers/mockApi';
+import {
+  getAiProvider,
+  createAiProvider,
+  updateAiProvider,
+  rotateAiProviderSecret,
+  testAiProviderConnection,
+  syncAiProviderModels,
+  adaptSafeToProvider,
+} from '@/lib/aiProvidersApi';
 import {
   BUDGET_OVERFLOW_LABELS,
   BUDGET_THRESHOLDS,
@@ -72,7 +80,7 @@ const EMPTY_FORM: FormState = {
   sync_models: true,
   sync_pricing: true,
   sync_limits: false,
-  sync_schedule: 'daily',
+  sync_schedule: 'manual',
   default_currency: 'USD',
   budget_monthly: '',
   budget_monthly_pln: '',
@@ -119,25 +127,28 @@ export default function AiProviderFormPage() {
   const [headerError, setHeaderError] = useState<string | null>(null);
   const [confirmBaseUrl, setConfirmBaseUrl] = useState<{ from: string; to: string } | null>(null);
   const [pendingSave, setPendingSave] = useState(false);
+  const [testingConn, setTestingConn] = useState(false);
+  const [syncingModels, setSyncingModels] = useState(false);
 
   useEffect(() => {
     if (!isEdit || !providerId) return;
     let cancelled = false;
     (async () => {
-      const p = await getProvider(providerId);
-      if (cancelled) return;
-      if (!p) {
+      try {
+        const { provider, models } = await getAiProvider(providerId);
+        if (cancelled) return;
+        const adapted = adaptSafeToProvider(provider, models.length);
+        setOriginal(adapted);
+        setForm(providerToForm(adapted));
+      } catch {
+        if (cancelled) return;
         toast.error('Nie znaleziono providera');
         navigate('/admin/settings/ai/providers');
-        return;
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-      setOriginal(p);
-      setForm(providerToForm(p));
-      setLoading(false);
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [isEdit, providerId, navigate]);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
@@ -147,16 +158,10 @@ export default function AiProviderFormPage() {
 
   const validate = (): string | null => {
     if (!form.name.trim()) return 'Nazwa wewnętrzna jest wymagana';
-    if (!form.base_url.trim()) return 'Base URL jest wymagany';
-    try {
-      // eslint-disable-next-line no-new
-      new URL(form.base_url);
-    } catch {
-      return 'Base URL nie jest poprawnym adresem';
+    if (form.base_url.trim()) {
+      try { new URL(form.base_url); } catch { return 'Base URL nie jest poprawnym adresem'; }
     }
-    if (isAzure && !form.deployment_name.trim()) {
-      return 'Dla Azure OpenAI wymagana jest nazwa deploymentu';
-    }
+    if (isAzure && !form.deployment_name.trim()) return 'Dla Azure OpenAI wymagana jest nazwa deploymentu';
     if (form.extra_headers.trim()) {
       try {
         const parsed = JSON.parse(form.extra_headers);
@@ -174,27 +179,104 @@ export default function AiProviderFormPage() {
     return null;
   };
 
-  const doSave = () => {
+  const buildConfig = () => {
+    const cfg: Record<string, unknown> = {
+      sync_models: form.sync_models,
+      sync_pricing: form.sync_pricing,
+      sync_limits: form.sync_limits,
+      sync_schedule: form.sync_schedule,
+      budget_monthly: Number(form.budget_monthly) || 0,
+      budget_monthly_pln: Number(form.budget_monthly_pln) || 0,
+      budget_warning_threshold: form.budget_warning_threshold,
+      budget_overflow_mode: form.budget_overflow_mode,
+    };
+    if (form.extra_headers.trim()) {
+      try { cfg.extra_headers = JSON.parse(form.extra_headers); } catch { /* validated above */ }
+    }
+    return cfg;
+  };
+
+  const doSave = async () => {
     setPendingSave(true);
-    // TODO(Codex): wywołanie supabase / edge function.
-    setTimeout(() => {
-      setPendingSave(false);
-      toast.success(isEdit ? 'Zapisano zmiany providera (mock).' : 'Utworzono providera (mock).');
+    try {
+      const config = buildConfig();
+      if (isEdit && providerId) {
+        await updateAiProvider(providerId, {
+          name: form.name,
+          description: form.description,
+          base_url: form.base_url || null,
+          is_enabled: form.is_enabled,
+          organization_id: form.organization_id || null,
+          project_id: form.project_id || null,
+          workspace_id: form.workspace_id || null,
+          region: form.region || null,
+          azure_deployment_name: form.deployment_name || null,
+          default_currency: form.default_currency,
+          config,
+        });
+        if (form.rotate_secret && form.api_key_new) {
+          await rotateAiProviderSecret(providerId, form.api_key_new);
+        }
+        toast.success('Zapisano zmiany providera.');
+      } else {
+        await createAiProvider({
+          name: form.name,
+          description: form.description,
+          provider_type: form.provider_type,
+          base_url: form.base_url || null,
+          api_key: form.api_key_new || undefined,
+          is_enabled: form.is_enabled,
+          organization_id: form.organization_id || null,
+          project_id: form.project_id || null,
+          workspace_id: form.workspace_id || null,
+          region: form.region || null,
+          azure_deployment_name: form.deployment_name || null,
+          default_currency: form.default_currency,
+          config,
+        });
+        toast.success('Utworzono providera.');
+      }
       navigate('/admin/settings/ai/providers');
-    }, 300);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Nieznany błąd';
+      toast.error(`Błąd zapisu: ${msg}`);
+    } finally {
+      setPendingSave(false);
+    }
   };
 
   const handleSave = () => {
     const err = validate();
-    if (err) {
-      toast.error(err);
-      return;
-    }
-    if (isEdit && original && form.base_url !== original.base_url) {
+    if (err) { toast.error(err); return; }
+    if (isEdit && original && form.base_url !== original.base_url && form.base_url.trim()) {
       setConfirmBaseUrl({ from: original.base_url, to: form.base_url });
       return;
     }
     doSave();
+  };
+
+  const handleTest = () => {
+    if (!isEdit || !providerId) { toast.info('Zapisz providera przed testem połączenia.'); return; }
+    setTestingConn(true);
+    testAiProviderConnection(providerId)
+      .then((res) => {
+        if (res.success) toast.success(`Połączenie działa. Opóźnienie: ${res.latency_ms ?? '—'} ms.`);
+        else toast.error(`Test nieudany: ${res.error_message ?? res.status}.`);
+      })
+      .catch((e: Error) => toast.error(`Błąd testu: ${e.message}`))
+      .finally(() => setTestingConn(false));
+  };
+
+  const handleSync = () => {
+    if (!isEdit || !providerId) { toast.info('Zapisz providera przed synchronizacją.'); return; }
+    setSyncingModels(true);
+    syncAiProviderModels(providerId)
+      .then((res) => {
+        const r = res as { models_added?: number; models_updated?: number };
+        toast.success(`Synchronizacja ukończona. Nowe: ${r.models_added ?? 0}, zaktualizowane: ${r.models_updated ?? 0}.`);
+      })
+      .catch((e: Error) => toast.error(`Błąd synchronizacji: ${e.message}`))
+      .finally(() => setSyncingModels(false));
   };
 
   const helpText = PROVIDER_TYPE_HELP[form.provider_type];
@@ -219,7 +301,7 @@ export default function AiProviderFormPage() {
               <ArrowLeft className="mr-2 h-4 w-4" /> Wróć
             </Button>
             <Button onClick={handleSave} disabled={pendingSave}>
-              <Save className="mr-2 h-4 w-4" /> Zapisz
+              <Save className="mr-2 h-4 w-4" /> {pendingSave ? 'Zapisywanie…' : 'Zapisz'}
             </Button>
           </div>
         }
@@ -231,7 +313,11 @@ export default function AiProviderFormPage() {
             <Input id="prv-name" value={form.name} onChange={(e) => set('name', e.target.value)} />
           </SettingsField>
           <SettingsField id="prv-type" label="Typ providera">
-            <Select value={form.provider_type} onValueChange={(v) => set('provider_type', v as AiProviderType)}>
+            <Select
+              value={form.provider_type}
+              onValueChange={(v) => set('provider_type', v as AiProviderType)}
+              disabled={isEdit}
+            >
               <SelectTrigger id="prv-type"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {Object.entries(PROVIDER_TYPE_LABELS).map(([key, label]) => (
@@ -239,6 +325,7 @@ export default function AiProviderFormPage() {
                 ))}
               </SelectContent>
             </Select>
+            {isEdit && <p className="text-xs text-muted-foreground">Typ providera nie może być zmieniony po utworzeniu.</p>}
           </SettingsField>
           {helpText && (
             <p className="rounded-md border border-amber-300/40 bg-amber-50/40 p-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
@@ -365,13 +452,16 @@ export default function AiProviderFormPage() {
             </Select>
           </SettingsField>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" type="button" onClick={() => toast.success('Test połączenia (mock).')}>
-              <Plug className="mr-2 h-4 w-4" /> Testuj połączenie
+            <Button variant="outline" type="button" onClick={handleTest} disabled={testingConn || !isEdit}>
+              <Plug className="mr-2 h-4 w-4" /> {testingConn ? 'Testowanie…' : 'Testuj połączenie'}
             </Button>
-            <Button variant="outline" type="button" onClick={() => toast.success('Synchronizacja uruchomiona (mock).')}>
-              <RefreshCw className="mr-2 h-4 w-4" /> Synchronizuj teraz
+            <Button variant="outline" type="button" onClick={handleSync} disabled={syncingModels || !isEdit}>
+              <RefreshCw className="mr-2 h-4 w-4" /> {syncingModels ? 'Synchronizacja…' : 'Synchronizuj teraz'}
             </Button>
           </div>
+          {!isEdit && (
+            <p className="text-xs text-muted-foreground">Test i synchronizacja są dostępne po zapisaniu providera.</p>
+          )}
         </SettingsSection>
 
         <SettingsSection title="Budżet" description="Limity miesięczne i zachowanie po przekroczeniu.">
@@ -426,11 +516,9 @@ export default function AiProviderFormPage() {
 
       <ConfirmDialog
         open={!!confirmBaseUrl}
-        onOpenChange={(open) => {
-          if (!open) setConfirmBaseUrl(null);
-        }}
+        onOpenChange={(open) => { if (!open) setConfirmBaseUrl(null); }}
         title="Zmienić Base URL providera?"
-        description={`Zmieniasz endpoint z „${confirmBaseUrl?.from}" na „${confirmBaseUrl?.to}". Wszystkie zapytania będą trafiać pod nowy adres. Może to wpłynąć na zsynchronizowane modele i cennik — zalecane jest ponowne wykonanie synchronizacji.`}
+        description={`Zmieniasz endpoint z „${confirmBaseUrl?.from}" na „${confirmBaseUrl?.to}". Wszystkie zapytania będą trafiać pod nowy adres. Zalecane jest ponowne wykonanie synchronizacji.`}
         confirmLabel="Zmień Base URL"
         confirmVariant="destructive"
         onConfirm={() => {

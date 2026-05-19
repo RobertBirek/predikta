@@ -1,31 +1,24 @@
-// Typy dla sekcji AI Providers.
-// UWAGA: Backend jeszcze nie istnieje. Codex/Claude Code mają zaimplementować:
-// - tabele: ai_providers, ai_provider_models, ai_provider_pricing, ai_provider_sync_jobs
-// - sekret api_key w vault (w tabeli tylko secret_ref)
-// - RLS: read = is_admin, manage = has_role(super_admin)
-// - edge functions: ai-providers-test-connection, ai-providers-sync-models,
-//   ai-providers-sync-pricing, ai-providers-rotate-secret
-// - audyt przez audit_table_change z _sensitive_keys ['secret_ref','config']
-// - historia zmian przez setting_history z setting_domain='ai_providers'
+// Types for the AI Providers section.
 
 export type AiProviderType =
   | 'openai_native'
   | 'openai_compatible'
   | 'anthropic_native'
-  | 'google_gemini_native'
+  | 'google_native'
   | 'azure_openai'
   | 'local_runtime'
-  | 'custom_rest';
+  | 'custom';
 
 export type AiProviderStatus =
   | 'draft'
   | 'connected'
-  | 'partial_problem'
-  | 'sync_error'
+  | 'degraded'
+  | 'sync_failed'
   | 'disabled'
-  | 'missing_secret'
-  | 'budget_warning'
-  | 'budget_exceeded';
+  | 'secret_missing'
+  | 'quota_warning'
+  | 'quota_exceeded'
+  | 'unsupported';
 
 export type SyncSchedule = 'manual' | 'hourly' | 'daily';
 export type BudgetOverflowMode = 'warn' | 'block';

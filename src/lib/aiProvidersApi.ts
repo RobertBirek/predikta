@@ -1,5 +1,13 @@
 import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
+import type {
+  AiProvider,
+  AiProviderModel,
+  AiProviderStatus,
+  AiProviderType,
+  BudgetOverflowMode,
+  SyncSchedule,
+} from '@/features/ai-providers/types';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -13,13 +21,12 @@ export const PROVIDER_TYPES = [
   'custom',
 ] as const;
 
-export type ProviderType = typeof PROVIDER_TYPES[number];
-
 export const PROVIDER_STATUSES = [
   'draft', 'connected', 'degraded', 'sync_failed', 'disabled',
   'quota_warning', 'quota_exceeded', 'secret_missing', 'unsupported',
 ] as const;
 
+export type ProviderType = typeof PROVIDER_TYPES[number];
 export type ProviderStatus = typeof PROVIDER_STATUSES[number];
 
 // Matches the ai_providers_safe view (no secret_ref)
@@ -49,22 +56,6 @@ export type AiProviderSafe = {
   created_at: string;
   updated_at: string;
   has_secret: boolean;
-};
-
-export type AiProviderModel = {
-  id: string;
-  provider_id: string;
-  model_id: string;
-  display_name: string;
-  lifecycle_status: string;
-  is_available: boolean;
-  is_default: boolean;
-  supports_tools: boolean;
-  supports_json: boolean;
-  supports_vision: boolean;
-  context_window: number | null;
-  max_output_tokens: number | null;
-  last_seen_at: string;
 };
 
 export type SyncJob = {
@@ -101,6 +92,7 @@ export const createProviderSchema = z.object({
   workspace_id: z.string().max(200).nullable().optional(),
   region: z.string().max(100).nullable().optional(),
   azure_deployment_name: z.string().max(200).nullable().optional(),
+  config: z.record(z.unknown()).optional().default({}),
   default_currency: z.string().length(3, 'Waluta musi być 3-literowym kodem ISO 4217').optional().default('USD'),
   is_enabled: z.boolean().optional().default(false),
 });
@@ -109,6 +101,54 @@ export const updateProviderSchema = createProviderSchema.partial().omit({ provid
 
 export type CreateProviderInput = z.infer<typeof createProviderSchema>;
 export type UpdateProviderInput = z.infer<typeof updateProviderSchema>;
+
+// ─── Adapter: AiProviderSafe → AiProvider (UI type) ─────────────────────────
+
+export function adaptSafeToProvider(safe: AiProviderSafe, modelCount = 0): AiProvider {
+  const cfg = (safe.config as Record<string, unknown>) ?? {};
+  return {
+    id: safe.id,
+    name: safe.name,
+    provider_type: safe.provider_type as AiProviderType,
+    status: (safe.status ?? 'draft') as AiProviderStatus,
+    description: safe.description,
+    base_url: safe.base_url ?? '',
+    is_enabled: safe.is_enabled,
+    masked_secret: safe.has_secret ? '●●●●●●●●' : null,
+    organization_id: safe.organization_id ?? undefined,
+    project_id: safe.project_id ?? undefined,
+    workspace_id: safe.workspace_id ?? undefined,
+    region: safe.region ?? undefined,
+    deployment_name: safe.azure_deployment_name ?? undefined,
+    extra_headers: (cfg.extra_headers as Record<string, string>) ?? undefined,
+    default_currency: safe.default_currency,
+    budget_monthly: (cfg.budget_monthly as number) ?? 0,
+    budget_monthly_pln: (cfg.budget_monthly_pln as number) ?? 0,
+    budget_used: 0,
+    budget_used_pln: 0,
+    budget_warning_threshold: ((cfg.budget_warning_threshold as number) ?? 85) as 70 | 85 | 95,
+    budget_overflow_mode: (cfg.budget_overflow_mode as BudgetOverflowMode) ?? 'warn',
+    sync_models: (cfg.sync_models as boolean) ?? true,
+    sync_pricing: (cfg.sync_pricing as boolean) ?? true,
+    sync_limits: (cfg.sync_limits as boolean) ?? false,
+    sync_schedule: (cfg.sync_schedule as SyncSchedule) ?? 'manual',
+    connection: {
+      checked_at: safe.last_connection_checked_at,
+      success: safe.last_connection_status === 'connected' ? true
+        : safe.last_connection_status === null ? null : false,
+      latency_ms: null,
+      error_code: null,
+      error_message: safe.last_connection_error,
+      last_success_at: safe.last_success_at,
+      last_failure_at: safe.last_failure_at,
+    },
+    last_models_sync_at: safe.last_models_sync_at,
+    last_pricing_sync_at: safe.last_pricing_sync_at,
+    model_count: modelCount,
+    created_at: safe.created_at,
+    updated_at: safe.updated_at,
+  };
+}
 
 // ─── Helper: ensure secret_ref is never returned ─────────────────────────────
 
@@ -120,7 +160,16 @@ export function sanitizeAiProviderRow(row: Record<string, unknown>): AiProviderS
   };
 }
 
-// ─── API functions ───────────────────────────────────────────────────────────
+// ─── API helpers ──────────────────────────────────────────────────────────────
+
+async function invokeAiProviders(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { data, error } = await supabase.functions.invoke('ai-providers', { body });
+  if (error) throw new Error(error.message);
+  if ((data as Record<string, unknown>)?.error) throw new Error((data as Record<string, unknown>).error as string);
+  return data as Record<string, unknown>;
+}
+
+// ─── Read functions ───────────────────────────────────────────────────────────
 
 export async function listAiProviders(filters?: {
   search?: string;
@@ -129,11 +178,20 @@ export async function listAiProviders(filters?: {
   page?: number;
   page_size?: number;
 }): Promise<{ data: AiProviderSafe[]; total: number }> {
-  const { data, error, count } = await supabase
+  let query = supabase
     .from('ai_providers_safe')
     .select('*', { count: 'exact' })
     .order('created_at', { ascending: false });
 
+  if (filters?.search) query = query.ilike('name', `%${filters.search}%`);
+  if (filters?.provider_type) query = query.eq('provider_type', filters.provider_type);
+  if (filters?.status) query = query.eq('status', filters.status);
+  if (filters?.page && filters?.page_size) {
+    const from = (filters.page - 1) * filters.page_size;
+    query = query.range(from, from + filters.page_size - 1);
+  }
+
+  const { data, error, count } = await query;
   if (error) throw error;
   return {
     data: (data ?? []).map(row => sanitizeAiProviderRow(row as Record<string, unknown>)),
@@ -141,22 +199,21 @@ export async function listAiProviders(filters?: {
   };
 }
 
-export async function listAiProvidersQuery(): Promise<AiProviderSafe[]> {
-  const { data, error } = await supabase
-    .from('ai_providers_safe')
-    .select('*')
-    .order('created_at', { ascending: false });
-
-  if (error) throw new Error(error.message);
-  return (data ?? []).map(row => sanitizeAiProviderRow(row as Record<string, unknown>));
+export async function getAiProvider(id: string): Promise<{
+  provider: AiProviderSafe;
+  models: AiProviderModel[];
+  sync_jobs: SyncJob[];
+}> {
+  const result = await invokeAiProviders({ action: 'get_provider', provider_id: id });
+  const raw = result as { provider: Record<string, unknown>; models: AiProviderModel[]; sync_jobs: SyncJob[] };
+  return {
+    provider: sanitizeAiProviderRow(raw.provider),
+    models: raw.models ?? [],
+    sync_jobs: raw.sync_jobs ?? [],
+  };
 }
 
-async function invokeAiProviders(body: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const { data, error } = await supabase.functions.invoke('ai-providers', { body });
-  if (error) throw new Error(error.message);
-  if ((data as Record<string, unknown>)?.error) throw new Error((data as Record<string, unknown>).error as string);
-  return data as Record<string, unknown>;
-}
+// ─── Write functions ──────────────────────────────────────────────────────────
 
 export async function createAiProvider(input: CreateProviderInput): Promise<{ id: string }> {
   const validated = createProviderSchema.parse(input);

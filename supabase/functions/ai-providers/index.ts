@@ -1,4 +1,4 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { z } from "https://deno.land/x/zod@v3.23.8/mod.ts";
 import { corsPreflight, jsonResponse } from "../_shared/cors.ts";
 import { createCallerClient, createServiceClient } from "../_shared/supabaseAdmin.ts";
@@ -62,8 +62,8 @@ async function startSyncJob(
   providerId: string | null,
   jobType: string,
   userId: string,
-): Promise<string> {
-  const { data } = await serviceClient
+): Promise<string | null> {
+  const { data, error } = await serviceClient
     .from("ai_provider_sync_jobs")
     .insert({
       provider_id: providerId,
@@ -74,17 +74,19 @@ async function startSyncJob(
     })
     .select("id")
     .single();
-  return data?.id ?? "";
+  if (error) return null;
+  return data?.id ?? null;
 }
 
 async function finishSyncJob(
   serviceClient: ReturnType<typeof createServiceClient>,
-  jobId: string,
+  jobId: string | null,
   status: "success" | "failed" | "partial",
   result: Record<string, unknown>,
   errorCode?: string,
   errorMessage?: string,
 ): Promise<void> {
+  if (!jobId) return;
   await serviceClient
     .from("ai_provider_sync_jobs")
     .update({
@@ -309,6 +311,55 @@ async function localRuntimeListModels(cfg: ProviderConfig): Promise<NormalizedMo
   }
 }
 
+// Azure OpenAI: /openai/deployments endpoint, api-key header
+async function azureTestConnection(cfg: ProviderConfig): Promise<ConnectionResult> {
+  if (!cfg.base_url) {
+    return { success: false, status: "degraded", latency_ms: null, error_code: "missing_base_url", error_message: "base_url jest wymagany dla Azure OpenAI" };
+  }
+  const base = cfg.base_url.replace(/\/$/, "");
+  const start = Date.now();
+  try {
+    const res = await fetch(`${base}/openai/deployments?api-version=2024-02-01`, {
+      headers: { "api-key": cfg.api_key ?? "" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    const latency_ms = Date.now() - start;
+    if (res.status === 401 || res.status === 403) {
+      return { success: false, status: "auth_failed", latency_ms, error_code: `http_${res.status}`, error_message: "Azure API key invalid" };
+    }
+    if (!res.ok) {
+      return { success: false, status: "degraded", latency_ms, error_code: `http_${res.status}`, error_message: res.statusText };
+    }
+    return { success: true, status: "connected", latency_ms };
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return { success: false, status: "degraded", latency_ms: Date.now() - start, error_code: "network_error", error_message: msg };
+  }
+}
+
+async function azureListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
+  if (!cfg.base_url) return [];
+  const base = cfg.base_url.replace(/\/$/, "");
+  const res = await fetch(`${base}/openai/deployments?api-version=2024-02-01`, {
+    headers: { "api-key": cfg.api_key ?? "" },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+  const json = await res.json() as { value?: Array<{ id?: string; model?: string; provisioningState?: string }> };
+  return (json.value ?? []).map((d) => ({
+    model_id: d.id ?? d.model ?? "unknown",
+    display_name: d.id ?? d.model ?? "unknown",
+    lifecycle_status: d.provisioningState === "Succeeded" ? "active" : "unavailable",
+    modalities: ["text"],
+    capabilities: {},
+    context_window: null,
+    max_output_tokens: null,
+    supports_tools: true,
+    supports_json: true,
+    supports_vision: (d.model ?? "").includes("gpt-4"),
+  }));
+}
+
 // Custom: manual-only, no sync
 function customTestConnection(): ConnectionResult {
   return { success: true, status: "manual", latency_ms: null, provider_account_info: null };
@@ -318,8 +369,9 @@ function getAdapter(providerType: string) {
   switch (providerType) {
     case "openai_native":
     case "openai_compatible":
-    case "azure_openai":
       return { testConnection: openaiTestConnection, listModels: openaiListModels };
+    case "azure_openai":
+      return { testConnection: azureTestConnection, listModels: azureListModels };
     case "anthropic_native":
       return { testConnection: anthropicTestConnection, listModels: anthropicListModels };
     case "google_native":
@@ -390,7 +442,6 @@ const updateProviderSchema = z.object({
   config: z.record(z.unknown()).optional(),
   default_currency: z.string().length(3).optional(),
   is_enabled: z.boolean().optional(),
-  status: z.string().optional(),
 });
 
 const actionSchemas = {
@@ -502,7 +553,7 @@ async function handleUpdateProvider(
   const action = isToggle
     ? (updates.is_enabled ? "ai_provider.enabled" : "ai_provider.disabled")
     : "ai_provider.updated";
-  await writeAudit(serviceClient, userId, action, provider_id, updates);
+  await writeAudit(serviceClient, userId, action, provider_id, redactSecrets(updates as Record<string, unknown>));
   return jsonResponse({ success: true });
 }
 
@@ -630,24 +681,35 @@ async function handleSyncModels(
     return jsonResponse({ success: false, error_code: "adapter_error", error_message: msg });
   }
 
-  let added = 0;
-  let updated = 0;
   const now = new Date().toISOString();
-  for (const m of models) {
-    const { data: existing } = await serviceClient
+
+  // Count pre-existing models to distinguish added vs updated
+  const { count: existingCount } = await serviceClient
+    .from("ai_provider_models")
+    .select("*", { count: "exact", head: true })
+    .eq("provider_id", provider_id)
+    .in("model_id", models.map((m) => m.model_id));
+
+  // Batch upsert — replaces N+1 loop
+  const { error: upsertError } = await serviceClient
+    .from("ai_provider_models")
+    .upsert(
+      models.map((m) => ({ provider_id, ...m, last_seen_at: now })),
+      { onConflict: "provider_id,model_id" },
+    );
+  if (upsertError) throw new Error(upsertError.message);
+
+  // Mark models absent from this sync as unavailable
+  if (models.length > 0) {
+    await serviceClient
       .from("ai_provider_models")
-      .select("id")
+      .update({ lifecycle_status: "unavailable" })
       .eq("provider_id", provider_id)
-      .eq("model_id", m.model_id)
-      .maybeSingle();
-    if (existing) {
-      await serviceClient.from("ai_provider_models").update({ ...m, last_seen_at: now }).eq("id", existing.id);
-      updated++;
-    } else {
-      await serviceClient.from("ai_provider_models").insert({ provider_id, ...m, first_seen_at: now, last_seen_at: now });
-      added++;
-    }
+      .lt("last_seen_at", now);
   }
+
+  const updated = existingCount ?? 0;
+  const added = models.length - updated;
 
   await serviceClient.from("ai_providers").update({
     last_models_sync_at: now,
