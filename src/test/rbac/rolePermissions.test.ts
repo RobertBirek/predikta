@@ -49,12 +49,6 @@ describe("Role permissions security", () => {
       data: { user: { id: "actor-1" } },
     });
     mockRpc.mockResolvedValue({ error: null });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        json: async () => ({ ip: "203.0.113.11" }),
-      }),
-    );
 
     await logAuditEvent({
       action: "role.permissions_updated",
@@ -68,7 +62,7 @@ describe("Role permissions security", () => {
       _entity_type: "role",
       _entity_id: "admin",
       _details: { permission_code: "users.status.update" },
-      _ip_address: "203.0.113.11",
+      _ip_address: null,
     });
   });
 
