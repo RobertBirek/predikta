@@ -25,7 +25,7 @@ import {
   SYNC_JOB_TYPE_LABELS,
   SYNC_SCHEDULE_LABELS,
 } from '@/features/ai-providers/constants';
-import { ProviderStatusBadge } from './components/ProviderStatusBadge';
+
 import { BudgetUsageBar } from './components/BudgetUsageBar';
 import { ConnectionStatusCard } from './components/ConnectionStatusCard';
 
