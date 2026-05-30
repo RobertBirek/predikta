@@ -17,6 +17,10 @@ DECLARE
   _sensitive_keys text[] := ARRAY[]::text[];
   _k text;
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+
   -- Map table -> action prefix / entity type / sensitive fields to redact.
   CASE TG_TABLE_NAME
     WHEN 'smtp_settings' THEN

@@ -36,6 +36,10 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+
   IF TG_OP = 'UPDATE' THEN
     IF NEW.value IS DISTINCT FROM OLD.value THEN
       INSERT INTO public.app_settings_history (setting_key, old_value, new_value, changed_by, source)
@@ -88,6 +92,10 @@ DECLARE
   _entity_id text;
   _details jsonb;
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+
   IF TG_OP = 'INSERT' THEN
     _action := 'webhook.created';
     _entity_id := NEW.id::text;
@@ -123,6 +131,10 @@ AS $$
 DECLARE
   _permission_code text;
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+
   IF TG_OP = 'DELETE' THEN
     SELECT code INTO _permission_code FROM public.permissions WHERE id = OLD.permission_id;
     INSERT INTO public.audit_logs (user_id, action, entity_type, entity_id, details)
