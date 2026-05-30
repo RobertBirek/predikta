@@ -228,7 +228,9 @@ Przed włączeniem funkcji backup/restore:
 > **Deprecated.** Poniższy model dotyczy wyłącznie bieżącej produkcji na obecnym VPS do czasu
 > migracji na unified stack. Nowych instancji **nie** stawiaj w ten sposób — używaj
 > `deploy/compose.yaml`. Artefakty legacy w korzeniu repo (`deploy.sh`, `frontend/`, `runtime/`,
-> `scripts/`) są przeznaczone do usunięcia po migracji.
+> `scripts/`) zostały **wycofane i zarchiwizowane** do
+> `/opt/admincore/_legacy_retired_2026-05-30.tar.gz` (poza repo). Poniższy opis ma charakter
+> wyłącznie historyczny.
 
 W modelu legacy Supabase i frontend były osobnymi stackami:
 
