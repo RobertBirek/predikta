@@ -128,6 +128,24 @@ Codex nie zmienia UI i flow bez wyraźnej zgody. Lovable nie jest miejscem na sz
 
 ## Quick start
 
+### Docker Compose core
+
+Repo zawiera teraz wersjonowany template stacka w `deploy/`.
+
+```bash
+cd deploy
+cp .env.example .env
+./scripts/generate-secrets.sh
+docker compose --env-file .env up -d --build
+./scripts/apply-migrations.sh
+./scripts/smoke-test.sh
+```
+
+Szczegóły:
+- `deploy/README.md`
+- `docs/ops/ADMINCORE_DOCKER_AUDIT.md`
+- `docs/ops/ADMINCORE_STACK_DESIGN.md`
+
 ### 1. Zmienne środowiskowe
 Skopiuj `.env.example` do `.env` i uzupełnij wartości:
 
@@ -137,14 +155,14 @@ cp .env.example .env
 
 | Zmienna | Opis |
 |---------|------|
-| `VITE_SUPABASE_URL` | URL self-hosted Supabase (np. `http://localhost:8000`) |
+| `VITE_SUPABASE_URL` | URL self-hosted Supabase osiągalny z przeglądarki i runtime (np. `http://supabase.localhost:8000`) |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Anon/public key projektu |
 | `VITE_SUPABASE_PROJECT_ID` | ID projektu |
 | `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` | Klucz szyfrowania runtime config (min. 32 znaki) |
 
 ### 2. Migracje Supabase
 ```bash
-python3 /opt/admincore/scripts/apply-migrations.py
+cd deploy && ./scripts/apply-migrations.sh
 ```
 
 ### 3. Uruchomienie lokalne
@@ -182,6 +200,8 @@ Projekt korzysta z dodatkowej warstwy operacyjnej odpowiedzialnej za:
 - setup wizard przy pierwszym uruchomieniu,
 - backup / restore,
 - migracje do innej bazy Supabase lub self-hosted.
+
+Docelowy template uruchomieniowy i release process są opisane w `docs/ops/`.
 
 ### Ważna zasada
 Aktywna konfiguracja połączenia nie może być trzymana wyłącznie w DB.

@@ -201,6 +201,8 @@ Zasady:
 
 ## Runtime Bootstrap API
 
+`GET /api/bootstrap/status` jest także rekomendowanym endpointem healthcheck dla kontenera `admincore-api` w stacku Docker Compose.
+
 ### GET /api/bootstrap/status
 Cel:
 sprawdzić, czy aplikacja ma poprawną aktywną konfigurację DB.

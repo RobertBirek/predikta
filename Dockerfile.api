@@ -1,0 +1,28 @@
+FROM node:22-bookworm-slim AS builder
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci --legacy-peer-deps
+
+COPY server ./server
+COPY tsconfig*.json ./
+
+RUN npx --yes esbuild@0.25.5 server/api-server.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/server.js
+
+FROM node:22-bookworm-slim AS runtime
+WORKDIR /app
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends postgresql-client wget ca-certificates tar \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /app/dist/server.js ./server.js
+
+ENV NODE_ENV=production
+ENV API_PORT=8787
+
+EXPOSE 8787
+
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:8787/api/bootstrap/status || exit 1
+
+CMD ["node", "server.js"]

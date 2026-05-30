@@ -11,6 +11,10 @@ node_modules
 dist
 dist-ssr
 *.local
+.env
+.env.build
+deploy/.env
+deploy/volumes/
 
 # Editor directories and files
 .vscode/*
