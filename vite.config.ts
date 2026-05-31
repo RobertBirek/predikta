@@ -13,13 +13,24 @@ function bootstrapApiPlugin(): PluginOption {
 }
 
 // https://vitejs.dev/config/
+// Publiczny podgląd dev (przez reverse proxy npmplus) włącza się przez env:
+//   DEV_PUBLIC_HOST=test.admincore.birek.online DEV_PORT=8090 npm run dev
+// Bez DEV_PUBLIC_HOST zachowanie jest takie jak dotychczas (lokalny dev / build bez zmian).
+const devPublicHost = process.env.DEV_PUBLIC_HOST;
+// Adres bindowania w trybie publicznego podglądu: gateway sieci `proxy` npmplus (host).
+// Dzięki temu port dev jest osiągalny tylko dla npmplus, nie publicznie. Nadpisywalny env-em.
+const devBindHost = process.env.DEV_BIND_HOST || "172.22.0.1";
+
 export default defineConfig(() => ({
   server: {
-    host: "::",
-    port: 8080,
-    hmr: {
-      overlay: false,
-    },
+    // Z DEV_PUBLIC_HOST bindujemy tylko do gatewaya sieci npmplus,
+    // żeby port dev nie był wystawiony publicznie — ruch idzie wyłącznie przez npmplus.
+    host: devPublicHost ? devBindHost : "::",
+    port: Number(process.env.DEV_PORT) || 8080,
+    allowedHosts: devPublicHost ? [devPublicHost] : undefined,
+    hmr: devPublicHost
+      ? { host: devPublicHost, protocol: "wss", clientPort: 443, overlay: false }
+      : { overlay: false },
   },
   plugins: [react(), bootstrapApiPlugin()],
   resolve: {
