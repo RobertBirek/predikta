@@ -94,6 +94,41 @@ Aktualizacja istniejącej instancji: przebudowa i restart wybranych usług, np.
 `docker compose --env-file .env up -d --build admincore-web admincore-api`, a następnie
 `./scripts/apply-migrations.sh`, jeśli doszły nowe migracje.
 
+## Publiczne wystawienie za reverse proxy (single-domain)
+
+`admincore-web` (nginx) potrafi obsłużyć **jedną domenę** dla całej aplikacji: serwuje SPA,
+proxuje `/api/*` do `admincore-api`, a ścieżki Supabase
+(`/auth`, `/rest`, `/realtime`, `/storage`, `/functions`, `/graphql`) do `kong`. Dzięki temu
+przeglądarka rozmawia z jednym originem — bez CORS i bez osobnej domeny dla Supabase. Routing
+jest zdefiniowany w `deploy/nginx/default.conf` (websocket upgrade dla realtime,
+`client_max_body_size 50m` dla storage).
+
+Kroki (przykład dla `https://admincore.example`):
+
+1. **`deploy/.env`** — ustaw publiczną domenę (to samo dla aplikacji i Supabase):
+   ```
+   APP_BASE_URL=https://admincore.example
+   VITE_SUPABASE_URL=https://admincore.example
+   ADDITIONAL_REDIRECT_URLS=https://admincore.example,https://admincore.example/dashboard
+   ```
+2. **Przebuduj front i zrekreuj usługi auth/storage/functions** (czytają nową domenę z env):
+   ```bash
+   docker compose --env-file .env up -d --build
+   ```
+   `VITE_SUPABASE_URL` jest wstrzykiwany do buildu — zmiana domeny wymaga przebudowy `admincore-web`.
+3. **Podłącz `admincore-web` do sieci reverse proxy** przez `deploy/compose.override.yaml`
+   (wzorzec w `deploy/compose.override.example.yaml`), aby proxy widział kontener po aliasie.
+   Override jest ładowany automatycznie przy `docker compose` uruchamianym z katalogu `deploy/`.
+4. **W reverse proxy** (np. Nginx Proxy Manager / npmplus / Traefik) skonfiguruj host:
+   - cel: `http://admincore-web:80` (po wspólnej sieci docker),
+   - **Websockets: ON** (realtime),
+   - TLS (Let's Encrypt), wymuszenie HTTPS, HTTP/2,
+   - `client_max_body_size 50m;` (upload do storage).
+
+W tym modelu **nie** publikuj portów `admincore-web`/`kong` na hosta — ruch wchodzi wyłącznie
+przez reverse proxy. Tryb z bezpośrednim bindowaniem portów pozostaje w
+`compose.override.example.yaml` jako wariant alternatywny (np. dev/LAN).
+
 ## Zmienne środowiskowe
 
 Źródłem prawdy dla wszystkich zmiennych instancji jest **`deploy/.env`** (szablony:
