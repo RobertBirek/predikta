@@ -22,14 +22,22 @@ async function requirePermission(
 
 // ─── Secret redaction ────────────────────────────────────────────────────────
 
-const REDACTED_KEYS = new Set(["api_key", "secret", "password", "token", "key"]);
+const REDACTED_KEYS = new Set(["api_key", "secret", "password", "token", "key", "authorization"]);
 
 function redactSecrets(obj: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(obj).map(([k, v]) => [
-      k,
-      REDACTED_KEYS.has(k.toLowerCase()) ? "[REDACTED]" : v,
-    ]),
+    Object.entries(obj).map(([k, v]) => {
+      if (REDACTED_KEYS.has(k.toLowerCase())) return [k, "[REDACTED]"];
+      if (v !== null && typeof v === "object" && !Array.isArray(v)) {
+        return [k, redactSecrets(v as Record<string, unknown>)];
+      }
+      if (Array.isArray(v)) {
+        return [k, v.map((item) =>
+          item !== null && typeof item === "object" ? redactSecrets(item as Record<string, unknown>) : item,
+        )];
+      }
+      return [k, v];
+    }),
   );
 }
 
@@ -131,9 +139,16 @@ interface NormalizedModel {
   supports_vision: boolean;
 }
 
+// Strip trailing slashes and a trailing /v1 (or /v1beta) segment so adapters can
+// append their own versioned path regardless of whether the admin included it in
+// base_url (e.g. "https://api.openai.com/v1" must not become ".../v1/v1/models").
+function normalizeApiBase(base: string): string {
+  return base.replace(/\/+$/, "").replace(/\/v1(beta)?$/i, "");
+}
+
 // OpenAI-compatible: /v1/models endpoint
 async function openaiTestConnection(cfg: ProviderConfig): Promise<ConnectionResult> {
-  const base = cfg.base_url ?? "https://api.openai.com";
+  const base = normalizeApiBase(cfg.base_url ?? "https://api.openai.com");
   const start = Date.now();
   try {
     const res = await fetch(`${base}/v1/models`, {
@@ -155,7 +170,7 @@ async function openaiTestConnection(cfg: ProviderConfig): Promise<ConnectionResu
 }
 
 async function openaiListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
-  const base = cfg.base_url ?? "https://api.openai.com";
+  const base = normalizeApiBase(cfg.base_url ?? "https://api.openai.com");
   const res = await fetch(`${base}/v1/models`, {
     headers: { Authorization: `Bearer ${cfg.api_key ?? ""}` },
     signal: AbortSignal.timeout(15_000),
@@ -178,7 +193,7 @@ async function openaiListModels(cfg: ProviderConfig): Promise<NormalizedModel[]>
 
 // Anthropic: /v1/models endpoint
 async function anthropicTestConnection(cfg: ProviderConfig): Promise<ConnectionResult> {
-  const base = cfg.base_url ?? "https://api.anthropic.com";
+  const base = normalizeApiBase(cfg.base_url ?? "https://api.anthropic.com");
   const start = Date.now();
   try {
     const res = await fetch(`${base}/v1/models`, {
@@ -200,7 +215,7 @@ async function anthropicTestConnection(cfg: ProviderConfig): Promise<ConnectionR
 }
 
 async function anthropicListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
-  const base = cfg.base_url ?? "https://api.anthropic.com";
+  const base = normalizeApiBase(cfg.base_url ?? "https://api.anthropic.com");
   const res = await fetch(`${base}/v1/models`, {
     headers: { "x-api-key": cfg.api_key ?? "", "anthropic-version": "2023-06-01" },
     signal: AbortSignal.timeout(15_000),
@@ -223,7 +238,7 @@ async function anthropicListModels(cfg: ProviderConfig): Promise<NormalizedModel
 
 // Google: /v1/models endpoint
 async function googleTestConnection(cfg: ProviderConfig): Promise<ConnectionResult> {
-  const base = cfg.base_url ?? "https://generativelanguage.googleapis.com";
+  const base = normalizeApiBase(cfg.base_url ?? "https://generativelanguage.googleapis.com");
   const start = Date.now();
   try {
     const res = await fetch(`${base}/v1/models?key=${cfg.api_key ?? ""}`, {
@@ -244,7 +259,7 @@ async function googleTestConnection(cfg: ProviderConfig): Promise<ConnectionResu
 }
 
 async function googleListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
-  const base = cfg.base_url ?? "https://generativelanguage.googleapis.com";
+  const base = normalizeApiBase(cfg.base_url ?? "https://generativelanguage.googleapis.com");
   const res = await fetch(`${base}/v1/models?key=${cfg.api_key ?? ""}`, {
     signal: AbortSignal.timeout(15_000),
   });
@@ -272,15 +287,16 @@ async function localRuntimeTestConnection(cfg: ProviderConfig): Promise<Connecti
   if (!cfg.base_url) {
     return { success: false, status: "degraded", latency_ms: null, error_code: "missing_base_url", error_message: "base_url jest wymagany dla local_runtime" };
   }
+  const base = normalizeApiBase(cfg.base_url);
   const start = Date.now();
   try {
     // Try /v1/models first, fall back to /health
-    const res = await fetch(`${cfg.base_url}/v1/models`, { signal: AbortSignal.timeout(5_000) });
+    const res = await fetch(`${base}/v1/models`, { signal: AbortSignal.timeout(5_000) });
     const latency_ms = Date.now() - start;
     if (res.ok || res.status === 405) {
       return { success: true, status: "connected", latency_ms };
     }
-    const res2 = await fetch(`${cfg.base_url}/health`, { signal: AbortSignal.timeout(5_000) });
+    const res2 = await fetch(`${base}/health`, { signal: AbortSignal.timeout(5_000) });
     return { success: res2.ok, status: res2.ok ? "connected" : "degraded", latency_ms: Date.now() - start };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -290,8 +306,9 @@ async function localRuntimeTestConnection(cfg: ProviderConfig): Promise<Connecti
 
 async function localRuntimeListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
   if (!cfg.base_url) return [];
+  const base = normalizeApiBase(cfg.base_url);
   try {
-    const res = await fetch(`${cfg.base_url}/v1/models`, { signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(`${base}/v1/models`, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return [];
     const json = await res.json() as { data?: Array<{ id: string }> };
     return (json.data ?? []).map((m) => ({
@@ -383,6 +400,71 @@ function getAdapter(providerType: string) {
         testConnection: () => Promise.resolve(customTestConnection()),
         listModels: () => Promise.resolve([] as NormalizedModel[]),
       };
+  }
+}
+
+// ─── Hardcoded pricing catalog ───────────────────────────────────────────────
+// Prices are "per 1M tokens" for token-based unit_types, unless noted otherwise.
+// Source: public provider documentation (https://openai.com/api/pricing etc.)
+// Catalog version tag stored in raw_pricing for future invalidation.
+
+const PRICING_CATALOG_VERSION = "2025-05-31";
+
+interface CatalogEntry { unit_type: string; price: number; currency: string }
+type ModelCatalog = Record<string, CatalogEntry[]>;
+
+const OPENAI_CATALOG: ModelCatalog = {
+  "gpt-4o":                    [{ unit_type: "input_token", price: 2.50, currency: "USD" }, { unit_type: "output_token", price: 10.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.25, currency: "USD" }],
+  "gpt-4o-2024-11-20":         [{ unit_type: "input_token", price: 2.50, currency: "USD" }, { unit_type: "output_token", price: 10.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.25, currency: "USD" }],
+  "gpt-4o-2024-08-06":         [{ unit_type: "input_token", price: 2.50, currency: "USD" }, { unit_type: "output_token", price: 10.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.25, currency: "USD" }],
+  "gpt-4o-mini":               [{ unit_type: "input_token", price: 0.15, currency: "USD" }, { unit_type: "output_token", price: 0.60, currency: "USD" }, { unit_type: "cached_input_token", price: 0.075, currency: "USD" }],
+  "gpt-4o-mini-2024-07-18":    [{ unit_type: "input_token", price: 0.15, currency: "USD" }, { unit_type: "output_token", price: 0.60, currency: "USD" }, { unit_type: "cached_input_token", price: 0.075, currency: "USD" }],
+  "gpt-4-turbo":               [{ unit_type: "input_token", price: 10.00, currency: "USD" }, { unit_type: "output_token", price: 30.00, currency: "USD" }],
+  "gpt-4-turbo-preview":       [{ unit_type: "input_token", price: 10.00, currency: "USD" }, { unit_type: "output_token", price: 30.00, currency: "USD" }],
+  "gpt-4":                     [{ unit_type: "input_token", price: 30.00, currency: "USD" }, { unit_type: "output_token", price: 60.00, currency: "USD" }],
+  "gpt-3.5-turbo":             [{ unit_type: "input_token", price: 0.50, currency: "USD" }, { unit_type: "output_token", price: 1.50, currency: "USD" }],
+  "o1":                        [{ unit_type: "input_token", price: 15.00, currency: "USD" }, { unit_type: "output_token", price: 60.00, currency: "USD" }, { unit_type: "cached_input_token", price: 7.50, currency: "USD" }],
+  "o1-2024-12-17":             [{ unit_type: "input_token", price: 15.00, currency: "USD" }, { unit_type: "output_token", price: 60.00, currency: "USD" }, { unit_type: "cached_input_token", price: 7.50, currency: "USD" }],
+  "o1-mini":                   [{ unit_type: "input_token", price: 3.00, currency: "USD" }, { unit_type: "output_token", price: 12.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.50, currency: "USD" }],
+  "o1-preview":                [{ unit_type: "input_token", price: 15.00, currency: "USD" }, { unit_type: "output_token", price: 60.00, currency: "USD" }],
+  "o3":                        [{ unit_type: "input_token", price: 10.00, currency: "USD" }, { unit_type: "output_token", price: 40.00, currency: "USD" }, { unit_type: "cached_input_token", price: 2.50, currency: "USD" }],
+  "o3-mini":                   [{ unit_type: "input_token", price: 1.10, currency: "USD" }, { unit_type: "output_token", price: 4.40, currency: "USD" }, { unit_type: "cached_input_token", price: 0.55, currency: "USD" }],
+  "o4-mini":                   [{ unit_type: "input_token", price: 1.10, currency: "USD" }, { unit_type: "output_token", price: 4.40, currency: "USD" }, { unit_type: "cached_input_token", price: 0.275, currency: "USD" }],
+  "text-embedding-3-small":    [{ unit_type: "input_token", price: 0.02, currency: "USD" }],
+  "text-embedding-3-large":    [{ unit_type: "input_token", price: 0.13, currency: "USD" }],
+  "text-embedding-ada-002":    [{ unit_type: "input_token", price: 0.10, currency: "USD" }],
+};
+
+const ANTHROPIC_CATALOG: ModelCatalog = {
+  "claude-opus-4-8":                [{ unit_type: "input_token", price: 15.00, currency: "USD" }, { unit_type: "output_token", price: 75.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.50, currency: "USD" }],
+  "claude-opus-4-8-20251001":       [{ unit_type: "input_token", price: 15.00, currency: "USD" }, { unit_type: "output_token", price: 75.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.50, currency: "USD" }],
+  "claude-sonnet-4-6":              [{ unit_type: "input_token", price: 3.00, currency: "USD" }, { unit_type: "output_token", price: 15.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.30, currency: "USD" }],
+  "claude-sonnet-4-6-20251001":     [{ unit_type: "input_token", price: 3.00, currency: "USD" }, { unit_type: "output_token", price: 15.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.30, currency: "USD" }],
+  "claude-haiku-4-5":               [{ unit_type: "input_token", price: 0.80, currency: "USD" }, { unit_type: "output_token", price: 4.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.08, currency: "USD" }],
+  "claude-haiku-4-5-20251001":      [{ unit_type: "input_token", price: 0.80, currency: "USD" }, { unit_type: "output_token", price: 4.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.08, currency: "USD" }],
+  "claude-3-5-sonnet-20241022":     [{ unit_type: "input_token", price: 3.00, currency: "USD" }, { unit_type: "output_token", price: 15.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.30, currency: "USD" }],
+  "claude-3-5-haiku-20241022":      [{ unit_type: "input_token", price: 0.80, currency: "USD" }, { unit_type: "output_token", price: 4.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.08, currency: "USD" }],
+  "claude-3-opus-20240229":         [{ unit_type: "input_token", price: 15.00, currency: "USD" }, { unit_type: "output_token", price: 75.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.50, currency: "USD" }],
+  "claude-3-sonnet-20240229":       [{ unit_type: "input_token", price: 3.00, currency: "USD" }, { unit_type: "output_token", price: 15.00, currency: "USD" }],
+  "claude-3-haiku-20240307":        [{ unit_type: "input_token", price: 0.25, currency: "USD" }, { unit_type: "output_token", price: 1.25, currency: "USD" }, { unit_type: "cached_input_token", price: 0.03, currency: "USD" }],
+};
+
+const GOOGLE_CATALOG: ModelCatalog = {
+  "gemini-2.5-pro":            [{ unit_type: "input_token", price: 1.25, currency: "USD" }, { unit_type: "output_token", price: 10.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.3125, currency: "USD" }],
+  "gemini-2.5-flash":          [{ unit_type: "input_token", price: 0.15, currency: "USD" }, { unit_type: "output_token", price: 0.60, currency: "USD" }, { unit_type: "cached_input_token", price: 0.0375, currency: "USD" }],
+  "gemini-2.0-flash":          [{ unit_type: "input_token", price: 0.10, currency: "USD" }, { unit_type: "output_token", price: 0.40, currency: "USD" }, { unit_type: "cached_input_token", price: 0.025, currency: "USD" }],
+  "gemini-2.0-flash-lite":     [{ unit_type: "input_token", price: 0.075, currency: "USD" }, { unit_type: "output_token", price: 0.30, currency: "USD" }],
+  "gemini-1.5-pro":            [{ unit_type: "input_token", price: 1.25, currency: "USD" }, { unit_type: "output_token", price: 5.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.3125, currency: "USD" }],
+  "gemini-1.5-flash":          [{ unit_type: "input_token", price: 0.075, currency: "USD" }, { unit_type: "output_token", price: 0.30, currency: "USD" }, { unit_type: "cached_input_token", price: 0.01875, currency: "USD" }],
+  "gemini-1.5-flash-8b":       [{ unit_type: "input_token", price: 0.0375, currency: "USD" }, { unit_type: "output_token", price: 0.15, currency: "USD" }],
+};
+
+function getCatalogForProvider(providerType: string): ModelCatalog | null {
+  switch (providerType) {
+    case "openai_native": return OPENAI_CATALOG;
+    case "anthropic_native": return ANTHROPIC_CATALOG;
+    case "google_native": return GOOGLE_CATALOG;
+    default: return null;
   }
 }
 
@@ -494,16 +576,18 @@ async function handleGetProvider(
 ) {
   await requirePermission(serviceClient, userId, "ai.providers.read");
   const { provider_id } = input;
-  const [providerRes, modelsRes, syncJobsRes] = await Promise.all([
+  const [providerRes, modelsRes, syncJobsRes, pricingRes] = await Promise.all([
     serviceClient.from("ai_providers_safe").select("*").eq("id", provider_id).maybeSingle(),
     serviceClient.from("ai_provider_models").select("*").eq("provider_id", provider_id).order("model_id"),
     serviceClient.from("ai_provider_sync_jobs").select("*").eq("provider_id", provider_id).order("created_at", { ascending: false }).limit(10),
+    serviceClient.from("ai_model_pricing").select("*").eq("provider_id", provider_id).order("model_id").order("unit_type"),
   ]);
   if (!providerRes.data) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
   return jsonResponse({
     provider: providerRes.data,
     models: modelsRes.data ?? [],
     sync_jobs: syncJobsRes.data ?? [],
+    pricing: pricingRes.data ?? [],
   });
 }
 
@@ -585,13 +669,22 @@ async function handleDeleteProvider(
     .select("name, provider_type")
     .eq("id", provider_id)
     .maybeSingle();
+  if (!provider) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
 
-  await serviceClient.rpc("delete_ai_provider_secret" as never, { p_provider_id: provider_id } as never);
+  // Delete DB row first; if it fails, Vault secret stays intact (recoverable state).
   const { error } = await serviceClient.from("ai_providers").delete().eq("id", provider_id);
   if (error) return jsonResponse({ error: error.message }, 500);
+
+  // Best-effort Vault cleanup after the row is gone (orphaned secret is harmless but tidy).
+  const { error: vaultError } = await serviceClient.rpc("delete_ai_provider_secret" as never, { p_provider_id: provider_id } as never);
+  if (vaultError) {
+    // Log but don't fail — the provider row is already deleted.
+    console.warn(`[ai-providers] Vault cleanup failed for ${provider_id}: ${vaultError.message}`);
+  }
+
   await writeAudit(serviceClient, userId, "ai_provider.deleted", provider_id, {
-    name: provider?.name ?? "",
-    provider_type: provider?.provider_type ?? "",
+    name: provider.name,
+    provider_type: provider.provider_type,
   });
   return jsonResponse({ success: true });
 }
@@ -613,10 +706,39 @@ async function handleTestConnection(
   const { data: apiKeyResult } = await serviceClient.rpc("get_ai_provider_api_key_for_runtime" as never, {
     p_provider_id: provider_id,
   } as never);
+  const apiKey = (apiKeyResult as string | null) ?? null;
+
+  // Providers that require a key (everything except local_runtime and custom) should
+  // return secret_missing immediately instead of sending an empty Bearer header.
+  const keyRequired = !["local_runtime", "custom"].includes(provider.provider_type);
+  if (keyRequired && !apiKey) {
+    const now = new Date().toISOString();
+    await serviceClient.from("ai_providers").update({
+      last_connection_status: "secret_missing",
+      last_connection_checked_at: now,
+      last_connection_error: "Brak klucza API",
+      last_failure_at: now,
+      status: "secret_missing",
+    }).eq("id", provider_id);
+    await writeAudit(serviceClient, userId, "ai_provider.connection_tested", provider_id, {
+      success: false,
+      status: "secret_missing",
+      latency_ms: null,
+      error_code: "secret_missing",
+    });
+    return jsonResponse({
+      success: false,
+      status: "secret_missing",
+      latency_ms: null,
+      error_code: "secret_missing",
+      error_message: "Brak klucza API — dodaj klucz przez rotację sekretu",
+    });
+  }
+
   const cfg: ProviderConfig = {
     provider_type: provider.provider_type,
     base_url: provider.base_url,
-    api_key: (apiKeyResult as string | null) ?? null,
+    api_key: apiKey,
     region: provider.region,
   };
 
@@ -697,7 +819,11 @@ async function handleSyncModels(
       models.map((m) => ({ provider_id, ...m, last_seen_at: now })),
       { onConflict: "provider_id,model_id" },
     );
-  if (upsertError) throw new Error(upsertError.message);
+  if (upsertError) {
+    await finishSyncJob(serviceClient, jobId, "failed", {}, "upsert_error", upsertError.message);
+    await serviceClient.from("ai_providers").update({ status: "sync_failed" }).eq("id", provider_id);
+    return jsonResponse({ success: false, error_code: "upsert_error", error_message: upsertError.message });
+  }
 
   // Mark models absent from this sync as unavailable
   if (models.length > 0) {
@@ -731,25 +857,93 @@ async function handleSyncPricing(
   const { provider_id } = input;
   const { data: provider, error: fetchError } = await serviceClient
     .from("ai_providers")
-    .select("provider_type, name")
+    .select("provider_type, name, default_currency")
     .eq("id", provider_id)
     .maybeSingle();
   if (fetchError || !provider) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
 
-  // Pricing auto-sync is not available for most providers — mark as manual
+  const catalog = getCatalogForProvider(provider.provider_type);
+  if (!catalog) {
+    const jobId = await startSyncJob(serviceClient, provider_id, "sync_pricing", userId);
+    const result = { success: false, pricing_added: 0, pricing_updated: 0,
+      note: `Cennik nie jest dostępny dla typu ${provider.provider_type}. Wprowadź ceny ręcznie.` };
+    await finishSyncJob(serviceClient, jobId, "failed", result, "not_supported",
+      `Cennik nie jest dostępny dla typu ${provider.provider_type}`);
+    await writeAudit(serviceClient, userId, "ai_provider.pricing_synced", provider_id, result);
+    return jsonResponse({ ...result, error_code: "not_supported" }, 422);
+  }
+
+  const jobId = await startSyncJob(serviceClient, provider_id, "sync_pricing", userId);
+
+  // Fetch the latest PLN exchange rate for USD (catalog prices are always in USD)
+  let fxRate: number | null = null;
+  let fxRateDate: string | null = null;
+  const { data: fxRow } = await serviceClient
+    .from("fx_rates")
+    .select("rate, rate_date")
+    .eq("base_currency", "USD")
+    .eq("quote_currency", "PLN")
+    .order("rate_date", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (fxRow) { fxRate = fxRow.rate; fxRateDate = fxRow.rate_date; }
+
+  // Build upsert rows from catalog
+  const now = new Date().toISOString();
+  const rows = Object.entries(catalog).flatMap(([modelId, entries]) =>
+    entries.map((e) => ({
+      provider_id,
+      model_id: modelId,
+      unit_type: e.unit_type,
+      price: e.price,
+      currency: e.currency,
+      price_pln: fxRate !== null ? parseFloat((e.price * fxRate).toFixed(8)) : null,
+      fx_rate: fxRate,
+      fx_rate_date: fxRateDate,
+      source: "public_parser",
+      raw_pricing: { catalog_version: PRICING_CATALOG_VERSION },
+      valid_from: now,
+    })),
+  );
+
+  // Count pre-existing rows to distinguish added vs updated
+  const { count: existingCount } = await serviceClient
+    .from("ai_model_pricing")
+    .select("*", { count: "exact", head: true })
+    .eq("provider_id", provider_id)
+    .in("model_id", Object.keys(catalog))
+    .in("unit_type", [...new Set(rows.map((r) => r.unit_type))]);
+
+  const { error: upsertError } = await serviceClient
+    .from("ai_model_pricing")
+    .upsert(rows, { onConflict: "provider_id,model_id,unit_type" });
+
+  if (upsertError) {
+    await finishSyncJob(serviceClient, jobId, "failed", {}, "upsert_error", upsertError.message);
+    await writeAudit(serviceClient, userId, "ai_provider.pricing_synced", provider_id,
+      { success: false, error_code: "upsert_error" });
+    return jsonResponse({ success: false, error_code: "upsert_error", error_message: upsertError.message }, 500);
+  }
+
+  const updated = existingCount ?? 0;
+  const added = rows.length - updated;
+
+  await serviceClient.from("ai_providers")
+    .update({ last_pricing_sync_at: now })
+    .eq("id", provider_id);
+
   const result = {
     success: true,
-    pricing_added: 0,
-    pricing_updated: 0,
-    currency: "USD",
-    fx_rate_date: null as string | null,
-    errors: [] as string[],
-    note: "Cennik dla tego providera wymaga ręcznego wpisu. Auto-sync niedostępny.",
-    source: "manual",
+    pricing_added: added,
+    pricing_updated: updated,
+    total: rows.length,
+    models_in_catalog: Object.keys(catalog).length,
+    source: "public_parser",
+    catalog_version: PRICING_CATALOG_VERSION,
+    fx_rate: fxRate,
+    fx_rate_date: fxRateDate,
   };
-
-  const now = new Date().toISOString();
-  await serviceClient.from("ai_providers").update({ last_pricing_sync_at: now }).eq("id", provider_id);
+  await finishSyncJob(serviceClient, jobId, "success", result);
   await writeAudit(serviceClient, userId, "ai_provider.pricing_synced", provider_id, result);
   return jsonResponse(result);
 }
@@ -769,18 +963,23 @@ async function handleSyncFxRates(
     return jsonResponse({ success: false, error_code: "nbp_unavailable", rates_updated: 0 });
   }
 
-  let upserted = 0;
-  for (const rate of nbpData.rates) {
-    const { error } = await serviceClient.from("fx_rates").upsert({
+  const { error: upsertError, data: upsertData } = await serviceClient.from("fx_rates").upsert(
+    nbpData.rates.map((rate) => ({
       base_currency: rate.code,
       quote_currency: "PLN",
       rate: rate.mid,
       rate_date: nbpData.date,
       source: "NBP",
       raw_payload: rate,
-    }, { onConflict: "base_currency,quote_currency,rate_date,source" });
-    if (!error) upserted++;
+    })),
+    { onConflict: "base_currency,quote_currency,rate_date,source" },
+  );
+  if (upsertError) {
+    await finishSyncJob(serviceClient, jobId, "failed", {}, "upsert_error", upsertError.message);
+    await writeAudit(serviceClient, userId, "fx_rates.synced", null, { success: false, error_code: "upsert_error" });
+    return jsonResponse({ success: false, error_code: "upsert_error", rates_updated: 0 });
   }
+  const upserted = Array.isArray(upsertData) ? upsertData.length : nbpData.rates.length;
 
   const result = { success: true, rates_updated: upserted, source: "NBP", rate_date: nbpData.date };
   await finishSyncJob(serviceClient, jobId, "success", result);

@@ -16,19 +16,19 @@ DECLARE
   _secret_name text := 'ai_provider_' || p_provider_id::text;
   _existing_id uuid;
 BEGIN
-  -- Check if a secret with this name already exists
+  -- Use the official Vault API (create_secret/update_secret) rather than writing
+  -- to vault.secrets directly. Direct INSERT evaluates the nonce column default
+  -- (vault._crypto_aead_det_noncegen()) under the definer's privileges, which are
+  -- not granted on Vault's internal crypto functions → "permission denied".
   SELECT id INTO _existing_id
   FROM vault.secrets
   WHERE name = _secret_name
   LIMIT 1;
 
   IF _existing_id IS NOT NULL THEN
-    UPDATE vault.secrets
-    SET secret = p_secret
-    WHERE id = _existing_id;
+    PERFORM vault.update_secret(_existing_id, p_secret);
   ELSE
-    INSERT INTO vault.secrets (name, secret)
-    VALUES (_secret_name, p_secret);
+    PERFORM vault.create_secret(p_secret, _secret_name);
   END IF;
 
   -- Store the vault secret name as the reference (never the raw key)
@@ -54,7 +54,9 @@ DECLARE
   _secret_name text := 'ai_provider_' || p_provider_id::text;
   _api_key     text;
 BEGIN
-  SELECT secret
+  -- decrypted_secrets exposes both `secret` (ciphertext) and `decrypted_secret`
+  -- (plaintext). We need the plaintext to use as the provider API key.
+  SELECT decrypted_secret
   INTO _api_key
   FROM vault.decrypted_secrets
   WHERE name = _secret_name

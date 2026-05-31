@@ -4,7 +4,7 @@ import type {
   BudgetOverflowMode,
   ModelLifecycleStatus,
   PricingSource,
-  PricingUnit,
+  PricingUnitType,
   SyncJobStatus,
   SyncJobType,
   SyncSchedule,
@@ -20,14 +20,16 @@ export const PROVIDER_TYPE_LABELS: Record<AiProviderType, string> = {
   custom: 'Custom REST',
 };
 
-export const PROVIDER_STATUS_LABELS: Record<AiProviderStatus, { label: string; tone: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
+const AMBER_BADGE = 'border-transparent bg-amber-500 text-white hover:bg-amber-500/80';
+
+export const PROVIDER_STATUS_LABELS: Record<AiProviderStatus, { label: string; tone: 'default' | 'secondary' | 'destructive' | 'outline'; className?: string }> = {
   draft: { label: 'Szkic', tone: 'outline' },
   connected: { label: 'Połączony', tone: 'default' },
-  degraded: { label: 'Problem częściowy', tone: 'secondary' },
+  degraded: { label: 'Problem częściowy', tone: 'secondary', className: AMBER_BADGE },
   sync_failed: { label: 'Błąd synchronizacji', tone: 'destructive' },
   disabled: { label: 'Wyłączony', tone: 'secondary' },
   secret_missing: { label: 'Brak sekretu', tone: 'destructive' },
-  quota_warning: { label: 'Ostrzeżenie limitu', tone: 'secondary' },
+  quota_warning: { label: 'Ostrzeżenie limitu', tone: 'secondary', className: AMBER_BADGE },
   quota_exceeded: { label: 'Limit przekroczony', tone: 'destructive' },
   unsupported: { label: 'Nieobsługiwany', tone: 'outline' },
 };
@@ -45,6 +47,8 @@ export const BUDGET_OVERFLOW_LABELS: Record<BudgetOverflowMode, string> = {
 
 export const BUDGET_THRESHOLDS = [70, 85, 95] as const;
 
+export const CURRENCY_OPTIONS = ['USD', 'EUR', 'PLN', 'GBP', 'CHF'] as const;
+
 export const MODEL_LIFECYCLE_LABELS: Record<ModelLifecycleStatus, string> = {
   active: 'Aktywny',
   legacy: 'Legacy',
@@ -53,12 +57,21 @@ export const MODEL_LIFECYCLE_LABELS: Record<ModelLifecycleStatus, string> = {
   unknown: 'Nieznany',
 };
 
-export const PRICING_UNIT_LABELS: Record<PricingUnit, string> = {
-  per_1k_tokens: 'za 1K tokenów',
-  per_1m_tokens: 'za 1M tokenów',
-  per_request: 'za zapytanie',
-  per_image: 'za obraz',
-  per_second_audio: 'za sekundę audio',
+// All token prices are stored as "per 1M tokens" in the DB.
+export const PRICING_UNIT_LABELS: Record<PricingUnitType, string> = {
+  input_token: 'Wejście / 1M tokenów',
+  cached_input_token: 'Wejście cache / 1M tokenów',
+  output_token: 'Wyjście / 1M tokenów',
+  batch_input_token: 'Batch wejście / 1M tokenów',
+  batch_output_token: 'Batch wyjście / 1M tokenów',
+  request: 'Za zapytanie',
+  image: 'Za obraz',
+  audio_minute: 'Za minutę audio',
+  video_second: 'Za sekundę wideo',
+  search_query: 'Za zapytanie search',
+  tool_call: 'Za wywołanie narzędzia',
+  credit: 'Za kredyt',
+  other: 'Inne',
 };
 
 export const PRICING_SOURCE_LABELS: Record<PricingSource, string> = {

@@ -5,7 +5,7 @@ export default function AiSettingsPage() {
   return (
     <Tabs defaultValue="providers" className="space-y-4">
       <TabsList className="flex-wrap">
-        <TabsTrigger value="providers">Providers</TabsTrigger>
+        <TabsTrigger value="providers">Dostawcy AI</TabsTrigger>
       </TabsList>
       <TabsContent value="providers">
         <AiProvidersListPage />

@@ -4,5 +4,5 @@ import type { AiProviderStatus } from '@/features/ai-providers/types';
 
 export function ProviderStatusBadge({ status }: { status: AiProviderStatus }) {
   const cfg = PROVIDER_STATUS_LABELS[status];
-  return <Badge variant={cfg.tone}>{cfg.label}</Badge>;
+  return <Badge variant={cfg.tone} className={cfg.className}>{cfg.label}</Badge>;
 }

@@ -1,17 +1,24 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowLeft, Pencil, Plug, RefreshCw, Power, Trash2 } from 'lucide-react';
+import { ArrowLeft, Pencil, Plug, RefreshCw, Power, Trash2, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsHistoryList } from '@/features/shared/forms/SettingsHistoryList';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
-import { PermissionGate } from '@/features/shared/auth/PermissionGate';
+import { useHasPermission } from '@/hooks/useHasPermission';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { ErrorState } from '@/features/shared/ui/states/ErrorState';
 import { EmptyState } from '@/features/shared/ui/states/EmptyState';
@@ -21,20 +28,26 @@ import {
   updateAiProvider,
   testAiProviderConnection,
   syncAiProviderModels,
+  syncAiProviderPricing,
   adaptSafeToProvider,
 } from '@/lib/aiProvidersApi';
+import type { AiProviderPricing } from '@/lib/aiProvidersApi';
 import {
   BUDGET_OVERFLOW_LABELS,
   MODEL_LIFECYCLE_LABELS,
+  PRICING_SOURCE_LABELS,
   PRICING_UNIT_LABELS,
   PROVIDER_TYPE_LABELS,
   SYNC_JOB_STATUS_LABELS,
   SYNC_JOB_TYPE_LABELS,
   SYNC_SCHEDULE_LABELS,
 } from '@/features/ai-providers/constants';
+import type { PricingUnitType } from '@/features/ai-providers/types';
 
+import { DataTable } from '@/features/shared/table/DataTable';
 import { BudgetUsageBar } from './components/BudgetUsageBar';
 import { ConnectionStatusCard } from './components/ConnectionStatusCard';
+import { ProviderStatusBadge } from './components/ProviderStatusBadge';
 import type { AiProviderModel } from '@/features/ai-providers/types';
 
 type CriticalType = 'delete' | 'disable' | 'sync';
@@ -48,6 +61,7 @@ export default function AiProviderDetailsPage() {
   const { providerId } = useParams<{ providerId: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { allowed: canManage } = useHasPermission('ai.providers.manage');
   const [confirm, setConfirm] = useState<CriticalType | null>(null);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -61,6 +75,8 @@ export default function AiProviderDetailsPage() {
   const provider = data ? adaptSafeToProvider(data.provider, data.models.length) : null;
   const models = (data?.models ?? []) as AiProviderModel[];
   const jobs = data?.sync_jobs ?? [];
+  const pricing = (data?.pricing ?? []) as AiProviderPricing[];
+  const [syncingPricing, setSyncingPricing] = useState(false);
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteAiProvider(providerId!),
@@ -116,10 +132,27 @@ export default function AiProviderDetailsPage() {
       .finally(() => setTesting(false));
   };
 
+  const handleSyncPricing = () => {
+    if (!provider) return;
+    setSyncingPricing(true);
+    syncAiProviderPricing(providerId!)
+      .then((res) => {
+        queryClient.invalidateQueries({ queryKey: ['ai-providers', providerId] });
+        const r = res as { pricing_added?: number; pricing_updated?: number; total?: number; error_code?: string };
+        if (r.error_code === 'not_supported') {
+          toast.info(`Cennik nie jest dostępny dla tego typu providera.`);
+        } else {
+          toast.success(`Cennik zsynchronizowany. Nowe: ${r.pricing_added ?? 0}, zaktualizowane: ${r.pricing_updated ?? 0}.`);
+        }
+      })
+      .catch((e: Error) => toast.error(`Błąd synchronizacji cennika: ${e.message}`))
+      .finally(() => setSyncingPricing(false));
+  };
+
   if (isLoading) {
     return (
       <>
-        <PageHeader title="Provider AI" />
+        <PageHeader title="Provider AI" showBreadcrumbs={false} />
         <LoadingState />
       </>
     );
@@ -128,7 +161,7 @@ export default function AiProviderDetailsPage() {
   if (isError || !provider) {
     return (
       <>
-        <PageHeader title="Provider AI" />
+        <PageHeader title="Provider AI" showBreadcrumbs={false} />
         <ErrorState
           title="Nie udało się pobrać providera"
           action={<Button onClick={() => refetch()}>Spróbuj ponownie</Button>}
@@ -163,37 +196,72 @@ export default function AiProviderDetailsPage() {
       <PageHeader
         title={provider.name}
         description={`${PROVIDER_TYPE_LABELS[provider.provider_type]} • ${provider.base_url || '—'}`}
+        showBreadcrumbs={false}
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => navigate('/admin/settings/ai')}>
               <ArrowLeft className="mr-2 h-4 w-4" /> Lista
             </Button>
-            <PermissionGate requireAdmin>
-              <Button variant="outline" onClick={() => navigate(`/admin/settings/ai/providers/${provider.id}/edit`)}>
-                <Pencil className="mr-2 h-4 w-4" /> Edytuj
-              </Button>
-              <Button variant="outline" onClick={handleTest} disabled={testing}>
-                <Plug className="mr-2 h-4 w-4" /> {testing ? 'Testowanie…' : 'Testuj'}
-              </Button>
-              <Button variant="outline" onClick={() => setConfirm('sync')} disabled={syncing}>
-                <RefreshCw className="mr-2 h-4 w-4" /> {syncing ? 'Synchronizacja…' : 'Sync'}
-              </Button>
-              {provider.is_enabled ? (
-                <Button variant="outline" onClick={() => setConfirm('disable')}>
-                  <Power className="mr-2 h-4 w-4" /> Wyłącz
+            {canManage && (
+              <>
+                <Button variant="outline" onClick={() => navigate(`/admin/settings/ai/providers/${provider.id}/edit`)}>
+                  <Pencil className="mr-2 h-4 w-4" /> Edytuj
                 </Button>
-              ) : (
-                <Button variant="outline" onClick={() => toggleMutation.mutate(true)}>
-                  <Power className="mr-2 h-4 w-4" /> Włącz
-                </Button>
-              )}
-              <Button variant="destructive" onClick={() => setConfirm('delete')}>
-                <Trash2 className="mr-2 h-4 w-4" /> Usuń
-              </Button>
-            </PermissionGate>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" aria-label="Więcej akcji">
+                      <MoreHorizontal className="mr-2 h-4 w-4" /> Więcej
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={handleTest} disabled={testing}>
+                      <Plug className="mr-2 h-4 w-4" /> {testing ? 'Testowanie…' : 'Testuj połączenie'}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setConfirm('sync')} disabled={syncing}>
+                      <RefreshCw className="mr-2 h-4 w-4" /> {syncing ? 'Synchronizacja…' : 'Synchronizuj modele'}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={handleSyncPricing} disabled={syncingPricing}>
+                      <RefreshCw className="mr-2 h-4 w-4" /> {syncingPricing ? 'Synchronizacja cennika…' : 'Synchronizuj cennik'}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => (provider.is_enabled ? setConfirm('disable') : toggleMutation.mutate(true))}
+                    >
+                      <Power className="mr-2 h-4 w-4" /> {provider.is_enabled ? 'Wyłącz' : 'Włącz'}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="text-destructive" onClick={() => setConfirm('delete')}>
+                      <Trash2 className="mr-2 h-4 w-4" /> Usuń
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>
+            )}
           </div>
         }
       />
+
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatTile label="Status">
+          <ProviderStatusBadge status={provider.status} />
+        </StatTile>
+        <StatTile label="Modele">
+          <span className="tabular-nums">{provider.model_count}</span>
+        </StatTile>
+        <StatTile label="Wykorzystanie budżetu">
+          <BudgetUsageBar
+            used={provider.budget_used}
+            budget={provider.budget_monthly}
+            threshold={provider.budget_warning_threshold}
+            currency={provider.default_currency}
+            compact
+          />
+        </StatTile>
+        <StatTile label="Ostatnia synchronizacja">
+          <span className="text-muted-foreground">
+            {formatDate(provider.last_models_sync_at || provider.last_pricing_sync_at)}
+          </span>
+        </StatTile>
+      </div>
 
       <Tabs defaultValue="status" className="space-y-4">
         <TabsList className="flex-wrap">
@@ -201,6 +269,7 @@ export default function AiProviderDetailsPage() {
           <TabsTrigger value="config">Konfiguracja</TabsTrigger>
           <TabsTrigger value="limits">Limity i budżet</TabsTrigger>
           <TabsTrigger value="models">Modele</TabsTrigger>
+          <TabsTrigger value="pricing">Cennik</TabsTrigger>
           <TabsTrigger value="sync">Synchronizacja</TabsTrigger>
           <TabsTrigger value="history">Historia</TabsTrigger>
         </TabsList>
@@ -264,41 +333,123 @@ export default function AiProviderDetailsPage() {
             {models.length === 0 ? (
               <EmptyState title="Brak modeli" description="Uruchom synchronizację, aby pobrać listę dostępnych modeli." />
             ) : (
+              <DataTable<AiProviderModel>
+                rows={models}
+                searchableText={(m) => `${m.model_id} ${m.display_name}`}
+                searchPlaceholder="Szukaj po ID lub nazwie modelu..."
+                columns={[
+                  {
+                    id: 'model_id',
+                    header: 'Model ID',
+                    sortable: true,
+                    accessor: (m) => m.model_id,
+                    cell: (m) => <span className="font-mono text-xs">{m.model_id}</span>,
+                  },
+                  {
+                    id: 'display_name',
+                    header: 'Nazwa',
+                    sortable: true,
+                    accessor: (m) => m.display_name,
+                    cell: (m) => m.display_name,
+                  },
+                  {
+                    id: 'status',
+                    header: 'Status',
+                    sortable: true,
+                    accessor: (m) => m.lifecycle_status,
+                    cell: (m) => (
+                      <Badge variant="outline">
+                        {MODEL_LIFECYCLE_LABELS[m.lifecycle_status as keyof typeof MODEL_LIFECYCLE_LABELS] ?? m.lifecycle_status}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    id: 'context',
+                    header: 'Context',
+                    sortable: true,
+                    className: 'text-right',
+                    accessor: (m) => m.context_window ?? null,
+                    cell: (m) => <span className="tabular-nums">{m.context_window?.toLocaleString('pl-PL') ?? '—'}</span>,
+                  },
+                  {
+                    id: 'max_output',
+                    header: 'Max output',
+                    sortable: true,
+                    className: 'text-right',
+                    accessor: (m) => m.max_output_tokens ?? null,
+                    cell: (m) => <span className="tabular-nums">{m.max_output_tokens?.toLocaleString('pl-PL') ?? '—'}</span>,
+                  },
+                  {
+                    id: 'caps',
+                    header: 'Możliwości',
+                    cell: (m) => (
+                      <div className="flex flex-wrap gap-1">
+                        {m.supports_tools && <Badge variant="outline" className="text-[10px]">tools</Badge>}
+                        {m.supports_json && <Badge variant="outline" className="text-[10px]">json</Badge>}
+                        {m.supports_vision && <Badge variant="outline" className="text-[10px]">vision</Badge>}
+                      </div>
+                    ),
+                  },
+                  {
+                    id: 'last_seen',
+                    header: 'Ostatnia akt.',
+                    sortable: true,
+                    accessor: (m) => m.last_seen_at,
+                    cell: (m) => <span className="text-xs text-muted-foreground">{formatDate(m.last_seen_at)}</span>,
+                  },
+                  {
+                    id: 'default',
+                    header: 'Domyślny',
+                    cell: (m) => (m.is_default ? <Badge>Domyślny</Badge> : null),
+                  },
+                ]}
+              />
+            )}
+          </SettingsSection>
+        </TabsContent>
+
+        <TabsContent value="pricing">
+          <SettingsSection
+            title="Cennik"
+            description="Stawki za tokeny i zapytania. Ceny per 1M tokenów (USD). Synchronizuj za pomocą opcji &quot;Synchronizuj cennik&quot; w menu akcji."
+          >
+            {pricing.length === 0 ? (
+              <EmptyState
+                title="Brak danych cennika"
+                description="Kliknij „Więcej → Synchronizuj cennik" aby załadować ceny z wbudowanego katalogu (OpenAI, Anthropic, Google)."
+              />
+            ) : (
               <div className="rounded-md border">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Model ID</TableHead>
-                      <TableHead>Nazwa</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Context</TableHead>
-                      <TableHead className="text-right">Max output</TableHead>
-                      <TableHead>Możliwości</TableHead>
-                      <TableHead>Ostatnia akt.</TableHead>
-                      <TableHead>Domyślny</TableHead>
+                      <TableHead>Model</TableHead>
+                      <TableHead>Typ</TableHead>
+                      <TableHead className="text-right">Cena (USD)</TableHead>
+                      <TableHead className="text-right hidden lg:table-cell">Cena (PLN)</TableHead>
+                      <TableHead className="hidden xl:table-cell">Źródło</TableHead>
+                      <TableHead className="hidden xl:table-cell">Aktualizacja</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {models.map((m) => (
-                      <TableRow key={m.id}>
-                        <TableCell className="font-mono text-xs">{m.model_id}</TableCell>
-                        <TableCell>{m.display_name}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline">
-                            {MODEL_LIFECYCLE_LABELS[m.lifecycle_status as keyof typeof MODEL_LIFECYCLE_LABELS] ?? m.lifecycle_status}
-                          </Badge>
+                    {pricing.map((row) => (
+                      <TableRow key={row.id}>
+                        <TableCell className="font-mono text-xs">{row.model_id}</TableCell>
+                        <TableCell className="text-sm">
+                          {PRICING_UNIT_LABELS[row.unit_type as PricingUnitType] ?? row.unit_type}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">{m.context_window?.toLocaleString('pl-PL') ?? '—'}</TableCell>
-                        <TableCell className="text-right tabular-nums">{m.max_output_tokens?.toLocaleString('pl-PL') ?? '—'}</TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1">
-                            {m.supports_tools && <Badge variant="outline" className="text-[10px]">tools</Badge>}
-                            {m.supports_json && <Badge variant="outline" className="text-[10px]">json</Badge>}
-                            {m.supports_vision && <Badge variant="outline" className="text-[10px]">vision</Badge>}
-                          </div>
+                        <TableCell className="text-right tabular-nums">
+                          ${row.price.toFixed(4)}
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{formatDate(m.last_seen_at)}</TableCell>
-                        <TableCell>{m.is_default && <Badge>Domyślny</Badge>}</TableCell>
+                        <TableCell className="text-right tabular-nums hidden lg:table-cell text-muted-foreground">
+                          {row.price_pln !== null ? `${row.price_pln.toFixed(4)} zł` : '—'}
+                        </TableCell>
+                        <TableCell className="hidden xl:table-cell text-xs text-muted-foreground">
+                          {PRICING_SOURCE_LABELS[row.source as keyof typeof PRICING_SOURCE_LABELS] ?? row.source}
+                        </TableCell>
+                        <TableCell className="hidden xl:table-cell text-xs text-muted-foreground">
+                          {formatDate(row.updated_at)}
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -379,6 +530,11 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-// Cennik (zakładka) usunięta — sync_pricing zwraca tylko notę o wpisie ręcznym.
-// Tabela cennika zostanie dodana gdy backend będzie posiadał realne dane.
-void PRICING_UNIT_LABELS; // suppress unused import warning until pricing tab is implemented
+function StatTile({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="rounded-lg border p-3">
+      <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
+      <div className="mt-1.5 text-sm font-medium">{children}</div>
+    </div>
+  );
+}

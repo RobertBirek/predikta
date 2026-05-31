@@ -74,6 +74,7 @@ export function DataTable<T extends { id: string }>({
   }, [filteredRows, page, pageSize]);
 
   const selectedRows = filteredRows.filter((row) => selectedIds.has(row.id));
+  const selectable = !!bulkActions && bulkActions.length > 0;
 
   return (
     <div className="space-y-4">
@@ -100,21 +101,23 @@ export function DataTable<T extends { id: string }>({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-10">
-                  <Checkbox
-                    checked={paginatedRows.length > 0 && paginatedRows.every((row) => selectedIds.has(row.id))}
-                    onCheckedChange={(checked) => {
-                      setSelectedIds((prev) => {
-                        const next = new Set(prev);
-                        paginatedRows.forEach((row) => {
-                          if (checked) next.add(row.id);
-                          else next.delete(row.id);
+                {selectable && (
+                  <TableHead className="w-10">
+                    <Checkbox
+                      checked={paginatedRows.length > 0 && paginatedRows.every((row) => selectedIds.has(row.id))}
+                      onCheckedChange={(checked) => {
+                        setSelectedIds((prev) => {
+                          const next = new Set(prev);
+                          paginatedRows.forEach((row) => {
+                            if (checked) next.add(row.id);
+                            else next.delete(row.id);
+                          });
+                          return next;
                         });
-                        return next;
-                      });
-                    }}
-                  />
-                </TableHead>
+                      }}
+                    />
+                  </TableHead>
+                )}
                 {columns.map((column) =>
                   column.sortable ? (
                     <SortableTableHead
@@ -135,20 +138,22 @@ export function DataTable<T extends { id: string }>({
             <TableBody>
               {paginatedRows.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell>
-                    <Checkbox
-                      checked={selectedIds.has(row.id)}
-                      onCheckedChange={(checked) => {
-                        setSelectedIds((prev) => {
-                          const next = new Set(prev);
-                          if (checked) next.add(row.id);
-                          else next.delete(row.id);
-                          return next;
-                        });
-                      }}
-                    />
-                  </TableCell>
-                  {columns.map((column) => <TableCell key={`${row.id}-${column.id}`}>{column.cell(row)}</TableCell>)}
+                  {selectable && (
+                    <TableCell>
+                      <Checkbox
+                        checked={selectedIds.has(row.id)}
+                        onCheckedChange={(checked) => {
+                          setSelectedIds((prev) => {
+                            const next = new Set(prev);
+                            if (checked) next.add(row.id);
+                            else next.delete(row.id);
+                            return next;
+                          });
+                        }}
+                      />
+                    </TableCell>
+                  )}
+                  {columns.map((column) => <TableCell key={`${row.id}-${column.id}`} className={column.className}>{column.cell(row)}</TableCell>)}
                 </TableRow>
               ))}
             </TableBody>

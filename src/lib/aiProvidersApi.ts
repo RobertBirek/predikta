@@ -3,11 +3,14 @@ import { supabase } from '@/integrations/supabase/client';
 import type {
   AiProvider,
   AiProviderModel,
+  AiProviderPricing,
   AiProviderStatus,
   AiProviderType,
   BudgetOverflowMode,
   SyncSchedule,
 } from '@/features/ai-providers/types';
+
+export type { AiProviderPricing };
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -164,7 +167,22 @@ export function sanitizeAiProviderRow(row: Record<string, unknown>): AiProviderS
 
 async function invokeAiProviders(body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { data, error } = await supabase.functions.invoke('ai-providers', { body });
-  if (error) throw new Error(error.message);
+  if (error) {
+    // supabase-js zwraca generyczne "non-2xx status code"; prawdziwy komunikat
+    // funkcji jest w body odpowiedzi (error.context: Response). Wyciągamy go.
+    let detail = error.message;
+    const ctx = (error as { context?: unknown }).context;
+    if (ctx instanceof Response) {
+      try {
+        const payload = await ctx.clone().json() as { error?: unknown; details?: unknown };
+        if (payload?.error) detail = typeof payload.error === 'string' ? payload.error : JSON.stringify(payload.error);
+        if (payload?.details) detail += ` — ${JSON.stringify(payload.details)}`;
+      } catch {
+        try { const text = await ctx.clone().text(); if (text) detail = text; } catch { /* ignore */ }
+      }
+    }
+    throw new Error(detail);
+  }
   if ((data as Record<string, unknown>)?.error) throw new Error((data as Record<string, unknown>).error as string);
   return data as Record<string, unknown>;
 }
@@ -203,13 +221,20 @@ export async function getAiProvider(id: string): Promise<{
   provider: AiProviderSafe;
   models: AiProviderModel[];
   sync_jobs: SyncJob[];
+  pricing: AiProviderPricing[];
 }> {
   const result = await invokeAiProviders({ action: 'get_provider', provider_id: id });
-  const raw = result as { provider: Record<string, unknown>; models: AiProviderModel[]; sync_jobs: SyncJob[] };
+  const raw = result as {
+    provider: Record<string, unknown>;
+    models: AiProviderModel[];
+    sync_jobs: SyncJob[];
+    pricing: AiProviderPricing[];
+  };
   return {
     provider: sanitizeAiProviderRow(raw.provider),
     models: raw.models ?? [],
     sync_jobs: raw.sync_jobs ?? [],
+    pricing: raw.pricing ?? [],
   };
 }
 

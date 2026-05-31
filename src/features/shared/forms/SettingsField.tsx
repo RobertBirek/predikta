@@ -5,15 +5,18 @@ type SettingsFieldProps = {
   id: string;
   label: string;
   hint?: string;
+  error?: string;
   children: ReactNode;
 };
 
-export function SettingsField({ id, label, hint, children }: SettingsFieldProps) {
+export function SettingsField({ id, label, hint, error, children }: SettingsFieldProps) {
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
       {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {error
+        ? <p className="text-xs text-destructive">{error}</p>
+        : hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }

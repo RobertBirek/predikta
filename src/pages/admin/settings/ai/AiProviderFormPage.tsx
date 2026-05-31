@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowLeft, KeyRound, Plug, RefreshCw, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
@@ -10,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsField } from '@/features/shared/forms/SettingsField';
@@ -27,6 +29,7 @@ import {
 import {
   BUDGET_OVERFLOW_LABELS,
   BUDGET_THRESHOLDS,
+  CURRENCY_OPTIONS,
   PROVIDER_TYPE_HELP,
   PROVIDER_TYPE_LABELS,
   SYNC_SCHEDULE_LABELS,
@@ -88,6 +91,16 @@ const EMPTY_FORM: FormState = {
   budget_overflow_mode: 'warn',
 };
 
+// Mapowanie pola z błędem walidacji na zakładkę, aby przeskoczyć do pierwszego błędu.
+const FIELD_TAB: Record<string, string> = {
+  name: 'basic',
+  base_url: 'connection',
+  region: 'connection',
+  deployment_name: 'connection',
+  extra_headers: 'connection',
+  budget_monthly: 'budget',
+};
+
 function providerToForm(p: AiProvider): FormState {
   return {
     name: p.name,
@@ -124,11 +137,16 @@ export default function AiProviderFormPage() {
   const [original, setOriginal] = useState<AiProvider | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [headerError, setHeaderError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState('basic');
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirmBaseUrl, setConfirmBaseUrl] = useState<{ from: string; to: string } | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [pendingSave, setPendingSave] = useState(false);
   const [testingConn, setTestingConn] = useState(false);
   const [syncingModels, setSyncingModels] = useState(false);
+  const baselineRef = useRef<FormState>(EMPTY_FORM);
+
+  const isDirty = JSON.stringify(form) !== JSON.stringify(baselineRef.current);
 
   useEffect(() => {
     if (!isEdit || !providerId) return;
@@ -139,7 +157,9 @@ export default function AiProviderFormPage() {
         if (cancelled) return;
         const adapted = adaptSafeToProvider(provider, models.length);
         setOriginal(adapted);
-        setForm(providerToForm(adapted));
+        const initial = providerToForm(adapted);
+        baselineRef.current = initial;
+        setForm(initial);
       } catch {
         if (cancelled) return;
         toast.error('Nie znaleziono providera');
@@ -151,32 +171,46 @@ export default function AiProviderFormPage() {
     return () => { cancelled = true; };
   }, [isEdit, providerId, navigate]);
 
-  const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
+    setErrors((e) => {
+      if (!e[key as string]) return e;
+      const next = { ...e };
+      delete next[key as string];
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [isDirty]);
 
   const isAzure = form.provider_type === 'azure_openai';
 
-  const validate = (): string | null => {
-    if (!form.name.trim()) return 'Nazwa wewnętrzna jest wymagana';
+  const validate = (): boolean => {
+    const next: Record<string, string> = {};
+    if (!form.name.trim()) next.name = 'Nazwa wewnętrzna jest wymagana';
     if (form.base_url.trim()) {
-      try { new URL(form.base_url); } catch { return 'Base URL nie jest poprawnym adresem'; }
+      try { new URL(form.base_url); } catch { next.base_url = 'Base URL nie jest poprawnym adresem'; }
     }
-    if (isAzure && !form.deployment_name.trim()) return 'Dla Azure OpenAI wymagana jest nazwa deploymentu';
+    if (isAzure && !form.deployment_name.trim()) next.deployment_name = 'Dla Azure OpenAI wymagana jest nazwa deploymentu';
+    if (isAzure && !form.region.trim()) next.region = 'Dla Azure OpenAI wymagany jest region';
     if (form.extra_headers.trim()) {
       try {
         const parsed = JSON.parse(form.extra_headers);
         if (typeof parsed !== 'object' || Array.isArray(parsed) || parsed === null) {
-          setHeaderError('Nagłówki muszą być obiektem JSON');
-          return 'Nagłówki muszą być obiektem JSON';
+          next.extra_headers = 'Nagłówki muszą być obiektem JSON';
         }
       } catch {
-        setHeaderError('Nieprawidłowy JSON');
-        return 'Nieprawidłowy JSON w nagłówkach';
+        next.extra_headers = 'Nieprawidłowy JSON';
       }
     }
-    setHeaderError(null);
-    if (form.budget_monthly && Number(form.budget_monthly) < 0) return 'Budżet nie może być ujemny';
-    return null;
+    if (form.budget_monthly && Number(form.budget_monthly) < 0) next.budget_monthly = 'Budżet nie może być ujemny';
+    setErrors(next);
+    return next;
   };
 
   const buildConfig = () => {
@@ -215,9 +249,18 @@ export default function AiProviderFormPage() {
           config,
         });
         if (form.rotate_secret && form.api_key_new) {
-          await rotateAiProviderSecret(providerId, form.api_key_new);
+          try {
+            await rotateAiProviderSecret(providerId, form.api_key_new);
+            toast.success('Zapisano zmiany providera.');
+          } catch (rotateErr: unknown) {
+            const rotateMsg = rotateErr instanceof Error ? rotateErr.message : 'nieznany błąd';
+            toast.warning(`Dane providera zapisane, ale rotacja klucza API nie powiodła się: ${rotateMsg}`);
+            navigate('/admin/settings/ai');
+            return;
+          }
+        } else {
+          toast.success('Zapisano zmiany providera.');
         }
-        toast.success('Zapisano zmiany providera.');
       } else {
         await createAiProvider({
           name: form.name,
@@ -246,13 +289,23 @@ export default function AiProviderFormPage() {
   };
 
   const handleSave = () => {
-    const err = validate();
-    if (err) { toast.error(err); return; }
+    const errs = validate();
+    if (Object.keys(errs).length > 0) {
+      const firstTab = FIELD_TAB[Object.keys(errs)[0]];
+      if (firstTab) setActiveTab(firstTab);
+      toast.error('Popraw zaznaczone pola formularza.');
+      return;
+    }
     if (isEdit && original && form.base_url !== original.base_url && form.base_url.trim()) {
       setConfirmBaseUrl({ from: original.base_url, to: form.base_url });
       return;
     }
     doSave();
+  };
+
+  const handleBack = () => {
+    if (isDirty) { setConfirmDiscard(true); return; }
+    navigate(-1);
   };
 
   const handleTest = () => {
@@ -280,11 +333,17 @@ export default function AiProviderFormPage() {
   };
 
   const helpText = PROVIDER_TYPE_HELP[form.provider_type];
+  const currencyOptions = Array.from(new Set([...CURRENCY_OPTIONS, form.default_currency].filter(Boolean)));
+  const errorCountByTab = Object.keys(errors).reduce<Record<string, number>>((acc, key) => {
+    const tab = FIELD_TAB[key];
+    if (tab) acc[tab] = (acc[tab] ?? 0) + 1;
+    return acc;
+  }, {});
 
   if (loading) {
     return (
       <>
-        <PageHeader title="Provider AI" />
+        <PageHeader title="Provider AI" showBreadcrumbs={false} />
         <LoadingState />
       </>
     );
@@ -295,9 +354,10 @@ export default function AiProviderFormPage() {
       <PageHeader
         title={isEdit ? `Edycja: ${original?.name ?? ''}` : 'Nowy provider AI'}
         description="Konfiguracja providera AI używanego w systemie. Sekret jest zapisywany w bezpiecznym magazynie i nie będzie widoczny po zapisie."
+        showBreadcrumbs={false}
         actions={
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => navigate(-1)}>
+            <Button variant="outline" onClick={handleBack}>
               <ArrowLeft className="mr-2 h-4 w-4" /> Wróć
             </Button>
             <Button onClick={handleSave} disabled={pendingSave}>
@@ -307,9 +367,17 @@ export default function AiProviderFormPage() {
         }
       />
 
-      <div className="space-y-6">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+        <TabsList className="flex-wrap">
+          <TabsTrigger value="basic">Dane podstawowe<TabErrorBadge count={errorCountByTab.basic} /></TabsTrigger>
+          <TabsTrigger value="connection">Połączenie<TabErrorBadge count={errorCountByTab.connection} /></TabsTrigger>
+          <TabsTrigger value="sync">Synchronizacja</TabsTrigger>
+          <TabsTrigger value="budget">Budżet<TabErrorBadge count={errorCountByTab.budget} /></TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="basic">
         <SettingsSection title="Dane podstawowe" description="Identyfikacja providera w systemie.">
-          <SettingsField id="prv-name" label="Nazwa wewnętrzna" hint="Wyświetlana w panelu administracyjnym.">
+          <SettingsField id="prv-name" label="Nazwa wewnętrzna" hint="Wyświetlana w panelu administracyjnym." error={errors.name}>
             <Input id="prv-name" value={form.name} onChange={(e) => set('name', e.target.value)} />
           </SettingsField>
           <SettingsField id="prv-type" label="Typ providera">
@@ -343,10 +411,17 @@ export default function AiProviderFormPage() {
             <Textarea id="prv-desc" rows={2} value={form.description} onChange={(e) => set('description', e.target.value)} />
           </SettingsField>
         </SettingsSection>
+        </TabsContent>
 
+        <TabsContent value="connection">
         <SettingsSection title="Połączenie" description="Adres endpointu i poświadczenia.">
-          <SettingsField id="prv-url" label="Base URL">
-            <Input id="prv-url" value={form.base_url} onChange={(e) => set('base_url', e.target.value)} placeholder="https://api.example.com/v1" />
+          <SettingsField
+            id="prv-url"
+            label="Base URL"
+            hint="Adres bazowy bez końcówki /v1 — wersja API jest doklejana automatycznie. Puste = domyślny endpoint dostawcy."
+            error={errors.base_url}
+          >
+            <Input id="prv-url" value={form.base_url} onChange={(e) => set('base_url', e.target.value)} placeholder="https://api.openai.com" />
           </SettingsField>
 
           <div className="space-y-2 rounded-md border p-3">
@@ -388,11 +463,16 @@ export default function AiProviderFormPage() {
             <SettingsField id="prv-ws" label="Workspace ID (opcjonalnie)">
               <Input id="prv-ws" value={form.workspace_id} onChange={(e) => set('workspace_id', e.target.value)} />
             </SettingsField>
-            <SettingsField id="prv-region" label="Region (opcjonalnie)">
+            <SettingsField
+              id="prv-region"
+              label={isAzure ? 'Region' : 'Region (opcjonalnie)'}
+              hint={isAzure ? 'Wymagany dla Azure OpenAI.' : undefined}
+              error={errors.region}
+            >
               <Input id="prv-region" value={form.region} onChange={(e) => set('region', e.target.value)} />
             </SettingsField>
             {isAzure && (
-              <SettingsField id="prv-dep" label="Deployment name" hint="Wymagane dla Azure OpenAI.">
+              <SettingsField id="prv-dep" label="Deployment name" hint="Wymagane dla Azure OpenAI." error={errors.deployment_name}>
                 <Input id="prv-dep" value={form.deployment_name} onChange={(e) => set('deployment_name', e.target.value)} />
               </SettingsField>
             )}
@@ -410,6 +490,7 @@ export default function AiProviderFormPage() {
                 id="prv-headers"
                 label="Nagłówki (JSON)"
                 hint='Przykład: {"X-Custom":"value"}'
+                error={errors.extra_headers}
               >
                 <Textarea
                   id="prv-headers"
@@ -419,11 +500,12 @@ export default function AiProviderFormPage() {
                   className="font-mono text-xs"
                 />
               </SettingsField>
-              {headerError && <p className="text-xs text-destructive">{headerError}</p>}
             </CollapsibleContent>
           </Collapsible>
         </SettingsSection>
+        </TabsContent>
 
+        <TabsContent value="sync">
         <SettingsSection title="Synchronizacja" description="Automatyzacja pobierania modeli i cennika.">
           <ToggleRow
             label="Automatycznie synchronizuj modele"
@@ -463,16 +545,25 @@ export default function AiProviderFormPage() {
             <p className="text-xs text-muted-foreground">Test i synchronizacja są dostępne po zapisaniu providera.</p>
           )}
         </SettingsSection>
+        </TabsContent>
 
+        <TabsContent value="budget">
         <SettingsSection title="Budżet" description="Limity miesięczne i zachowanie po przekroczeniu.">
           <div className="grid gap-3 sm:grid-cols-3">
             <SettingsField id="prv-currency" label="Waluta bazowa">
-              <Input id="prv-currency" value={form.default_currency} onChange={(e) => set('default_currency', e.target.value.toUpperCase())} maxLength={3} />
+              <Select value={form.default_currency} onValueChange={(v) => set('default_currency', v)}>
+                <SelectTrigger id="prv-currency"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {currencyOptions.map((c) => (
+                    <SelectItem key={c} value={c}>{c}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </SettingsField>
-            <SettingsField id="prv-budget" label="Budżet miesięczny">
+            <SettingsField id="prv-budget" label="Budżet miesięczny" error={errors.budget_monthly}>
               <Input id="prv-budget" type="number" min={0} step="0.01" value={form.budget_monthly} onChange={(e) => set('budget_monthly', e.target.value)} />
             </SettingsField>
-            <SettingsField id="prv-budget-pln" label="Budżet miesięczny w PLN" hint="Przeliczane z kursu FX.">
+            <SettingsField id="prv-budget-pln" label="Budżet miesięczny w PLN" hint="Opcjonalny limit w PLN — wpisywany ręcznie.">
               <Input id="prv-budget-pln" type="number" min={0} step="0.01" value={form.budget_monthly_pln} onChange={(e) => set('budget_monthly_pln', e.target.value)} />
             </SettingsField>
           </div>
@@ -512,7 +603,27 @@ export default function AiProviderFormPage() {
             </p>
           </div>
         </SettingsSection>
+        </TabsContent>
+      </Tabs>
+
+      <div className="sticky bottom-0 z-10 mt-6 flex justify-end gap-2 border-t bg-background/95 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <Button variant="outline" onClick={handleBack}>
+          <ArrowLeft className="mr-2 h-4 w-4" /> Wróć
+        </Button>
+        <Button onClick={handleSave} disabled={pendingSave}>
+          <Save className="mr-2 h-4 w-4" /> {pendingSave ? 'Zapisywanie…' : 'Zapisz'}
+        </Button>
       </div>
+
+      <ConfirmDialog
+        open={confirmDiscard}
+        onOpenChange={(open) => { if (!open) setConfirmDiscard(false); }}
+        title="Porzucić niezapisane zmiany?"
+        description="W formularzu są niezapisane zmiany. Jeśli wyjdziesz, zostaną utracone."
+        confirmLabel="Porzuć zmiany"
+        confirmVariant="destructive"
+        onConfirm={() => { setConfirmDiscard(false); navigate(-1); }}
+      />
 
       <ConfirmDialog
         open={!!confirmBaseUrl}
@@ -527,6 +638,19 @@ export default function AiProviderFormPage() {
         }}
       />
     </div>
+  );
+}
+
+function TabErrorBadge({ count }: { count?: number }) {
+  if (!count) return null;
+  return (
+    <Badge
+      variant="destructive"
+      className="ml-1.5 h-4 min-w-4 justify-center rounded-full px-1 text-[10px] leading-none"
+      aria-label={`Liczba błędów: ${count}`}
+    >
+      {count}
+    </Badge>
   );
 }
 

@@ -1,15 +1,22 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Eye, Pencil, Plug, RefreshCw, Power, Trash2, Bot } from 'lucide-react';
+import { Plus, Eye, Pencil, Plug, RefreshCw, Power, Trash2, Bot, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
 import { DataTable } from '@/features/shared/table/DataTable';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { ErrorState } from '@/features/shared/ui/states/ErrorState';
 import { EmptyState } from '@/features/shared/ui/states/EmptyState';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
-import { PermissionGate } from '@/features/shared/auth/PermissionGate';
+import { useHasPermission } from '@/hooks/useHasPermission';
 import {
   listAiProviders,
   deleteAiProvider,
@@ -38,6 +45,7 @@ function formatDate(value: string | null) {
 export default function AiProvidersListPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { allowed: canManage } = useHasPermission('ai.providers.manage');
 
   const { data: listData, isLoading, isError, refetch } = useQuery({
     queryKey: ['ai-providers', 'list'],
@@ -109,7 +117,7 @@ export default function AiProvidersListPage() {
   if (isLoading) {
     return (
       <>
-        <PageHeader title="Providers AI" description="Zarządzaj providerami modeli AI używanymi w systemie." />
+        <PageHeader title="Dostawcy AI" description="Zarządzaj providerami modeli AI używanymi w systemie." showBreadcrumbs={false} />
         <LoadingState />
       </>
     );
@@ -118,7 +126,7 @@ export default function AiProvidersListPage() {
   if (isError) {
     return (
       <>
-        <PageHeader title="Providers AI" />
+        <PageHeader title="Dostawcy AI" showBreadcrumbs={false} />
         <ErrorState action={<Button onClick={() => refetch()}>Spróbuj ponownie</Button>} />
       </>
     );
@@ -127,14 +135,15 @@ export default function AiProvidersListPage() {
   return (
     <div>
       <PageHeader
-        title="Providers AI"
+        title="Dostawcy AI"
         description="Konfiguracja providerów modeli AI. Tylko zarządzanie — moduły używające modeli powstaną w kolejnych etapach."
+        showBreadcrumbs={false}
         actions={
-          <PermissionGate requireAdmin>
+          canManage && (
             <Button onClick={() => navigate('/admin/settings/ai/providers/new')}>
               <Plus className="mr-2 h-4 w-4" /> Dodaj providera
             </Button>
-          </PermissionGate>
+          )
         }
       />
 
@@ -144,11 +153,11 @@ export default function AiProvidersListPage() {
           title="Nie dodano jeszcze żadnego providera AI"
           description="Dodaj pierwszego providera, aby zarządzać modelami, cennikiem i limitami w jednym miejscu."
           action={
-            <PermissionGate requireAdmin>
+            canManage && (
               <Button onClick={() => navigate('/admin/settings/ai/providers/new')}>
                 <Plus className="mr-2 h-4 w-4" /> Dodaj providera
               </Button>
-            </PermissionGate>
+            )
           }
         />
       ) : (
@@ -172,17 +181,21 @@ export default function AiProvidersListPage() {
               id: 'type',
               header: 'Typ',
               sortable: true,
+              className: 'hidden md:table-cell',
               accessor: (p) => PROVIDER_TYPE_LABELS[p.provider_type],
               cell: (p) => <Badge variant="outline">{PROVIDER_TYPE_LABELS[p.provider_type]}</Badge>,
             },
             {
               id: 'status',
               header: 'Status',
+              sortable: true,
+              accessor: (p) => PROVIDER_STATUS_LABELS[p.status].label,
               cell: (p) => <ProviderStatusBadge status={p.status} />,
             },
             {
               id: 'endpoint',
               header: 'Endpoint',
+              className: 'hidden 2xl:table-cell',
               cell: (p) => (
                 <span className="block max-w-[220px] truncate text-xs text-muted-foreground" title={p.base_url}>
                   {p.base_url || '—'}
@@ -193,13 +206,9 @@ export default function AiProvidersListPage() {
               id: 'models',
               header: 'Modele',
               sortable: true,
+              className: 'hidden lg:table-cell',
               accessor: (p) => p.model_count,
               cell: (p) => <span className="tabular-nums">{p.model_count}</span>,
-            },
-            {
-              id: 'currency',
-              header: 'Waluta',
-              cell: (p) => <span className="text-xs">{p.default_currency}</span>,
             },
             {
               id: 'budget',
@@ -217,11 +226,15 @@ export default function AiProvidersListPage() {
             {
               id: 'last_test',
               header: 'Ostatni test',
+              sortable: true,
+              className: 'hidden xl:table-cell',
+              accessor: (p) => p.connection.checked_at,
               cell: (p) => <span className="text-xs text-muted-foreground">{formatDate(p.connection.checked_at)}</span>,
             },
             {
               id: 'last_sync',
-              header: 'Ostatnia sync',
+              header: 'Ostatnia synchronizacja',
+              className: 'hidden xl:table-cell',
               cell: (p) => (
                 <span className="text-xs text-muted-foreground">
                   {formatDate(p.last_models_sync_at || p.last_pricing_sync_at)}
@@ -234,52 +247,44 @@ export default function AiProvidersListPage() {
               className: 'text-right',
               cell: (p) => (
                 <div className="flex justify-end gap-1">
-                  <Button variant="ghost" size="icon" title="Szczegóły" onClick={() => navigate(`/admin/settings/ai/providers/${p.id}`)}>
+                  <Button variant="ghost" size="icon" title="Szczegóły" aria-label="Szczegóły" onClick={() => navigate(`/admin/settings/ai/providers/${p.id}`)}>
                     <Eye className="h-4 w-4" />
                   </Button>
-                  <PermissionGate requireAdmin>
-                    <Button variant="ghost" size="icon" title="Edytuj" onClick={() => navigate(`/admin/settings/ai/providers/${p.id}/edit`)}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      title="Testuj połączenie"
-                      disabled={testingId === p.id}
-                      onClick={() => handleTest(p)}
-                    >
-                      <Plug className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      title="Synchronizuj modele"
-                      disabled={syncingId === p.id}
-                      onClick={() => setConfirm({ provider: p, type: 'sync' })}
-                    >
-                      <RefreshCw className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      title={p.is_enabled ? 'Wyłącz' : 'Włącz'}
-                      onClick={() =>
-                        p.is_enabled
-                          ? setConfirm({ provider: p, type: 'disable' })
-                          : toggleMutation.mutate({ id: p.id, enabled: true })
-                      }
-                    >
-                      <Power className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      title="Usuń"
-                      onClick={() => setConfirm({ provider: p, type: 'delete' })}
-                    >
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
-                  </PermissionGate>
+                  {canManage && (
+                    <>
+                      <Button variant="ghost" size="icon" title="Edytuj" aria-label="Edytuj" onClick={() => navigate(`/admin/settings/ai/providers/${p.id}/edit`)}>
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" title="Więcej akcji" aria-label="Więcej akcji">
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem disabled={testingId === p.id} onClick={() => handleTest(p)}>
+                            <Plug className="mr-2 h-4 w-4" /> Testuj połączenie
+                          </DropdownMenuItem>
+                          <DropdownMenuItem disabled={syncingId === p.id} onClick={() => setConfirm({ provider: p, type: 'sync' })}>
+                            <RefreshCw className="mr-2 h-4 w-4" /> Synchronizuj modele
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() =>
+                              p.is_enabled
+                                ? setConfirm({ provider: p, type: 'disable' })
+                                : toggleMutation.mutate({ id: p.id, enabled: true })
+                            }
+                          >
+                            <Power className="mr-2 h-4 w-4" /> {p.is_enabled ? 'Wyłącz' : 'Włącz'}
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem className="text-destructive" onClick={() => setConfirm({ provider: p, type: 'delete' })}>
+                            <Trash2 className="mr-2 h-4 w-4" /> Usuń
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </>
+                  )}
                 </div>
               ),
             },

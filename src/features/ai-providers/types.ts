@@ -24,7 +24,14 @@ export type SyncSchedule = 'manual' | 'hourly' | 'daily';
 export type BudgetOverflowMode = 'warn' | 'block';
 export type ModelLifecycleStatus = 'active' | 'legacy' | 'deprecated' | 'unavailable' | 'unknown';
 export type ModelModality = 'text' | 'image' | 'audio' | 'video' | 'embeddings';
-export type PricingUnit = 'per_1k_tokens' | 'per_1m_tokens' | 'per_request' | 'per_image' | 'per_second_audio';
+// Matches ai_model_pricing.unit_type CHECK constraint in DB.
+// Prices are stored "per 1M tokens" for token-based types, "per request/image/minute" for others.
+export type PricingUnitType =
+  | 'input_token' | 'cached_input_token' | 'output_token'
+  | 'batch_input_token' | 'batch_output_token'
+  | 'request' | 'image' | 'audio_minute' | 'video_second'
+  | 'search_query' | 'tool_call' | 'credit' | 'other';
+
 export type PricingSource = 'provider_api' | 'public_parser' | 'manual' | 'compatible_aggregator';
 export type SyncJobType = 'test_connection' | 'sync_models' | 'sync_pricing' | 'sync_limits';
 export type SyncJobStatus = 'pending' | 'running' | 'success' | 'failed';
@@ -89,23 +96,18 @@ export type AiProviderModel = {
   last_seen_at: string | null;
 };
 
+// One row per (provider_id, model_id, unit_type). price is "per 1M tokens" for token types.
 export type AiProviderPricing = {
   id: string;
   provider_id: string;
   model_id: string;
-  unit_type: PricingUnit;
-  price_input: number | null;
-  price_output: number | null;
-  price_cached_input: number | null;
-  price_request: number | null;
-  price_extra: number | null;
-  extra_label?: string;
+  unit_type: PricingUnitType;
+  price: number;
   currency: string;
-  price_input_pln: number | null;
-  price_output_pln: number | null;
+  price_pln: number | null;
   fx_rate: number | null;
   fx_rate_date: string | null;
-  source: PricingSource;
+  source: string;
   updated_at: string;
 };
 
