@@ -143,7 +143,7 @@ export default function AiProviderFormPage() {
       } catch {
         if (cancelled) return;
         toast.error('Nie znaleziono providera');
-        navigate('/admin/settings/ai/providers');
+        navigate('/admin/settings/ai');
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -236,7 +236,7 @@ export default function AiProviderFormPage() {
         });
         toast.success('Utworzono providera.');
       }
-      navigate('/admin/settings/ai/providers');
+      navigate('/admin/settings/ai');
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Nieznany błąd';
       toast.error(`Błąd zapisu: ${msg}`);

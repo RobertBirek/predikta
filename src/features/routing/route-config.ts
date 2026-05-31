@@ -77,7 +77,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/settings/webhooks', label: 'Webhooks', icon: Webhook, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Webhooks'] },
   { path: '/admin/settings/database', label: 'Baza danych', icon: Database, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Baza danych'] },
   { path: '/admin/settings/widgetlab', label: 'WidgetLab', icon: Boxes, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'WidgetLab'] },
-  { path: '/admin/settings/ai/providers', label: 'AI Providers', icon: Bot, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['ai.providers.read'], breadcrumbs: ['Admin', 'Ustawienia', 'AI', 'Providers'] },
+  { path: '/admin/settings/ai', label: 'AI', icon: Bot, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['ai.providers.read'], breadcrumbs: ['Admin', 'Ustawienia', 'AI'] },
 ];
 
 export const getRouteMeta = (path: string) =>

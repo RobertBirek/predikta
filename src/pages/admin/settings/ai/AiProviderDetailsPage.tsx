@@ -67,7 +67,7 @@ export default function AiProviderDetailsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['ai-providers'] });
       toast.success('Provider został usunięty.');
-      navigate('/admin/settings/ai/providers');
+      navigate('/admin/settings/ai');
     },
     onError: (e: Error) => toast.error(`Błąd usuwania: ${e.message}`),
   });
@@ -165,7 +165,7 @@ export default function AiProviderDetailsPage() {
         description={`${PROVIDER_TYPE_LABELS[provider.provider_type]} • ${provider.base_url || '—'}`}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => navigate('/admin/settings/ai/providers')}>
+            <Button variant="outline" onClick={() => navigate('/admin/settings/ai')}>
               <ArrowLeft className="mr-2 h-4 w-4" /> Lista
             </Button>
             <PermissionGate requireAdmin>
