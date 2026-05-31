@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { auditSafe } from "@/features/shared/helpers/audit";
 import { logAuditEvent } from "@/lib/auditLog";
-import { isSelfAdminRoleDowngradeBlocked } from "../../../supabase/functions/admin-users/guards";
+import {
+  isPrivilegedTargetMutationBlocked,
+  isSelfAdminRoleDowngradeBlocked,
+} from "../../../supabase/functions/admin-users/guards";
 
 const mockGetUser = vi.fn();
 const mockRpc = vi.fn();
@@ -41,6 +44,23 @@ describe("Role permissions security", () => {
         targetUserId: "user-2",
         nextRole: "user",
       }),
+    ).toBe(false);
+  });
+
+  it("T-12b: admin nie może modyfikować konta super_admina (eskalacja ról)", () => {
+    // Non-super_admin actor acting on a super_admin target -> blocked.
+    expect(
+      isPrivilegedTargetMutationBlocked({ actorIsSuperAdmin: false, targetIsSuperAdmin: true }),
+    ).toBe(true);
+
+    // super_admin actor may act on a super_admin target (last-super_admin trigger still guards).
+    expect(
+      isPrivilegedTargetMutationBlocked({ actorIsSuperAdmin: true, targetIsSuperAdmin: true }),
+    ).toBe(false);
+
+    // Admin acting on a non-super_admin target is allowed.
+    expect(
+      isPrivilegedTargetMutationBlocked({ actorIsSuperAdmin: false, targetIsSuperAdmin: false }),
     ).toBe(false);
   });
 
