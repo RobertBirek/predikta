@@ -52,6 +52,101 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "ip6-localhost", "ip6-loopback"]);
+
+function isPrivateIpv4(host: string): boolean {
+  const parts = host.split(".");
+  if (parts.length !== 4) {
+    return false;
+  }
+  const octets = parts.map((part) => Number(part));
+  if (octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) {
+    return false;
+  }
+  const [a, b] = octets;
+  if (a === 0 || a === 10 || a === 127) return true; // this-host, 10/8, loopback
+  if (a === 169 && b === 254) return true; // link-local (incl. 169.254.169.254 metadata)
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16/12
+  if (a === 192 && b === 168) return true; // 192.168/16
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64/10 CGNAT
+  return false;
+}
+
+function isPrivateIpv6(host: string): boolean {
+  const normalized = host.toLowerCase();
+  if (normalized === "::1" || normalized === "::") return true;
+  if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true; // unique-local fc00::/7
+  if (
+    normalized.startsWith("fe8") ||
+    normalized.startsWith("fe9") ||
+    normalized.startsWith("fea") ||
+    normalized.startsWith("feb")
+  ) {
+    return true; // link-local fe80::/10
+  }
+  // IPv4-mapped, dotted form (::ffff:a.b.c.d).
+  const mappedDotted = normalized.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+  if (mappedDotted) {
+    return isPrivateIpv4(mappedDotted[1]);
+  }
+  // IPv4-mapped, compressed hex form the URL parser produces (::ffff:a00:1).
+  const mappedHex = normalized.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (mappedHex) {
+    const hi = parseInt(mappedHex[1], 16);
+    const lo = parseInt(mappedHex[2], 16);
+    const v4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    return isPrivateIpv4(v4);
+  }
+  return false;
+}
+
+/**
+ * SSRF guard for webhook delivery. The dispatcher is the actual outbound
+ * request, so validating here protects even against URLs written directly
+ * to the table (bypassing the UI). Rejects non-http(s) schemes, loopback /
+ * private / link-local addresses, and non-FQDN hosts (internal Docker
+ * service names like `kong`, `db`).
+ */
+export function evaluateWebhookUrlSafety(rawUrl: string): { allowed: boolean; reason: string } {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return { allowed: false, reason: "invalid_url" };
+  }
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return { allowed: false, reason: "unsupported_scheme" };
+  }
+
+  // url.hostname keeps IPv6 literals wrapped in brackets ("[::1]"); strip them.
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!host) {
+    return { allowed: false, reason: "empty_host" };
+  }
+  if (LOOPBACK_HOSTNAMES.has(host)) {
+    return { allowed: false, reason: "loopback_host" };
+  }
+
+  if (host.includes(":")) {
+    return isPrivateIpv6(host) ? { allowed: false, reason: "private_ip" } : { allowed: true, reason: "ok" };
+  }
+
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+    return isPrivateIpv4(host) ? { allowed: false, reason: "private_ip" } : { allowed: true, reason: "ok" };
+  }
+
+  // Hostname (not an IP literal).
+  if (!host.includes(".")) {
+    return { allowed: false, reason: "non_fqdn_host" };
+  }
+  if (host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".localhost")) {
+    return { allowed: false, reason: "internal_tld" };
+  }
+
+  return { allowed: true, reason: "ok" };
+}
+
 export function parseRetryCount(value: unknown): number {
   if (typeof value !== "number" || Number.isNaN(value)) {
     return DEFAULT_RETRY_COUNT;
@@ -117,6 +212,32 @@ export async function dispatchToWebhook(input: {
   now?: () => number;
 }): Promise<DispatchResult> {
   const now = input.now ?? Date.now;
+
+  // SSRF guard: refuse to deliver to loopback/private/internal targets.
+  const urlSafety = evaluateWebhookUrlSafety(input.webhook.url);
+  if (!urlSafety.allowed) {
+    const blockedBody = `blocked_unsafe_url: ${urlSafety.reason}`;
+    await insertWebhookAttemptLog({
+      supabaseAdmin: input.supabaseAdmin,
+      webhookId: input.webhook.id,
+      event: input.event,
+      payload: input.payload,
+      attemptNumber: 1,
+      responseStatus: null,
+      responseBody: blockedBody,
+      isSuccess: false,
+    });
+
+    return {
+      webhook_id: input.webhook.id,
+      success: false,
+      is_success: false,
+      attempts: 0,
+      status: null,
+      response_body: blockedBody,
+    };
+  }
+
   const secret = await resolveWebhookSecret(input.supabaseAdmin, input.webhook);
   const timeoutSeconds = parseTimeoutSeconds(input.webhook.timeout_seconds);
   const retryCount = parseRetryCount(input.webhook.retry_count);

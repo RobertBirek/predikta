@@ -189,6 +189,32 @@ serve(async (req) => {
       permissionCache.set(permissionCode, true);
     };
 
+    // Supabase admin.listUsers() defaults to a single page of 50 users.
+    // Paginate so user listing and duplicate-email checks stay correct
+    // beyond 50 accounts.
+    const fetchAllAuthUsers = async (): Promise<AuthUser[]> => {
+      const perPage = 1000;
+      let page = 1;
+      const all: AuthUser[] = [];
+
+      for (;;) {
+        const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage });
+        if (error) {
+          throw new AppError("internal_error", "Nie udalo sie pobrac listy uzytkownikow", 500);
+        }
+
+        const batch = (data?.users as unknown as AuthUser[] | undefined) ?? [];
+        all.push(...batch);
+
+        if (batch.length < perPage) {
+          break;
+        }
+        page += 1;
+      }
+
+      return all;
+    };
+
     const fetchProfileOrThrow = async (userId: string): Promise<ProfileRow> => {
       if (!userId || typeof userId !== "string") {
         throw new AppError("validation_error", "Pole user_id jest wymagane", 400);
@@ -497,13 +523,11 @@ serve(async (req) => {
 
     switch (action) {
       case "create_user": {
+        await ensurePermission("users.create");
         const { email, password, first_name, last_name, role } = parseParams("create_user");
-        const { data: existingUsers, error: listUsersError } = await adminClient.auth.admin.listUsers();
-        if (listUsersError) {
-          throw new AppError("internal_error", "Nie udalo sie zweryfikowac duplikatu email", 500);
-        }
+        const existingUsers = await fetchAllAuthUsers();
 
-        const exists = (existingUsers?.users as unknown as AuthUser[] | undefined)?.find((u) => u.email === email);
+        const exists = existingUsers.find((u) => u.email === email);
         if (exists) {
           throw new AppError("validation_error", "Uzytkownik z tym adresem email juz istnieje", 400);
         }
@@ -536,13 +560,11 @@ serve(async (req) => {
       }
 
       case "invite_user": {
+        await ensurePermission("users.create");
         const { email } = parseParams("invite_user");
-        const { data: existingUsers, error: listUsersError } = await adminClient.auth.admin.listUsers();
-        if (listUsersError) {
-          throw new AppError("internal_error", "Nie udalo sie zweryfikowac duplikatu email", 500);
-        }
+        const existingUsers = await fetchAllAuthUsers();
 
-        const exists = (existingUsers?.users as unknown as AuthUser[] | undefined)?.find((u) => u.email === email);
+        const exists = existingUsers.find((u) => u.email === email);
         if (exists) {
           throw new AppError("validation_error", "Uzytkownik z tym adresem email juz istnieje", 400);
         }
@@ -618,6 +640,7 @@ serve(async (req) => {
       }
 
       case "reset_user_password": {
+        await ensurePermission("users.edit");
         const { user_id, new_password } = parseParams("reset_user_password");
         await ensureActorMayMutateTarget(user_id);
         const { error: pwError } = await adminClient.auth.admin.updateUserById(user_id, {
@@ -632,6 +655,7 @@ serve(async (req) => {
       }
 
       case "update_user_role": {
+        await ensurePermission("users.roles");
         const { user_id, role } = parseParams("update_user_role");
         guardSuperAdminAssignment(role);
         await ensureActorMayMutateTarget(user_id);
@@ -664,6 +688,7 @@ serve(async (req) => {
       }
 
       case "assign_groups": {
+        await ensurePermission("groups.manage");
         const { user_id, group_ids } = parseParams("assign_groups");
         await ensureActorMayMutateTarget(user_id);
 
@@ -691,6 +716,10 @@ serve(async (req) => {
 
         if (operation === "activate" || operation === "deactivate" || operation === "suspend") {
           await ensurePermission("users.status.update");
+        } else if (operation === "update_role") {
+          await ensurePermission("users.roles");
+        } else if (operation === "assign_groups") {
+          await ensurePermission("groups.manage");
         }
 
         const successful_ids: string[] = [];
@@ -773,10 +802,7 @@ serve(async (req) => {
       }
 
       case "list_users": {
-        const { data: authUsers, error: authUsersError } = await adminClient.auth.admin.listUsers();
-        if (authUsersError) {
-          throw new AppError("internal_error", "Nie udalo sie pobrac listy uzytkownikow", 500);
-        }
+        const authUsers = await fetchAllAuthUsers();
 
         const { data: profiles, error: profilesError } = await adminClient.from("profiles").select("*");
         const { data: userRoles, error: userRolesError } = await adminClient.from("user_roles").select("*");
@@ -792,15 +818,14 @@ serve(async (req) => {
         const roleRows = (userRoles ?? []) as RoleRow[];
         const groupRows = (userGroups ?? []) as UserGroupRow[];
 
-        const users =
-          (authUsers?.users as unknown as AuthUser[] | undefined)?.map((u) => {
-            const profile = profileRows.find((p) => p.user_id === u.id);
-            const userRolesList = roleRows.filter((r) => r.user_id === u.id).map((r) => r.role);
-            const groups = groupRows
-              .filter((g) => g.user_id === u.id)
-              .map((g) => ({ id: g.group_id, name: g.groups?.name ?? null }));
-            return { ...u, profile, roles: userRolesList, groups };
-          }) || [];
+        const users = authUsers.map((u) => {
+          const profile = profileRows.find((p) => p.user_id === u.id);
+          const userRolesList = roleRows.filter((r) => r.user_id === u.id).map((r) => r.role);
+          const groups = groupRows
+            .filter((g) => g.user_id === u.id)
+            .map((g) => ({ id: g.group_id, name: g.groups?.name ?? null }));
+          return { ...u, profile, roles: userRolesList, groups };
+        });
 
         result = { users };
         break;
