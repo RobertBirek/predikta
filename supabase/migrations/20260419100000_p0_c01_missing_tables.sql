@@ -27,26 +27,26 @@ CREATE POLICY "Super admins manage webhook events"
 
 INSERT INTO public.webhook_events (code, name, description, payload_schema_json, is_active)
 VALUES
-  ('user.created', 'User created', 'Utworzenie konta u¿ytkownika.', null, true),
-  ('user.updated', 'User updated', 'Aktualizacja danych u¿ytkownika.', null, true),
-  ('user.status_changed', 'User status changed', 'Zmiana statusu konta u¿ytkownika.', null, true),
-  ('user.deleted', 'User deleted', 'Usuniêcie (logical delete) u¿ytkownika.', null, true),
-  ('role.permissions_updated', 'Role permissions updated', 'Zmiana uprawnieñ roli.', null, true),
+  ('user.created', 'User created', 'Utworzenie konta uÅ¼ytkownika.', null, true),
+  ('user.updated', 'User updated', 'Aktualizacja danych uÅ¼ytkownika.', null, true),
+  ('user.status_changed', 'User status changed', 'Zmiana statusu konta uÅ¼ytkownika.', null, true),
+  ('user.deleted', 'User deleted', 'UsuniÄ™cie (logical delete) uÅ¼ytkownika.', null, true),
+  ('role.permissions_updated', 'Role permissions updated', 'Zmiana uprawnieÅ„ roli.', null, true),
   ('group.created', 'Group created', 'Utworzenie grupy.', null, true),
   ('group.updated', 'Group updated', 'Aktualizacja grupy.', null, true),
   ('branding.updated', 'Branding updated', 'Aktualizacja brandingu.', null, true),
   ('settings.smtp_updated', 'SMTP settings updated', 'Zmiana konfiguracji SMTP.', null, true),
   ('settings.auth_provider_updated', 'Auth provider updated', 'Zmiana konfiguracji metod logowania.', null, true),
-  ('settings.registration_updated', 'Registration settings updated', 'Zmiana ustawieñ rejestracji.', null, true),
+  ('settings.registration_updated', 'Registration settings updated', 'Zmiana ustawieÅ„ rejestracji.', null, true),
   ('settings.maintenance_toggled', 'Maintenance toggled', 'Zmiana trybu konserwacji.', null, true),
-  ('webhook.test_dispatched', 'Webhook test dispatched', 'Rêczne wys³anie webhooka testowego.', null, true),
+  ('webhook.test_dispatched', 'Webhook test dispatched', 'RÄ™czne wysÅ‚anie webhooka testowego.', null, true),
   -- Legacy aliases kept active for backward compatibility of existing calls.
-  ('settings.updated', 'Settings updated (legacy)', 'Legacy alias dla zmian ustawieñ.', null, true),
+  ('settings.updated', 'Settings updated (legacy)', 'Legacy alias dla zmian ustawieÅ„.', null, true),
   ('maintenance.toggled', 'Maintenance toggled (legacy)', 'Legacy alias dla maintenance mode.', null, true),
-  ('user.role_changed', 'User role changed (legacy)', 'Legacy alias dla zmian ról u¿ytkownika.', null, true),
-  ('group.deleted', 'Group deleted (legacy)', 'Legacy alias dla usuniêcia grupy.', null, true),
+  ('user.role_changed', 'User role changed (legacy)', 'Legacy alias dla zmian rÃ³l uÅ¼ytkownika.', null, true),
+  ('group.deleted', 'Group deleted (legacy)', 'Legacy alias dla usuniÄ™cia grupy.', null, true),
   ('group.member_added', 'Group member added (legacy)', 'Legacy alias dla przypisania do grupy.', null, true),
-  ('group.member_removed', 'Group member removed (legacy)', 'Legacy alias dla usuniêcia z grupy.', null, true)
+  ('group.member_removed', 'Group member removed (legacy)', 'Legacy alias dla usuniÄ™cia z grupy.', null, true)
 ON CONFLICT (code) DO UPDATE
 SET
   name = EXCLUDED.name,

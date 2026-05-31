@@ -18,6 +18,10 @@ DECLARE
   _k text;
   _source text;
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+
   CASE TG_TABLE_NAME
     WHEN 'smtp_settings' THEN
       _action_prefix := 'smtp';

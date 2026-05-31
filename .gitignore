@@ -11,6 +11,12 @@ node_modules
 dist
 dist-ssr
 *.local
+.env
+.env.build
+deploy/.env
+deploy/volumes/
+deploy/volumes.*
+deploy/compose.override.yaml
 
 # Editor directories and files
 .vscode/*

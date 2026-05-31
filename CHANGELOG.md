@@ -2,6 +2,14 @@
 
 ## [0.1.2-alpha] - Unreleased
 
+### Added (Unified Docker stack template — 2026-05-22)
+- Dodano repo-owned artefakty deployowe: `deploy/compose.yaml`, `deploy/.env.example`, `deploy/.env.template`, `deploy/nginx/default.conf`, `deploy/scripts/*`
+- Dodano `Dockerfile.web`, `Dockerfile.api`, `Dockerfile.functions` jako wersjonowane obrazy core
+- Dodano dokumenty operacyjne: `docs/ops/ADMINCORE_DOCKER_AUDIT.md`, `ADMINCORE_STACK_DESIGN.md`, `ADMINCORE_RELEASE_PROCESS.md`, `ADMINCORE_NEW_APP_TEMPLATE.md`
+- Dodano minimalny repo-owned template self-hosted Supabase pod jeden stack Compose
+- Ujednolicono dokumentację pod `API_PORT=8787` zamiast starego, niespójnego `PORT=3001`
+- Dodano `.dockerignore` oraz reguły `.gitignore` dla nowych plików deployowych
+
 ### Added (AI Providers Foundation — 2026-05-19)
 - **Admin Settings → AI Providers** (`/admin/settings/ai-providers`): nowy moduł konfiguracji providerów modeli AI
 - **DB migrations** (20260519130000–20260519134000): 7 tabel (ai_providers, ai_provider_models, ai_model_pricing, ai_provider_budgets, ai_provider_usage_snapshots, ai_provider_sync_jobs, fx_rates), RLS, 7 permisji `ai.*`, widok `ai_providers_safe`, vault helper functions (SECURITY DEFINER)

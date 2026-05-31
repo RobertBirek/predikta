@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEPLOY_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+ENV_FILE="${DEPLOY_DIR}/.env"
+TEMPLATE_FILE="${DEPLOY_DIR}/.env.template"
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || {
+    printf 'Brak wymaganej komendy: %s\n' "$1" >&2
+    exit 1
+  }
+}
+
+require_cmd openssl
+require_cmd python3
+require_cmd sed
+require_cmd grep
+
+if [ ! -f "${ENV_FILE}" ]; then
+  cp "${TEMPLATE_FILE}" "${ENV_FILE}"
+fi
+
+if [ -f "${ENV_FILE}" ] && [ "${1:-}" != "--force" ] && ! grep -q '__GENERATE_' "${ENV_FILE}"; then
+  printf 'Plik %s nie zawiera placeholderów __GENERATE_*. Nic nie zmieniono. Użyj --force tylko po ręcznej weryfikacji.\n' "${ENV_FILE}" >&2
+  exit 0
+fi
+
+generate_hex() {
+  openssl rand -hex "$1"
+}
+
+generate_base64() {
+  openssl rand -base64 "$1" | tr -d '\n'
+}
+
+generate_jwt() {
+  local role="$1"
+  local secret="$2"
+  python3 - "$role" "$secret" <<'PY'
+import base64
+import hashlib
+import hmac
+import json
+import sys
+import time
+
+role = sys.argv[1]
+secret = sys.argv[2].encode()
+
+header = {"alg": "HS256", "typ": "JWT"}
+payload = {
+    "role": role,
+    "iss": "supabase",
+    "aud": "authenticated",
+    "iat": int(time.time()),
+    "exp": int(time.time()) + 60 * 60 * 24 * 365 * 10,
+}
+
+def b64(data: bytes) -> bytes:
+    return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+signing_input = b".".join([
+    b64(json.dumps(header, separators=(",", ":")).encode()),
+    b64(json.dumps(payload, separators=(",", ":")).encode()),
+])
+signature = b64(hmac.new(secret, signing_input, hashlib.sha256).digest())
+print((signing_input + b"." + signature).decode())
+PY
+}
+
+replace_placeholder() {
+  local placeholder="$1"
+  local value="$2"
+  python3 - "$ENV_FILE" "$placeholder" "$value" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+placeholder = sys.argv[2]
+value = sys.argv[3]
+text = path.read_text()
+path.write_text(text.replace(placeholder, value))
+PY
+}
+
+JWT_SECRET_VALUE="$(generate_hex 32)"
+ANON_KEY_VALUE="$(generate_jwt anon "${JWT_SECRET_VALUE}")"
+SERVICE_ROLE_KEY_VALUE="$(generate_jwt service_role "${JWT_SECRET_VALUE}")"
+
+replace_placeholder '__GENERATE_JWT_SECRET__' "${JWT_SECRET_VALUE}"
+replace_placeholder '__GENERATE_ANON_KEY__' "${ANON_KEY_VALUE}"
+replace_placeholder '__GENERATE_SERVICE_ROLE_KEY__' "${SERVICE_ROLE_KEY_VALUE}"
+replace_placeholder '__GENERATE_POSTGRES_PASSWORD__' "$(generate_base64 32)"
+replace_placeholder '__GENERATE_BOOTSTRAP_CONFIG_ENCRYPTION_KEY__' "$(generate_base64 32)"
+replace_placeholder '__GENERATE_PG_META_CRYPTO_KEY__' "$(generate_base64 32)"
+replace_placeholder '__GENERATE_SECRET_KEY_BASE__' "$(generate_base64 48)"
+replace_placeholder '__GENERATE_LOGFLARE_PUBLIC_ACCESS_TOKEN__' "$(generate_hex 24)"
+replace_placeholder '__GENERATE_LOGFLARE_PRIVATE_ACCESS_TOKEN__' "$(generate_hex 24)"
+replace_placeholder '__GENERATE_DASHBOARD_PASSWORD__' "$(generate_base64 24)"
+
+printf 'Sekrety zostały wygenerowane w %s\n' "${ENV_FILE}"

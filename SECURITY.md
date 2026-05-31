@@ -215,6 +215,11 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 - Sekret `service_role_key` jest szyfrowany kluczem `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` w pliku runtime config po stronie serwera.
 - Klucz szyfrowania musi być ustawiony jako zmienna środowiskowa Docker — nigdy nie może być commitowany do repozytorium.
 
+### Pliki `.env`
+- `.env` nie może być źródłem prawdy w repo.
+- `deploy/.env.example` i `deploy/.env.template` mogą zawierać wyłącznie placeholdery.
+- jeśli repo historycznie śledziło `.env`, samo dodanie wpisu do `.gitignore` nie usuwa go z historii ani z indeksu git.
+
 ### Lovable Project Knowledge — zakazy
 - Lovable Project Knowledge nie może zawierać `service_role_key`, `client_secret` OAuth, hasła SMTP ani webhook secret.
 - `client_id` OAuth jest publiczny i może być zawarty w dokumentacji — `client_secret` NIE.
@@ -223,6 +228,22 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 - Backend musi weryfikować uprawnienia przed każdą operacją (admin-only).
 - Każda operacja musi być zalogowana w audit log.
 - UI musi prezentować confirm dialog z opisem skutków i informacją o odwracalności.
+
+## Checklista sekretów dla deploy/ops
+
+- `JWT_SECRET`
+- `ANON_KEY`
+- `SERVICE_ROLE_KEY`
+- `POSTGRES_PASSWORD`
+- `BOOTSTRAP_CONFIG_ENCRYPTION_KEY`
+- `DASHBOARD_PASSWORD`
+- `PG_META_CRYPTO_KEY`
+- `LOGFLARE_PUBLIC_ACCESS_TOKEN`
+- `LOGFLARE_PRIVATE_ACCESS_TOKEN`
+- `SMTP_PASS`
+- `GOTRUE_EXTERNAL_GOOGLE_SECRET`
+
+Żadna z tych wartości nie może trafić do repo w realnej postaci.
 
 ### AI Providers — sekrety i permissiony
 

@@ -1,0 +1,41 @@
+# Skopiuj do compose.override.yaml i dostosuj. Compose ładuje override automatycznie,
+# gdy uruchamiasz `docker compose` z tego katalogu (bez jawnego -f).
+#
+# --- Wariant A: bezpośrednie bindowanie portów (dev / LAN) ---
+services:
+  admincore-web:
+    ports:
+      - 0.0.0.0:${WEB_PORT:-8080}:80
+
+  kong:
+    ports:
+      - 0.0.0.0:${KONG_PORT:-8000}:8000
+
+  studio:
+    profiles: ["admin"]
+    ports:
+      - 127.0.0.1:${STUDIO_PORT:-3000}:3000
+
+  meta:
+    profiles: ["admin"]
+    ports:
+      - 127.0.0.1:${META_PORT:-8081}:8080
+
+# --- Wariant B: publiczne wystawienie single-domain za reverse proxy ---
+# Zamiast bindować porty, podłącz admincore-web do wspólnej sieci reverse proxy
+# (np. zewnętrzna sieć `proxy` używana przez Nginx Proxy Manager / npmplus / Traefik).
+# Reverse proxy kieruje domenę na http://admincore-web:80 (Websockets ON, TLS).
+# Nie publikuj wtedy portów admincore-web/kong na hosta.
+#
+#   services:
+#     admincore-web:
+#       networks:
+#         internal: {}
+#         public: {}
+#         proxy:
+#           aliases:
+#             - admincore-web
+#
+#   networks:
+#     proxy:
+#       external: true

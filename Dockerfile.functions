@@ -1,0 +1,6 @@
+FROM supabase/edge-runtime:v1.71.2
+
+COPY supabase/functions /home/deno/functions
+COPY deploy/supabase/functions/main /home/deno/functions/main
+
+CMD ["start", "--main-service", "/home/deno/functions/main"]

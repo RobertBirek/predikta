@@ -3,6 +3,17 @@
 ## Cel dokumentu
 Opisać sposób wdrożenia Core Admin Panel jako stabilnego fundamentu dla kolejnych aplikacji.
 
+## Aktualny stan dokumentu
+
+Źródłem prawdy dla wdrożeń jest **jeden, repo-owned stack Docker Compose**: `deploy/compose.yaml`
+wraz ze skryptami z `deploy/scripts/` i dokumentami operacyjnymi z `docs/ops/`. W tym jednym
+Compose żyją zarówno usługi AdminCore (web, api, functions), jak i pełne self-hosted Supabase
+(db, kong, auth, rest, realtime, storage, functions).
+
+Stary model wdrożenia (osobne stacki `/docker/admincore-frontend` + `/docker/supabase`, build
+do `/opt/admincore/frontend/dist`, `deploy.sh`) jest **deprecated** i opisany wyłącznie w sekcji
+[Legacy (wygaszane)](#legacy-wygaszane) jako odniesienie dla bieżącej produkcji do czasu migracji.
+
 ## Środowisko produkcyjne
 Projekt działa w trybie **fully self-hosted na VPS** z wykorzystaniem Docker Compose.
 Nie ma zależności od Lovable Cloud, Supabase Cloud, Netlify ani Vercel.
@@ -11,96 +22,173 @@ Nie ma zależności od Lovable Cloud, Supabase Cloud, Netlify ani Vercel.
 - local (dev)
 - production (VPS, Docker)
 
-## Architektura produkcyjna (VPS)
+## Architektura (unified stack)
+
+Cały stack jest definiowany w `deploy/compose.yaml`. Publicznie wystawiane są tylko frontend
+(`admincore-web`) oraz gateway Supabase (`kong`); reszta usług działa na sieci `internal`.
 
 ```
 Browser
-  └── nginx (Docker, /docker/admincore-frontend)
-        ├── / → frontend static dist (/opt/admincore/frontend/dist)
-        └── /api/* → admincore-api (Node.js, Docker)
-                        ├── /api/bootstrap/*
-                        ├── /api/backups/*
-                        └── /api/migrations/*
-              └── Supabase self-hosted (/docker/supabase, Docker Compose)
-                        ├── Auth (GoTrue)
-                        ├── DB (PostgreSQL)
-                        ├── Storage (imgproxy + S3-compatible)
-                        └── Edge Functions (Deno)
+  ├── admincore-web (nginx, static build, :8080)
+  │     └── /api/* → admincore-api (Node.js, :8787)
+  │                     ├── /api/bootstrap/*
+  │                     ├── /api/backups/*
+  │                     └── /api/migrations/*
+  └── kong (Supabase gateway, :8000)
+        ├── auth      (GoTrue)
+        ├── rest      (PostgREST)
+        ├── realtime
+        ├── storage   (+ imgproxy)
+        └── functions (Edge Functions, Deno)
+                └── db (PostgreSQL, RLS aktywne wszędzie)
+
+  [profil "admin"] studio, meta, analytics  — narzędzia operacyjne, domyślnie wyłączone
 ```
 
-## Komponenty na VPS
+## Usługi w stacku
 
-| Komponent | Lokalizacja | Opis |
-|-----------|-------------|------|
-| Frontend dist | `/opt/admincore/frontend/dist` | Vite static build, podmieniane przez deploy.sh |
-| Nginx | `/docker/admincore-frontend` (Docker) | Reverse proxy + serwuje frontend |
-| API server | `admincore-api` (Docker container) | Node.js `server/`, endpointy `/api/*` |
-| Supabase | `/docker/supabase` (Docker Compose) | Auth, DB, Storage, Edge Functions |
-| Backupy | `./backups/` (persistent volume) | Lokalne archiwa backup |
-| Skrypty ops | `/opt/admincore/scripts/` | apply-migrations.py i inne |
+| Usługa | Obraz / build | Rola | Publiczny port |
+|--------|---------------|------|----------------|
+| `admincore-web` | `Dockerfile.web` (nginx) | Frontend React/Vite + proxy `/api/*` | `WEB_PORT` (8080) |
+| `admincore-api` | `Dockerfile.api` (Node) | bootstrap, backup/restore, migracje, runtime config | wewn. (przez web) |
+| `functions` | `Dockerfile.functions` (Deno) | Edge Functions | wewn. (przez kong) |
+| `kong` | `kong:3.9.x` | Gateway Supabase | `KONG_PORT` (8000) |
+| `auth` | `supabase/gotrue` | Auth (GoTrue) | wewn. |
+| `rest` | `postgrest` | REST API nad DB | wewn. |
+| `realtime` | `supabase/realtime` | Realtime | wewn. |
+| `storage` + `imgproxy` | `supabase/storage-api`, `imgproxy` | Storage + transformacje obrazów | wewn. |
+| `db` | `supabase/postgres` | PostgreSQL, źródło prawdy, RLS | wewn. |
+| `meta` *(profil admin)* | `supabase/postgres-meta` | Backend dla Studio | `META_PORT` (8081) |
+| `analytics` *(profil admin/observability)* | `supabase/logflare` | Logi/analityka | wewn. |
+| `studio` *(profil admin)* | `supabase/studio` | Panel Supabase | `STUDIO_PORT` (3000) |
 
-## Deploy
+Dane trzymane są w bind-mountach pod `DATA_ROOT` (domyślnie `deploy/volumes/`):
+`postgres/`, `storage/`, `runtime/`, `runtime-config/` (zaszyfrowany bootstrap config), `backups/`,
+`logs/`, `snippets/`.
 
-Wdrożenie uruchamiamy skryptem:
+## Deploy (unified)
+
+Nowa instancja uruchamiana jest w całości z repo, z katalogu `deploy/`:
+
 ```bash
-/opt/admincore/deploy.sh
+cd deploy
+cp .env.example .env            # lub ./scripts/init-instance.sh (przygotowuje też katalogi danych)
+./scripts/generate-secrets.sh   # wypełnia placeholdery __GENERATE_* realnymi sekretami
+docker compose --env-file .env up -d --build
+./scripts/apply-migrations.sh
+./scripts/smoke-test.sh
 ```
 
-Skrypt wykonuje kolejno:
-1. `git pull origin main` — aktualizacja kodu,
-2. `npm ci` — tylko jeśli zmienił się `package-lock.json`,
-3. `npm run build` — build frontendu ze zmiennymi z `/opt/admincore/.env.build`,
-4. podmiana `/opt/admincore/frontend/dist` (bez kasowania katalogu — Docker trzyma inode),
-5. sync Edge Functions do `/docker/supabase/volumes/functions/` + restart kontenera `functions` jeśli były zmiany,
-6. aplikacja nowych migracji (`scripts/apply-migrations.py`),
-7. rebuild i restart `admincore-api` — tylko jeśli zmienił się katalog `server/`,
-8. `nginx -s reload` — przeładowanie nginx bez downtime.
+Domyślne URL-e lokalne:
+- aplikacja: `http://admincore.localhost:8080`
+- Supabase gateway: `http://supabase.localhost:8000`
+- Studio (po włączeniu profilu `admin`): `http://127.0.0.1:3000`
+
+Narzędzia operacyjne włącza się profilem:
+
+```bash
+COMPOSE_PROFILES=admin docker compose --env-file .env up -d --build
+```
+
+Aktualizacja istniejącej instancji: przebudowa i restart wybranych usług, np.
+`docker compose --env-file .env up -d --build admincore-web admincore-api`, a następnie
+`./scripts/apply-migrations.sh`, jeśli doszły nowe migracje.
+
+## Publiczne wystawienie za reverse proxy (single-domain)
+
+`admincore-web` (nginx) potrafi obsłużyć **jedną domenę** dla całej aplikacji: serwuje SPA,
+proxuje `/api/*` do `admincore-api`, a ścieżki Supabase
+(`/auth`, `/rest`, `/realtime`, `/storage`, `/functions`, `/graphql`) do `kong`. Dzięki temu
+przeglądarka rozmawia z jednym originem — bez CORS i bez osobnej domeny dla Supabase. Routing
+jest zdefiniowany w `deploy/nginx/default.conf` (websocket upgrade dla realtime,
+`client_max_body_size 50m` dla storage).
+
+Kroki (przykład dla `https://admincore.example`):
+
+1. **`deploy/.env`** — ustaw publiczną domenę (to samo dla aplikacji i Supabase):
+   ```
+   APP_BASE_URL=https://admincore.example
+   VITE_SUPABASE_URL=https://admincore.example
+   ADDITIONAL_REDIRECT_URLS=https://admincore.example,https://admincore.example/dashboard
+   ```
+2. **Przebuduj front i zrekreuj usługi auth/storage/functions** (czytają nową domenę z env):
+   ```bash
+   docker compose --env-file .env up -d --build
+   ```
+   `VITE_SUPABASE_URL` jest wstrzykiwany do buildu — zmiana domeny wymaga przebudowy `admincore-web`.
+3. **Podłącz `admincore-web` do sieci reverse proxy** przez `deploy/compose.override.yaml`
+   (wzorzec w `deploy/compose.override.example.yaml`), aby proxy widział kontener po aliasie.
+   Override jest ładowany automatycznie przy `docker compose` uruchamianym z katalogu `deploy/`.
+4. **W reverse proxy** (np. Nginx Proxy Manager / npmplus / Traefik) skonfiguruj host:
+   - cel: `http://admincore-web:80` (po wspólnej sieci docker),
+   - **Websockets: ON** (realtime),
+   - TLS (Let's Encrypt), wymuszenie HTTPS, HTTP/2,
+   - `client_max_body_size 50m;` (upload do storage).
+
+W tym modelu **nie** publikuj portów `admincore-web`/`kong` na hosta — ruch wchodzi wyłącznie
+przez reverse proxy. Tryb z bezpośrednim bindowaniem portów pozostaje w
+`compose.override.example.yaml` jako wariant alternatywny (np. dev/LAN).
 
 ## Zmienne środowiskowe
 
+Źródłem prawdy dla wszystkich zmiennych instancji jest **`deploy/.env`** (szablony:
+`deploy/.env.example` i `deploy/.env.template`). Plik `.env` nie jest commitowany.
+
 ### Build (frontend)
-Plik: `/opt/admincore/.env.build` — wczytywany przez `deploy.sh` przed `npm run build`.
+Zmienne `VITE_*` trafiają do obrazu `admincore-web` jako build args (Compose podstawia je z `.env`):
 
 ```
-VITE_SUPABASE_URL=http://<vps-ip-or-domain>:<supabase-port>
+VITE_SUPABASE_URL=https://<supabase-domena>     # musi być osiągalny z przeglądarki
 VITE_SUPABASE_PUBLISHABLE_KEY=<anon-public-key>
 VITE_SUPABASE_PROJECT_ID=<project-ref>
 ```
 
-### Runtime (API server)
-Ustawiany w konfiguracji Docker Compose kontenera `admincore-api`:
+### Runtime (admincore-api)
+Ustawiane przez Compose w usłudze `admincore-api`:
 
 ```
-BOOTSTRAP_CONFIG_ENCRYPTION_KEY=<random-256-bit-hex>
-SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
-PORT=3001
+API_PORT=8787
+BOOTSTRAP_CONFIG_ENCRYPTION_KEY=<min. 32 znaki>   # AES dla runtime config
+BOOTSTRAP_CONFIG_PATH=/app/runtime-config/bootstrap-config.enc.json
+BACKUP_PG_DSN=postgresql://postgres:<POSTGRES_PASSWORD>@db:5432/postgres
 ```
+
+Klucze Supabase (`ANON_KEY`, `SERVICE_ROLE_KEY`, `JWT_SECRET`, `POSTGRES_PASSWORD` itd.) są
+konsumowane przez usługi `kong`, `auth`, `rest`, `storage`, `functions`, `studio` i również
+pochodzą z `deploy/.env`. `admincore-api` łączy się z Supabase przez runtime bootstrap config
+(zaszyfrowany plik), nie przez zmienne build-time.
 
 ## Kolejność pierwszego wdrożenia
 
-### 1. Supabase self-hosted
-- uruchomić Docker Compose Supabase w `/docker/supabase`,
-- skonfigurować auth (Email, Google OAuth),
-- skonfigurować storage buckets (branding, avatars, backups).
+### 1. Przygotowanie i sekrety
+- `cp .env.example .env` (lub `./scripts/init-instance.sh`),
+- uzupełnić hosty/URL-e (`APP_BASE_URL`, `VITE_SUPABASE_URL`, `ADDITIONAL_REDIRECT_URLS`),
+- `./scripts/generate-secrets.sh` — wygenerowanie JWT_SECRET, ANON_KEY, SERVICE_ROLE_KEY,
+  POSTGRES_PASSWORD, BOOTSTRAP_CONFIG_ENCRYPTION_KEY i pozostałych sekretów.
 
-### 2. Migracje i seedy
-- uruchomić wszystkie migracje z `supabase/migrations/` przez `scripts/apply-migrations.py`,
-- zweryfikować że seed data została zaaplikowana (permissions, webhook_events, email_templates, system_modules, branding defaults).
+### 2. Start stacka
+- `docker compose --env-file .env up -d --build`,
+- poczekać aż `db`, `kong`, `auth`, `storage` zgłoszą `healthy`.
 
-### 3. Bootstrap administratora
-- uruchomić setup wizard (`/setup`) lub ręcznie:
-  - wywołać `POST /api/bootstrap/initialize` z mode `seed_default`,
-  - podać dane pierwszego super_admina.
+### 3. Migracje i seedy
+- `./scripts/apply-migrations.sh` — wszystkie migracje z `supabase/migrations/`,
+- zweryfikować seed data (permissions, webhook_events, email_templates, system_modules,
+  branding defaults).
 
-### 4. Konfiguracja API server
-- skonfigurować `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` w env kontenera,
-- skonfigurować persistent volume dla `./backups/`,
-- uruchomić kontener `admincore-api`.
+### 4. Bootstrap administratora
+- otworzyć setup wizard (`/setup`) lub ręcznie wywołać `POST /api/bootstrap/initialize`
+  z trybem `seed_default` i podać dane pierwszego super_admina.
 
 ### 5. Weryfikacja połączeń
-- sprawdzić że frontend łączy się z Supabase (anon key),
-- sprawdzić że `/api/bootstrap/status` zwraca `ready`,
-- sprawdzić że Edge Functions są wdrożone i dostępne.
+- `./scripts/smoke-test.sh`,
+- frontend łączy się z Supabase (anon key),
+- `/api/bootstrap/status` zwraca `ready`,
+- Edge Functions dostępne przez `kong`.
+
+### 6. Smoke tests po wdrożeniu
+- login, register, onboarding, admin access,
+- users CRUD, role update, maintenance mode,
+- webhook test dispatch, SMTP test connection.
 
 ---
 
@@ -108,23 +196,23 @@ PORT=3001
 
 ### Wymagania wstępne
 Google OAuth wymaga rejestracji aplikacji w Google Cloud Console i skonfigurowania
-zmiennych środowiskowych kontenera GoTrue. Sekrety OAuth **NIE są przechowywane w bazie danych**
-— trafiają wyłącznie do env kontenera `auth` (GoTrue).
+zmiennych środowiskowych usługi `auth` (GoTrue). Sekrety OAuth **NIE są przechowywane w bazie danych**
+— trafiają wyłącznie do env kontenera `auth` przez `deploy/.env`.
 
 ### Zmienne środowiskowe GoTrue
-Dodaj do konfiguracji kontenera `auth` w Docker Compose Supabase (`/docker/supabase`):
+Ustaw w `deploy/.env` (Compose przekazuje je do usługi `auth`):
 
 ```
 GOTRUE_EXTERNAL_GOOGLE_ENABLED=true
 GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID=<twoje-client-id>.apps.googleusercontent.com
 GOTRUE_EXTERNAL_GOOGLE_SECRET=<twój-client-secret>
-GOTRUE_SITE_URL=https://<twoja-domena>
-GOTRUE_URI_ALLOW_LIST=https://<twoja-domena>/dashboard
+APP_BASE_URL=https://<twoja-domena>             # → GOTRUE_SITE_URL
+ADDITIONAL_REDIRECT_URLS=https://<twoja-domena>/dashboard   # → GOTRUE_URI_ALLOW_LIST
 ```
 
 ### Callback URL do rejestracji w Google Cloud Console
 ```
-https://<SUPABASE_URL>/auth/v1/callback
+https://<VITE_SUPABASE_URL>/auth/v1/callback
 ```
 Wartość dostępna w **Panelu Admina → Ustawienia → Autoryzacja** przy dostawcy Google (przycisk kopiowania).
 
@@ -132,11 +220,11 @@ Wartość dostępna w **Panelu Admina → Ustawienia → Autoryzacja** przy dost
 1. Utwórz projekt w [Google Cloud Console](https://console.cloud.google.com/).
 2. Włącz **Google Identity** (dawniej Google+ API).
 3. W sekcji "Credentials" utwórz **OAuth 2.0 Client ID** (typ: _Web application_).
-4. W polu "Authorized redirect URIs" dodaj: `https://<SUPABASE_URL>/auth/v1/callback`
+4. W polu "Authorized redirect URIs" dodaj: `https://<VITE_SUPABASE_URL>/auth/v1/callback`
 5. Skopiuj **Client ID** i **Client Secret**.
-6. Ustaw zmienne GoTrue (patrz wyżej) i zrestartuj kontener `auth`:
+6. Ustaw zmienne GoTrue w `deploy/.env` (patrz wyżej) i zrestartuj usługę `auth`:
    ```bash
-   cd /docker/supabase && docker compose restart auth
+   docker compose --env-file deploy/.env -f deploy/compose.yaml restart auth
    ```
 7. W **Panelu Admina → Ustawienia → Autoryzacja** włącz dostawcę _google_ przełącznikiem.
 8. Na stronie logowania pojawi się przycisk „Zaloguj przez Google" — przetestuj flow.
@@ -145,31 +233,20 @@ Wartość dostępna w **Panelu Admina → Ustawienia → Autoryzacja** przy dost
 | Problem | Przyczyna | Rozwiązanie |
 |---|---|---|
 | Przycisk Google nie pojawia się | Dostawca wyłączony w panelu lub brak migracji | Sprawdź toggle w Autoryzacja; zastosuj migrację `20260519120000_*` |
-| `redirect_uri_mismatch` | Callback URL w Google Console nie pasuje | URI musi być dokładnie `https://<SUPABASE_URL>/auth/v1/callback` |
+| `redirect_uri_mismatch` | Callback URL w Google Console nie pasuje | URI musi być dokładnie `https://<VITE_SUPABASE_URL>/auth/v1/callback` |
 | Komunikat błędu na stronie logowania | GoTrue zwrócił błąd OAuth (np. anulowanie) | Widoczny jako toast — szczegóły w parametrze `?error=` URL |
 | Profil nie tworzony po OAuth | Brak triggera `on_auth_user_created` | Sprawdź migrację `20260402114733_*` (trigger `handle_new_user`) |
-
-### 6. Smoke tests po wdrożeniu
-- login,
-- register,
-- onboarding,
-- admin access,
-- users CRUD,
-- role update,
-- maintenance mode,
-- webhook test dispatch,
-- SMTP test connection.
 
 ## Wymagania infrastrukturalne
 
 ### Runtime Control Plane
 - serwerowy runtime config (`BOOTSTRAP_CONFIG_ENCRYPTION_KEY`),
-- persistent volume na backupy,
+- persistent volume na backupy (`DATA_ROOT/backups`),
 - endpointy operacyjne `/api/bootstrap/*`, `/api/backups/*`, `/api/migrations/*`.
 
 ### Persistent storage
-- katalog na backupy (domyślnie `./backups/`),
-- katalog tymczasowy na restore/migration jobs,
+- katalog na backupy (`DATA_ROOT/backups`),
+- katalog tymczasowy na restore/migration jobs (`DATA_ROOT/runtime`),
 - rotacja i monitoring miejsca.
 
 ### Operacyjny rollout backup/restore
@@ -178,3 +255,30 @@ Przed włączeniem funkcji backup/restore:
 - przetestować restore do testowej bazy,
 - przetestować listę backupów w setup wizard,
 - przetestować zgodność app_version i db_schema_version.
+
+---
+
+## Legacy (wygaszane)
+
+> **Deprecated.** Poniższy model dotyczy wyłącznie bieżącej produkcji na obecnym VPS do czasu
+> migracji na unified stack. Nowych instancji **nie** stawiaj w ten sposób — używaj
+> `deploy/compose.yaml`. Artefakty legacy w korzeniu repo (`deploy.sh`, `frontend/`, `runtime/`,
+> `scripts/`) zostały **wycofane i zarchiwizowane** do
+> `/opt/admincore/_legacy_retired_2026-05-30.tar.gz` (poza repo). Poniższy opis ma charakter
+> wyłącznie historyczny.
+
+W modelu legacy Supabase i frontend były osobnymi stackami:
+
+```
+Browser
+  └── nginx (Docker, /docker/admincore-frontend)
+        ├── /     → frontend static dist (/opt/admincore/frontend/dist)
+        └── /api/* → admincore-api (Node.js, Docker)
+              └── Supabase self-hosted (/docker/supabase, osobny Compose)
+```
+
+Wdrożenie legacy uruchamiał skrypt `/opt/admincore/deploy.sh`, który: robił `git pull`,
+warunkowo `npm ci`, `npm run build` ze zmiennymi z `/opt/admincore/.env.build`, podmieniał
+`/opt/admincore/frontend/dist`, syncował Edge Functions do `/docker/supabase/volumes/functions/`,
+aplikował migracje przez `scripts/apply-migrations.py`, warunkowo rebuildował `admincore-api`
+i przeładowywał nginx.

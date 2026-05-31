@@ -110,6 +110,10 @@ CREATE OR REPLACE FUNCTION public.audit_webhook_change()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE _action text; _entity_id text; _details jsonb;
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+
   IF TG_OP = 'INSERT' THEN
     _action := 'webhook.created'; _entity_id := NEW.id::text;
     _details := jsonb_build_object('name', NEW.name, 'url', NEW.url, 'events', NEW.events, 'is_active', NEW.is_active);
@@ -153,6 +157,10 @@ ALTER INDEX IF EXISTS public.idx_app_settings_history_changed_at RENAME TO idx_s
 CREATE OR REPLACE FUNCTION public.log_settings_change()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+
   IF TG_OP = 'UPDATE' THEN
     IF NEW.value IS DISTINCT FROM OLD.value THEN
       INSERT INTO public.setting_history (setting_key, old_value, new_value, changed_by, source)

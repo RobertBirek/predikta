@@ -1,23 +1,3 @@
-Connecting to 172.29.0.9 5432
-v0.96.4: Pulling from supabase/postgres-meta
-152785d81423: Download complete
-593c78bce229: Pulling fs layer
-a16b673dcd4a: Pulling fs layer
-93461d182a2c: Pulling fs layer
-cc030da70bc9: Pulling fs layer
-51c15bd8bdc9: Pulling fs layer
-593c78bce229: Download complete
-a16b673dcd4a: Download complete
-51c15bd8bdc9: Download complete
-cc030da70bc9: Download complete
-93461d182a2c: Download complete
-93461d182a2c: Pull complete
-a16b673dcd4a: Pull complete
-cc030da70bc9: Pull complete
-51c15bd8bdc9: Pull complete
-593c78bce229: Pull complete
-Digest: sha256:4dd3e0ff3e9a0f9f62dd1a1a827f124645549b439ddb2a53598575744585e32d
-Status: Downloaded newer image for public.ecr.aws/supabase/postgres-meta:v0.96.4
 export type Json =
   | string
   | number
@@ -2052,7 +2032,3 @@ export const Constants = {
     },
   },
 } as const
-
-<claude-code-hint v="1" type="plugin" value="supabase@claude-plugins-official" />
-A new version of Supabase CLI is available: v2.100.1 (currently installed v2.98.2)
-We recommend updating regularly for new features and bug fixes: https://supabase.com/docs/guides/cli/getting-started#updating-the-supabase-cli
