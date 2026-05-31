@@ -397,6 +397,8 @@ Funkcje aktualnie zarejestrowane w schemacie `public`:
 - `get_webhook_secret(_secret_ref text) -> text` — odczyt sekretu webhooka z `vault.secrets`
 - `handle_new_user()` — handler dla `auth.users` AFTER INSERT (tworzy profile + nadaje rolę 'user')
 - `get_public_tables()` — pomocnicze API dla Edge Function `db-management`
+- `prevent_last_auth_provider_disabled()` — trigger BEFORE UPDATE/DELETE na `auth_providers`; blokuje operację, gdy jej skutkiem byłoby 0 aktywnych providerów (`is_enabled = true`). SECURITY DEFINER. Analogiczne do `prevent_last_super_admin_loss`.
+- `prevent_last_super_admin_loss()` — trigger BEFORE DELETE/UPDATE na `user_roles`; blokuje usunięcie lub zdegradowanie ostatniego konta `super_admin`.
 
 ---
 
@@ -416,8 +418,11 @@ W schemacie `public` aktywne są następujące triggery:
 | `branding_settings` | `trg_branding_settings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
 | `auth_providers` | `trg_auth_providers_audit` | AFTER INSERT/UPDATE/DELETE | `audit_table_change()` |
 | `auth_providers` | `trg_auth_providers_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `auth_providers` | `trg_prevent_last_auth_provider_disabled` | BEFORE UPDATE/DELETE | `prevent_last_auth_provider_disabled()` |
 | `registration_settings` | `trg_registration_settings_audit` | AFTER INSERT/UPDATE/DELETE | `audit_table_change()` |
 | `registration_settings` | `trg_registration_settings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+
+| `user_roles` | `trg_prevent_last_super_admin_loss` | BEFORE DELETE/UPDATE | `prevent_last_super_admin_loss()` |
 
 Skutek dla UI: ręczne `auditSafe('settings.updated', ...)` na stronach SMTP, Auth Providers, app_settings (Auth/MFA, Maintenance) zostało usunięte — wpisy audit/history powstają na poziomie bazy.
 

@@ -71,37 +71,10 @@ Projekt ma skrócić start kolejnych produktów przez dostarczenie gotowego admi
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role key — wyłącznie dla admincore-api (Docker env) |
 | `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` | Klucz szyfrowania runtime config (min. 32 znaki) |
 
-> **Ważne:** `SUPABASE_SERVICE_ROLE_KEY` nigdy nie trafia do frontendu ani do Lovable Project Knowledge.
+> **Ważne:** `SUPABASE_SERVICE_ROLE_KEY` nigdy nie trafia do frontendu ani do buildu Vite.
 > Operacje wymagające service role key są realizowane wyłącznie przez admincore-api po stronie serwera.
 
-## Podział ról: Lovable i Codex
-
-### Lovable
-Odpowiada za:
-- produkt,
-- ekrany,
-- układ,
-- routing,
-- nawigację,
-- design system,
-- UX,
-- flow użytkownika.
-
-### Codex
-Odpowiada za:
-- logikę,
-- integracje,
-- walidacje,
-- bezpieczeństwo,
-- testy,
-- bugfixy,
-- backend operations.
-
-### Zasada
-Codex nie zmienia UI i flow bez wyraźnej zgody. Lovable nie jest miejscem na szeroki backend refactor.
-
 ## Źródła prawdy
-- Lovable Project Knowledge
 - AGENTS.md
 - PRD.md
 - UX_UI_GUIDELINES.md

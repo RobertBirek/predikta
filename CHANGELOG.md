@@ -1,5 +1,24 @@
 # CHANGELOG.md
 
+## [0.1.3-alpha] - Unreleased
+
+### Security (audit hardening — 2026-05-31)
+- **#1 Hierarchia ról**: aktor niebędący `super_admin` nie może mutować konta `super_admin` (reset hasła, zmiana roli, statusu, grup). Nowy guard `isPrivilegedTargetMutationBlocked` + `ensureActorMayMutateTarget` w edge function `admin-users`. Eliminuje wektor przejęcia konta przez `reset_user_password`.
+- **#2 Inwariant metod logowania w DB**: trigger `trg_prevent_last_auth_provider_disabled` (BEFORE UPDATE/DELETE na `auth_providers`) blokuje wyłączenie/usunięcie ostatniego aktywnego providera na poziomie bazy — nieobchodzalne nawet przez bezpośredni PostgREST. Analogiczny do `trg_prevent_last_super_admin_loss`.
+- **#3 Audyt zmian ról i grup**: edge function `admin-users` emituje `user.role_changed` (z `previous_roles`), `user.groups_changed`, `user.bulk_role_changed`, `user.bulk_groups_changed`, `user.password_reset` — nazwy zgodne z `AuditAction` w `auditLog.ts`.
+- **#4 Paginacja `listUsers`**: `admin.listUsers()` domyślnie zwracał maks. 50 użytkowników. Nowy `fetchAllAuthUsers()` paginuje (perPage 1000) — lista użytkowników i kontrola duplikatów e-mail działają poprawnie dla dowolnej liczby kont.
+- **#5 Granularne uprawnienia w `admin-users`**: `create_user`/`invite_user` → `users.create`, `update_user_role` (+ bulk) → `users.roles`, `reset_user_password` → `users.edit`, `assign_groups` (+ bulk) → `groups.manage`. Poprzednio tylko zmiana statusu korzystała z `ensurePermission`.
+- **#6 Guard SSRF webhooków**: `evaluateWebhookUrlSafety()` egzekwowany w `dispatchToWebhook` — odrzuca schematy inne niż `http(s)`, adresy loopback/prywatne/link-local IPv4+IPv6 (w tym `169.254.169.254`), hosty bez FQDN i `*.internal`/`*.local`. Nieobchodzalne nawet przy bezpośrednim insercie do tabeli.
+- Nowe testy: T-12b (hierarchia ról), T-SSRF-01..05 (SSRF guard); 159/159 testów.
+- Wdrożone na produkcji: migracja `20260531120000` + redeploy edge functions `admin-users`/`dispatch-webhook`.
+
+### Chore (cleanup — 2026-05-31)
+- Usunięto martwe artefakty Lovable: `src/integrations/lovable/`, `LOVABLE_PROJECT_KNOWLEDGE.md`, `.lovable/plan.md`, deps `@lovable.dev/cloud-auth-js` i `lovable-tagger`, plugin `componentTagger` z `vite.config.ts`.
+- Usunięto `frontend/nginx/default.conf` — unreferencjonowana pozostałość po wycofanym split-stacku.
+- Usunięto `bun.lock`/`bun.lockb` — kanoniczną ścieżką instalacji jest `npm ci` (`package-lock.json`).
+- Dodano `@testing-library/dom` jako jawny devDependency.
+- Zaktualizowano pliki wiedzy: `SECURITY.md`, `DB_SCHEMA.md`, `AGENTS.md`, `README.md`, `CHANGELOG.md`.
+
 ## [0.1.2-alpha] - Unreleased
 
 ### Added (Unified Docker stack template — 2026-05-22)

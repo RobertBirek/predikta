@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Cel dokumentu
-Ten dokument definiuje role, granice odpowiedzialności i zasady współpracy między Lovable i Codex przy rozwoju projektu Core Admin Panel.
+Ten dokument definiuje role, granice odpowiedzialności i zasady współpracy przy rozwoju projektu Core Admin Panel. Projekt jest w pełni self-hosted (VPS + Docker Compose + Supabase) i nie korzysta z Lovable Cloud ani Supabase Cloud.
 
 ## Charakter projektu
 Core Admin Panel jest platformowym rdzeniem administracyjnym dla przyszłych aplikacji SaaS. Nie jest jednorazowym panelem demo. Ma być rozwijany jak produkt bazowy.
@@ -9,7 +9,6 @@ Core Admin Panel jest platformowym rdzeniem administracyjnym dla przyszłych apl
 ## Jedno źródło prawdy
 
 ### Źródło prawdy dla produktu i UI
-- Lovable Project Knowledge
 - PRD.md
 - UX_UI_GUIDELINES.md
 
@@ -34,20 +33,12 @@ Ten obszar obejmuje:
 
 ## Podział odpowiedzialności
 
-### Lovable odpowiada za
-- strukturę produktu,
-- architekturę ekranów,
-- layout,
-- routing,
-- nawigację,
-- design system,
-- styl UI,
-- główne flow użytkownika,
-- nowe ekrany,
-- nowe komponenty wizualne,
-- zmiany produktowo-UXowe.
+### Claude Code odpowiada za (UI/produktowe)
+- strukturę produktu i architekturę ekranów (wyłącznie po zatwierdzeniu),
+- nowe ekrany i komponenty wizualne (wyłącznie po zatwierdzeniu),
+- zmiany produktowo-UXowe (wyłącznie po zatwierdzeniu).
 
-### Codex odpowiada za
+### Claude Code odpowiada za
 - logikę biznesową,
 - walidacje,
 - integracje,
@@ -58,8 +49,8 @@ Ten obszar obejmuje:
 - performance,
 - minimalne techniczne refactory związane z taskiem.
 
-## Twarde zakazy dla Codex bez wyraźnej zgody
-Codex nie może samodzielnie:
+## Twarde zakazy dla Claude Code bez wyraźnej zgody
+Claude Code nie może samodzielnie:
 - zmieniać wyglądu aplikacji,
 - zmieniać layoutu,
 - zmieniać routingu,
@@ -68,8 +59,7 @@ Codex nie może samodzielnie:
 - zmieniać design systemu,
 - zmieniać spacingu, typografii i kolorystyki,
 - przebudowywać istniejącego flow użytkownika,
-- robić szerokiego refactoru niezwiązanego z zadaniem,
-- naruszać komponentów i ekranów chronionych przez Lovable.
+- robić szerokiego refactoru niezwiązanego z zadaniem.
 
 ## Obszary chronione
 Domyślnie chronione są:
@@ -102,14 +92,6 @@ Zmiana jest gotowa, gdy:
 - ma sprawdzone edge case’y,
 - ma sprawdzoną regresję.
 
-## Definition of Done dla zmiany od Lovable
-Zmiana jest gotowa, gdy:
-- poprawia lub rozwija strukturę produktu,
-- jest spójna z istniejącym UI,
-- nie zmienia niejawnie flow krytycznych obszarów,
-- nie wprowadza chaosu w design systemie,
-- jest gotowa do bezpiecznej implementacji przez Codex.
-
 ## Krytyczne reguły
 - nie wolno utracić ostatniego super_admina,
 - nie wolno wyłączyć wszystkich bezpiecznych metod logowania,
@@ -119,12 +101,11 @@ Zmiana jest gotowa, gdy:
 
 ## Zasady przeglądu zmian
 Każda większa zmiana powinna odpowiadać na pytania:
-1. Czy to jest obszar Lovable czy Codex?
-2. Czy zmiana nie narusza chronionego UI?
-3. Czy logika krytyczna jest sprawdzana po backendzie?
-4. Czy zasady permissions są zachowane?
-5. Czy działanie jest audytowane?
-6. Czy zmiana jest minimalna i uzasadniona?
+1. Czy zmiana nie narusza chronionego UI?
+2. Czy logika krytyczna jest sprawdzana po backendzie?
+3. Czy zasady permissions są zachowane?
+4. Czy działanie jest audytowane?
+5. Czy zmiana jest minimalna i uzasadniona?
 
 ## Claude Code odpowiada za
 
@@ -153,42 +134,26 @@ Claude Code to narzędzie do kontrolowanego audytu i zadań repozytoryjnych.
 - naprawianie błędów lint/typecheck,
 - tworzenie `.env.example`,
 - aktualizacja TASKS.md, CHANGELOG.md, PLAN.md, DB_SCHEMA.md, DEPLOYMENT.md,
-- generowanie promptów dla Lovable i Codex na podstawie raportu audytowego,
+- audyt bezpieczeństwa codebase i wdrożenie poprawek,
 - weryfikacja czy Phase N jest zakończona przed kolejną fazą.
 
 ---
 
 ## Self-hosted Supabase — źródło prawdy
 
-Faktyczny backend Core Admin Panel to self-hosted Supabase w Docker Compose na VPS.
-
-### Zasady dla Lovable
-- Lovable nie może zakładać, że backendem jest projekt Supabase utworzony przez Lovable (Lovable Supabase / Supabase Cloud).
-- Lovable nie może tworzyć nowych tabel ani migracji DB bez osobnego zadania technicznego zatwierdzonego przez Codex/Claude Code.
-- Lovable nie może zmieniać zmiennych środowiskowych ani konfiguracji Supabase.
-- Jeśli Lovable potrzebuje danych lub hooków, które nie istnieją w API.md, ma zostawić czytelne TODO dla Codex, a nie tworzyć alternatywny backend w Lovable.
+Faktyczny backend Core Admin Panel to self-hosted Supabase w Docker Compose na VPS (stos `app/deploy/compose.yaml`). Nie ma zależności od Lovable Cloud ani Supabase Cloud.
 
 ### Zasady dla Claude Code
-- Claude Code może aktualizować pliki wiedzy (.md) i sprawdzać spójność dokumentacji z faktycznym wdrożeniem self-hosted.
-- Claude Code może weryfikować spójność kodu z kontraktami z API.md, DB_SCHEMA.md i SECURITY.md.
-
-### Zasady dla Codex
-- Codex odpowiada za integrację z realnym self-hosted Supabase: migracje, RLS, Edge Functions, runtime config, backup/restore/migration engine.
-- Codex nie zmienia konfiguracji Supabase Cloud ani nie tworzy zależności od Lovable Supabase.
+- Może aktualizować pliki wiedzy (.md) i sprawdzać spójność dokumentacji z faktycznym wdrożeniem self-hosted.
+- Może weryfikować spójność kodu z kontraktami z API.md, DB_SCHEMA.md i SECURITY.md.
+- Odpowiada za integrację z realnym self-hosted Supabase: migracje, RLS, Edge Functions, runtime config, backup/restore/migration engine.
+- Nie tworzy zależności od Supabase Cloud.
 
 ---
 
 ## Runtime Bootstrap, Backupy i Migracje DB
 
-### Lovable odpowiada za
-- setup wizard UX,
-- ekrany konfiguracji bazy danych,
-- ekran listy backupów,
-- ekran restore flow,
-- ekran migracji,
-- potwierdzenia, ostrzeżenia i czytelność flow krytycznych.
-
-### Codex odpowiada za
+### Claude Code odpowiada za
 - runtime bootstrap API,
 - zapis aktywnej konfiguracji runtime poza DB,
 - backup manager,
@@ -197,14 +162,8 @@ Faktyczny backend Core Admin Panel to self-hosted Supabase w Docker Compose na V
 - integrację z dump/restore,
 - zgodność wersji backup ↔ aplikacja,
 - bezpieczeństwo sekretów,
-- testy edge case’ów.
-
-### Twarde zakazy dla Codex
-Codex nie może bez zgody:
-- przebudować setup wizarda zaprojektowanego przez Lovable,
-- zmieniać kolejności kroków UX,
-- zmieniać layoutu settings,
-- zmieniać struktury ekranów i nawigacji.
+- testy edge case’ów,
+- UX flow krytycznych operacji (setup wizard, restore, migracje) — wyłącznie po zatwierdzeniu.
 
 ### Dodatkowe Definition of Done dla operacji DB
 Zmiana jest gotowa, gdy:

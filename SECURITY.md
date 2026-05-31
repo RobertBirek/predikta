@@ -11,29 +11,25 @@ Każda krytyczna akcja musi być:
 - zgodna z RLS,
 - audytowana.
 
-## Kontrakt Lovable / Codex w bezpieczeństwie
+## Egzekucja bezpieczeństwa (Claude Code / Codex)
 
-### Lovable
-- pokazuje skutki akcji krytycznych,
-- projektuje ostrzeżenia,
-- projektuje confirm dialogi,
-- nie powinien upraszczać UX bezpieczeństwa.
-
-### Codex
 - egzekwuje realne reguły bezpieczeństwa,
-- wdraża backend checks,
+- wdraża backend checks i triggery DB,
 - wdraża RLS,
 - wdraża audit,
 - maskuje sekrety,
-- testuje edge case’y.
+- testuje edge case’y,
+- projektuje ostrzeżenia i confirm dialogi dla akcji krytycznych.
 
 ## Krytyczne reguły nieprzekraczalne
-- nie wolno utracić ostatniego super_admina,
-- nie wolno wyłączyć wszystkich bezpiecznych metod logowania,
+- nie wolno utracić ostatniego super_admina — egzekwowane przez trigger DB `trg_prevent_last_super_admin_loss`,
+- nie wolno wyłączyć wszystkich bezpiecznych metod logowania — egzekwowane przez trigger DB `trg_prevent_last_auth_provider_disabled`,
 - maintenance mode nie może zablokować admina,
 - sekrety SMTP i webhooków nie mogą wracać do klienta,
 - audit log nie może być swobodnie modyfikowany z UI,
-- krytyczne operacje nie mogą polegać tylko na kliencie.
+- krytyczne operacje nie mogą polegać tylko na kliencie,
+- aktor niebędący `super_admin` nie może mutować konta `super_admin` (reset hasła, zmiana roli, zmiany statusu, grup) — egzekwowane przez edge function `admin-users`.
+
 
 ## Obszary krytyczne
 - auth providers
@@ -124,16 +120,25 @@ Kontrole:
 - review
 - audit
 
-### Webhook abuse
+### Webhook abuse / SSRF
 Ryzyko:
 - nadużycie test dispatch
 - przeciek endpointów
+- użycie webhooka do trafienia w wewnętrzne usługi Docker (SSRF)
 
 Kontrole:
 - permissions
 - timeout
 - retry limit
 - logs
+- `evaluateWebhookUrlSafety()` w `dispatchToWebhook` — odrzuca schematy inne niż `http(s)`, adresy loopback/prywatne/link-local IPv4+IPv6 (w tym `169.254.169.254`), hosty bez FQDN i `*.internal`/`*.local`; nieobchodzalne nawet przy bezpośrednim INSERT do tabeli
+
+### Eskalacja ról przez reset hasła
+Ryzyko:
+- `admin` resetuje hasło konta `super_admin` i przejmuje pełnię uprawnień
+
+Kontrole:
+- `ensureActorMayMutateTarget` w edge function `admin-users` — aktor niebędący `super_admin` otrzymuje `403` przy jakiejkolwiek mutacji konta `super_admin`
 
 ## Audit log — kontrakt zapisu (po C-03)
 
@@ -146,6 +151,13 @@ Tabela `public.audit_logs` nie ma już polityki `INSERT` dla roli `authenticated
    - `audit_table_change` na `smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings` — generyczny audyt + zapis do `setting_history` (`setting_domain = TG_TABLE_NAME`, `setting_key = NEW.id::text`).
 
 UI nie wykonuje już ręcznego `auditSafe('settings.updated', ...)` dla zmian objętych triggerami (SMTP, Auth Providers toggle, app_settings via SettingsPage) — eliminacja duplikatów.
+
+Akcje audytowane przez edge function `admin-users` (bezpośredni INSERT do `audit_logs` z IP requestera):
+- `user.status_changed` — każda zmiana statusu (activate/deactivate/suspend/soft_delete/restore)
+- `user.role_changed` — zmiana roli (`update_user_role`), z `previous_roles` i `new_role` w `details`
+- `user.groups_changed` — zmiana grup (`assign_groups`)
+- `user.password_reset` — reset hasła przez administratora
+- `user.bulk_role_changed` / `user.bulk_groups_changed` — operacje masowe
 
 ### Pola redagowane przez `audit_table_change`
 Trigger usuwa wrażliwe klucze z `old_value`/`new_value` przed zapisem zarówno do `audit_logs.details`, jak i do `setting_history`:
@@ -207,7 +219,7 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 
 ### service_role_key — backend-only
 - `SUPABASE_SERVICE_ROLE_KEY` jest wyłącznie zmienną serwerową (admincore-api, Docker env).
-- Nigdy nie trafia do frontendu, buildu Vite ani Lovable Project Knowledge.
+- Nigdy nie trafia do frontendu ani do buildu Vite.
 - Operacje wymagające uprawnień service role są realizowane wyłącznie przez admincore-api po stronie serwera.
 
 ### Runtime connection secrets
@@ -220,8 +232,8 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 - `deploy/.env.example` i `deploy/.env.template` mogą zawierać wyłącznie placeholdery.
 - jeśli repo historycznie śledziło `.env`, samo dodanie wpisu do `.gitignore` nie usuwa go z historii ani z indeksu git.
 
-### Lovable Project Knowledge — zakazy
-- Lovable Project Knowledge nie może zawierać `service_role_key`, `client_secret` OAuth, hasła SMTP ani webhook secret.
+### Zakazy dla dokumentacji i zewnętrznych narzędzi
+- Żaden plik wiedzy ani konfiguracja zewnętrznego narzędzia nie może zawierać `service_role_key`, `client_secret` OAuth, hasła SMTP ani webhook secret.
 - `client_id` OAuth jest publiczny i może być zawarty w dokumentacji — `client_secret` NIE.
 
 ### Backup / restore / migration — operacje destrukcyjne
