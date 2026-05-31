@@ -4,6 +4,7 @@ import { corsPreflight, jsonResponse as sharedJsonResponse } from "../_shared/co
 import { createCallerClient, createServiceClient } from "../_shared/supabaseAdmin.ts";
 import { getRequestIp } from "../_shared/auth.ts";
 import {
+  isPrivilegedTargetMutationBlocked,
   isSelfAdminRoleDowngradeBlocked,
   isStatusTransitionAllowed,
   type EffectiveStatus,
@@ -281,6 +282,52 @@ serve(async (req) => {
       }
     };
 
+    const targetHasSuperAdminRole = async (targetUserId: string): Promise<boolean> => {
+      const { data, error } = await adminClient
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", targetUserId)
+        .eq("role", "super_admin")
+        .limit(1);
+
+      if (error) {
+        throw new AppError("internal_error", "Nie udalo sie zweryfikowac roli docelowego uzytkownika", 500);
+      }
+
+      return (data?.length ?? 0) > 0;
+    };
+
+    // Block any non-super_admin actor from mutating a super_admin account.
+    const ensureActorMayMutateTarget = async (targetUserId: string) => {
+      if (
+        isPrivilegedTargetMutationBlocked({
+          actorIsSuperAdmin: isSuperAdmin,
+          targetIsSuperAdmin: await targetHasSuperAdminRole(targetUserId),
+        })
+      ) {
+        throw new AppError("forbidden", "Brak uprawnien do modyfikacji konta super_admina", 403);
+      }
+    };
+
+    const writeAuditLog = async (
+      action: string,
+      targetUserId: string,
+      details: Record<string, unknown>,
+    ) => {
+      const { error: auditError } = await adminClient.from("audit_logs").insert({
+        user_id: caller.id,
+        action,
+        entity_type: "user",
+        entity_id: targetUserId,
+        details,
+        ip_address: requestIp,
+      });
+
+      if (auditError) {
+        throw new AppError("internal_error", "Nie udalo sie zapisac audytu", 500);
+      }
+    };
+
     const writeStatusAuditLog = async (
       targetUserId: string,
       fromStatus: EffectiveStatus,
@@ -321,6 +368,8 @@ serve(async (req) => {
       if (!allowedTargetStatuses.has(targetStatus)) {
         throw new AppError("validation_error", "Nieobslugiwany status docelowy", 400);
       }
+
+      await ensureActorMayMutateTarget(userId);
 
       const profile = await fetchProfileOrThrow(userId);
       const fromStatus = getEffectiveStatus(profile);
@@ -379,6 +428,7 @@ serve(async (req) => {
 
     const restoreDeletedUser = async (userId: string, sourceAction: string) => {
       await ensurePermission("users.status.update");
+      await ensureActorMayMutateTarget(userId);
 
       const profile = await fetchProfileOrThrow(userId);
       const fromStatus = getEffectiveStatus(profile);
@@ -569,12 +619,14 @@ serve(async (req) => {
 
       case "reset_user_password": {
         const { user_id, new_password } = parseParams("reset_user_password");
+        await ensureActorMayMutateTarget(user_id);
         const { error: pwError } = await adminClient.auth.admin.updateUserById(user_id, {
           password: new_password,
         });
         if (pwError) {
           throw new AppError("validation_error", "Nie udalo sie zresetowac hasla", 400);
         }
+        await writeAuditLog("user.password_reset", user_id, { target_user_id: user_id });
         result = { success: true };
         break;
       }
@@ -582,11 +634,18 @@ serve(async (req) => {
       case "update_user_role": {
         const { user_id, role } = parseParams("update_user_role");
         guardSuperAdminAssignment(role);
+        await ensureActorMayMutateTarget(user_id);
         await ensureRoleChangeSuperAdminSafe(user_id, role);
 
         if (isSelfAdminRoleDowngradeBlocked({ actorUserId: caller.id, targetUserId: user_id, nextRole: role })) {
           throw new AppError("critical_safety_rule_blocked", "Nie mozesz odebrac sobie dostepu administracyjnego", 409);
         }
+
+        const { data: previousRolesData } = await adminClient
+          .from("user_roles")
+          .select("role")
+          .eq("user_id", user_id);
+        const previousRoles = (previousRolesData ?? []).map((r: RoleRow) => r.role);
 
         const { error: deleteRolesError } = await adminClient.from("user_roles").delete().eq("user_id", user_id);
         if (deleteRolesError) {
@@ -598,12 +657,15 @@ serve(async (req) => {
           throw new AppError("validation_error", "Nie udalo sie zapisac nowej roli", 400);
         }
 
+        await writeAuditLog("user.role_changed", user_id, { previous_roles: previousRoles, new_role: role });
+
         result = { success: true };
         break;
       }
 
       case "assign_groups": {
         const { user_id, group_ids } = parseParams("assign_groups");
+        await ensureActorMayMutateTarget(user_id);
 
         const { error: clearGroupsError } = await adminClient.from("user_groups").delete().eq("user_id", user_id);
         if (clearGroupsError) {
@@ -617,6 +679,8 @@ serve(async (req) => {
             throw new AppError("validation_error", "Nie udalo sie przypisac grup", 400);
           }
         }
+
+        await writeAuditLog("user.groups_changed", user_id, { group_ids });
 
         result = { success: true };
         break;
@@ -645,7 +709,18 @@ serve(async (req) => {
                 throw new AppError("validation_error", "Brak roli docelowej", 400);
               }
               guardSuperAdminAssignment(role);
+              await ensureActorMayMutateTarget(user_id);
+              if (isSelfAdminRoleDowngradeBlocked({ actorUserId: caller.id, targetUserId: user_id, nextRole: role })) {
+                throw new AppError("critical_safety_rule_blocked", "Nie mozesz odebrac sobie dostepu administracyjnego", 409);
+              }
               await ensureRoleChangeSuperAdminSafe(user_id, role);
+
+              const { data: previousRolesData } = await adminClient
+                .from("user_roles")
+                .select("role")
+                .eq("user_id", user_id);
+              const previousRoles = (previousRolesData ?? []).map((r: RoleRow) => r.role);
+
               const { error: removeRolesError } = await adminClient
                 .from("user_roles")
                 .delete()
@@ -657,7 +732,10 @@ serve(async (req) => {
               if (roleError) {
                 throw new AppError("validation_error", "Nie udalo sie zapisac nowej roli", 400);
               }
+
+              await writeAuditLog("user.bulk_role_changed", user_id, { previous_roles: previousRoles, new_role: role });
             } else if (operation === "assign_groups") {
+              await ensureActorMayMutateTarget(user_id);
               const { error: clearGroupsError } = await adminClient
                 .from("user_groups")
                 .delete()
@@ -673,6 +751,8 @@ serve(async (req) => {
                   throw new AppError("validation_error", "Nie udalo sie przypisac grup", 400);
                 }
               }
+
+              await writeAuditLog("user.bulk_groups_changed", user_id, { group_ids: group_ids ?? [] });
             } else {
               throw new AppError("validation_error", "Nieznana operacja masowa", 400);
             }

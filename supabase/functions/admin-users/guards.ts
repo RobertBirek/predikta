@@ -25,3 +25,17 @@ export function isSelfAdminRoleDowngradeBlocked(input: {
 }): boolean {
   return input.actorUserId === input.targetUserId && input.nextRole === "user";
 }
+
+/**
+ * Role hierarchy guard. An actor who is not super_admin must never be able
+ * to mutate (status / role / groups / password) an account that holds the
+ * super_admin role — otherwise an admin could neutralize or take over a
+ * higher-privileged account (e.g. by resetting its password). super_admin
+ * actors remain free to act (the last-super_admin trigger still applies).
+ */
+export function isPrivilegedTargetMutationBlocked(input: {
+  actorIsSuperAdmin: boolean;
+  targetIsSuperAdmin: boolean;
+}): boolean {
+  return !input.actorIsSuperAdmin && input.targetIsSuperAdmin;
+}
