@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { getOAuthProviderMeta } from '@/lib/oauthProviders';
@@ -55,7 +55,15 @@ function makeProvidersMock(providers: Array<{ provider_name: string; is_enabled:
 
 async function renderLoginPage() {
   const { default: LoginPage } = await import('@/pages/LoginPage');
-  return render(createElement(MemoryRouter, null, createElement(LoginPage)));
+  const result = render(createElement(
+    MemoryRouter,
+    { future: { v7_startTransition: true, v7_relativeSplatPath: true } },
+    createElement(LoginPage),
+  ));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  return result;
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
