@@ -26,6 +26,33 @@ export type WebhookSafe = {
   updated_at: string;
 };
 
+async function getAccessToken(): Promise<string> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) {
+    throw new Error('Brak aktywnej sesji użytkownika.');
+  }
+  return token;
+}
+
+async function requestSecurity(path: string, options: RequestInit = {}): Promise<void> {
+  const token = await getAccessToken();
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      ...(options.headers ?? {}),
+    },
+  });
+
+  const text = await response.text();
+  const payload = text ? (JSON.parse(text) as { error?: unknown }) : {};
+  if (!response.ok) {
+    throw new Error(typeof payload.error === 'string' ? payload.error : `Błąd API (${response.status})`);
+  }
+}
+
 function normalizeWebhookEvents(events: unknown): string[] {
   if (!Array.isArray(events)) {
     return [];
@@ -109,4 +136,71 @@ export async function getWebhook(webhookId: string): Promise<WebhookSafe | null>
   }
 
   return sanitizeWebhookRow(data as Record<string, unknown>);
+}
+
+export async function createWebhook(input: {
+  name: string;
+  url: string;
+  secret_ref: string;
+  events: string[];
+  is_active: boolean;
+}): Promise<void> {
+  await requestSecurity('/api/security/webhooks', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateWebhook(webhookId: string, input: {
+  name: string;
+  url: string;
+  secret_ref?: string;
+  events: string[];
+  is_active: boolean;
+}): Promise<void> {
+  await requestSecurity(`/api/security/webhooks/${webhookId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteWebhook(webhookId: string): Promise<void> {
+  await requestSecurity(`/api/security/webhooks/${webhookId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function toggleWebhook(webhookId: string, isActive: boolean): Promise<void> {
+  await requestSecurity(`/api/security/webhooks/${webhookId}/toggle`, {
+    method: 'POST',
+    body: JSON.stringify({ is_active: isActive }),
+  });
+}
+
+export async function toggleAuthProvider(providerId: string, isEnabled: boolean): Promise<void> {
+  await requestSecurity(`/api/security/auth-providers/${providerId}/toggle`, {
+    method: 'POST',
+    body: JSON.stringify({ is_enabled: isEnabled }),
+  });
+}
+
+export async function updateMfaSetting(key: string, value: boolean, description: string): Promise<void> {
+  await requestSecurity('/api/security/mfa', {
+    method: 'POST',
+    body: JSON.stringify({ key, value, description }),
+  });
+}
+
+export async function updateMaintenanceMode(enabled: boolean, message?: string): Promise<void> {
+  await requestSecurity('/api/security/maintenance', {
+    method: 'POST',
+    body: JSON.stringify({ enabled, message: message || '' }),
+  });
+}
+
+export async function toggleRolePermission(role: string, permissionId: string, enabled: boolean): Promise<void> {
+  await requestSecurity('/api/security/role-permissions/toggle', {
+    method: 'POST',
+    body: JSON.stringify({ role, permission_id: permissionId, enabled }),
+  });
 }

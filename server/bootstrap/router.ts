@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { createClient } from "@supabase/supabase-js";
 
-import { CORS_HEADERS } from "./constants";
+import { applyCorsHeaders } from "./cors";
 import { RuntimeConfigStore } from "./runtime-config-store";
 import { BootstrapService } from "./service";
 import type {
@@ -86,7 +86,6 @@ async function isCallerSuperAdmin(req: IncomingMessage): Promise<boolean> {
 
 function writeJson(res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
-  Object.entries(CORS_HEADERS).forEach(([key, value]) => res.setHeader(key, value));
   res.setHeader("Content-Type", "application/json");
   res.end(JSON.stringify(payload));
 }
@@ -147,13 +146,15 @@ export async function handleBootstrapApiRequest(req: IncomingMessage, res: Serve
   }
 
   if (req.method === "OPTIONS") {
-    writeJson(res, 200, { ok: true });
-    return true;
+      applyCorsHeaders(req, res);
+      writeJson(res, 200, { ok: true });
+      return true;
   }
 
   try {
     if (req.method === "GET" && path === "/api/bootstrap/status") {
       const result: BootstrapStatusResponse = await bootstrapService.getStatus();
+      applyCorsHeaders(req, res);
       writeJson(res, 200, result);
       return true;
     }
@@ -171,12 +172,14 @@ export async function handleBootstrapApiRequest(req: IncomingMessage, res: Serve
 
     if (req.method === "POST" && path === "/api/bootstrap/test-connection") {
       if (configExists && !(await isCallerSuperAdmin(req))) {
+        applyCorsHeaders(req, res);
         writeJson(res, 403, { error: "Wymagane uprawnienia super_admin." });
         return true;
       }
       if (!configExists) {
         const ip = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim() ?? "unknown";
         if (!checkSetupRateLimit(ip)) {
+          applyCorsHeaders(req, res);
           writeJson(res, 429, { error: "Zbyt wiele prób. Spróbuj ponownie za chwilę." });
           return true;
         }
@@ -185,6 +188,7 @@ export async function handleBootstrapApiRequest(req: IncomingMessage, res: Serve
       const result: BootstrapTestConnectionResponse = await bootstrapService.testConnection(
         body as Partial<BootstrapConnectionInput>,
       );
+      applyCorsHeaders(req, res);
       writeJson(res, toStatusCode(result), result);
       return true;
     }
@@ -195,6 +199,7 @@ export async function handleBootstrapApiRequest(req: IncomingMessage, res: Serve
         // config (Supabase URL + service role key) and could be used to
         // assign an attacker super_admin via admin_user_id.
         if (!(await isCallerSuperAdmin(req))) {
+          applyCorsHeaders(req, res);
           writeJson(res, 403, {
             error: "Aplikacja jest juz zainicjalizowana. Re-inicjalizacja wymaga uprawnien super_admin.",
           });
@@ -214,14 +219,17 @@ export async function handleBootstrapApiRequest(req: IncomingMessage, res: Serve
       }
 
       const result = await bootstrapService.initialize(body);
+      applyCorsHeaders(req, res);
       writeJson(res, toStatusCode(result), result);
       return true;
     }
 
+    applyCorsHeaders(req, res);
     writeJson(res, 404, { error: "Nie znaleziono endpointu bootstrap." });
     return true;
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Nieznany błąd endpointu bootstrap.";
+    applyCorsHeaders(req, res);
     writeJson(res, 500, {
       error: message,
     });
@@ -239,6 +247,7 @@ export function createBootstrapApiMiddleware() {
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : "Nieznany błąd middleware bootstrap.";
+        applyCorsHeaders(req, res);
         writeJson(res, 500, { error: message });
       });
   };

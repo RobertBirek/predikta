@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { updateMaintenanceMode } from '@/lib/securitySettingsApi';
 
 const MAINTENANCE_KEY = 'maintenance_mode';
 
@@ -33,16 +34,13 @@ export function useMaintenanceMode() {
 
   const setMaintenanceMode = async (enabled: boolean, message?: string) => {
     const value = { enabled, message: message || '' };
-    const { error } = await supabase
-      .from('app_settings')
-      .upsert(
-        { key: MAINTENANCE_KEY, value: value as any, description: 'Maintenance mode configuration' },
-        { onConflict: 'key' }
-      );
-    if (!error) {
+    try {
+      await updateMaintenanceMode(enabled, message);
       setMaintenance(value);
+      return { error: null };
+    } catch (error) {
+      return { error };
     }
-    return { error };
   };
 
   return { maintenance, loading, setMaintenanceMode, refetch: fetchStatus };

@@ -1,0 +1,229 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+import { requireAdminContext } from "../backups/auth";
+import { ApiError, toApiError } from "../backups/errors";
+import { parseBearerToken } from "../backups/utils";
+import { requireSuperAdminContext } from "../migrations/auth";
+import { applyCorsHeaders } from "../bootstrap/cors";
+import type { BootstrapRuntimeConfig } from "../bootstrap/types";
+
+type JsonBody = Record<string, unknown>;
+
+function writeJson(req: IncomingMessage, res: ServerResponse, status: number, payload: unknown): void {
+  res.statusCode = status;
+  applyCorsHeaders(req, res);
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify(payload));
+}
+
+function normalizePath(req: IncomingMessage): string {
+  const url = req.url ?? "/";
+  return new URL(url, "http://localhost").pathname;
+}
+
+async function readJson(req: IncomingMessage): Promise<JsonBody> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  return raw ? JSON.parse(raw) as JsonBody : {};
+}
+
+function requiredString(value: unknown, field: string): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new ApiError(400, "validation_error", `Brak pola ${field}.`);
+  }
+  return value.trim();
+}
+
+function createCallerClient(req: IncomingMessage, runtimeConfig: BootstrapRuntimeConfig): SupabaseClient {
+  const token = parseBearerToken(req.headers.authorization);
+  if (!token) {
+    throw new ApiError(401, "unauthorized", "Brak tokenu autoryzacji.");
+  }
+
+  return createClient(runtimeConfig.supabase_url, runtimeConfig.anon_key, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+    global: {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    },
+  });
+}
+
+function stringArray(value: unknown, field: string): string[] {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string" && item.trim())) {
+    throw new ApiError(400, "validation_error", `Pole ${field} musi być niepustą listą tekstów.`);
+  }
+  return value.map((item) => item.trim());
+}
+
+export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  const path = normalizePath(req);
+  if (!path.startsWith("/api/security")) {
+    return false;
+  }
+
+  if (req.method === "OPTIONS") {
+    writeJson(req, res, 200, { ok: true });
+    return true;
+  }
+
+  try {
+    const webhookMatch = path.match(/^\/api\/security\/webhooks(?:\/([^/]+))?$/);
+    if (webhookMatch && ["POST", "PATCH", "DELETE"].includes(req.method ?? "")) {
+      const auth = await requireSuperAdminContext(req);
+      const callerClient = createCallerClient(req, auth.runtimeConfig);
+      const webhookId = webhookMatch[1];
+
+      if (req.method === "POST" && !webhookId) {
+        const body = await readJson(req);
+        const { error } = await callerClient.from("webhooks").insert({
+          name: requiredString(body.name, "name"),
+          url: requiredString(body.url, "url"),
+          secret_ref: typeof body.secret_ref === "string" ? body.secret_ref.trim() : "",
+          events: stringArray(body.events, "events"),
+          is_active: body.is_active !== false,
+          created_by: auth.userId,
+        });
+        if (error) throw new ApiError(400, "webhook_create_failed", error.message);
+        writeJson(req, res, 200, { success: true });
+        return true;
+      }
+
+      if (!webhookId) {
+        writeJson(req, res, 404, { error: "Brak identyfikatora webhooka.", code: "not_found" });
+        return true;
+      }
+
+      if (req.method === "PATCH") {
+        const body = await readJson(req);
+        const payload: Record<string, unknown> = {};
+        if ("name" in body) payload.name = requiredString(body.name, "name");
+        if ("url" in body) payload.url = requiredString(body.url, "url");
+        if ("events" in body) payload.events = stringArray(body.events, "events");
+        if ("is_active" in body) payload.is_active = body.is_active === true;
+        if (typeof body.secret_ref === "string" && body.secret_ref.trim()) {
+          payload.secret_ref = body.secret_ref.trim();
+        }
+
+        const { error } = await callerClient.from("webhooks").update(payload).eq("id", webhookId);
+        if (error) throw new ApiError(400, "webhook_update_failed", error.message);
+        writeJson(req, res, 200, { success: true });
+        return true;
+      }
+
+      if (req.method === "DELETE") {
+        const { error } = await callerClient.from("webhooks").delete().eq("id", webhookId);
+        if (error) throw new ApiError(400, "webhook_delete_failed", error.message);
+        writeJson(req, res, 200, { success: true });
+        return true;
+      }
+    }
+
+    const webhookToggleMatch = path.match(/^\/api\/security\/webhooks\/([^/]+)\/toggle$/);
+    if (req.method === "POST" && webhookToggleMatch) {
+      const auth = await requireSuperAdminContext(req);
+      const callerClient = createCallerClient(req, auth.runtimeConfig);
+      const body = await readJson(req);
+      const { error } = await callerClient
+        .from("webhooks")
+        .update({ is_active: body.is_active === true })
+        .eq("id", webhookToggleMatch[1]);
+      if (error) throw new ApiError(400, "webhook_toggle_failed", error.message);
+      writeJson(req, res, 200, { success: true });
+      return true;
+    }
+
+    const providerToggleMatch = path.match(/^\/api\/security\/auth-providers\/([^/]+)\/toggle$/);
+    if (req.method === "POST" && providerToggleMatch) {
+      const auth = await requireSuperAdminContext(req);
+      const callerClient = createCallerClient(req, auth.runtimeConfig);
+      const body = await readJson(req);
+      const { error } = await callerClient
+        .from("auth_providers")
+        .update({ is_enabled: body.is_enabled === true })
+        .eq("id", providerToggleMatch[1]);
+      if (error) throw new ApiError(400, "auth_provider_toggle_failed", error.message);
+      writeJson(req, res, 200, { success: true });
+      return true;
+    }
+
+    if (req.method === "POST" && path === "/api/security/mfa") {
+      const auth = await requireSuperAdminContext(req);
+      const callerClient = createCallerClient(req, auth.runtimeConfig);
+      const body = await readJson(req);
+      const key = requiredString(body.key, "key");
+      if (!["mfa_enabled", "mfa_enforced_for_admins", "mfa_enforced_for_all"].includes(key)) {
+        throw new ApiError(400, "validation_error", "Nieobsługiwane ustawienie MFA.");
+      }
+
+      const { error } = await callerClient
+        .from("app_settings")
+        .upsert({ key, value: body.value === true, description: String(body.description ?? "") }, { onConflict: "key" });
+      if (error) throw new ApiError(400, "mfa_setting_update_failed", error.message);
+      writeJson(req, res, 200, { success: true });
+      return true;
+    }
+
+    if (req.method === "POST" && path === "/api/security/maintenance") {
+      const auth = await requireAdminContext(req);
+      const callerClient = createCallerClient(req, auth.runtimeConfig);
+      const body = await readJson(req);
+      const value = {
+        enabled: body.enabled === true,
+        message: typeof body.message === "string" ? body.message : "",
+      };
+
+      const { error } = await callerClient
+        .from("app_settings")
+        .upsert({ key: "maintenance_mode", value, description: "Maintenance mode configuration" }, { onConflict: "key" });
+      if (error) throw new ApiError(400, "maintenance_update_failed", error.message);
+      writeJson(req, res, 200, { success: true });
+      return true;
+    }
+
+    if (req.method === "POST" && path === "/api/security/role-permissions/toggle") {
+      const auth = await requireSuperAdminContext(req);
+      const callerClient = createCallerClient(req, auth.runtimeConfig);
+      const body = await readJson(req);
+      const role = requiredString(body.role, "role");
+      const permissionId = requiredString(body.permission_id, "permission_id");
+      if (role === "super_admin") {
+        throw new ApiError(400, "invalid_role", "Nie można modyfikować uprawnień super_admin.");
+      }
+
+      const query = callerClient
+        .from("role_permissions")
+        .delete()
+        .eq("role", role)
+        .eq("permission_id", permissionId);
+
+      const { error } = body.enabled === true
+        ? await callerClient.from("role_permissions").insert({ role, permission_id: permissionId })
+        : await query;
+
+      if (error) throw new ApiError(400, "role_permission_update_failed", error.message);
+      writeJson(req, res, 200, { success: true });
+      return true;
+    }
+
+    writeJson(req, res, 404, { error: "Nie znaleziono endpointu security.", code: "not_found" });
+    return true;
+  } catch (error: unknown) {
+    const apiError = toApiError(error);
+    writeJson(req, res, apiError.status, {
+      error: apiError.message,
+      code: apiError.code,
+    });
+    return true;
+  }
+}

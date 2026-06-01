@@ -16,13 +16,7 @@ import {
   type BackupListItem,
   type BackupPreflightResult,
 } from "@/lib/backupsApi";
-import {
-  listCloudBackups,
-  createCloudBackup,
-  deleteCloudBackup,
-  downloadCloudBackup,
-  restoreCloudBackup,
-} from "@/lib/cloudBackupsApi";
+import { fetchBootstrapStatus } from "@/lib/bootstrapApi";
 import { ArrowRightLeft, Database, HardDrive, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
@@ -68,8 +62,6 @@ export default function DatabaseSettingsPage() {
   const [loading, setLoading] = useState(true);
 
   const [backups, setBackups] = useState<BackupListItem[]>([]);
-  const [cloudBackupItems, setCloudBackupItems] = useState<BackupViewItem[]>([]);
-  const [cloudMode, setCloudMode] = useState(false);
   const [defaultBackupId, setDefaultBackupId] = useState<string | null>(null);
   const [backupsLoading, setBackupsLoading] = useState(true);
 
@@ -89,10 +81,16 @@ export default function DatabaseSettingsPage() {
   async function loadConfig() {
     setLoading(true);
     try {
-      const { data } = await supabase.functions.invoke("db-management", {
-        body: { action: "status" },
+      const status = await fetchBootstrapStatus();
+      setConfig({
+        db_type: "current",
+        is_initialized: status.status === "ready",
+        supabase_url: status.active_connection.supabase_url,
+        initialized_at: status.active_connection.initialized_at,
       });
-      setConfig(data?.config ?? null);
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : "Nie udało się pobrać statusu bazy.");
+      setConfig(null);
     } finally {
       setLoading(false);
     }
@@ -103,99 +101,21 @@ export default function DatabaseSettingsPage() {
     try {
       const { backups: items } = await listBackups();
       setBackups(items);
-      setCloudMode(false);
       const selectedDefault = items.find((item) => item.is_default_template) ?? null;
       setDefaultBackupId(selectedDefault?.id ?? null);
-    } catch {
-      // Node API unavailable → fallback to Cloud mode
-      try {
-        const items = await listCloudBackups();
-        setCloudBackupItems(items);
-        setCloudMode(true);
-        setBackups([]);
-        setDefaultBackupId(null);
-      } catch (cloudError: unknown) {
-        const message = cloudError instanceof Error ? cloudError.message : "Nie udało się pobrać listy backupów.";
-        toast.error(message);
-        setCloudBackupItems([]);
-        setCloudMode(true);
-      }
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Nie udało się pobrać listy backupów.";
+      toast.error(message);
+      setBackups([]);
+      setDefaultBackupId(null);
     } finally {
       setBackupsLoading(false);
-    }
-  }
-
-  // --- Cloud mode handlers ---
-
-  async function handleCloudExport() {
-    setExporting(true);
-    try {
-      const { label } = await createCloudBackup();
-      toast.success(`Backup utworzony: ${label}`);
-      await loadBackups();
-    } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Nie udało się utworzyć backupu.");
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  async function handleCloudDownload(fileName: string) {
-    try {
-      const { blob, fileName: name } = await downloadCloudBackup(fileName);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = name;
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Błąd pobierania backupu.");
-    }
-  }
-
-  async function handleCloudDelete(fileName: string) {
-    try {
-      await deleteCloudBackup(fileName);
-      toast.success("Backup usunięty");
-      await loadBackups();
-    } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Nie udało się usunąć backupu.");
-    }
-  }
-
-  async function handleCloudRestore(source: RestoreSource) {
-    if (source.type === "file") {
-      toast.error("Upload pliku nie jest obsługiwany w trybie Cloud. Wybierz backup z listy.");
-      return;
-    }
-
-    setRestoring(true);
-    setRestoreLogs([]);
-    setRestoreProgress(10);
-
-    try {
-      setRestoreLogs(["Pobieranie danych backupu..."]);
-      setRestoreProgress(30);
-      await restoreCloudBackup(source.id);
-      setRestoreProgress(100);
-      setRestoreLogs((l) => [...l, "Przywracanie zakończone pomyślnie."]);
-      toast.success("Przywracanie zakończone pomyślnie.");
-      await loadConfig();
-      await loadBackups();
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Nieznany błąd restore.";
-      setRestoreLogs((l) => [...l, `Błąd: ${message}`]);
-      toast.error(message);
-    } finally {
-      setRestoring(false);
     }
   }
 
   // --- Node API handlers (original) ---
 
   async function handleExport() {
-    if (cloudMode) return handleCloudExport();
     setExporting(true);
     try {
       const { backup } = await createBackup();
@@ -229,17 +149,11 @@ export default function DatabaseSettingsPage() {
   async function handleTestConnection() {
     setTestingConnection(true);
     try {
-      const { data, error } = await supabase.functions.invoke("db-management", {
-        body: { action: "test-connection", db_type: config?.db_type || "current" },
-      });
-      if (error) {
-        throw new Error(error.message);
-      }
-
-      if (data?.success) {
-        toast.success(data.message || "Połączenie aktywne");
+      const status = await fetchBootstrapStatus();
+      if (status.status === "ready") {
+        toast.success("Połączenie aktywne");
       } else {
-        toast.error(data?.error || "Test połączenia nieudany");
+        toast.error(status.checks.issues[0]?.message || "Test połączenia nieudany");
       }
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : "Nie udało się przetestować połączenia.");
@@ -249,7 +163,6 @@ export default function DatabaseSettingsPage() {
   }
 
   async function handleDownloadBackup(backupId: string) {
-    if (cloudMode) return handleCloudDownload(backupId);
     try {
       const { blob, fileName } = await downloadBackupArchive(backupId);
       const url = URL.createObjectURL(blob);
@@ -264,7 +177,6 @@ export default function DatabaseSettingsPage() {
   }
 
   async function handleDeleteBackup(backupId: string) {
-    if (cloudMode) return handleCloudDelete(backupId);
     await deleteBackup(backupId);
     toast.success("Backup usunięty");
     await loadBackups();
@@ -315,8 +227,6 @@ export default function DatabaseSettingsPage() {
   }
 
   async function handleRestore(source: RestoreSource) {
-    if (cloudMode) return handleCloudRestore(source);
-
     setRestoring(true);
     setRestoreLogs([]);
     setRestoreProgress(10);
@@ -363,9 +273,7 @@ export default function DatabaseSettingsPage() {
     return <LoadingState />;
   }
 
-  const backupViewItems: BackupViewItem[] = cloudMode
-    ? cloudBackupItems
-    : backups.map((backup) => ({
+  const backupViewItems: BackupViewItem[] = backups.map((backup) => ({
         id: backup.id,
         name: backup.label || backup.backup_key,
         created_at: backup.created_at,
@@ -420,10 +328,9 @@ export default function DatabaseSettingsPage() {
               void handleRestore({ type: "backup", id });
             }}
             defaultBackupId={defaultBackupId}
-            onSetDefault={cloudMode ? undefined : (id) => {
+            onSetDefault={(id) => {
               void handleSetDefaultBackup(id);
             }}
-            hideSetDefault={cloudMode}
           />
         </TabsContent>
 

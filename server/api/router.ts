@@ -1,8 +1,10 @@
 ﻿import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { handleBackupsApiRequest } from "../backups/router";
+import { applyCorsHeaders } from "../bootstrap/cors";
 import { handleBootstrapApiRequest } from "../bootstrap/router";
 import { handleMigrationsApiRequest } from "../migrations/router";
+import { handleSecuritySettingsApiRequest } from "../security/router";
 
 export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   if (await handleBootstrapApiRequest(req, res)) {
@@ -14,6 +16,10 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
   }
 
   if (await handleMigrationsApiRequest(req, res)) {
+    return true;
+  }
+
+  if (await handleSecuritySettingsApiRequest(req, res)) {
     return true;
   }
 
@@ -31,6 +37,7 @@ export function createApiMiddleware() {
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : "Nieznany błąd middleware API.";
         res.statusCode = 500;
+        applyCorsHeaders(req, res);
         res.setHeader("Content-Type", "application/json");
         res.end(JSON.stringify({ error: message }));
       });

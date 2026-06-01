@@ -10,6 +10,7 @@ import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 import { notifyAdmins } from '@/features/shared/helpers/notifyAdmins';
 import { validateProviderToggleSafety } from '@/lib/authProvidersSafety';
+import { toggleAuthProvider, updateMfaSetting } from '@/lib/securitySettingsApi';
 import { LoginMethodCard } from './auth/LoginMethodCard';
 import { GoogleProviderDetails } from './auth/GoogleProviderDetails';
 import { ComingSoonProviders } from './auth/ComingSoonProviders';
@@ -122,13 +123,10 @@ export default function AuthSettingsPage() {
   };
 
   const executeProviderToggle = async (provider: ProviderSafe) => {
-    const { error } = await supabase
-      .from('auth_providers')
-      .update({ is_enabled: !provider.is_enabled })
-      .eq('id', provider.id);
-
-    if (error) {
-      toast.error(error.message);
+    try {
+      await toggleAuthProvider(provider.id, !provider.is_enabled);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Nie udało się zmienić metody logowania');
       return;
     }
 
@@ -153,12 +151,12 @@ export default function AuthSettingsPage() {
   };
 
   const saveBooleanSetting = async (key: string, value: boolean, description: string) => {
-    const { error } = await supabase
-      .from('app_settings')
-      .upsert({ key, value: value as never, description }, { onConflict: 'key' });
-
-    if (error) {
-      toast.error('Nie udało się zapisać ustawienia', { description: error.message });
+    try {
+      await updateMfaSetting(key, value, description);
+    } catch (error) {
+      toast.error('Nie udało się zapisać ustawienia', {
+        description: error instanceof Error ? error.message : 'Nieznany błąd',
+      });
       return false;
     }
     return true;

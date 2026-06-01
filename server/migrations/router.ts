@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { toApiError } from "../backups/errors";
-import { CORS_HEADERS } from "../bootstrap/constants";
+import { applyCorsHeaders } from "../bootstrap/cors";
 import { requireSuperAdminContext } from "./auth";
 import { MigrationsService } from "./service";
 
@@ -9,9 +9,9 @@ const migrationsService = new MigrationsService();
 
 type JsonBody = Record<string, unknown>;
 
-function writeJson(res: ServerResponse, status: number, payload: unknown): void {
+function writeJson(req: IncomingMessage, res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
-  Object.entries(CORS_HEADERS).forEach(([key, value]) => res.setHeader(key, value));
+  applyCorsHeaders(req, res);
   res.setHeader("Content-Type", "application/json");
   res.end(JSON.stringify(payload));
 }
@@ -59,7 +59,7 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
   }
 
   if (req.method === "OPTIONS") {
-    writeJson(res, 200, { ok: true });
+    writeJson(req, res, 200, { ok: true });
     return true;
   }
 
@@ -70,7 +70,7 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
       const result = await migrationsService.listProfiles({
         serviceClient: auth.serviceClient,
       });
-      writeJson(res, 200, result);
+      writeJson(req, res, 200, result);
       return true;
     }
 
@@ -80,7 +80,7 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
         payload: body,
         serviceClient: auth.serviceClient,
       });
-      writeJson(res, result.success ? 200 : 400, result);
+      writeJson(req, res, result.success ? 200 : 400, result);
       return true;
     }
 
@@ -94,7 +94,7 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
       });
 
       if (!result.job) {
-        writeJson(res, 409, {
+        writeJson(req, res, 409, {
           error: "preflight_failed",
           code: "preflight_failed",
           issues: result.issues,
@@ -103,7 +103,7 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
         return true;
       }
 
-      writeJson(res, 200, result);
+      writeJson(req, res, 200, result);
       return true;
     }
 
@@ -114,7 +114,7 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
         page: pagination.page,
         limit: pagination.limit,
       });
-      writeJson(res, 200, result);
+      writeJson(req, res, 200, result);
       return true;
     }
 
@@ -124,7 +124,7 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
         serviceClient: auth.serviceClient,
         jobId: jobMatch[1],
       });
-      writeJson(res, 200, result);
+      writeJson(req, res, 200, result);
       return true;
     }
 
@@ -135,7 +135,7 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
         actorUserId: auth.userId,
         jobId: cutoverMatch[1],
       });
-      writeJson(res, 200, result);
+      writeJson(req, res, 200, result);
       return true;
     }
 
@@ -148,7 +148,7 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
       });
 
       if (!["queued", "pending"].includes(job.status)) {
-        writeJson(res, 409, {
+        writeJson(req, res, 409, {
           error: "Pipeline można uruchomić tylko dla statusu queued/pending.",
           code: "invalid_state_transition",
         });
@@ -165,15 +165,15 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
           // runMigrationPipeline handles persisted failure state in DB.
         });
 
-      writeJson(res, 202, { queued: true, job_id: jobId });
+      writeJson(req, res, 202, { queued: true, job_id: jobId });
       return true;
     }
 
-    writeJson(res, 404, { error: "Nie znaleziono endpointu migracji." });
+    writeJson(req, res, 404, { error: "Nie znaleziono endpointu migracji." });
     return true;
   } catch (error: unknown) {
     const apiError = toApiError(error);
-    writeJson(res, apiError.status, {
+    writeJson(req, res, apiError.status, {
       error: apiError.message,
       code: apiError.code,
     });

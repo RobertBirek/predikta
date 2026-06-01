@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { useAuth } from '@/contexts/AuthContext';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,7 +21,15 @@ import { StatusBadge } from '@/features/shared/ui/StatusBadge';
 import { EmptyState } from '@/features/shared/ui/states/EmptyState';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { exportWebhookLogsToCsv } from '@/lib/csvExport';
-import { getWebhook, listWebhooks, type WebhookSafe } from '@/lib/securitySettingsApi';
+import {
+  createWebhook,
+  deleteWebhook,
+  getWebhook,
+  listWebhooks,
+  toggleWebhook,
+  updateWebhook,
+  type WebhookSafe,
+} from '@/lib/securitySettingsApi';
 
 type WebhookEventOption = { code: string; name: string; description: string | null };
 
@@ -40,7 +47,6 @@ type WebhookLog = {
 const EMPTY_FORM = { name: '', url: '', secret: '', events: [] as string[], is_active: true };
 
 export default function WebhooksSettingsPage() {
-  const { user } = useAuth();
   const [webhooks, setWebhooks] = useState<WebhookRow[]>([]);
   const [logs, setLogs] = useState<WebhookLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -126,15 +132,31 @@ export default function WebhooksSettingsPage() {
         updatePayload.secret_ref = form.secret;
       }
 
-      const { error } = await supabase.from('webhooks').update(updatePayload).eq('id', editId);
-      if (error) toast.error('Błąd zapisu', { description: error.message });
-      else toast.success('Webhook zaktualizowany');
+      try {
+        await updateWebhook(editId, updatePayload as {
+          name: string;
+          url: string;
+          secret_ref?: string;
+          events: string[];
+          is_active: boolean;
+        });
+        toast.success('Webhook zaktualizowany');
+      } catch (error) {
+        toast.error('Błąd zapisu', { description: error instanceof Error ? error.message : 'Nieznany błąd' });
+      }
     } else {
-      const { error } = await supabase.from('webhooks').insert({
-        name: form.name, url: form.url, secret_ref: form.secret, events: form.events as any, is_active: form.is_active, created_by: user?.id,
-      });
-      if (error) toast.error('Błąd tworzenia', { description: error.message });
-      else toast.success('Webhook utworzony');
+      try {
+        await createWebhook({
+          name: form.name,
+          url: form.url,
+          secret_ref: form.secret,
+          events: form.events,
+          is_active: form.is_active,
+        });
+        toast.success('Webhook utworzony');
+      } catch (error) {
+        toast.error('Błąd tworzenia', { description: error instanceof Error ? error.message : 'Nieznany błąd' });
+      }
     }
     setSaving(false);
     setDialogOpen(false);
@@ -142,9 +164,13 @@ export default function WebhooksSettingsPage() {
   };
 
   const handleDelete = async (id: string) => {
-    const { error } = await supabase.from('webhooks').delete().eq('id', id);
-    if (error) toast.error('Błąd usuwania', { description: error.message });
-    else { toast.success('Webhook usunięty'); fetchWebhooks(); }
+    try {
+      await deleteWebhook(id);
+      toast.success('Webhook usunięty');
+      fetchWebhooks();
+    } catch (error) {
+      toast.error('Błąd usuwania', { description: error instanceof Error ? error.message : 'Nieznany błąd' });
+    }
   };
 
   const handleToggle = (id: string, active: boolean) => {
@@ -157,9 +183,14 @@ export default function WebhooksSettingsPage() {
   };
 
   const executeToggle = async (id: string, active: boolean) => {
-    await supabase.from('webhooks').update({ is_active: active }).eq('id', id);
-    fetchWebhooks();
-    setConfirmDeactivate(null);
+    try {
+      await toggleWebhook(id, active);
+      fetchWebhooks();
+    } catch (error) {
+      toast.error('Błąd zmiany statusu webhooka', { description: error instanceof Error ? error.message : 'Nieznany błąd' });
+    } finally {
+      setConfirmDeactivate(null);
+    }
   };
 
   const openLogs = async (webhookId: string) => {
@@ -428,5 +459,3 @@ export default function WebhooksSettingsPage() {
     </div>
   );
 }
-
-

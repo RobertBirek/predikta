@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { toggleRolePermission } from '@/lib/securitySettingsApi';
 
 export type Permission = {
   id: string;
@@ -37,11 +38,7 @@ export function usePermissions() {
   }, [user]);
 
   const togglePermission = async (role: string, permissionId: string, enabled: boolean) => {
-    if (enabled) {
-      await supabase.from('role_permissions').insert({ role: role as any, permission_id: permissionId });
-    } else {
-      await supabase.from('role_permissions').delete().eq('role', role as any).eq('permission_id', permissionId);
-    }
+    await toggleRolePermission(role, permissionId, enabled);
     await fetch();
   };
 

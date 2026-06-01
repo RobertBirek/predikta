@@ -1,6 +1,6 @@
 ﻿import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { CORS_HEADERS } from "../bootstrap/constants";
+import { applyCorsHeaders } from "../bootstrap/cors";
 import { requireAdminContext } from "./auth";
 import { toApiError } from "./errors";
 import { BackupsService } from "./service";
@@ -9,9 +9,9 @@ const backupsService = new BackupsService();
 
 type JsonBody = Record<string, unknown>;
 
-function writeJson(res: ServerResponse, status: number, payload: unknown): void {
+function writeJson(req: IncomingMessage, res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
-  Object.entries(CORS_HEADERS).forEach(([key, value]) => res.setHeader(key, value));
+  applyCorsHeaders(req, res);
   res.setHeader("Content-Type", "application/json");
   res.end(JSON.stringify(payload));
 }
@@ -58,7 +58,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
   }
 
   if (req.method === "OPTIONS") {
-    writeJson(res, 200, { ok: true });
+    writeJson(req, res, 200, { ok: true });
     return true;
   }
 
@@ -78,7 +78,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
         },
         req,
       );
-      writeJson(res, 200, result);
+      writeJson(req, res, 200, result);
       return true;
     }
 
@@ -88,7 +88,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
         currentSchemaVersion: auth.currentSchemaVersion,
         serviceClient: auth.serviceClient,
       });
-      writeJson(res, 200, result);
+      writeJson(req, res, 200, result);
       return true;
     }
 
@@ -98,7 +98,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
         jobId: jobMatch[1],
         serviceClient: auth.serviceClient,
       });
-      writeJson(res, 200, result);
+      writeJson(req, res, 200, result);
       return true;
     }
 
@@ -109,7 +109,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
 
       const archiveBuffer = await readRawBody(req);
       if (archiveBuffer.length === 0) {
-        writeJson(res, 400, { error: "Pusty payload uploadu backupu." });
+        writeJson(req, res, 400, { error: "Pusty payload uploadu backupu." });
         return true;
       }
 
@@ -122,7 +122,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
         serviceClient: auth.serviceClient,
       });
 
-      writeJson(res, 200, result);
+      writeJson(req, res, 200, result);
       return true;
     }
 
@@ -140,7 +140,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
         },
         req,
       );
-      writeJson(res, 200, result);
+      writeJson(req, res, 200, result);
       return true;
     }
 
@@ -156,7 +156,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
           serviceClient: auth.serviceClient,
         });
 
-        writeJson(res, 200, result);
+        writeJson(req, res, 200, result);
         return true;
       }
 
@@ -170,14 +170,14 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
           req,
         );
 
-        writeJson(res, 200, { success: true });
+        writeJson(req, res, 200, { success: true });
         return true;
       }
     }
 
     const downloadMatch = path.match(/^\/api\/backups\/([^/]+)\/download$/);
     if (req.method === "GET" && downloadMatch) {
-      Object.entries(CORS_HEADERS).forEach(([key, value]) => res.setHeader(key, value));
+      applyCorsHeaders(req, res);
       await backupsService.streamBackupDownload({
         backupId: downloadMatch[1],
         actorUserId: auth.userId,
@@ -200,7 +200,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
         },
         req,
       );
-      writeJson(res, 200, result);
+      writeJson(req, res, 200, result);
       return true;
     }
 
@@ -218,15 +218,15 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
         },
         req,
       );
-      writeJson(res, 200, result);
+      writeJson(req, res, 200, result);
       return true;
     }
 
-    writeJson(res, 404, { error: "Nie znaleziono endpointu backupów." });
+    writeJson(req, res, 404, { error: "Nie znaleziono endpointu backupów." });
     return true;
   } catch (error: unknown) {
     const apiError = toApiError(error);
-    writeJson(res, apiError.status, {
+    writeJson(req, res, apiError.status, {
       error: apiError.message,
       code: apiError.code,
     });
