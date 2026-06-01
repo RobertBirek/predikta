@@ -5,7 +5,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Shield, AlertTriangle } from 'lucide-react';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useUserRole } from '@/hooks/useUserRole';
-import { toast } from 'sonner';
+import { notify } from '@/features/shared/helpers/messages';
 import { auditSafe } from '@/features/shared/helpers/audit';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
@@ -41,7 +41,7 @@ export default function AdminRolesPage() {
 
   const handleToggle = (role: string, permId: string, permName: string, current: boolean) => {
     if (role === 'super_admin') {
-      toast.error('Nie można modyfikować uprawnień Super Admina');
+      notify.error('Nie można modyfikować uprawnień Super Admina');
       return;
     }
     setConfirmAction({ role, permId, permName, current });
@@ -54,10 +54,10 @@ export default function AdminRolesPage() {
     try {
       await togglePermission(role, permId, !current);
       await auditSafe('settings.updated', { entityType: 'role_permissions', details: { role, permission_id: permId, enabled: !current } });
-      toast.success('Uprawnienie zaktualizowane');
+      notify.success('Uprawnienie zaktualizowane');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Błąd aktualizacji uprawnienia';
-      toast.error('Błąd aktualizacji uprawnienia', { description: message });
+      notify.error('Błąd aktualizacji uprawnienia', message);
     }
     setSaving(false);
     setConfirmAction(null);

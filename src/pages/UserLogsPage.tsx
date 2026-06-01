@@ -14,6 +14,7 @@ import {
   Loader2, LogIn, LogOut, UserCog, Shield, FolderOpen, Palette, Settings,
   CalendarIcon, ArrowUpDown, ChevronLeft, ChevronRight,
 } from 'lucide-react';
+import { PageHeader } from '@/features/shared/ui/PageHeader';
 
 type AuditLog = {
   id: string;
@@ -105,10 +106,7 @@ export default function UserLogsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-foreground">Logi aktywności</h1>
-        <p className="text-muted-foreground mt-1">Historia Twoich działań w systemie</p>
-      </div>
+      <PageHeader title="Logi aktywności" description="Historia Twoich działań w systemie" />
 
       {/* Filters */}
       <Card>

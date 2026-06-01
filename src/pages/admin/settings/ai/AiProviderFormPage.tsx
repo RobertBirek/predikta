@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { toast } from 'sonner';
+import { notify } from '@/features/shared/helpers/messages';
 import { ArrowLeft, KeyRound, Plug, RefreshCw, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -162,7 +162,7 @@ export default function AiProviderFormPage() {
         setForm(initial);
       } catch {
         if (cancelled) return;
-        toast.error('Nie znaleziono providera');
+        notify.error('Nie znaleziono providera');
         navigate('/admin/settings/ai');
       } finally {
         if (!cancelled) setLoading(false);
@@ -251,15 +251,15 @@ export default function AiProviderFormPage() {
         if (form.rotate_secret && form.api_key_new) {
           try {
             await rotateAiProviderSecret(providerId, form.api_key_new);
-            toast.success('Zapisano zmiany providera.');
+            notify.success('Zapisano zmiany providera.');
           } catch (rotateErr: unknown) {
             const rotateMsg = rotateErr instanceof Error ? rotateErr.message : 'nieznany błąd';
-            toast.warning(`Dane providera zapisane, ale rotacja klucza API nie powiodła się: ${rotateMsg}`);
+            notify.error('Dane providera zapisane, ale rotacja klucza API nie powiodła się', rotateMsg);
             navigate('/admin/settings/ai');
             return;
           }
         } else {
-          toast.success('Zapisano zmiany providera.');
+          notify.success('Zapisano zmiany providera.');
         }
       } else {
         await createAiProvider({
@@ -277,12 +277,12 @@ export default function AiProviderFormPage() {
           default_currency: form.default_currency,
           config,
         });
-        toast.success('Utworzono providera.');
+        notify.success('Utworzono providera.');
       }
       navigate('/admin/settings/ai');
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Nieznany błąd';
-      toast.error(`Błąd zapisu: ${msg}`);
+      notify.error('Błąd zapisu', msg);
     } finally {
       setPendingSave(false);
     }
@@ -293,7 +293,7 @@ export default function AiProviderFormPage() {
     if (Object.keys(errs).length > 0) {
       const firstTab = FIELD_TAB[Object.keys(errs)[0]];
       if (firstTab) setActiveTab(firstTab);
-      toast.error('Popraw zaznaczone pola formularza.');
+      notify.error('Popraw zaznaczone pola formularza.');
       return;
     }
     if (isEdit && original && form.base_url !== original.base_url && form.base_url.trim()) {
@@ -309,26 +309,26 @@ export default function AiProviderFormPage() {
   };
 
   const handleTest = () => {
-    if (!isEdit || !providerId) { toast.info('Zapisz providera przed testem połączenia.'); return; }
+    if (!isEdit || !providerId) { notify.info('Zapisz providera przed testem połączenia.'); return; }
     setTestingConn(true);
     testAiProviderConnection(providerId)
       .then((res) => {
-        if (res.success) toast.success(`Połączenie działa. Opóźnienie: ${res.latency_ms ?? '—'} ms.`);
-        else toast.error(`Test nieudany: ${res.error_message ?? res.status}.`);
+        if (res.success) notify.success(`Połączenie działa. Opóźnienie: ${res.latency_ms ?? '—'} ms.`);
+        else notify.error(`Test nieudany: ${res.error_message ?? res.status}.`);
       })
-      .catch((e: Error) => toast.error(`Błąd testu: ${e.message}`))
+      .catch((e: Error) => notify.error('Błąd testu', e.message))
       .finally(() => setTestingConn(false));
   };
 
   const handleSync = () => {
-    if (!isEdit || !providerId) { toast.info('Zapisz providera przed synchronizacją.'); return; }
+    if (!isEdit || !providerId) { notify.info('Zapisz providera przed synchronizacją.'); return; }
     setSyncingModels(true);
     syncAiProviderModels(providerId)
       .then((res) => {
         const r = res as { models_added?: number; models_updated?: number };
-        toast.success(`Synchronizacja ukończona. Nowe: ${r.models_added ?? 0}, zaktualizowane: ${r.models_updated ?? 0}.`);
+        notify.success(`Synchronizacja ukończona. Nowe: ${r.models_added ?? 0}, zaktualizowane: ${r.models_updated ?? 0}.`);
       })
-      .catch((e: Error) => toast.error(`Błąd synchronizacji: ${e.message}`))
+      .catch((e: Error) => notify.error('Błąd synchronizacji', e.message))
       .finally(() => setSyncingModels(false));
   };
 

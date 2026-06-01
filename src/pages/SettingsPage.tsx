@@ -8,10 +8,11 @@ import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { toast } from 'sonner';
+import { notify } from '@/features/shared/helpers/messages';
 import { Monitor, Smartphone, Globe, Bell, BellOff, Mail, Shield, LogOut, Unlink, Download, Loader2 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { pl } from 'date-fns/locale';
+import { PageHeader } from '@/features/shared/ui/PageHeader';
 
 type NotificationPrefs = {
   role_changes: boolean;
@@ -70,9 +71,9 @@ export default function SettingsPage() {
       a.download = `moje-dane-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      toast.success('Dane pobrane');
+      notify.success('Dane pobrane');
     } catch (e: any) {
-      toast.error('Błąd eksportu danych', { description: e.message });
+      notify.error('Błąd eksportu danych', e.message);
     }
     setExportingData(false);
   };
@@ -127,9 +128,9 @@ export default function SettingsPage() {
       .from('app_settings')
       .upsert({ key, value: prefs as any, description: 'User notification preferences' }, { onConflict: 'key' });
     if (error) {
-      toast.error('Nie udało się zapisać preferencji');
+      notify.error('Nie udało się zapisać preferencji');
     } else {
-      toast.success('Preferencje powiadomień zapisane');
+      notify.success('Preferencje powiadomień zapisane');
     }
     setNotifSaving(false);
   };
@@ -142,7 +143,7 @@ export default function SettingsPage() {
 
   const handleSignOutAll = async () => {
     await supabase.auth.signOut({ scope: 'global' });
-    toast.success('Wylogowano ze wszystkich sesji');
+    notify.success('Wylogowano ze wszystkich sesji');
   };
 
   const providerLabel = (provider: string) => {
@@ -167,11 +168,8 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Ustawienia</h1>
-        <p className="text-muted-foreground text-sm">Zarządzaj sesjami, kontami i preferencjami powiadomień.</p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title="Ustawienia" description="Zarządzaj sesjami, kontami i preferencjami powiadomień." />
 
       {/* Sessions */}
       <Card>

@@ -7,10 +7,13 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
-import { Bell, Check, CheckCheck, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { Bell, Check, CheckCheck, ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import type { Notification } from '@/hooks/useNotifications';
+import { PageHeader } from '@/features/shared/ui/PageHeader';
+import { EmptyState } from '@/features/shared/ui/states/EmptyState';
+import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 
 const PAGE_SIZE = 10;
 
@@ -86,16 +89,16 @@ export default function NotificationsPage() {
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Powiadomienia</h1>
-          <p className="text-muted-foreground text-sm">Wszystkie Twoje powiadomienia</p>
-        </div>
-        <Button variant="outline" size="sm" onClick={markAllAsRead}>
-          <CheckCheck className="mr-2 h-4 w-4" /> Oznacz wszystkie jako przeczytane
-        </Button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Powiadomienia"
+        description="Wszystkie Twoje powiadomienia"
+        actions={
+          <Button variant="outline" size="sm" onClick={markAllAsRead}>
+            <CheckCheck className="mr-2 h-4 w-4" /> Oznacz wszystkie jako przeczytane
+          </Button>
+        }
+      />
 
       {/* Filters */}
       <div className="flex items-center gap-3">
@@ -118,14 +121,13 @@ export default function NotificationsPage() {
       <Card>
         <CardContent className="p-0">
           {loading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            </div>
+            <LoadingState title="Ładowanie powiadomień" />
           ) : notifications.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-              <Bell className="h-10 w-10 mb-2" />
-              <p className="text-sm">Brak powiadomień</p>
-            </div>
+            <EmptyState
+              icon={<Bell className="h-10 w-10" />}
+              title="Brak powiadomień"
+              description="Nie masz żadnych powiadomień."
+            />
           ) : (
             <div>
               {notifications.map((n, i) => (

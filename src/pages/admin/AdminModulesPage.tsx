@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { toast } from 'sonner';
+import { notify } from '@/features/shared/helpers/messages';
 import { Settings2, Loader2, Info, Layers, Globe, Flag } from 'lucide-react';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { auditSafe } from '@/features/shared/helpers/audit';
@@ -24,21 +24,21 @@ export default function AdminModulesPage() {
 
   const toggleModule = async (moduleId: string, key: string, enabled: boolean, isCore: boolean) => {
     if (isCore && !enabled) {
-      toast.error('Moduły rdzeniowe nie mogą zostać wyłączone');
+      notify.error('Moduły rdzeniowe nie mogą zostać wyłączone');
       return;
     }
 
     setPendingKey(key);
     const { error } = await (supabase.from('system_modules' as never).update({ is_enabled: enabled } as never).eq('id', moduleId) as unknown as Promise<{ error: { message: string } | null }>);
     if (error) {
-      toast.error('Nie udało się zaktualizować modułu', { description: error.message });
+      notify.error('Nie udało się zaktualizować modułu', error.message);
     } else {
       await auditSafe('settings.updated', {
         entityType: 'system_module',
         entityId: moduleId,
         details: { key, is_enabled: enabled },
       });
-      toast.success(`Moduł ${enabled ? 'włączony' : 'wyłączony'}`);
+      notify.success(`Moduł ${enabled ? 'włączony' : 'wyłączony'}`);
       await refetchModules();
     }
     setPendingKey(null);

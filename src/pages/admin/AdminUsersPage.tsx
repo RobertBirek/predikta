@@ -1,49 +1,62 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { adminUsersApi, type AdminUser, type BulkUserOperationParams } from '@/lib/adminUsersApi';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Label } from '@/components/ui/label';
-import { toast } from 'sonner';
-import { Loader2, Plus, Search, UserPlus, MoreHorizontal, Shield, Trash2, Power, KeyRound, FolderOpen, RotateCcw, CheckSquare, Eye } from 'lucide-react';
+import { Loader2, Plus, UserPlus, MoreHorizontal, Shield, Trash2, Power, KeyRound, FolderOpen, RotateCcw, Eye, Download } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { supabase } from '@/integrations/supabase/client';
-import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
-import TablePagination from '@/components/admin/TablePagination';
 import { auditSafe } from '@/features/shared/helpers/audit';
 import type { AuditAction } from '@/lib/auditLog';
 import { exportUsersToCsv } from '@/lib/csvExport';
 import { notifySafe } from '@/features/shared/helpers/notifications';
-import { Download } from 'lucide-react';
-import { Checkbox } from '@/components/ui/checkbox';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { PasswordInput } from '@/components/PasswordInput';
 import { StatusBadge } from '@/features/shared/ui/StatusBadge';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
+import { DataTable } from '@/features/shared/table/DataTable';
+import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
+import { FormActions } from '@/features/shared/forms/FormActions';
+import { emailSchema, strongPasswordSchema } from '@/features/shared/forms/schemas';
+import { notify, MSG, LABELS } from '@/features/shared/helpers/messages';
 
 type Group = { id: string; name: string };
-type SortableValue = string | number | null;
 
 const getErrorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : 'Wystąpił nieznany błąd';
+
+const roleEnum = z.enum(['user', 'admin', 'super_admin']);
+
+const createSchema = z.object({
+  first_name: z.string().optional().or(z.literal('')),
+  last_name: z.string().optional().or(z.literal('')),
+  email: emailSchema,
+  password: strongPasswordSchema,
+  role: roleEnum,
+});
+type CreateForm = z.infer<typeof createSchema>;
+
+const inviteSchema = z.object({ email: emailSchema });
+type InviteForm = z.infer<typeof inviteSchema>;
+
+const resetSchema = z.object({ password: strongPasswordSchema });
+type ResetForm = z.infer<typeof resetSchema>;
 
 export default function AdminUsersPage() {
   const navigate = useNavigate();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const { sortField, sortDir, handleSort } = useTableSort('created_at', 'desc');
 
   // Dialogs
   const [createOpen, setCreateOpen] = useState(false);
@@ -54,115 +67,73 @@ export default function AdminUsersPage() {
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<AdminUser | null>(null);
 
-  // Forms
-  const [createForm, setCreateForm] = useState({ email: '', password: '', first_name: '', last_name: '', role: 'user' });
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [newPassword, setNewPassword] = useState('');
+  // Single-action selections
   const [newRole, setNewRole] = useState('user');
   const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
   const [actionLoading, setActionLoading] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  const toggleSelected = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
-  };
+  // Bulk
+  const [selectionResetToken, setSelectionResetToken] = useState(0);
+  const [bulkTargetIds, setBulkTargetIds] = useState<string[]>([]);
+  const [bulkRoleOpen, setBulkRoleOpen] = useState(false);
+  const [bulkRole, setBulkRole] = useState('user');
+  const [bulkGroupsOpen, setBulkGroupsOpen] = useState(false);
+  const [bulkGroupIds, setBulkGroupIds] = useState<string[]>([]);
 
-  const toggleAllOnPage = () => {
-    if (paginatedUsers.length > 0 && paginatedUsers.every((u) => selectedIds.has(u.id))) {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        paginatedUsers.forEach((u) => next.delete(u.id));
-        return next;
-      });
-    } else {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        paginatedUsers.forEach((u) => next.add(u.id));
-        return next;
-      });
-    }
-  };
+  const createForm = useForm<CreateForm>({
+    resolver: zodResolver(createSchema),
+    defaultValues: { first_name: '', last_name: '', email: '', password: '', role: 'user' },
+  });
+  const inviteForm = useForm<InviteForm>({ resolver: zodResolver(inviteSchema), defaultValues: { email: '' } });
+  const resetForm = useForm<ResetForm>({ resolver: zodResolver(resetSchema), defaultValues: { password: '' } });
 
   const runBulkOperation = async (
+    userIds: string[],
     operation: BulkUserOperationParams['operation'],
     successLabel: string,
     auditAction: AuditAction,
     operationParams: Omit<Partial<BulkUserOperationParams>, 'operation' | 'user_ids'> = {},
     auditDetails?: Record<string, unknown>,
   ) => {
-    if (selectedIds.size === 0) {
-      toast.error('Najpierw wybierz użytkowników');
+    if (userIds.length === 0) {
+      notify.error('Najpierw wybierz użytkowników');
       return;
     }
 
     setActionLoading(true);
     try {
-      const selectedUserIds = Array.from(selectedIds);
       const { success_count, failure_count, successful_ids } = await adminUsersApi.bulkUserOperation({
         operation,
-        user_ids: selectedUserIds,
+        user_ids: userIds,
         ...operationParams,
       });
 
       for (const id of successful_ids) {
-        await auditSafe(auditAction, {
-          entityType: 'user',
-          entityId: id,
-          details: { bulk: true, ...auditDetails },
-        });
+        await auditSafe(auditAction, { entityType: 'user', entityId: id, details: { bulk: true, ...auditDetails } });
       }
 
       if (success_count > 0) {
-        toast.success(`${successLabel} ${success_count} użytkowników`);
-        setSelectedIds(new Set());
+        notify.success(`${successLabel} ${success_count} użytkowników`);
+        setSelectionResetToken((t) => t + 1);
         fetchUsers();
       }
-
       if (failure_count > 0) {
-        toast.error(`Nie udało się zaktualizować ${failure_count} użytkowników`);
+        notify.error(`Nie udało się zaktualizować ${failure_count} użytkowników`);
       }
     } catch (error: unknown) {
-      toast.error(getErrorMessage(error));
+      notify.error(getErrorMessage(error));
     } finally {
       setActionLoading(false);
     }
   };
 
-  const bulkActivate = async () =>
-    runBulkOperation('activate', 'Aktywowano', 'user.bulk_activated');
-  const bulkDeactivate = async () =>
-    runBulkOperation('deactivate', 'Dezaktywowano', 'user.bulk_deactivated');
-  const bulkSuspend = async () =>
-    runBulkOperation('suspend', 'Zawieszono', 'user.bulk_deactivated');
-
-  const [bulkRoleOpen, setBulkRoleOpen] = useState(false);
-  const [bulkRole, setBulkRole] = useState('user');
-  const [bulkGroupsOpen, setBulkGroupsOpen] = useState(false);
-  const [bulkGroupIds, setBulkGroupIds] = useState<string[]>([]);
-
   const bulkChangeRole = async () => {
-    await runBulkOperation(
-      'update_role',
-      'Zmieniono rolę',
-      'user.bulk_role_changed',
-      { role: bulkRole },
-      { new_role: bulkRole },
-    );
+    await runBulkOperation(bulkTargetIds, 'update_role', 'Zmieniono rolę', 'user.bulk_role_changed', { role: bulkRole }, { new_role: bulkRole });
     setBulkRoleOpen(false);
   };
 
   const bulkAssignGroups = async () => {
-    await runBulkOperation(
-      'assign_groups',
-      'Przypisano grupy',
-      'user.bulk_groups_changed',
-      { group_ids: bulkGroupIds },
-      { group_ids: bulkGroupIds },
-    );
+    await runBulkOperation(bulkTargetIds, 'assign_groups', 'Przypisano grupy', 'user.bulk_groups_changed', { group_ids: bulkGroupIds }, { group_ids: bulkGroupIds });
     setBulkGroupsOpen(false);
   };
 
@@ -171,7 +142,7 @@ export default function AdminUsersPage() {
       const data = await adminUsersApi.listUsers();
       setUsers(data.users);
     } catch (error: unknown) {
-      toast.error('Błąd ładowania użytkowników', { description: getErrorMessage(error) });
+      notify.error('Błąd ładowania użytkowników', getErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -184,95 +155,34 @@ export default function AdminUsersPage() {
 
   useEffect(() => { fetchUsers(); fetchGroups(); }, []);
 
-  const filteredUsers = useMemo(() => {
-    let result = users.filter((u) => {
-      const matchesSearch = !search ||
-        u.email?.toLowerCase().includes(search.toLowerCase()) ||
-        u.profile?.first_name?.toLowerCase().includes(search.toLowerCase()) ||
-        u.profile?.last_name?.toLowerCase().includes(search.toLowerCase());
-      const matchesStatus = statusFilter === 'all' ||
-        (statusFilter === 'active' && u.profile?.account_status === 'active' && !u.profile?.deleted_at) ||
-        (statusFilter === 'inactive' && u.profile?.account_status === 'inactive' && !u.profile?.deleted_at) ||
-        (statusFilter === 'deleted' && u.profile?.deleted_at) ||
-        (statusFilter === 'suspended' && u.profile?.account_status === 'suspended' && !u.profile?.deleted_at);
-      return matchesSearch && matchesStatus;
-    });
+  const statusFiltered = users.filter((u) =>
+    statusFilter === 'all' ||
+    (statusFilter === 'active' && u.profile?.account_status === 'active' && !u.profile?.deleted_at) ||
+    (statusFilter === 'inactive' && u.profile?.account_status === 'inactive' && !u.profile?.deleted_at) ||
+    (statusFilter === 'deleted' && u.profile?.deleted_at) ||
+    (statusFilter === 'suspended' && u.profile?.account_status === 'suspended' && !u.profile?.deleted_at)
+  );
 
-    if (sortField && sortDir) {
-      result = [...result].sort((a, b) => {
-        let valA: SortableValue = null;
-        let valB: SortableValue = null;
-        switch (sortField) {
-          case 'name':
-            valA = `${a.profile?.first_name || ''} ${a.profile?.last_name || ''}`.trim().toLowerCase();
-            valB = `${b.profile?.first_name || ''} ${b.profile?.last_name || ''}`.trim().toLowerCase();
-            break;
-          case 'email':
-            valA = a.email?.toLowerCase() || '';
-            valB = b.email?.toLowerCase() || '';
-            break;
-          case 'status':
-            valA = a.profile?.account_status || '';
-            valB = b.profile?.account_status || '';
-            break;
-          case 'created_at':
-            valA = a.created_at;
-            valB = b.created_at;
-            break;
-          case 'groups':
-            valA = a.groups.map(g => g.name).join(', ').toLowerCase();
-            valB = b.groups.map(g => g.name).join(', ').toLowerCase();
-            break;
-          default:
-            return 0;
-        }
-        if (valA === valB) return 0;
-        if (valA === null) return sortDir === 'asc' ? -1 : 1;
-        if (valB === null) return sortDir === 'asc' ? 1 : -1;
-        if (valA < valB) return sortDir === 'asc' ? -1 : 1;
-        if (valA > valB) return sortDir === 'asc' ? 1 : -1;
-        return 0;
-      });
-    }
-
-    return result;
-  }, [users, search, statusFilter, sortField, sortDir]);
-
-  const paginatedUsers = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredUsers.slice(start, start + pageSize);
-  }, [filteredUsers, page, pageSize]);
-
-  // Reset page when filters change
-  useEffect(() => { setPage(1); }, [search, statusFilter, sortField, sortDir]);
-
-  const handleCreate = async () => {
-    if (!createForm.email || !createForm.password) { toast.error('Email i hasło są wymagane'); return; }
-    if (createForm.password.length < 6) { toast.error('Hasło musi mieć min. 6 znaków'); return; }
-    setActionLoading(true);
+  const handleCreate = async (values: CreateForm) => {
     try {
-      const result = await adminUsersApi.createUser(createForm);
-      await auditSafe('user.created', { entityType: 'user', entityId: result?.user?.id, details: { email: createForm.email, role: createForm.role } });
-      toast.success('Użytkownik utworzony');
+      const result = await adminUsersApi.createUser(values);
+      await auditSafe('user.created', { entityType: 'user', entityId: result?.user?.id, details: { email: values.email, role: values.role } });
+      notify.success(MSG.CREATED, 'Użytkownik utworzony');
       setCreateOpen(false);
-      setCreateForm({ email: '', password: '', first_name: '', last_name: '', role: 'user' });
+      createForm.reset({ first_name: '', last_name: '', email: '', password: '', role: 'user' });
       fetchUsers();
-    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
-    setActionLoading(false);
+    } catch (error: unknown) { notify.error(MSG.ACTION_ERROR, getErrorMessage(error)); }
   };
 
-  const handleInvite = async () => {
-    if (!inviteEmail) { toast.error('Email jest wymagany'); return; }
-    setActionLoading(true);
+  const handleInvite = async (values: InviteForm) => {
     try {
-      await adminUsersApi.inviteUser(inviteEmail);
-      await auditSafe('user.invited', { entityType: 'user', details: { email: inviteEmail } });
-      toast.success('Zaproszenie wysłane');
+      await adminUsersApi.inviteUser(values.email);
+      await auditSafe('user.invited', { entityType: 'user', details: { email: values.email } });
+      notify.success(MSG.SENT, 'Zaproszenie wysłane');
       setInviteOpen(false);
-      setInviteEmail('');
+      inviteForm.reset({ email: '' });
       fetchUsers();
-    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
-    setActionLoading(false);
+    } catch (error: unknown) { notify.error(MSG.ACTION_ERROR, getErrorMessage(error)); }
   };
 
   const handleToggleStatus = async (user: AdminUser) => {
@@ -281,14 +191,14 @@ export default function AdminUsersPage() {
       if (user.profile?.account_status === 'active') {
         await adminUsersApi.deactivateUser(user.id);
         await notifySafe({ userId: user.id, title: 'Konto dezaktywowane', message: 'Twoje konto zostało dezaktywowane przez administratora.', type: 'warning' });
-        toast.success('Konto dezaktywowane');
+        notify.success(MSG.DEACTIVATED, 'Konto dezaktywowane');
       } else {
         await adminUsersApi.activateUser(user.id);
         await notifySafe({ userId: user.id, title: 'Konto aktywowane', message: 'Twoje konto zostało ponownie aktywowane.', type: 'success' });
-        toast.success('Konto aktywowane');
+        notify.success(MSG.ACTIVATED, 'Konto aktywowane');
       }
       fetchUsers();
-    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
+    } catch (error: unknown) { notify.error(MSG.ACTION_ERROR, getErrorMessage(error)); }
     setActionLoading(false);
   };
 
@@ -296,9 +206,9 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.softDeleteUser(user.id);
-      toast.success('Użytkownik usunięty (soft delete)');
+      notify.success(MSG.DELETED, 'Użytkownik usunięty (soft delete)');
       fetchUsers();
-    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
+    } catch (error: unknown) { notify.error(MSG.ACTION_ERROR, getErrorMessage(error)); }
     setActionLoading(false);
   };
 
@@ -306,23 +216,21 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.restoreUser(user.id);
-      toast.success('Użytkownik przywrócony');
+      notify.success(MSG.UPDATED, 'Użytkownik przywrócony');
       fetchUsers();
-    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
+    } catch (error: unknown) { notify.error(MSG.ACTION_ERROR, getErrorMessage(error)); }
     setActionLoading(false);
   };
 
-  const handleResetPassword = async () => {
-    if (!selectedUser || newPassword.length < 6) { toast.error('Hasło musi mieć min. 6 znaków'); return; }
-    setActionLoading(true);
+  const handleResetPassword = async (values: ResetForm) => {
+    if (!selectedUser) return;
     try {
-      await adminUsersApi.resetUserPassword(selectedUser.id, newPassword);
+      await adminUsersApi.resetUserPassword(selectedUser.id, values.password);
       await auditSafe('user.password_reset', { entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email } });
-      toast.success('Hasło zresetowane');
+      notify.success(MSG.UPDATED, 'Hasło zresetowane');
       setResetPwOpen(false);
-      setNewPassword('');
-    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
-    setActionLoading(false);
+      resetForm.reset({ password: '' });
+    } catch (error: unknown) { notify.error(MSG.ACTION_ERROR, getErrorMessage(error)); }
   };
 
   const handleChangeRole = async () => {
@@ -332,10 +240,10 @@ export default function AdminUsersPage() {
       await adminUsersApi.updateUserRole(selectedUser.id, newRole);
       await auditSafe('user.role_changed', { entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, new_role: newRole, old_roles: selectedUser.roles } });
       await notifySafe({ userId: selectedUser.id, title: 'Zmiana roli', message: `Twoja rola została zmieniona na: ${newRole}.`, type: 'info', link: '/profile' });
-      toast.success('Rola zmieniona');
+      notify.success(MSG.UPDATED, 'Rola zmieniona');
       setRoleOpen(false);
       fetchUsers();
-    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
+    } catch (error: unknown) { notify.error(MSG.ACTION_ERROR, getErrorMessage(error)); }
     setActionLoading(false);
   };
 
@@ -347,10 +255,10 @@ export default function AdminUsersPage() {
       await auditSafe('user.groups_changed', { entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, group_ids: selectedGroupIds } });
       const groupNames = groups.filter(g => selectedGroupIds.includes(g.id)).map(g => g.name).join(', ');
       await notifySafe({ userId: selectedUser.id, title: 'Zmiana grup', message: groupNames ? `Przypisano Cię do grup: ${groupNames}.` : 'Usunięto Cię ze wszystkich grup.', type: 'info' });
-      toast.success('Grupy przypisane');
+      notify.success(MSG.UPDATED, 'Grupy przypisane');
       setGroupsOpen(false);
       fetchUsers();
-    } catch (error: unknown) { toast.error(getErrorMessage(error)); }
+    } catch (error: unknown) { notify.error(MSG.ACTION_ERROR, getErrorMessage(error)); }
     setActionLoading(false);
   };
 
@@ -370,7 +278,7 @@ export default function AdminUsersPage() {
         description={`Zarządzanie kontami użytkowników (${users.length})`}
         actions={
           <>
-            <Button onClick={() => exportUsersToCsv(filteredUsers)} variant="outline" size="sm">
+            <Button onClick={() => exportUsersToCsv(statusFiltered)} variant="outline" size="sm">
               <Download className="mr-2 h-4 w-4" /> CSV
             </Button>
             <Button onClick={() => setInviteOpen(true)} variant="outline">
@@ -384,151 +292,116 @@ export default function AdminUsersPage() {
       />
 
       <Card>
-        <CardHeader>
-          <div className="flex items-center gap-4">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input placeholder="Szukaj po email, imieniu, nazwisku..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-10" />
-            </div>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Wszyscy</SelectItem>
-                <SelectItem value="active">Aktywni</SelectItem>
-                <SelectItem value="inactive">Nieaktywni</SelectItem>
-                <SelectItem value="suspended">Zawieszeni</SelectItem>
-                <SelectItem value="deleted">Usunięci</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </CardHeader>
+        <CardHeader />
         <CardContent>
-          {/* Bulk actions toolbar */}
-          {selectedIds.size > 0 && (
-            <div className="flex items-center gap-2 mb-4 p-3 rounded-lg bg-muted border">
-              <CheckSquare className="h-4 w-4 text-primary" />
-              <span className="text-sm font-medium">{selectedIds.size} zaznaczonych</span>
-              <div className="flex gap-1 ml-auto">
-                <Button size="sm" variant="outline" onClick={bulkActivate} disabled={actionLoading}>Aktywuj</Button>
-                <Button size="sm" variant="outline" onClick={bulkDeactivate} disabled={actionLoading}>Dezaktywuj</Button>
-                <Button size="sm" variant="outline" onClick={bulkSuspend} disabled={actionLoading}>Zawieś</Button>
-                <Button size="sm" variant="outline" onClick={() => { setBulkRole('user'); setBulkRoleOpen(true); }} disabled={actionLoading}>Zmień rolę</Button>
-                <Button size="sm" variant="outline" onClick={() => { setBulkGroupIds([]); setBulkGroupsOpen(true); }} disabled={actionLoading}>Przypisz grupy</Button>
-                <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Odznacz</Button>
-              </div>
-            </div>
-          )}
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-10">
-                  <Checkbox
-                    checked={paginatedUsers.length > 0 && paginatedUsers.every((u) => selectedIds.has(u.id))}
-                    onCheckedChange={toggleAllOnPage}
-                  />
-                </TableHead>
-                <SortableTableHead label="Użytkownik" field="name" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
-                <SortableTableHead label="Email" field="email" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
-                <TableHead>Role</TableHead>
-                <SortableTableHead label="Status" field="status" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
-                <SortableTableHead label="Grupy" field="groups" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
-                <SortableTableHead label="Rejestracja" field="created_at" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
-                <TableHead className="w-12"></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {paginatedUsers.length === 0 ? (
-                <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Brak użytkowników</TableCell></TableRow>
-              ) : paginatedUsers.map((user) => (
-                <TableRow key={user.id} className={selectedIds.has(user.id) ? 'bg-muted/50' : ''}>
-                  <TableCell>
-                    <Checkbox checked={selectedIds.has(user.id)} onCheckedChange={() => toggleSelected(user.id)} />
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-3">
-                      <Avatar className="h-8 w-8">
-                        <AvatarImage src={user.profile?.avatar_url || undefined} alt="Avatar" />
-                        <AvatarFallback className="text-xs">
-                          {`${user.profile?.first_name?.[0] || ''}${user.profile?.last_name?.[0] || ''}`.toUpperCase() || '?'}
-                        </AvatarFallback>
-                      </Avatar>
-                      <span className="font-medium">{user.profile?.first_name} {user.profile?.last_name}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell>{user.email}</TableCell>
-                  <TableCell>
-                    <div className="flex gap-1 flex-wrap">
-                      {user.roles.map((r) => <Badge key={r} variant="secondary" className="text-xs">{r}</Badge>)}
-                    </div>
-                  </TableCell>
-                  <TableCell>{getStatusBadge(user)}</TableCell>
-                  <TableCell>
-                    <div className="flex gap-1 flex-wrap">
-                      {user.groups.length === 0
-                        ? <span className="text-xs text-muted-foreground">—</span>
-                        : user.groups.map((g) => <Badge key={g.id} variant="outline" className="text-xs">{g.name}</Badge>)}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {new Date(user.created_at).toLocaleDateString('pl-PL')}
-                  </TableCell>
-                  <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon"><MoreHorizontal className="h-4 w-4" /></Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => navigate(`/admin/users/${user.id}`)}>
-                          <Eye className="mr-2 h-4 w-4" /> Szczegóły
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => { setSelectedUser(user); setNewRole(user.roles[0] || 'user'); setRoleOpen(true); }}>
-                          <Shield className="mr-2 h-4 w-4" /> Zmień rolę
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => { setSelectedUser(user); setSelectedGroupIds(user.groups.map(g => g.id)); setGroupsOpen(true); }}>
-                          <FolderOpen className="mr-2 h-4 w-4" /> Przypisz grupy
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => { setSelectedUser(user); setResetPwOpen(true); }}>
-                          <KeyRound className="mr-2 h-4 w-4" /> Resetuj hasło
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => handleToggleStatus(user)}>
-                          <Power className="mr-2 h-4 w-4" />
-                          {user.profile?.account_status === 'active' ? 'Dezaktywuj' : 'Aktywuj'}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={async () => {
-                          try {
-                            await adminUsersApi.suspendUser(user.id);
-                            toast.success('Konto zawieszone');
-                            fetchUsers();
-                          } catch (error: unknown) {
-                            toast.error(getErrorMessage(error));
-                          }
-                        }}>
-                          <Power className="mr-2 h-4 w-4" /> Zawieś
-                        </DropdownMenuItem>
-                        {user.profile?.deleted_at ? (
-                          <DropdownMenuItem onClick={() => handleRestore(user)}>
-                            <RotateCcw className="mr-2 h-4 w-4" /> Przywróć
-                          </DropdownMenuItem>
-                        ) : (
-                          <DropdownMenuItem onClick={() => setConfirmDeleteUser(user)} className="text-destructive">
-                            <Trash2 className="mr-2 h-4 w-4" /> Usuń
-                          </DropdownMenuItem>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          <TablePagination
-            page={page}
-            pageSize={pageSize}
-            totalItems={filteredUsers.length}
-            onPageChange={setPage}
-            onPageSizeChange={setPageSize}
+          <DataTable
+            rows={statusFiltered}
+            selectionResetToken={selectionResetToken}
+            searchPlaceholder="Szukaj po email, imieniu, nazwisku..."
+            searchableText={(u) => `${u.email ?? ''} ${u.profile?.first_name ?? ''} ${u.profile?.last_name ?? ''}`}
+            emptyTitle="Brak użytkowników"
+            emptyDescription="Brak wyników dla wybranych filtrów."
+            filters={
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Wszyscy</SelectItem>
+                  <SelectItem value="active">Aktywni</SelectItem>
+                  <SelectItem value="inactive">Nieaktywni</SelectItem>
+                  <SelectItem value="suspended">Zawieszeni</SelectItem>
+                  <SelectItem value="deleted">Usunięci</SelectItem>
+                </SelectContent>
+              </Select>
+            }
+            bulkActions={[
+              { id: 'activate', label: 'Aktywuj', onClick: (rows) => runBulkOperation(rows.map((r) => r.id), 'activate', 'Aktywowano', 'user.bulk_activated') },
+              { id: 'deactivate', label: 'Dezaktywuj', onClick: (rows) => runBulkOperation(rows.map((r) => r.id), 'deactivate', 'Dezaktywowano', 'user.bulk_deactivated') },
+              { id: 'suspend', label: 'Zawieś', onClick: (rows) => runBulkOperation(rows.map((r) => r.id), 'suspend', 'Zawieszono', 'user.bulk_deactivated') },
+              { id: 'role', label: 'Zmień rolę', onClick: (rows) => { setBulkTargetIds(rows.map((r) => r.id)); setBulkRole('user'); setBulkRoleOpen(true); } },
+              { id: 'groups', label: 'Przypisz grupy', onClick: (rows) => { setBulkTargetIds(rows.map((r) => r.id)); setBulkGroupIds([]); setBulkGroupsOpen(true); } },
+            ]}
+            columns={[
+              {
+                id: 'name', header: 'Użytkownik', sortable: true,
+                accessor: (u) => `${u.profile?.first_name || ''} ${u.profile?.last_name || ''}`.trim().toLowerCase(),
+                cell: (user) => (
+                  <div className="flex items-center gap-3">
+                    <Avatar className="h-8 w-8">
+                      <AvatarImage src={user.profile?.avatar_url || undefined} alt="Avatar" />
+                      <AvatarFallback className="text-xs">
+                        {`${user.profile?.first_name?.[0] || ''}${user.profile?.last_name?.[0] || ''}`.toUpperCase() || '?'}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="font-medium">{user.profile?.first_name} {user.profile?.last_name}</span>
+                  </div>
+                ),
+              },
+              { id: 'email', header: 'Email', sortable: true, accessor: (u) => u.email?.toLowerCase() || '', cell: (u) => u.email },
+              {
+                id: 'roles', header: 'Role',
+                cell: (user) => <div className="flex gap-1 flex-wrap">{user.roles.map((r) => <Badge key={r} variant="secondary" className="text-xs">{r}</Badge>)}</div>,
+              },
+              { id: 'status', header: 'Status', sortable: true, accessor: (u) => u.profile?.account_status || '', cell: (user) => getStatusBadge(user) },
+              {
+                id: 'groups', header: 'Grupy', sortable: true,
+                accessor: (u) => u.groups.map((g) => g.name).join(', ').toLowerCase(),
+                cell: (user) => (
+                  <div className="flex gap-1 flex-wrap">
+                    {user.groups.length === 0
+                      ? <span className="text-xs text-muted-foreground">—</span>
+                      : user.groups.map((g) => <Badge key={g.id} variant="outline" className="text-xs">{g.name}</Badge>)}
+                  </div>
+                ),
+              },
+              { id: 'created_at', header: 'Rejestracja', sortable: true, accessor: (u) => u.created_at, className: 'text-sm text-muted-foreground', cell: (user) => new Date(user.created_at).toLocaleDateString('pl-PL') },
+            ]}
+            rowActions={(user) => (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon"><MoreHorizontal className="h-4 w-4" /></Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={() => navigate(`/admin/users/${user.id}`)}>
+                    <Eye className="mr-2 h-4 w-4" /> Szczegóły
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => { setSelectedUser(user); setNewRole(user.roles[0] || 'user'); setRoleOpen(true); }}>
+                    <Shield className="mr-2 h-4 w-4" /> Zmień rolę
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => { setSelectedUser(user); setSelectedGroupIds(user.groups.map(g => g.id)); setGroupsOpen(true); }}>
+                    <FolderOpen className="mr-2 h-4 w-4" /> Przypisz grupy
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => { setSelectedUser(user); resetForm.reset({ password: '' }); setResetPwOpen(true); }}>
+                    <KeyRound className="mr-2 h-4 w-4" /> Resetuj hasło
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => handleToggleStatus(user)}>
+                    <Power className="mr-2 h-4 w-4" />
+                    {user.profile?.account_status === 'active' ? 'Dezaktywuj' : 'Aktywuj'}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={async () => {
+                    try {
+                      await adminUsersApi.suspendUser(user.id);
+                      notify.success(MSG.UPDATED, 'Konto zawieszone');
+                      fetchUsers();
+                    } catch (error: unknown) {
+                      notify.error(MSG.ACTION_ERROR, getErrorMessage(error));
+                    }
+                  }}>
+                    <Power className="mr-2 h-4 w-4" /> Zawieś
+                  </DropdownMenuItem>
+                  {user.profile?.deleted_at ? (
+                    <DropdownMenuItem onClick={() => handleRestore(user)}>
+                      <RotateCcw className="mr-2 h-4 w-4" /> Przywróć
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem onClick={() => setConfirmDeleteUser(user)} className="text-destructive">
+                      <Trash2 className="mr-2 h-4 w-4" /> Usuń
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           />
         </CardContent>
       </Card>
@@ -540,31 +413,39 @@ export default function AdminUsersPage() {
             <DialogTitle>Utwórz użytkownika</DialogTitle>
             <DialogDescription>Wprowadź dane nowego użytkownika</DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2"><Label>Imię</Label><Input value={createForm.first_name} onChange={(e) => setCreateForm(f => ({ ...f, first_name: e.target.value }))} /></div>
-              <div className="space-y-2"><Label>Nazwisko</Label><Input value={createForm.last_name} onChange={(e) => setCreateForm(f => ({ ...f, last_name: e.target.value }))} /></div>
-            </div>
-            <div className="space-y-2"><Label>Email *</Label><Input type="email" value={createForm.email} onChange={(e) => setCreateForm(f => ({ ...f, email: e.target.value }))} /></div>
-            <div className="space-y-2"><Label>Hasło *</Label><PasswordInput value={createForm.password} onChange={(e) => setCreateForm(f => ({ ...f, password: e.target.value }))} placeholder="Min. 6 znaków" /></div>
-            <div className="space-y-2">
-              <Label>Rola</Label>
-              <Select value={createForm.role} onValueChange={(v) => setCreateForm(f => ({ ...f, role: v }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="user">User</SelectItem>
-                  <SelectItem value="admin">Admin</SelectItem>
-                  <SelectItem value="super_admin">Super Admin</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>Anuluj</Button>
-            <Button onClick={handleCreate} disabled={actionLoading}>
-              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Utwórz
-            </Button>
-          </DialogFooter>
+          <Form {...createForm}>
+            <form onSubmit={createForm.handleSubmit(handleCreate)} noValidate className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <FormField control={createForm.control} name="first_name" render={({ field }) => (
+                  <FormItem><FormLabel>Imię</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                )} />
+                <FormField control={createForm.control} name="last_name" render={({ field }) => (
+                  <FormItem><FormLabel>Nazwisko</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                )} />
+              </div>
+              <FormField control={createForm.control} name="email" render={({ field }) => (
+                <FormItem><FormLabel>Email *</FormLabel><FormControl><Input type="email" {...field} /></FormControl><FormMessage /></FormItem>
+              )} />
+              <FormField control={createForm.control} name="password" render={({ field }) => (
+                <FormItem><FormLabel>Hasło *</FormLabel><FormControl><PasswordInput placeholder="Min. 8 znaków" {...field} /></FormControl><FormMessage /></FormItem>
+              )} />
+              <FormField control={createForm.control} name="role" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Rola</FormLabel>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl>
+                    <SelectContent>
+                      <SelectItem value="user">User</SelectItem>
+                      <SelectItem value="admin">Admin</SelectItem>
+                      <SelectItem value="super_admin">Super Admin</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <FormActions onCancel={() => setCreateOpen(false)} loading={createForm.formState.isSubmitting} submitLabel={LABELS.create} />
+            </form>
+          </Form>
         </DialogContent>
       </Dialog>
 
@@ -575,13 +456,14 @@ export default function AdminUsersPage() {
             <DialogTitle>Zaproś użytkownika</DialogTitle>
             <DialogDescription>Wyślij zaproszenie na email</DialogDescription>
           </DialogHeader>
-          <div className="space-y-2"><Label>Email</Label><Input type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} /></div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setInviteOpen(false)}>Anuluj</Button>
-            <Button onClick={handleInvite} disabled={actionLoading}>
-              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Wyślij zaproszenie
-            </Button>
-          </DialogFooter>
+          <Form {...inviteForm}>
+            <form onSubmit={inviteForm.handleSubmit(handleInvite)} noValidate className="space-y-4">
+              <FormField control={inviteForm.control} name="email" render={({ field }) => (
+                <FormItem><FormLabel>Email</FormLabel><FormControl><Input type="email" {...field} /></FormControl><FormMessage /></FormItem>
+              )} />
+              <FormActions onCancel={() => setInviteOpen(false)} loading={inviteForm.formState.isSubmitting} submitLabel="Wyślij zaproszenie" />
+            </form>
+          </Form>
         </DialogContent>
       </Dialog>
 
@@ -592,13 +474,14 @@ export default function AdminUsersPage() {
             <DialogTitle>Resetuj hasło</DialogTitle>
             <DialogDescription>{selectedUser?.email}</DialogDescription>
           </DialogHeader>
-          <div className="space-y-2"><Label>Nowe hasło</Label><PasswordInput value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Min. 6 znaków" /></div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setResetPwOpen(false)}>Anuluj</Button>
-            <Button onClick={handleResetPassword} disabled={actionLoading}>
-              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Resetuj
-            </Button>
-          </DialogFooter>
+          <Form {...resetForm}>
+            <form onSubmit={resetForm.handleSubmit(handleResetPassword)} noValidate className="space-y-4">
+              <FormField control={resetForm.control} name="password" render={({ field }) => (
+                <FormItem><FormLabel>Nowe hasło</FormLabel><FormControl><PasswordInput placeholder="Min. 8 znaków" {...field} /></FormControl><FormMessage /></FormItem>
+              )} />
+              <FormActions onCancel={() => setResetPwOpen(false)} loading={resetForm.formState.isSubmitting} submitLabel="Resetuj" />
+            </form>
+          </Form>
         </DialogContent>
       </Dialog>
 
@@ -618,10 +501,7 @@ export default function AdminUsersPage() {
             </SelectContent>
           </Select>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRoleOpen(false)}>Anuluj</Button>
-            <Button onClick={handleChangeRole} disabled={actionLoading}>
-              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Zapisz
-            </Button>
+            <FormActions submitType="button" onSubmit={handleChangeRole} onCancel={() => setRoleOpen(false)} loading={actionLoading} submitLabel={LABELS.save} />
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -652,10 +532,7 @@ export default function AdminUsersPage() {
             ))}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setGroupsOpen(false)}>Anuluj</Button>
-            <Button onClick={handleAssignGroups} disabled={actionLoading}>
-              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Zapisz
-            </Button>
+            <FormActions submitType="button" onSubmit={handleAssignGroups} onCancel={() => setGroupsOpen(false)} loading={actionLoading} submitLabel={LABELS.save} />
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -665,7 +542,7 @@ export default function AdminUsersPage() {
         onOpenChange={(open) => { if (!open) setConfirmDeleteUser(null); }}
         title="Usunąć użytkownika?"
         description={`Czy na pewno chcesz usunąć użytkownika ${confirmDeleteUser?.email ?? ''}? Operacja jest odwracalna (soft delete).`}
-        confirmLabel="Usuń"
+        confirmLabel={LABELS.delete}
         onConfirm={() => {
           if (confirmDeleteUser) handleSoftDelete(confirmDeleteUser);
           setConfirmDeleteUser(null);
@@ -676,7 +553,7 @@ export default function AdminUsersPage() {
       <Dialog open={bulkRoleOpen} onOpenChange={setBulkRoleOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Zmień rolę ({selectedIds.size} użytkowników)</DialogTitle>
+            <DialogTitle>Zmień rolę ({bulkTargetIds.length} użytkowników)</DialogTitle>
             <DialogDescription>Wybierz nową rolę dla zaznaczonych użytkowników</DialogDescription>
           </DialogHeader>
           <Select value={bulkRole} onValueChange={setBulkRole}>
@@ -688,10 +565,7 @@ export default function AdminUsersPage() {
             </SelectContent>
           </Select>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkRoleOpen(false)}>Anuluj</Button>
-            <Button onClick={bulkChangeRole} disabled={actionLoading}>
-              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Zastosuj
-            </Button>
+            <FormActions submitType="button" onSubmit={bulkChangeRole} onCancel={() => setBulkRoleOpen(false)} loading={actionLoading} submitLabel="Zastosuj" />
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -700,7 +574,7 @@ export default function AdminUsersPage() {
       <Dialog open={bulkGroupsOpen} onOpenChange={setBulkGroupsOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Przypisz grupy ({selectedIds.size} użytkowników)</DialogTitle>
+            <DialogTitle>Przypisz grupy ({bulkTargetIds.length} użytkowników)</DialogTitle>
             <DialogDescription>Wybierz grupy do przypisania</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -722,15 +596,10 @@ export default function AdminUsersPage() {
             ))}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkGroupsOpen(false)}>Anuluj</Button>
-            <Button onClick={bulkAssignGroups} disabled={actionLoading}>
-              {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Zastosuj
-            </Button>
+            <FormActions submitType="button" onSubmit={bulkAssignGroups} onCancel={() => setBulkGroupsOpen(false)} loading={actionLoading} submitLabel="Zastosuj" />
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
   );
 }
-
-

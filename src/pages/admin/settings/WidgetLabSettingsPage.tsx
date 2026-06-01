@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Boxes, FileJson, Loader2, Upload, AlertCircle, CheckCircle2, Type, Ruler, Component } from "lucide-react";
-import { toast } from "sonner";
+import { notify } from '@/features/shared/helpers/messages';
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -90,13 +90,13 @@ export default function WidgetLabSettingsPage() {
       ]
         .filter(Boolean)
         .join(" ");
-      toast.success(`Zaimportowano motyw "${result.name}"`, { description: desc });
+      notify.success(`Zaimportowano motyw "${result.name}"`, { description: desc });
       setRawJson("");
       setParsed(null);
       setConfirmOpen(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     } catch (e) {
-      toast.error("Import nie powiódł się", { description: (e as Error).message });
+      notify.error("Import nie powiódł się", { description: (e as Error).message });
     } finally {
       setSubmitting(false);
     }

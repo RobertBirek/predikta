@@ -18,7 +18,7 @@ import {
 } from "@/lib/backupsApi";
 import { fetchBootstrapStatus } from "@/lib/bootstrapApi";
 import { ArrowRightLeft, Database, HardDrive, RotateCcw } from "lucide-react";
-import { toast } from "sonner";
+import { notify } from '@/features/shared/helpers/messages';
 
 import { DatabaseBackupsTab } from "./database/DatabaseBackupsTab";
 import { DatabaseMigrationTab } from "./database/DatabaseMigrationTab";
@@ -89,7 +89,7 @@ export default function DatabaseSettingsPage() {
         initialized_at: status.active_connection.initialized_at,
       });
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Nie udało się pobrać statusu bazy.");
+      notify.error(error instanceof Error ? error.message : "Nie udało się pobrać statusu bazy.");
       setConfig(null);
     } finally {
       setLoading(false);
@@ -105,7 +105,7 @@ export default function DatabaseSettingsPage() {
       setDefaultBackupId(selectedDefault?.id ?? null);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "Nie udało się pobrać listy backupów.";
-      toast.error(message);
+      notify.error(message);
       setBackups([]);
       setDefaultBackupId(null);
     } finally {
@@ -119,10 +119,10 @@ export default function DatabaseSettingsPage() {
     setExporting(true);
     try {
       const { backup } = await createBackup();
-      toast.success(`Backup utworzony: ${backup.label}`);
+      notify.success(`Backup utworzony: ${backup.label}`);
       await loadBackups();
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Nie udało się utworzyć backupu.");
+      notify.error(error instanceof Error ? error.message : "Nie udało się utworzyć backupu.");
     } finally {
       setExporting(false);
     }
@@ -137,10 +137,10 @@ export default function DatabaseSettingsPage() {
       if (error) {
         throw new Error(error.message);
       }
-      toast.success("Dane domyślne załadowane");
+      notify.success("Dane domyślne załadowane");
       await loadConfig();
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Nie udało się załadować danych domyślnych.");
+      notify.error(error instanceof Error ? error.message : "Nie udało się załadować danych domyślnych.");
     } finally {
       setSeeding(false);
     }
@@ -151,12 +151,12 @@ export default function DatabaseSettingsPage() {
     try {
       const status = await fetchBootstrapStatus();
       if (status.status === "ready") {
-        toast.success("Połączenie aktywne");
+        notify.success("Połączenie aktywne");
       } else {
-        toast.error(status.checks.issues[0]?.message || "Test połączenia nieudany");
+        notify.error(status.checks.issues[0]?.message || "Test połączenia nieudany");
       }
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Nie udało się przetestować połączenia.");
+      notify.error(error instanceof Error ? error.message : "Nie udało się przetestować połączenia.");
     } finally {
       setTestingConnection(false);
     }
@@ -172,13 +172,13 @@ export default function DatabaseSettingsPage() {
       link.click();
       URL.revokeObjectURL(url);
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Błąd pobierania backupu.");
+      notify.error(error instanceof Error ? error.message : "Błąd pobierania backupu.");
     }
   }
 
   async function handleDeleteBackup(backupId: string) {
     await deleteBackup(backupId);
-    toast.success("Backup usunięty");
+    notify.success("Backup usunięty");
     await loadBackups();
   }
 
@@ -186,10 +186,10 @@ export default function DatabaseSettingsPage() {
     try {
       const { backup } = await setDefaultBackup(backupId);
       setDefaultBackupId(backup.id);
-      toast.success("Ustawiono domyślny template backupu.");
+      notify.success("Ustawiono domyślny template backupu.");
       await loadBackups();
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Nie udało się ustawić domyślnego backupu.");
+      notify.error(error instanceof Error ? error.message : "Nie udało się ustawić domyślnego backupu.");
     }
   }
 
@@ -257,13 +257,13 @@ export default function DatabaseSettingsPage() {
         await waitForRestoreCompletion(job.id);
       }
 
-      toast.success("Przywracanie zakończone pomyślnie.");
+      notify.success("Przywracanie zakończone pomyślnie.");
       await loadConfig();
       await loadBackups();
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "Nieznany błąd restore.";
       setRestoreLogs((logs) => [...logs, `Błąd: ${message}`]);
-      toast.error(message);
+      notify.error(message);
     } finally {
       setRestoring(false);
     }

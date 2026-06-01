@@ -1,6 +1,6 @@
 import { Badge } from '@/components/ui/badge';
 
-type StatusVariant = 'account' | 'webhook' | 'maintenance';
+type StatusVariant = 'account' | 'webhook' | 'maintenance' | 'active';
 
 type StatusBadgeProps = {
   status: string;
@@ -23,6 +23,12 @@ const STATUS_CONFIG: Record<StatusVariant, Record<string, { label: string; badge
   maintenance: {
     enabled: { label: 'Włączony', badgeVariant: 'destructive' },
     disabled: { label: 'Wyłączony', badgeVariant: 'secondary' },
+  },
+  active: {
+    true: { label: 'Aktywny', badgeVariant: 'default' },
+    active: { label: 'Aktywny', badgeVariant: 'default' },
+    false: { label: 'Nieaktywny', badgeVariant: 'secondary' },
+    inactive: { label: 'Nieaktywny', badgeVariant: 'secondary' },
   },
 };
 

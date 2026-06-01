@@ -28,7 +28,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
-import { toast } from 'sonner';
+import { notify } from '@/features/shared/helpers/messages';
 import { Loader2, Save, Download, Trash2, Pencil, Palette, Plus, Star, ChevronDown, ArrowRight } from 'lucide-react';
 
 const COLOR_FIELDS = [
@@ -216,7 +216,7 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
   };
 
   const handleSaveTheme = async () => {
-    if (!themeName.trim()) { toast.error('Podaj nazwę motywu'); return; }
+    if (!themeName.trim()) { notify.error('Podaj nazwę motywu'); return; }
     setSaving(true);
     const colorData = extractColors();
     const payload = {
@@ -232,8 +232,8 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
       : await supabase.from('branding_themes').insert(payload as any);
 
     setSaving(false);
-    if (error) { toast.error(error.message); return; }
-    toast.success(editTheme ? 'Motyw zaktualizowany' : 'Motyw zapisany');
+    if (error) { notify.error(error.message); return; }
+    notify.success(editTheme ? 'Motyw zaktualizowany' : 'Motyw zapisany');
     setSaveOpen(false);
     setEditTheme(null);
     fetchThemes();
@@ -248,20 +248,20 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
       sourceMeta: (theme.source_meta ?? {}) as JsonObj,
     };
     onLoadTheme(theme.tokens_json, theme.border_radius, theme.box_shadow, extras);
-    toast.success(`Wczytano motyw "${theme.name}" — pamiętaj o zapisaniu brandingu`);
+    notify.success(`Wczytano motyw "${theme.name}" — pamiętaj o zapisaniu brandingu`);
   };
 
   const handleDeleteTheme = async () => {
     if (!deleteTheme) return;
     const { error } = await supabase.from('branding_themes').delete().eq('id', deleteTheme.id);
-    if (error) { toast.error(error.message); } else { toast.success('Motyw usunięty'); fetchThemes(); }
+    if (error) { notify.error(error.message); } else { notify.success('Motyw usunięty'); fetchThemes(); }
     setDeleteTheme(null);
   };
 
   const handleSetDefault = async (theme: Theme) => {
     await supabase.from('branding_themes').update({ is_default: false } as any).eq('is_default', true);
     const { error } = await supabase.from('branding_themes').update({ is_default: true } as any).eq('id', theme.id);
-    if (error) { toast.error(error.message); } else { toast.success(`Motyw "${theme.name}" ustawiony jako domyślny`); fetchThemes(); }
+    if (error) { notify.error(error.message); } else { notify.success(`Motyw "${theme.name}" ustawiony jako domyślny`); fetchThemes(); }
   };
 
   const openEdit = (theme: Theme) => { setEditTheme(theme); setThemeName(theme.name); setThemeDesc(theme.description || ''); setSaveOpen(true); };

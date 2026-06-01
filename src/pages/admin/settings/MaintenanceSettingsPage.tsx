@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { toast } from 'sonner';
+import { notify } from '@/features/shared/helpers/messages';
 import { Construction, Loader2, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { useMaintenanceMode } from '@/hooks/useMaintenanceMode';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
@@ -38,9 +38,9 @@ export default function MaintenanceSettingsPage() {
     setSaving(true);
     const { error } = await setMaintenanceMode(enabled, message);
     if (error) {
-      toast.error('Nie udało się zapisać ustawień');
+      notify.error('Nie udało się zapisać ustawień');
     } else {
-      toast.success(enabled ? 'Tryb konserwacji włączony' : 'Tryb konserwacji wyłączony');
+      notify.success(enabled ? 'Tryb konserwacji włączony' : 'Tryb konserwacji wyłączony');
 
       const { data: { user } } = await supabase.auth.getUser();
       notifyAdmins({

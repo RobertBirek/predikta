@@ -1,29 +1,35 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
+import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
+import { emailSchema } from '@/features/shared/forms/schemas';
+import { notify, MSG } from '@/features/shared/helpers/messages';
+
+const forgotSchema = z.object({ email: emailSchema });
+type ForgotForm = z.infer<typeof forgotSchema>;
 
 export default function ForgotPasswordPage() {
-  const [email, setEmail] = useState('');
-  const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const [sentEmail, setSentEmail] = useState('');
 
-  const handleReset = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+  const form = useForm<ForgotForm>({ resolver: zodResolver(forgotSchema), defaultValues: { email: '' } });
+
+  const handleReset = async (values: ForgotForm) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(values.email, {
       redirectTo: `${window.location.origin}/reset-password`,
     });
-    setLoading(false);
     if (error) {
-      toast.error('Błąd', { description: error.message });
+      notify.error(MSG.ACTION_ERROR, error.message);
     } else {
+      setSentEmail(values.email);
       setSent(true);
     }
   };
@@ -34,7 +40,7 @@ export default function ForgotPasswordPage() {
         <Card className="w-full max-w-md text-center">
           <CardHeader>
             <CardTitle>Sprawdź email</CardTitle>
-            <CardDescription>Wysłaliśmy link do resetowania hasła na {email}</CardDescription>
+            <CardDescription>Wysłaliśmy link do resetowania hasła na {sentEmail}</CardDescription>
           </CardHeader>
           <CardFooter className="justify-center">
             <Link to="/login" className="text-primary hover:underline text-sm">Wróć do logowania</Link>
@@ -65,16 +71,17 @@ export default function ForgotPasswordPage() {
           <CardDescription>Podaj email powiązany z kontem</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleReset} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-            </div>
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Wyślij link resetujący
-            </Button>
-          </form>
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(handleReset)} noValidate className="space-y-4">
+              <FormField control={form.control} name="email" render={({ field }) => (
+                <FormItem><FormLabel>Email</FormLabel><FormControl><Input type="email" {...field} /></FormControl><FormMessage /></FormItem>
+              )} />
+              <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+                {form.formState.isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Wyślij link resetujący
+              </Button>
+            </form>
+          </Form>
         </CardContent>
         <CardFooter className="justify-center text-sm text-muted-foreground">
           <Link to="/login" className="text-primary hover:underline">Wróć do logowania</Link>

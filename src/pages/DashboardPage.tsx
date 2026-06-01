@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { User, Shield, Calendar, LogIn, FolderOpen, Bell, UserCog, Settings, Info, BellRing, ClipboardList, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
+import { PageHeader } from '@/features/shared/ui/PageHeader';
 
 type Notification = {
   id: string;
@@ -80,12 +81,10 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-foreground">
-          Witaj, {profile?.first_name || 'Użytkowniku'}!
-        </h1>
-        <p className="text-muted-foreground mt-1">Twój panel użytkownika</p>
-      </div>
+      <PageHeader
+        title={`Witaj, ${profile?.first_name || 'Użytkowniku'}!`}
+        description="Twój panel użytkownika"
+      />
 
       <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
         {[

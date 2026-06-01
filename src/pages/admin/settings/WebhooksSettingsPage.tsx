@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,16 +13,20 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { toast } from 'sonner';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Plus, Trash2, Pencil, Loader2, Webhook, History, CheckCircle2, XCircle, Send, AlertTriangle } from 'lucide-react';
 import { auditSafe } from '@/features/shared/helpers/audit';
 import { formatDistanceToNow } from 'date-fns';
 import { pl } from 'date-fns/locale';
+import { Form, FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 import { StatusBadge } from '@/features/shared/ui/StatusBadge';
 import { EmptyState } from '@/features/shared/ui/states/EmptyState';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { DataTable } from '@/features/shared/table/DataTable';
+import { FormActions } from '@/features/shared/forms/FormActions';
+import { requiredString, urlSchema } from '@/features/shared/forms/schemas';
+import { notify, MSG, LABELS } from '@/features/shared/helpers/messages';
 import { exportWebhookLogsToCsv } from '@/lib/csvExport';
 import {
   createWebhook,
@@ -44,13 +51,22 @@ type WebhookLog = {
   created_at: string;
 };
 
-const EMPTY_FORM = { name: '', url: '', secret: '', events: [] as string[], is_active: true };
+const webhookSchema = z.object({
+  name: requiredString('Nazwa'),
+  url: urlSchema,
+  secret: z.string().optional().or(z.literal('')),
+  events: z.array(z.string()).min(1, 'Wybierz co najmniej jedno zdarzenie'),
+  is_active: z.boolean(),
+});
+
+type WebhookForm = z.infer<typeof webhookSchema>;
+
+const EMPTY_FORM: WebhookForm = { name: '', url: '', secret: '', events: [], is_active: true };
 
 export default function WebhooksSettingsPage() {
   const [webhooks, setWebhooks] = useState<WebhookRow[]>([]);
   const [logs, setLogs] = useState<WebhookLog[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
   const [selectedWebhookId, setSelectedWebhookId] = useState<string | null>(null);
@@ -58,7 +74,11 @@ export default function WebhooksSettingsPage() {
   const [confirmDeactivate, setConfirmDeactivate] = useState<{ id: string; name: string } | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [testingWebhookId, setTestingWebhookId] = useState<string | null>(null);
-  const [form, setForm] = useState(EMPTY_FORM);
+
+  const form = useForm<WebhookForm>({
+    resolver: zodResolver(webhookSchema),
+    defaultValues: EMPTY_FORM,
+  });
 
   const { data: availableEvents = [], isLoading: eventsLoading } = useQuery<WebhookEventOption[]>({
     queryKey: ['webhook_events', 'active'],
@@ -85,18 +105,18 @@ export default function WebhooksSettingsPage() {
 
   const openCreate = () => {
     setEditId(null);
-    setForm(EMPTY_FORM);
+    form.reset(EMPTY_FORM);
     setDialogOpen(true);
   };
 
   const openEdit = async (w: WebhookRow) => {
     setEditId(w.id);
-    setForm({ name: w.name, url: w.url, secret: '', events: w.events || [], is_active: w.is_active });
+    form.reset({ name: w.name, url: w.url, secret: '', events: w.events || [], is_active: w.is_active });
 
     try {
       const freshWebhook = await getWebhook(w.id);
       if (freshWebhook) {
-        setForm({
+        form.reset({
           name: freshWebhook.name,
           url: freshWebhook.url,
           secret: '',
@@ -105,31 +125,22 @@ export default function WebhooksSettingsPage() {
         });
       }
     } catch (error: any) {
-      toast.error('Nie udało się pobrać szczegółów webhooka', { description: error?.message });
+      notify.error('Nie udało się pobrać szczegółów webhooka', error?.message);
     }
 
     setDialogOpen(true);
   };
 
-  const handleSave = async () => {
-    if (!form.name.trim() || !form.url.trim()) {
-      toast.error('Nazwa i URL są wymagane');
-      return;
-    }
-    if (form.events.length === 0) {
-      toast.error('Wybierz co najmniej jedno zdarzenie');
-      return;
-    }
-    setSaving(true);
+  const handleSave = async (values: WebhookForm) => {
     if (editId) {
       const updatePayload: Record<string, unknown> = {
-        name: form.name,
-        url: form.url,
-        events: form.events as any,
-        is_active: form.is_active,
+        name: values.name,
+        url: values.url,
+        events: values.events as any,
+        is_active: values.is_active,
       };
-      if (form.secret.trim()) {
-        updatePayload.secret_ref = form.secret;
+      if (values.secret?.trim()) {
+        updatePayload.secret_ref = values.secret;
       }
 
       try {
@@ -140,25 +151,26 @@ export default function WebhooksSettingsPage() {
           events: string[];
           is_active: boolean;
         });
-        toast.success('Webhook zaktualizowany');
+        notify.success(MSG.SAVED, 'Webhook zaktualizowany');
       } catch (error) {
-        toast.error('Błąd zapisu', { description: error instanceof Error ? error.message : 'Nieznany błąd' });
+        notify.error(MSG.SAVE_ERROR, error instanceof Error ? error.message : 'Nieznany błąd');
+        return;
       }
     } else {
       try {
         await createWebhook({
-          name: form.name,
-          url: form.url,
-          secret_ref: form.secret,
-          events: form.events,
-          is_active: form.is_active,
+          name: values.name,
+          url: values.url,
+          secret_ref: values.secret ?? '',
+          events: values.events,
+          is_active: values.is_active,
         });
-        toast.success('Webhook utworzony');
+        notify.success(MSG.CREATED, 'Webhook utworzony');
       } catch (error) {
-        toast.error('Błąd tworzenia', { description: error instanceof Error ? error.message : 'Nieznany błąd' });
+        notify.error('Błąd tworzenia', error instanceof Error ? error.message : 'Nieznany błąd');
+        return;
       }
     }
-    setSaving(false);
     setDialogOpen(false);
     fetchWebhooks();
   };
@@ -166,10 +178,10 @@ export default function WebhooksSettingsPage() {
   const handleDelete = async (id: string) => {
     try {
       await deleteWebhook(id);
-      toast.success('Webhook usunięty');
+      notify.success(MSG.DELETED, 'Webhook usunięty');
       fetchWebhooks();
     } catch (error) {
-      toast.error('Błąd usuwania', { description: error instanceof Error ? error.message : 'Nieznany błąd' });
+      notify.error(MSG.ACTION_ERROR, error instanceof Error ? error.message : 'Nieznany błąd');
     }
   };
 
@@ -187,7 +199,7 @@ export default function WebhooksSettingsPage() {
       await toggleWebhook(id, active);
       fetchWebhooks();
     } catch (error) {
-      toast.error('Błąd zmiany statusu webhooka', { description: error instanceof Error ? error.message : 'Nieznany błąd' });
+      notify.error('Błąd zmiany statusu webhooka', error instanceof Error ? error.message : 'Nieznany błąd');
     } finally {
       setConfirmDeactivate(null);
     }
@@ -206,9 +218,7 @@ export default function WebhooksSettingsPage() {
     const testEvent = events[0];
 
     if (!testEvent) {
-      toast.error('Webhook nie ma przypisanych zdarzeń', {
-        description: 'Edytuj webhook i wybierz przynajmniej jedno zdarzenie, aby wykonać test.',
-      });
+      notify.error('Webhook nie ma przypisanych zdarzeń', 'Edytuj webhook i wybierz przynajmniej jedno zdarzenie, aby wykonać test.');
       return;
     }
 
@@ -226,24 +236,13 @@ export default function WebhooksSettingsPage() {
     setTestingWebhookId(null);
 
     if (error || data?.error) {
-      toast.error('Test webhooka nie powiódł się', { description: data?.error || error?.message });
+      notify.error('Test webhooka nie powiódł się', data?.error || error?.message);
       return;
     }
 
     await auditSafe('webhook.test_dispatched', { entityType: 'webhook', entityId: webhookId, details: { type: 'manual_test_dispatch', event: testEvent } });
-    toast.success(`Wysłano testowy webhook (${testEvent})`);
+    notify.success(MSG.SENT, `Wysłano testowy webhook (${testEvent})`);
   };
-
-  const toggleEvent = (code: string) => {
-    setForm(f => ({
-      ...f,
-      events: f.events.includes(code) ? f.events.filter(e => e !== code) : [...f.events, code],
-    }));
-  };
-
-  if (loading) {
-    return <LoadingState title="Ładowanie webhooków" />;
-  }
 
   const deleteWebhookName = webhooks.find(w => w.id === confirmDeleteId)?.name;
 
@@ -258,65 +257,46 @@ export default function WebhooksSettingsPage() {
           <Button onClick={openCreate} size="sm"><Plus className="mr-2 h-4 w-4" /> Dodaj webhook</Button>
         </CardHeader>
         <CardContent>
-          {webhooks.length === 0 ? (
-            <EmptyState title="Brak webhooków" description="Dodaj pierwszy webhook, aby wysyłać zdarzenia do systemów zewnętrznych." />
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Nazwa</TableHead>
-                  <TableHead>URL</TableHead>
-                  <TableHead>Zdarzenia</TableHead>
-                  <TableHead>Aktywny</TableHead>
-                  <TableHead className="text-right">Akcje</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {webhooks.map(w => (
-                  <TableRow key={w.id}>
-                    <TableCell className="font-medium">{w.name}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground max-w-[200px] truncate">{w.url}</TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        {(w.events || []).slice(0, 3).map(e => (
-                          <Badge key={e} variant="secondary" className="text-xs">{e}</Badge>
-                        ))}
-                        {(w.events || []).length > 3 && <Badge variant="outline" className="text-xs">+{w.events.length - 3}</Badge>}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <StatusBadge variant="webhook" status={w.is_active ? 'active' : 'inactive'} />
-                        <Switch checked={w.is_active} onCheckedChange={(v) => handleToggle(w.id, v)} />
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleTestDispatch(w.id)}
-                          title="Test dispatch"
-                          disabled={testingWebhookId === w.id || !w.is_active}
-                        >
-                          {testingWebhookId === w.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                        </Button>
-                        <Button variant="ghost" size="icon" onClick={() => openLogs(w.id)} title="Logi">
-                          <History className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="icon" onClick={() => openEdit(w)} title="Edytuj">
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="icon" onClick={() => setConfirmDeleteId(w.id)} title="Usuń">
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+          <DataTable
+            rows={webhooks}
+            loading={loading}
+            searchPlaceholder="Szukaj webhooków..."
+            searchableText={(w) => `${w.name} ${w.url} ${(w.events || []).join(' ')}`}
+            emptyTitle="Brak webhooków"
+            emptyDescription="Dodaj pierwszy webhook, aby wysyłać zdarzenia do systemów zewnętrznych."
+            columns={[
+              { id: 'name', header: 'Nazwa', sortable: true, accessor: (w) => w.name, className: 'font-medium', cell: (w) => w.name },
+              { id: 'url', header: 'URL', className: 'text-xs text-muted-foreground max-w-[200px] truncate', cell: (w) => w.url },
+              {
+                id: 'events', header: 'Zdarzenia',
+                cell: (w) => (
+                  <div className="flex flex-wrap gap-1">
+                    {(w.events || []).slice(0, 3).map(e => <Badge key={e} variant="secondary" className="text-xs">{e}</Badge>)}
+                    {(w.events || []).length > 3 && <Badge variant="outline" className="text-xs">+{w.events.length - 3}</Badge>}
+                  </div>
+                ),
+              },
+              {
+                id: 'active', header: 'Aktywny',
+                cell: (w) => (
+                  <div className="flex items-center gap-2">
+                    <StatusBadge variant="webhook" status={w.is_active ? 'active' : 'inactive'} />
+                    <Switch checked={w.is_active} onCheckedChange={(v) => handleToggle(w.id, v)} />
+                  </div>
+                ),
+              },
+            ]}
+            rowActions={(w) => (
+              <div className="flex justify-end gap-1">
+                <Button variant="ghost" size="icon" onClick={() => handleTestDispatch(w.id)} title="Test dispatch" disabled={testingWebhookId === w.id || !w.is_active}>
+                  {testingWebhookId === w.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                </Button>
+                <Button variant="ghost" size="icon" onClick={() => openLogs(w.id)} title="Logi"><History className="h-4 w-4" /></Button>
+                <Button variant="ghost" size="icon" onClick={() => openEdit(w)} title="Edytuj"><Pencil className="h-4 w-4" /></Button>
+                <Button variant="ghost" size="icon" onClick={() => setConfirmDeleteId(w.id)} title="Usuń"><Trash2 className="h-4 w-4 text-destructive" /></Button>
+              </div>
+            )}
+          />
         </CardContent>
       </Card>
 
@@ -363,56 +343,66 @@ export default function WebhooksSettingsPage() {
             <DialogTitle>{editId ? 'Edytuj webhook' : 'Nowy webhook'}</DialogTitle>
             <DialogDescription>Ustaw URL i wybierz zdarzenia, na które webhook będzie reagować.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label>Nazwa</Label>
-              <Input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="np. Slack Integration" />
-            </div>
-            <div className="space-y-2">
-              <Label>URL</Label>
-              <Input value={form.url} onChange={e => setForm(f => ({ ...f, url: e.target.value }))} placeholder="https://..." />
-            </div>
-            <div className="space-y-2">
-              <Label>Secret (opcjonalny)</Label>
-              <Input value={form.secret} onChange={e => setForm(f => ({ ...f, secret: e.target.value }))} placeholder="Klucz do podpisu HMAC" />
-              <p className="text-xs text-muted-foreground">Użyty do podpisywania payloadu nagłówkiem X-Webhook-Signature.</p>
-            </div>
-            <Separator />
-            <div className="space-y-2">
-              <Label>Zdarzenia</Label>
-              {eventsLoading ? (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground py-3">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Wczytywanie listy zdarzeń...
-                </div>
-              ) : availableEvents.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-3">
-                  Brak aktywnych typów zdarzeń w katalogu (webhook_events).
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 gap-2 max-h-[200px] overflow-y-auto">
-                  {availableEvents.map((ev) => (
-                    <label key={ev.code} className="flex items-center gap-2 cursor-pointer text-sm">
-                      <Checkbox checked={form.events.includes(ev.code)} onCheckedChange={() => toggleEvent(ev.code)} />
-                      <span>{ev.name}</span>
-                      <span className="text-xs text-muted-foreground ml-auto">{ev.code}</span>
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <Switch checked={form.is_active} onCheckedChange={v => setForm(f => ({ ...f, is_active: v }))} id="wh-active" />
-              <Label htmlFor="wh-active">Aktywny</Label>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Anuluj</Button>
-            <Button onClick={handleSave} disabled={saving}>
-              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {editId ? 'Zapisz' : 'Utwórz'}
-            </Button>
-          </DialogFooter>
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(handleSave)} noValidate className="space-y-4">
+              <FormField control={form.control} name="name" render={({ field }) => (
+                <FormItem><FormLabel>Nazwa</FormLabel><FormControl><Input placeholder="np. Slack Integration" {...field} /></FormControl><FormMessage /></FormItem>
+              )} />
+              <FormField control={form.control} name="url" render={({ field }) => (
+                <FormItem><FormLabel>URL</FormLabel><FormControl><Input placeholder="https://..." {...field} /></FormControl><FormMessage /></FormItem>
+              )} />
+              <FormField control={form.control} name="secret" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Secret (opcjonalny)</FormLabel>
+                  <FormControl><Input placeholder="Klucz do podpisu HMAC" {...field} /></FormControl>
+                  <FormDescription>Użyty do podpisywania payloadu nagłówkiem X-Webhook-Signature.</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <Separator />
+              <FormField control={form.control} name="events" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Zdarzenia</FormLabel>
+                  {eventsLoading ? (
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground py-3">
+                      <Loader2 className="h-4 w-4 animate-spin" /> Wczytywanie listy zdarzeń...
+                    </div>
+                  ) : availableEvents.length === 0 ? (
+                    <p className="text-sm text-muted-foreground py-3">Brak aktywnych typów zdarzeń w katalogu (webhook_events).</p>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2 max-h-[200px] overflow-y-auto">
+                      {availableEvents.map((ev) => (
+                        <label key={ev.code} className="flex items-center gap-2 cursor-pointer text-sm">
+                          <Checkbox
+                            checked={field.value.includes(ev.code)}
+                            onCheckedChange={() => field.onChange(
+                              field.value.includes(ev.code)
+                                ? field.value.filter((e) => e !== ev.code)
+                                : [...field.value, ev.code],
+                            )}
+                          />
+                          <span>{ev.name}</span>
+                          <span className="text-xs text-muted-foreground ml-auto">{ev.code}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <FormField control={form.control} name="is_active" render={({ field }) => (
+                <FormItem className="flex items-center gap-2 space-y-0">
+                  <FormControl><Switch checked={field.value} onCheckedChange={field.onChange} id="wh-active" /></FormControl>
+                  <FormLabel htmlFor="wh-active" className="!mt-0">Aktywny</FormLabel>
+                </FormItem>
+              )} />
+              <FormActions
+                onCancel={() => setDialogOpen(false)}
+                loading={form.formState.isSubmitting}
+                submitLabel={editId ? LABELS.save : LABELS.create}
+              />
+            </form>
+          </Form>
         </DialogContent>
       </Dialog>
 
@@ -429,7 +419,7 @@ export default function WebhooksSettingsPage() {
             </Button>
           </div>
           {logs.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-6">Brak logów.</p>
+            <EmptyState title="Brak logów" description="Ten webhook nie ma jeszcze historii wywołań." />
           ) : (
             <Table>
               <TableHeader>

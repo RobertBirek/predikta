@@ -30,7 +30,7 @@ import { ProviderStatusBadge } from './components/ProviderStatusBadge';
 import { BudgetUsageBar } from './components/BudgetUsageBar';
 import type { AiProvider } from '@/features/ai-providers/types';
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { notify } from '@/features/shared/helpers/messages';
 
 type CriticalAction = {
   provider: AiProvider;
@@ -62,10 +62,10 @@ export default function AiProvidersListPage() {
     mutationFn: (id: string) => deleteAiProvider(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['ai-providers'] });
-      toast.success('Provider został usunięty.');
+      notify.success('Provider został usunięty.');
       setConfirm(null);
     },
-    onError: (e: Error) => toast.error(`Błąd usuwania: ${e.message}`),
+    onError: (e: Error) => notify.error(`Błąd usuwania: ${e.message}`),
   });
 
   const toggleMutation = useMutation({
@@ -73,10 +73,10 @@ export default function AiProvidersListPage() {
       updateAiProvider(id, { is_enabled: enabled }),
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: ['ai-providers'] });
-      toast.success(vars.enabled ? 'Provider został włączony.' : 'Provider został wyłączony.');
+      notify.success(vars.enabled ? 'Provider został włączony.' : 'Provider został wyłączony.');
       setConfirm(null);
     },
-    onError: (e: Error) => toast.error(`Błąd: ${e.message}`),
+    onError: (e: Error) => notify.error(`Błąd: ${e.message}`),
   });
 
   const handleConfirm = () => {
@@ -92,9 +92,9 @@ export default function AiProvidersListPage() {
         .then((res) => {
           queryClient.invalidateQueries({ queryKey: ['ai-providers'] });
           const r = res as { models_added?: number; models_updated?: number; total?: number };
-          toast.success(`Synchronizacja ukończona. Nowe: ${r.models_added ?? 0}, zaktualizowane: ${r.models_updated ?? 0}.`);
+          notify.success(`Synchronizacja ukończona. Nowe: ${r.models_added ?? 0}, zaktualizowane: ${r.models_updated ?? 0}.`);
         })
-        .catch((e: Error) => toast.error(`Błąd synchronizacji: ${e.message}`))
+        .catch((e: Error) => notify.error(`Błąd synchronizacji: ${e.message}`))
         .finally(() => setSyncingId(null));
     }
   };
@@ -104,13 +104,13 @@ export default function AiProvidersListPage() {
     testAiProviderConnection(p.id)
       .then((res) => {
         if (res.success) {
-          toast.success(`Połączenie z „${p.name}" działa. Opóźnienie: ${res.latency_ms ?? '—'} ms.`);
+          notify.success(`Połączenie z „${p.name}" działa. Opóźnienie: ${res.latency_ms ?? '—'} ms.`);
         } else {
-          toast.error(`Test nieudany dla „${p.name}": ${res.error_message ?? res.status}.`);
+          notify.error(`Test nieudany dla „${p.name}": ${res.error_message ?? res.status}.`);
         }
         queryClient.invalidateQueries({ queryKey: ['ai-providers'] });
       })
-      .catch((e: Error) => toast.error(`Błąd testu: ${e.message}`))
+      .catch((e: Error) => notify.error(`Błąd testu: ${e.message}`))
       .finally(() => setTestingId(null));
   };
 

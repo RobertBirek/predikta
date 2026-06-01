@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Switch } from '@/components/ui/switch';
-import { toast } from 'sonner';
+import { notify } from '@/features/shared/helpers/messages';
 import { AlertTriangle, KeyRound, Mail, Shield, ShieldAlert, UserCog } from 'lucide-react';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsHistoryList } from '@/features/shared/forms/SettingsHistoryList';
@@ -73,7 +73,7 @@ export default function AuthSettingsPage() {
         .select('*')
         .order('display_order');
       if (error) {
-        toast.error('Nie udało się pobrać listy dostawców logowania', {
+        notify.error('Nie udało się pobrać listy dostawców logowania', {
           description: error.message,
         });
       }
@@ -88,7 +88,7 @@ export default function AuthSettingsPage() {
         .in('key', ['mfa_enabled', 'mfa_enforced_for_admins', 'mfa_enforced_for_all']);
 
       if (error) {
-        toast.error('Nie udało się pobrać ustawień MFA', { description: error.message });
+        notify.error('Nie udało się pobrać ustawień MFA', { description: error.message });
       }
 
       const map = new Map((data || []).map((row) => [row.key, row.value]));
@@ -110,7 +110,7 @@ export default function AuthSettingsPage() {
     const nextEnabled = !provider.is_enabled;
     const safety = validateProviderToggleSafety(providers, provider.id, nextEnabled);
     if (!safety.allowed) {
-      toast.error('Nie można wyłączyć ostatniej metody logowania', {
+      notify.error('Nie można wyłączyć ostatniej metody logowania', {
         description: 'System wymaga co najmniej jednej aktywnej metody autoryzacji.',
       });
       return;
@@ -126,14 +126,14 @@ export default function AuthSettingsPage() {
     try {
       await toggleAuthProvider(provider.id, !provider.is_enabled);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Nie udało się zmienić metody logowania');
+      notify.error(error instanceof Error ? error.message : 'Nie udało się zmienić metody logowania');
       return;
     }
 
     setProviders((ps) =>
       ps.map((p) => (p.id === provider.id ? { ...p, is_enabled: !p.is_enabled } : p)),
     );
-    toast.success(`${provider.provider_name} ${!provider.is_enabled ? 'włączony' : 'wyłączony'}`);
+    notify.success(`${provider.provider_name} ${!provider.is_enabled ? 'włączony' : 'wyłączony'}`);
     setConfirmProvider(null);
 
     const {
@@ -154,7 +154,7 @@ export default function AuthSettingsPage() {
     try {
       await updateMfaSetting(key, value, description);
     } catch (error) {
-      toast.error('Nie udało się zapisać ustawienia', {
+      notify.error('Nie udało się zapisać ustawienia', {
         description: error instanceof Error ? error.message : 'Nieznany błąd',
       });
       return false;
@@ -187,7 +187,7 @@ export default function AuthSettingsPage() {
         setEnforceAll(false);
       }
       setMfaEnabled(next);
-      toast.success(`2FA ${next ? 'włączone' : 'wyłączone'} dla użytkowników`);
+      notify.success(`2FA ${next ? 'włączone' : 'wyłączone'} dla użytkowników`);
     } else if (type === 'enforceAdmins') {
       const ok = await saveBooleanSetting(
         'mfa_enforced_for_admins',
@@ -204,7 +204,7 @@ export default function AuthSettingsPage() {
         );
         if (enabled) setMfaEnabled(true);
       }
-      toast.success(`Wymuszenie MFA dla administratorów ${next ? 'włączone' : 'wyłączone'}`);
+      notify.success(`Wymuszenie MFA dla administratorów ${next ? 'włączone' : 'wyłączone'}`);
     } else {
       const ok = await saveBooleanSetting(
         'mfa_enforced_for_all',
@@ -221,7 +221,7 @@ export default function AuthSettingsPage() {
         );
         if (enabled) setMfaEnabled(true);
       }
-      toast.success(`Wymuszenie MFA dla wszystkich ${next ? 'włączone' : 'wyłączone'}`);
+      notify.success(`Wymuszenie MFA dla wszystkich ${next ? 'włączone' : 'wyłączone'}`);
     }
     setConfirmMfa(null);
 

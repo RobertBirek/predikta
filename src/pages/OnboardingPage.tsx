@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Progress } from '@/components/ui/progress';
 import AvatarCropDialog from '@/components/AvatarCropDialog';
-import { toast } from 'sonner';
+import { notify } from '@/features/shared/helpers/messages';
 import { Loader2, User, Camera, CheckCircle2, ArrowRight, ArrowLeft } from 'lucide-react';
 
 const STEPS = ['Dane osobowe', 'Awatar', 'Gotowe'];
@@ -41,7 +41,7 @@ export default function OnboardingPage() {
     if (!file) return;
     const validation = await validateImage(file, { maxSizeMB: 2 });
     if (!validation.valid) {
-      toast.error('error' in validation ? validation.error : 'Nieprawidłowy obraz');
+      notify.error('error' in validation ? validation.error : 'Nieprawidłowy obraz');
       return;
     }
     const reader = new FileReader();
@@ -55,7 +55,7 @@ export default function OnboardingPage() {
     const filePath = `${user.id}/avatar.webp`;
     const { error } = await supabase.storage.from('avatars').upload(filePath, blob, { upsert: true, contentType: 'image/webp' });
     if (error) {
-      toast.error('Błąd przesyłania avatara');
+      notify.error('Błąd przesyłania avatara');
       setUploading(false);
       return;
     }
@@ -65,7 +65,7 @@ export default function OnboardingPage() {
     setAvatarUrl(url);
     setCropImageSrc(null);
     setUploading(false);
-    toast.success('Awatar zapisany');
+    notify.success('Awatar zapisany');
   };
 
   const handleFinish = async () => {
@@ -75,12 +75,12 @@ export default function OnboardingPage() {
       onboarding_completed: true,
     } as any);
     if (result?.error) {
-      toast.error('Błąd zapisu');
+      notify.error('Błąd zapisu');
       setSaving(false);
       return;
     }
     await refetch();
-    toast.success('Witaj w aplikacji!');
+    notify.success('Witaj w aplikacji!');
     // Force full reload so ProtectedRoute picks up updated onboarding_completed
     window.location.href = '/dashboard';
   };

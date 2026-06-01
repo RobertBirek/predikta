@@ -3,6 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Info, Link2, Server, Sparkles, Users, GitBranch, Shield, Globe, Flag, Layers } from 'lucide-react';
+import { PageHeader } from '@/features/shared/ui/PageHeader';
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION ?? '1.2.0';
 
@@ -33,11 +34,8 @@ export default function AboutPage() {
   }), []);
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">O aplikacji</h1>
-        <p className="text-muted-foreground text-sm">Wersja, architektura i historia zmian</p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title="O aplikacji" description="Wersja, architektura i historia zmian" />
 
       {/* Build info */}
       <Card>

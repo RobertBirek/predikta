@@ -1,45 +1,53 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
+import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter';
 import { PasswordInput } from '@/components/PasswordInput';
+import { emailSchema, strongPasswordSchema, requiredString } from '@/features/shared/forms/schemas';
+import { notify } from '@/features/shared/helpers/messages';
+
+const registerSchema = z.object({
+  firstName: requiredString('Imię'),
+  lastName: requiredString('Nazwisko'),
+  email: emailSchema,
+  password: strongPasswordSchema,
+});
+type RegisterForm = z.infer<typeof registerSchema>;
 
 export default function RegisterPage() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
-  const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const [sentEmail, setSentEmail] = useState('');
 
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (password.length < 6) {
-      toast.error('Hasło musi mieć co najmniej 6 znaków');
-      return;
-    }
-    setLoading(true);
+  const form = useForm<RegisterForm>({
+    resolver: zodResolver(registerSchema),
+    defaultValues: { firstName: '', lastName: '', email: '', password: '' },
+  });
+  const passwordValue = form.watch('password');
+
+  const handleRegister = async (values: RegisterForm) => {
     const { error } = await supabase.auth.signUp({
-      email,
-      password,
+      email: values.email,
+      password: values.password,
       options: {
-        data: { first_name: firstName, last_name: lastName },
+        data: { first_name: values.firstName, last_name: values.lastName },
         emailRedirectTo: window.location.origin,
       },
     });
-    setLoading(false);
     if (error) {
-      toast.error('Błąd rejestracji', { description: error.message });
+      notify.error('Błąd rejestracji', error.message);
     } else {
+      setSentEmail(values.email);
       setSent(true);
-      toast.success('Sprawdź swoją skrzynkę email aby potwierdzić konto');
+      notify.success('Sprawdź swoją skrzynkę email aby potwierdzić konto');
     }
   };
 
@@ -49,7 +57,7 @@ export default function RegisterPage() {
         <Card className="w-full max-w-md text-center">
           <CardHeader>
             <CardTitle>Sprawdź email</CardTitle>
-            <CardDescription>Wysłaliśmy link potwierdzający na {email}</CardDescription>
+            <CardDescription>Wysłaliśmy link potwierdzający na {sentEmail}</CardDescription>
           </CardHeader>
           <CardFooter className="justify-center">
             <Link to="/login" className="text-primary hover:underline text-sm">Wróć do logowania</Link>
@@ -80,31 +88,33 @@ export default function RegisterPage() {
           <CardDescription>Utwórz nowe konto</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleRegister} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="firstName">Imię</Label>
-                <Input id="firstName" value={firstName} onChange={(e) => setFirstName(e.target.value)} required />
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(handleRegister)} noValidate className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <FormField control={form.control} name="firstName" render={({ field }) => (
+                  <FormItem><FormLabel>Imię</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                )} />
+                <FormField control={form.control} name="lastName" render={({ field }) => (
+                  <FormItem><FormLabel>Nazwisko</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                )} />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="lastName">Nazwisko</Label>
-                <Input id="lastName" value={lastName} onChange={(e) => setLastName(e.target.value)} required />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Hasło</Label>
-              <PasswordInput id="password" value={password} onChange={(e) => setPassword(e.target.value)} required placeholder="Min. 6 znaków" />
-              <PasswordStrengthMeter password={password} />
-            </div>
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Zarejestruj się
-            </Button>
-          </form>
+              <FormField control={form.control} name="email" render={({ field }) => (
+                <FormItem><FormLabel>Email</FormLabel><FormControl><Input type="email" {...field} /></FormControl><FormMessage /></FormItem>
+              )} />
+              <FormField control={form.control} name="password" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Hasło</FormLabel>
+                  <FormControl><PasswordInput placeholder="Min. 8 znaków" {...field} /></FormControl>
+                  <PasswordStrengthMeter password={passwordValue} />
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+                {form.formState.isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Zarejestruj się
+              </Button>
+            </form>
+          </Form>
         </CardContent>
         <CardFooter className="justify-center text-sm text-muted-foreground">
           <Link to="/login" className="text-primary hover:underline">Masz konto? Zaloguj się</Link>

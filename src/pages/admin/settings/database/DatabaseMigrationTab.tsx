@@ -15,7 +15,7 @@ import {
   startMigrationJob,
   testMigrationProfile,
 } from "@/lib/migrationsApi";
-import { toast } from "sonner";
+import { notify } from '@/features/shared/helpers/messages';
 import {
   Cloud, Server, ArrowRight, ArrowLeft, CheckCircle2, AlertTriangle,
   Loader2, XCircle, CircleDot, Users, HardDrive, Key, Mail, Shield,
@@ -253,13 +253,13 @@ export function DatabaseMigrationTab() {
           ? error.issues
           : ["Preflight migracji nie powiódł się."];
         setIssues(preflightIssues);
-        toast.error("Preflight migracji nie powiódł się.");
+        notify.error("Preflight migracji nie powiódł się.");
         return;
       }
 
       const message = error instanceof Error ? error.message : "Nie udało się uruchomić migracji.";
       setIssues([message]);
-      toast.error(message);
+      notify.error(message);
     }
   }
 
@@ -274,14 +274,14 @@ export function DatabaseMigrationTab() {
       if (result.success) {
         setMigrationStatus("succeeded");
         setCutoverGuidance([]);
-        toast.success("Cutover zakończony powodzeniem.");
+        notify.success("Cutover zakończony powodzeniem.");
         return;
       }
 
       if (result.rolled_back) {
         setMigrationStatus("failed");
         setCutoverGuidance(result.guidance ?? []);
-        toast.error("Cutover nie powiódł się. Runtime config został przywrócony.");
+        notify.error("Cutover nie powiódł się. Runtime config został przywrócony.");
         return;
       }
 

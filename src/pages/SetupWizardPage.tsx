@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { createClient } from "@supabase/supabase-js";
 import { supabase, configureSupabaseClient } from "@/integrations/supabase/client";
-import { toast } from "sonner";
+import { notify } from '@/features/shared/helpers/messages';
 import { SetupStepper, type StepDef } from "@/components/SetupStepper";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
 import {
@@ -176,7 +176,7 @@ export default function SetupWizardPage() {
 
   async function testConnection() {
     if (!sbUrl || !sbAnonKey || !sbServiceKey) {
-      toast.error("Wypełnij wymagane pola: URL, Anon Key i Service Role Key");
+      notify.error("Wypełnij wymagane pola: URL, Anon Key i Service Role Key");
       return;
     }
     setTestingConnection(true);
@@ -192,7 +192,7 @@ export default function SetupWizardPage() {
         setTestError(result.issues[0]?.message || "Test połączenia nieudany");
         setConnectionTested(false);
       } else {
-        toast.success("Połączenie z Supabase zostało zweryfikowane.");
+        notify.success("Połączenie z Supabase zostało zweryfikowane.");
         setConnectionTested(true);
       }
     } catch (error: unknown) {
@@ -448,7 +448,7 @@ export default function SetupWizardPage() {
     if (file) {
       const normalizedName = file.name.toLowerCase();
       if (!normalizedName.endsWith(".tar.gz") && !normalizedName.endsWith(".tgz")) {
-        toast.error("Plik musi być archiwum .tar.gz lub .tgz");
+        notify.error("Plik musi być archiwum .tar.gz lub .tgz");
         return;
       }
       setBackupFile(file);

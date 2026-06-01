@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { toast } from "sonner";
+import { notify } from '@/features/shared/helpers/messages';
 import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon, Monitor, AlertTriangle } from "lucide-react";
 import BrandingThemeManager, { type ThemeExtras } from "@/components/admin/BrandingThemeManager";
 import { validateImage, type ImageValidationError } from "@/lib/imageValidation";
@@ -125,7 +125,7 @@ function LogoUploadField({
       maxHeight: 8000,
     });
     if (!result.valid) {
-      toast.error((result as ImageValidationError).error);
+      notify.error((result as ImageValidationError).error);
       if (inputRef.current) inputRef.current.value = "";
       return;
     }
@@ -140,7 +140,7 @@ function LogoUploadField({
     });
 
     if (error) {
-      toast.error(`Błąd uploadu: ${error.message}`);
+      notify.error(`Błąd uploadu: ${error.message}`);
       setUploading(false);
       return;
     }
@@ -305,10 +305,10 @@ export default function BrandingSettingsPage() {
     setSaving(false);
     setConfirmSave(false);
     if (error) {
-      toast.error(error.message);
+      notify.error(error.message);
     } else {
       await refetchBranding();
-      toast.success("Branding zapisany");
+      notify.success("Branding zapisany");
     }
   };
 
@@ -617,7 +617,7 @@ export default function BrandingSettingsPage() {
             className="text-muted-foreground"
             onClick={() => {
               Object.entries({ ...LIGHT_DEFAULTS, ...DARK_DEFAULTS }).forEach(([k, v]) => update(k, v));
-              toast.info("Kolory zresetowane do wartości domyślnych");
+              notify.info("Kolory zresetowane do wartości domyślnych");
             }}
           >
             <RotateCcw className="mr-2 h-3.5 w-3.5" /> Reset

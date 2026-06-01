@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Copy, ChevronDown, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { toast } from 'sonner';
+import { notify } from '@/features/shared/helpers/messages';
 
 type GoogleProviderDetailsProps = {
   isConfigured: boolean | null | undefined;
@@ -14,7 +14,7 @@ export function GoogleProviderDetails({ isConfigured }: GoogleProviderDetailsPro
 
   const copy = () => {
     navigator.clipboard.writeText(callbackUrl);
-    toast.success('Skopiowano URL callback');
+    notify.success('Skopiowano URL callback');
   };
 
   return (

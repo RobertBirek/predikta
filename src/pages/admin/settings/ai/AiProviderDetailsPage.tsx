@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
+import { notify } from '@/features/shared/helpers/messages';
 import { ArrowLeft, Pencil, Plug, RefreshCw, Power, Trash2, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -82,20 +82,20 @@ export default function AiProviderDetailsPage() {
     mutationFn: () => deleteAiProvider(providerId!),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['ai-providers'] });
-      toast.success('Provider został usunięty.');
+      notify.success('Provider został usunięty.');
       navigate('/admin/settings/ai');
     },
-    onError: (e: Error) => toast.error(`Błąd usuwania: ${e.message}`),
+    onError: (e: Error) => notify.error(`Błąd usuwania: ${e.message}`),
   });
 
   const toggleMutation = useMutation({
     mutationFn: (enabled: boolean) => updateAiProvider(providerId!, { is_enabled: enabled }),
     onSuccess: (_data, enabled) => {
       queryClient.invalidateQueries({ queryKey: ['ai-providers', providerId] });
-      toast.success(enabled ? 'Provider włączony.' : 'Provider wyłączony.');
+      notify.success(enabled ? 'Provider włączony.' : 'Provider wyłączony.');
       setConfirm(null);
     },
-    onError: (e: Error) => toast.error(`Błąd: ${e.message}`),
+    onError: (e: Error) => notify.error(`Błąd: ${e.message}`),
   });
 
   const handleConfirm = () => {
@@ -109,9 +109,9 @@ export default function AiProviderDetailsPage() {
         .then((res) => {
           queryClient.invalidateQueries({ queryKey: ['ai-providers', providerId] });
           const r = res as { models_added?: number; models_updated?: number };
-          toast.success(`Synchronizacja ukończona. Nowe: ${r.models_added ?? 0}, zaktualizowane: ${r.models_updated ?? 0}.`);
+          notify.success(`Synchronizacja ukończona. Nowe: ${r.models_added ?? 0}, zaktualizowane: ${r.models_updated ?? 0}.`);
         })
-        .catch((e: Error) => toast.error(`Błąd synchronizacji: ${e.message}`))
+        .catch((e: Error) => notify.error(`Błąd synchronizacji: ${e.message}`))
         .finally(() => setSyncing(false));
     }
   };
@@ -123,12 +123,12 @@ export default function AiProviderDetailsPage() {
       .then((res) => {
         queryClient.invalidateQueries({ queryKey: ['ai-providers', providerId] });
         if (res.success) {
-          toast.success(`Połączenie działa. Opóźnienie: ${res.latency_ms ?? '—'} ms.`);
+          notify.success(`Połączenie działa. Opóźnienie: ${res.latency_ms ?? '—'} ms.`);
         } else {
-          toast.error(`Test nieudany: ${res.error_message ?? res.status}.`);
+          notify.error(`Test nieudany: ${res.error_message ?? res.status}.`);
         }
       })
-      .catch((e: Error) => toast.error(`Błąd testu: ${e.message}`))
+      .catch((e: Error) => notify.error(`Błąd testu: ${e.message}`))
       .finally(() => setTesting(false));
   };
 
@@ -140,12 +140,12 @@ export default function AiProviderDetailsPage() {
         queryClient.invalidateQueries({ queryKey: ['ai-providers', providerId] });
         const r = res as { pricing_added?: number; pricing_updated?: number; total?: number; error_code?: string };
         if (r.error_code === 'not_supported') {
-          toast.info(`Cennik nie jest dostępny dla tego typu providera.`);
+          notify.info(`Cennik nie jest dostępny dla tego typu providera.`);
         } else {
-          toast.success(`Cennik zsynchronizowany. Nowe: ${r.pricing_added ?? 0}, zaktualizowane: ${r.pricing_updated ?? 0}.`);
+          notify.success(`Cennik zsynchronizowany. Nowe: ${r.pricing_added ?? 0}, zaktualizowane: ${r.pricing_updated ?? 0}.`);
         }
       })
-      .catch((e: Error) => toast.error(`Błąd synchronizacji cennika: ${e.message}`))
+      .catch((e: Error) => notify.error(`Błąd synchronizacji cennika: ${e.message}`))
       .finally(() => setSyncingPricing(false));
   };
 

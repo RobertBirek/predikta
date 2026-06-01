@@ -1,16 +1,23 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
+import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { PasswordInput } from '@/components/PasswordInput';
 import { isProfileAllowedToLogin } from '@/lib/authLoginGuards';
 import { getOAuthProviderMeta, type OAuthProviderMeta } from '@/lib/oauthProviders';
+import { emailSchema, requiredString } from '@/features/shared/forms/schemas';
+import { notify } from '@/features/shared/helpers/messages';
+
+const loginSchema = z.object({ email: emailSchema, password: requiredString('Hasło') });
+type LoginForm = z.infer<typeof loginSchema>;
 
 function GoogleIcon() {
   return (
@@ -25,16 +32,15 @@ function GoogleIcon() {
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
   const [oauthProviders, setOauthProviders] = useState<string[]>([]);
   const [oauthLoading, setOauthLoading] = useState(true);
+
+  const form = useForm<LoginForm>({ resolver: zodResolver(loginSchema), defaultValues: { email: '', password: '' } });
 
   useEffect(() => {
     const errorParam = new URLSearchParams(window.location.search).get('error');
     if (errorParam) {
-      toast.error('Błąd logowania', { description: 'Wystąpił problem z logowaniem przez zewnętrznego dostawcę.' });
+      notify.error('Błąd logowania', 'Wystąpił problem z logowaniem przez zewnętrznego dostawcę.');
     }
 
     const fetchOAuthProviders = async () => {
@@ -57,13 +63,10 @@ export default function LoginPage() {
     fetchOAuthProviders();
   }, []);
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  const handleLogin = async (values: LoginForm) => {
+    const { data, error } = await supabase.auth.signInWithPassword({ email: values.email, password: values.password });
     if (error) {
-      setLoading(false);
-      toast.error('Błąd logowania', { description: error.message });
+      notify.error('Błąd logowania', error.message);
       return;
     }
 
@@ -77,15 +80,13 @@ export default function LoginPage() {
 
       if (!isProfileAllowedToLogin(profile)) {
         await supabase.auth.signOut();
-        setLoading(false);
-        toast.error('Konto nieaktywne', { description: 'Twoje konto zostało dezaktywowane. Skontaktuj się z administratorem.' });
+        notify.error('Konto nieaktywne', 'Twoje konto zostało dezaktywowane. Skontaktuj się z administratorem.');
         return;
       }
     }
 
-  setLoading(false);
-  navigate('/dashboard');
-};
+    navigate('/dashboard');
+  };
 
   const handleOAuthLogin = async (meta: OAuthProviderMeta) => {
     const { error } = await supabase.auth.signInWithOAuth({
@@ -93,7 +94,7 @@ export default function LoginPage() {
       options: { redirectTo: window.location.origin + '/dashboard' },
     });
     if (error) {
-      toast.error('Błąd logowania', { description: error.message });
+      notify.error('Błąd logowania', error.message);
     }
   };
 
@@ -122,20 +123,28 @@ export default function LoginPage() {
           <CardDescription>Wprowadź dane logowania</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="jan@example.com" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Hasło</Label>
-              <PasswordInput id="password" value={password} onChange={(e) => setPassword(e.target.value)} required placeholder="••••••••" />
-            </div>
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Zaloguj się
-            </Button>
-          </form>
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(handleLogin)} noValidate className="space-y-4">
+              <FormField control={form.control} name="email" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Email</FormLabel>
+                  <FormControl><Input type="email" placeholder="jan@example.com" {...field} /></FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <FormField control={form.control} name="password" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Hasło</FormLabel>
+                  <FormControl><PasswordInput placeholder="••••••••" {...field} /></FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+                {form.formState.isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Zaloguj się
+              </Button>
+            </form>
+          </Form>
 
           {!oauthLoading && enabledOAuthMetas.length > 0 && (
             <div className="mt-4">

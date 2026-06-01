@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { toast } from 'sonner';
+import { notify } from '@/features/shared/helpers/messages';
 import { Shield, ShieldCheck, ShieldOff, Loader2, QrCode } from 'lucide-react';
 import {
   AlertDialog,
@@ -65,7 +65,7 @@ export default function MfaSetupCard() {
   const handleEnroll = async () => {
     const { data, error } = await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Authenticator' });
     if (error) {
-      toast.error('Nie udało się rozpocząć konfiguracji MFA', { description: error.message });
+      notify.error('Nie udało się rozpocząć konfiguracji MFA', { description: error.message });
       return;
     }
     setQrUri(data.totp.qr_code);
@@ -76,13 +76,13 @@ export default function MfaSetupCard() {
 
   const handleVerify = async () => {
     if (verifyCode.length !== 6) {
-      toast.error('Kod musi mieć 6 cyfr');
+      notify.error('Kod musi mieć 6 cyfr');
       return;
     }
     setVerifying(true);
     const { data: challengeData, error: challengeError } = await supabase.auth.mfa.challenge({ factorId });
     if (challengeError) {
-      toast.error('Błąd wyzwania MFA', { description: challengeError.message });
+      notify.error('Błąd wyzwania MFA', { description: challengeError.message });
       setVerifying(false);
       return;
     }
@@ -93,10 +93,10 @@ export default function MfaSetupCard() {
     });
     setVerifying(false);
     if (verifyError) {
-      toast.error('Nieprawidłowy kod', { description: verifyError.message });
+      notify.error('Nieprawidłowy kod', { description: verifyError.message });
       return;
     }
-    toast.success('Uwierzytelnianie dwuskładnikowe włączone');
+    notify.success('Uwierzytelnianie dwuskładnikowe włączone');
     setStatus('enabled');
     setQrUri('');
     setSecret('');
@@ -109,10 +109,10 @@ export default function MfaSetupCard() {
     setDisabling(false);
     setShowDisableDialog(false);
     if (error) {
-      toast.error('Nie udało się wyłączyć MFA', { description: error.message });
+      notify.error('Nie udało się wyłączyć MFA', { description: error.message });
       return;
     }
-    toast.success('Uwierzytelnianie dwuskładnikowe wyłączone');
+    notify.success('Uwierzytelnianie dwuskładnikowe wyłączone');
     setStatus('disabled');
     setFactorId('');
   };

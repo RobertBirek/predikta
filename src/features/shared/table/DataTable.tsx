@@ -1,8 +1,9 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Skeleton } from '@/components/ui/skeleton';
 import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
 import TablePagination from '@/components/admin/TablePagination';
 import { EmptyState } from '@/features/shared/ui/states/EmptyState';
@@ -30,6 +31,16 @@ type DataTableProps<T extends { id: string }> = {
   filters?: ReactNode;
   bulkActions?: BulkAction<T>[];
   pageSizeOptions?: number[];
+  /** Stan ładowania — renderuje skeleton wierszy zamiast danych. */
+  loading?: boolean;
+  /** Tytuł pustego stanu (gdy brak wierszy). Domyślnie "Brak danych". */
+  emptyTitle?: string;
+  /** Opis pustego stanu. */
+  emptyDescription?: string;
+  /** Spójna kolumna akcji wiersza (wyrównana do prawej). */
+  rowActions?: (row: T) => ReactNode;
+  /** Zmiana wartości czyści zaznaczenie (np. po wykonaniu akcji zbiorczej). */
+  selectionResetToken?: unknown;
 };
 
 export function DataTable<T extends { id: string }>({
@@ -40,12 +51,21 @@ export function DataTable<T extends { id: string }>({
   filters,
   bulkActions,
   pageSizeOptions,
+  loading = false,
+  emptyTitle = 'Brak danych',
+  emptyDescription = 'Brak wyników dla wybranych filtrów.',
+  rowActions,
+  selectionResetToken,
 }: DataTableProps<T>) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const { sortField, sortDir, handleSort } = useTableSort(null, null);
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [selectionResetToken]);
 
   const filteredRows = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
@@ -94,8 +114,35 @@ export function DataTable<T extends { id: string }>({
         )}
       </div>
 
-      {filteredRows.length === 0 ? (
-        <EmptyState title="Brak danych" description="Brak wyników dla wybranych filtrów." />
+      {loading ? (
+        <div className="rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                {selectable && <TableHead className="w-10" />}
+                {columns.map((column) => (
+                  <TableHead key={column.id} className={column.className}>{column.header}</TableHead>
+                ))}
+                {rowActions && <TableHead className="w-px" />}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {Array.from({ length: 5 }).map((_, rowIndex) => (
+                <TableRow key={rowIndex}>
+                  {selectable && (
+                    <TableCell><Skeleton className="h-4 w-4" /></TableCell>
+                  )}
+                  {columns.map((column) => (
+                    <TableCell key={column.id} className={column.className}><Skeleton className="h-4 w-full max-w-[12rem]" /></TableCell>
+                  ))}
+                  {rowActions && <TableCell><Skeleton className="ml-auto h-8 w-8" /></TableCell>}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : filteredRows.length === 0 ? (
+        <EmptyState title={emptyTitle} description={emptyDescription} />
       ) : (
         <div className="rounded-md border">
           <Table>
@@ -133,6 +180,7 @@ export function DataTable<T extends { id: string }>({
                     <TableHead key={column.id} className={column.className}>{column.header}</TableHead>
                   ),
                 )}
+                {rowActions && <TableHead className="w-px text-right">Akcje</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -154,6 +202,7 @@ export function DataTable<T extends { id: string }>({
                     </TableCell>
                   )}
                   {columns.map((column) => <TableCell key={`${row.id}-${column.id}`} className={column.className}>{column.cell(row)}</TableCell>)}
+                  {rowActions && <TableCell className="text-right">{rowActions(row)}</TableCell>}
                 </TableRow>
               ))}
             </TableBody>

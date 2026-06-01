@@ -1,18 +1,22 @@
 import { useState, useEffect } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
-import { toast } from 'sonner';
-import { Loader2, Pencil } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Pencil } from 'lucide-react';
+import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
-import { LoadingState } from '@/features/shared/ui/states/LoadingState';
-import { EmptyState } from '@/features/shared/ui/states/EmptyState';
+import { FormActions } from '@/features/shared/forms/FormActions';
+import { requiredString, optionalString } from '@/features/shared/forms/schemas';
+import { DataTable } from '@/features/shared/table/DataTable';
+import { StatusBadge } from '@/features/shared/ui/StatusBadge';
+import { notify, MSG } from '@/features/shared/helpers/messages';
 
 type EmailTemplate = {
   id: string;
@@ -24,12 +28,26 @@ type EmailTemplate = {
   is_active: boolean;
 };
 
+const templateSchema = z.object({
+  name: requiredString('Nazwa'),
+  subject: requiredString('Temat'),
+  html_body: optionalString,
+  plain_text_body: optionalString,
+  is_active: z.boolean(),
+});
+
+type TemplateForm = z.infer<typeof templateSchema>;
+
 export default function EmailTemplatesPage() {
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [editOpen, setEditOpen] = useState(false);
   const [editTemplate, setEditTemplate] = useState<EmailTemplate | null>(null);
-  const [saving, setSaving] = useState(false);
+
+  const form = useForm<TemplateForm>({
+    resolver: zodResolver(templateSchema),
+    defaultValues: { name: '', subject: '', html_body: '', plain_text_body: '', is_active: true },
+  });
 
   const fetchTemplates = async () => {
     const { data } = await supabase.from('email_templates').select('*').order('code');
@@ -39,64 +57,59 @@ export default function EmailTemplatesPage() {
 
   useEffect(() => { fetchTemplates(); }, []);
 
-  const handleSave = async () => {
+  const openEdit = (t: EmailTemplate) => {
+    setEditTemplate(t);
+    form.reset({
+      name: t.name,
+      subject: t.subject,
+      html_body: t.html_body ?? '',
+      plain_text_body: t.plain_text_body ?? '',
+      is_active: t.is_active,
+    });
+    setEditOpen(true);
+  };
+
+  const handleSave = async (values: TemplateForm) => {
     if (!editTemplate) return;
-    setSaving(true);
     const { error } = await supabase.from('email_templates').update({
-      name: editTemplate.name,
-      subject: editTemplate.subject,
-      html_body: editTemplate.html_body,
-      plain_text_body: editTemplate.plain_text_body,
-      is_active: editTemplate.is_active,
+      name: values.name,
+      subject: values.subject,
+      html_body: values.html_body,
+      plain_text_body: values.plain_text_body,
+      is_active: values.is_active,
     }).eq('id', editTemplate.id);
-    setSaving(false);
-    if (error) toast.error(error.message);
-    else { toast.success('Szablon zapisany'); setEditOpen(false); fetchTemplates(); }
+    if (error) notify.error(MSG.SAVE_ERROR, error.message);
+    else { notify.success(MSG.SAVED); setEditOpen(false); fetchTemplates(); }
   };
 
   const toggleActive = async (t: EmailTemplate) => {
     const { error } = await supabase.from('email_templates').update({ is_active: !t.is_active }).eq('id', t.id);
-    if (error) toast.error(error.message);
+    if (error) notify.error(MSG.ACTION_ERROR, error.message);
     else fetchTemplates();
   };
-
-  if (loading) return <LoadingState title="Ładowanie szablonów email" />;
 
   return (
     <div className="space-y-6">
       <SettingsSection title="Szablony email" description="Szablony systemowych wiadomości email">
-        {templates.length === 0 ? (
-          <EmptyState title="Brak szablonów" description="Nie skonfigurowano jeszcze żadnych szablonów email." />
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Kod</TableHead>
-                <TableHead>Nazwa</TableHead>
-                <TableHead>Temat</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="w-12"></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {templates.map((t) => (
-                <TableRow key={t.id}>
-                  <TableCell><Badge variant="secondary">{t.code}</Badge></TableCell>
-                  <TableCell className="font-medium">{t.name}</TableCell>
-                  <TableCell className="text-muted-foreground text-sm">{t.subject}</TableCell>
-                  <TableCell>
-                    <Switch checked={t.is_active} onCheckedChange={() => toggleActive(t)} />
-                  </TableCell>
-                  <TableCell>
-                    <Button variant="ghost" size="icon" onClick={() => { setEditTemplate({ ...t }); setEditOpen(true); }}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
+        <DataTable
+          rows={templates}
+          loading={loading}
+          searchPlaceholder="Szukaj szablonu..."
+          searchableText={(t) => `${t.code} ${t.name} ${t.subject}`}
+          emptyTitle="Brak szablonów"
+          emptyDescription="Nie skonfigurowano jeszcze żadnych szablonów email."
+          columns={[
+            { id: 'code', header: 'Kod', sortable: true, accessor: (t) => t.code, cell: (t) => <Badge variant="secondary">{t.code}</Badge> },
+            { id: 'name', header: 'Nazwa', sortable: true, accessor: (t) => t.name, className: 'font-medium', cell: (t) => t.name },
+            { id: 'subject', header: 'Temat', className: 'text-muted-foreground text-sm', cell: (t) => t.subject },
+            { id: 'status', header: 'Status', cell: (t) => <Switch checked={t.is_active} onCheckedChange={() => toggleActive(t)} /> },
+          ]}
+          rowActions={(t) => (
+            <Button variant="ghost" size="icon" onClick={() => openEdit(t)} aria-label="Edytuj szablon">
+              <Pencil className="h-4 w-4" />
+            </Button>
+          )}
+        />
       </SettingsSection>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
@@ -105,32 +118,31 @@ export default function EmailTemplatesPage() {
             <DialogTitle>Edytuj szablon: {editTemplate?.code}</DialogTitle>
             <DialogDescription>Modyfikuj treść szablonu email</DialogDescription>
           </DialogHeader>
-          {editTemplate && (
-            <div className="space-y-4">
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(handleSave)} noValidate className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2"><Label>Nazwa</Label><Input value={editTemplate.name} onChange={(e) => setEditTemplate(t => t ? { ...t, name: e.target.value } : t)} /></div>
-                <div className="space-y-2"><Label>Temat</Label><Input value={editTemplate.subject} onChange={(e) => setEditTemplate(t => t ? { ...t, subject: e.target.value } : t)} /></div>
+                <FormField control={form.control} name="name" render={({ field }) => (
+                  <FormItem><FormLabel>Nazwa</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                )} />
+                <FormField control={form.control} name="subject" render={({ field }) => (
+                  <FormItem><FormLabel>Temat</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                )} />
               </div>
-              <div className="space-y-2">
-                <Label>Treść HTML</Label>
-                <Textarea rows={8} value={editTemplate.html_body} onChange={(e) => setEditTemplate(t => t ? { ...t, html_body: e.target.value } : t)} className="font-mono text-xs" />
-              </div>
-              <div className="space-y-2">
-                <Label>Treść tekstowa</Label>
-                <Textarea rows={4} value={editTemplate.plain_text_body} onChange={(e) => setEditTemplate(t => t ? { ...t, plain_text_body: e.target.value } : t)} className="font-mono text-xs" />
-              </div>
-              <div className="flex items-center gap-2">
-                <Switch checked={editTemplate.is_active} onCheckedChange={(v) => setEditTemplate(t => t ? { ...t, is_active: v } : t)} />
-                <Label>Aktywny</Label>
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditOpen(false)}>Anuluj</Button>
-            <Button onClick={handleSave} disabled={saving}>
-              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Zapisz
-            </Button>
-          </DialogFooter>
+              <FormField control={form.control} name="html_body" render={({ field }) => (
+                <FormItem><FormLabel>Treść HTML</FormLabel><FormControl><Textarea rows={8} className="font-mono text-xs" {...field} /></FormControl><FormMessage /></FormItem>
+              )} />
+              <FormField control={form.control} name="plain_text_body" render={({ field }) => (
+                <FormItem><FormLabel>Treść tekstowa</FormLabel><FormControl><Textarea rows={4} className="font-mono text-xs" {...field} /></FormControl><FormMessage /></FormItem>
+              )} />
+              <FormField control={form.control} name="is_active" render={({ field }) => (
+                <FormItem className="flex items-center gap-2 space-y-0">
+                  <FormControl><Switch checked={field.value} onCheckedChange={field.onChange} /></FormControl>
+                  <FormLabel className="!mt-0">Aktywny</FormLabel>
+                </FormItem>
+              )} />
+              <FormActions onCancel={() => setEditOpen(false)} loading={form.formState.isSubmitting} />
+            </form>
+          </Form>
         </DialogContent>
       </Dialog>
     </div>

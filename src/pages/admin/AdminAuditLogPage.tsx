@@ -1,19 +1,15 @@
 import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Search, Download } from 'lucide-react';
-import TablePagination from '@/components/admin/TablePagination';
+import { Download } from 'lucide-react';
 import { format } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import { Button } from '@/components/ui/button';
 import { exportAuditLogsToCsv } from '@/lib/csvExport';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
-import { LoadingState } from '@/features/shared/ui/states/LoadingState';
-import { EmptyState } from '@/features/shared/ui/states/EmptyState';
+import { DataTable } from '@/features/shared/table/DataTable';
 
 type AuditLog = {
   id: string;
@@ -59,10 +55,7 @@ const ACTION_COLORS: Record<string, string> = {
 export default function AdminAuditLogPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('all');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
   const [userMap, setUserMap] = useState<Record<string, UserInfo>>({});
 
   useEffect(() => {
@@ -106,28 +99,15 @@ export default function AdminAuditLogPage() {
     return [...new Set(logs.map(l => l.action))].sort();
   }, [logs]);
 
-  const filtered = useMemo(() => {
-    return logs.filter(log => {
-      const matchesAction = actionFilter === 'all' || log.action === actionFilter;
-      const userName = userMap[log.user_id]
-        ? `${userMap[log.user_id].first_name} ${userMap[log.user_id].last_name}`.toLowerCase()
-        : '';
-      const matchesSearch = !search ||
-        log.action.toLowerCase().includes(search.toLowerCase()) ||
-        userName.includes(search.toLowerCase()) ||
-        log.entity_type?.toLowerCase().includes(search.toLowerCase()) ||
-        log.entity_id?.toLowerCase().includes(search.toLowerCase()) ||
-        JSON.stringify(log.details).toLowerCase().includes(search.toLowerCase());
-      return matchesAction && matchesSearch;
-    });
-  }, [logs, actionFilter, search, userMap]);
+  const actionFiltered = useMemo(() => {
+    return actionFilter === 'all' ? logs : logs.filter(log => log.action === actionFilter);
+  }, [logs, actionFilter]);
 
-  const paginated = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filtered.slice(start, start + pageSize);
-  }, [filtered, page, pageSize]);
-
-  useEffect(() => { setPage(1); }, [search, actionFilter]);
+  const userNameText = (userId: string) => {
+    const u = userMap[userId];
+    if (!u) return `${userId.slice(0, 8)}…`;
+    return `${u.first_name} ${u.last_name}`.trim() || `${userId.slice(0, 8)}…`;
+  };
 
   const getActionBadge = (action: string) => {
     const label = ACTION_LABELS[action] || action;
@@ -149,17 +129,13 @@ export default function AdminAuditLogPage() {
       .join(', ');
   };
 
-  if (loading) {
-    return <LoadingState title="Ładowanie logów aktywności" />;
-  }
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Logi aktywności"
-        description={`Historia działań w systemie (${filtered.length})`}
+        description={`Historia działań w systemie (${actionFiltered.length})`}
         actions={
-          <Button variant="outline" size="sm" onClick={() => exportAuditLogsToCsv(filtered)}>
+          <Button variant="outline" size="sm" onClick={() => exportAuditLogsToCsv(actionFiltered)}>
             <Download className="h-4 w-4 mr-2" /> Eksport CSV
           </Button>
         }
@@ -167,72 +143,42 @@ export default function AdminAuditLogPage() {
 
       <Card>
         <CardContent className="pt-6">
-          <div className="flex flex-col gap-3 md:flex-row md:items-center mb-4">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Szukaj po użytkowniku, akcji, szczegółach..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-10"
-              />
-            </div>
-            <Select value={actionFilter} onValueChange={setActionFilter}>
-              <SelectTrigger className="w-52"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Wszystkie akcje</SelectItem>
-                {uniqueActions.map(a => (
-                  <SelectItem key={a} value={a}>{ACTION_LABELS[a] || a}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {paginated.length === 0 ? (
-            <EmptyState title="Brak logów aktywności" description="Brak wyników dla wybranych filtrów." />
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Data</TableHead>
-                  <TableHead>Użytkownik</TableHead>
-                  <TableHead>Akcja</TableHead>
-                  <TableHead>IP</TableHead>
-                  <TableHead>Obiekt</TableHead>
-                  <TableHead>Szczegóły</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {paginated.map(log => (
-                  <TableRow key={log.id}>
-                    <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
-                      {format(new Date(log.created_at), 'dd.MM.yyyy HH:mm', { locale: pl })}
-                    </TableCell>
-                    <TableCell className="font-medium">{getUserName(log.user_id)}</TableCell>
-                    <TableCell>{getActionBadge(log.action)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground font-mono">
-                      {log.ip_address || '—'}
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      {log.entity_type ? (
-                        <span>{log.entity_type}{log.entity_id ? `: ${log.entity_id.slice(0, 8)}…` : ''}</span>
-                      ) : '—'}
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground max-w-xs truncate">
-                      {formatDetails(log.details)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-          <TablePagination
-            page={page}
-            pageSize={pageSize}
-            totalItems={filtered.length}
-            onPageChange={setPage}
-            onPageSizeChange={setPageSize}
+          <DataTable
+            rows={actionFiltered}
+            loading={loading}
+            searchPlaceholder="Szukaj po użytkowniku, akcji, szczegółach..."
+            searchableText={(log) =>
+              `${ACTION_LABELS[log.action] || log.action} ${log.action} ${userNameText(log.user_id)} ${log.entity_type ?? ''} ${log.entity_id ?? ''} ${JSON.stringify(log.details)}`
+            }
+            emptyTitle="Brak logów aktywności"
+            emptyDescription="Brak wyników dla wybranych filtrów."
             pageSizeOptions={[10, 25, 50, 100]}
+            filters={
+              <Select value={actionFilter} onValueChange={setActionFilter}>
+                <SelectTrigger className="w-52"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Wszystkie akcje</SelectItem>
+                  {uniqueActions.map(a => (
+                    <SelectItem key={a} value={a}>{ACTION_LABELS[a] || a}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            }
+            columns={[
+              {
+                id: 'created_at', header: 'Data', sortable: true, accessor: (log) => log.created_at,
+                className: 'text-sm text-muted-foreground whitespace-nowrap',
+                cell: (log) => format(new Date(log.created_at), 'dd.MM.yyyy HH:mm', { locale: pl }),
+              },
+              { id: 'user', header: 'Użytkownik', className: 'font-medium', cell: (log) => getUserName(log.user_id) },
+              { id: 'action', header: 'Akcja', sortable: true, accessor: (log) => log.action, cell: (log) => getActionBadge(log.action) },
+              { id: 'ip', header: 'IP', className: 'text-sm text-muted-foreground font-mono', cell: (log) => log.ip_address || '—' },
+              {
+                id: 'entity', header: 'Obiekt', className: 'text-sm',
+                cell: (log) => log.entity_type ? <span>{log.entity_type}{log.entity_id ? `: ${log.entity_id.slice(0, 8)}…` : ''}</span> : '—',
+              },
+              { id: 'details', header: 'Szczegóły', className: 'text-sm text-muted-foreground max-w-xs truncate', cell: (log) => formatDetails(log.details) },
+            ]}
           />
         </CardContent>
       </Card>
