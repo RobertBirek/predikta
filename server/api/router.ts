@@ -3,10 +3,15 @@
 import { handleBackupsApiRequest } from "../backups/router";
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { handleBootstrapApiRequest } from "../bootstrap/router";
+import { handleHealthApiRequest } from "../health/router";
 import { handleMigrationsApiRequest } from "../migrations/router";
 import { handleSecuritySettingsApiRequest } from "../security/router";
 
 export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  if (await handleHealthApiRequest(req, res)) {
+    return true;
+  }
+
   if (await handleBootstrapApiRequest(req, res)) {
     return true;
   }
