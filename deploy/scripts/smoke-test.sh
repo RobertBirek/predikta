@@ -40,6 +40,32 @@ if [ "${frontend_code}" -lt 200 ] || [ "${frontend_code}" -ge 400 ]; then
   exit 1
 fi
 
+printf 'Sprawdzanie nagłówków cache frontendu...\n'
+frontend_headers="$(curl -ksSI "${APP_URL}/" | tr -d '\r')"
+if ! printf '%s\n' "${frontend_headers}" | grep -qi '^cache-control:.*no-cache'; then
+  printf 'Brak oczekiwanego Cache-Control no-cache dla HTML.\n' >&2
+  printf '%s\n' "${frontend_headers}" >&2
+  exit 1
+fi
+
+asset_path="$(python3 - <<'PY'
+import re
+from pathlib import Path
+
+html = Path("/tmp/admincore-smoke.out").read_text(encoding="utf-8", errors="ignore")
+match = re.search(r'(?:src|href)="(/assets/[^"]+\.(?:js|css))"', html)
+if not match:
+    raise SystemExit("Nie znaleziono assetu JS/CSS w HTML.")
+print(match.group(1))
+PY
+)"
+asset_headers="$(curl -ksSI "${APP_URL%/}${asset_path}" | tr -d '\r')"
+if ! printf '%s\n' "${asset_headers}" | grep -qi '^cache-control:.*immutable'; then
+  printf 'Brak oczekiwanego Cache-Control immutable dla assetu %s.\n' "${asset_path}" >&2
+  printf '%s\n' "${asset_headers}" >&2
+  exit 1
+fi
+
 printf 'Sprawdzanie /api/bootstrap/status...\n'
 bootstrap_body="$(curl -ksS "${APP_URL}/api/bootstrap/status")"
 python3 - <<'PY' "${bootstrap_body}"
