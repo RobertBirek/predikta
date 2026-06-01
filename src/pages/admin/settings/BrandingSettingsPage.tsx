@@ -490,512 +490,516 @@ export default function BrandingSettingsPage() {
 
   return (
     <div className="space-y-6">
-      {/* App Identity */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Tożsamość aplikacji</CardTitle>
-          <CardDescription>Nazwa i opis widoczne w interfejsie</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label>Nazwa aplikacji</Label>
-            <Input value={branding?.app_name || ""} onChange={(e) => update("app_name", e.target.value)} />
-          </div>
-          <div className="space-y-2">
-            <Label>Opis</Label>
-            <Input value={branding?.app_description || ""} onChange={(e) => update("app_description", e.target.value)} />
-          </div>
-        </CardContent>
-      </Card>
+      <Tabs defaultValue="general">
+        <TabsList>
+          <TabsTrigger value="general">Ogólne</TabsTrigger>
+          <TabsTrigger value="colors">Kolory</TabsTrigger>
+          <TabsTrigger value="logos">Logotypy</TabsTrigger>
+          <TabsTrigger value="themes">Motywy</TabsTrigger>
+          <TabsTrigger value="history">Historia</TabsTrigger>
+        </TabsList>
 
-      {/* Default Theme */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Domyślny motyw</CardTitle>
-          <CardDescription>Motyw wyświetlany nowym użytkownikom i gościom</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Select
-            value={branding?.default_theme || "system"}
-            onValueChange={(v) => update("default_theme", v)}
-          >
-            <SelectTrigger className="w-[280px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="system">
-                <span className="flex items-center gap-2"><Monitor className="h-4 w-4" /> Systemowy</span>
-              </SelectItem>
-              <SelectItem value="light">
-                <span className="flex items-center gap-2"><Sun className="h-4 w-4" /> Jasny</span>
-              </SelectItem>
-              <SelectItem value="dark">
-                <span className="flex items-center gap-2"><Moon className="h-4 w-4" /> Ciemny</span>
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </CardContent>
-      </Card>
-
-      {/* Theme Manager */}
-      <BrandingThemeManager
-        branding={branding as unknown as Record<string, string | null>}
-        onLoadTheme={(colorData, borderRadius, boxShadow, extras) => {
-          setBranding((b) => {
-            if (!b) return b;
-            const updated = { ...b };
-            Object.entries(colorData).forEach(([key, value]) => {
-              (updated as any)[key] = value;
-            });
-            updated.border_radius = borderRadius;
-            updated.box_shadow = boxShadow;
-            return updated;
-          });
-          if (extras) {
-            const hasAny =
-              Object.keys(extras.typography).length > 0 ||
-              Object.keys(extras.spacing).length > 0 ||
-              Object.keys(extras.overrides).length > 0;
-            setThemeExtras(hasAny ? extras : null);
-          } else {
-            setThemeExtras(null);
-          }
-        }}
-      />
-
-      {/* Theme extras (typography / spacing / overrides) — read-only z zaimportowanego motywu */}
-      {themeExtras && Object.keys(themeExtras.typography).length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Typografia (z motywu)</CardTitle>
-            <CardDescription>
-              Dane z zaimportowanego motywu. Edycja niedostępna w MVP — wartości zostaną zachowane w rekordzie motywu.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ReadonlyTokenList data={themeExtras.typography} />
-          </CardContent>
-        </Card>
-      )}
-
-      {themeExtras && Object.keys(themeExtras.spacing).length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Spacing (z motywu)</CardTitle>
-            <CardDescription>Skala odstępów z motywu (read-only).</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ReadonlyTokenList data={themeExtras.spacing} />
-          </CardContent>
-        </Card>
-      )}
-
-      {themeExtras && Object.keys(themeExtras.overrides).length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Component overrides (z motywu)</CardTitle>
-            <CardDescription>
-              Status colors, zIndex, motion oraz nadpisania per komponent. Status colors widoczne w podglądzie aplikacji.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ReadonlyOverrides data={themeExtras.overrides} />
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Colors */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle>Kolory</CardTitle>
-            <CardDescription>Kolory główne aplikacji (format HEX) — zmiany widoczne natychmiast</CardDescription>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground"
-            onClick={() => {
-              Object.entries({ ...LIGHT_DEFAULTS, ...DARK_DEFAULTS }).forEach(([k, v]) => update(k, v));
-              notify.info("Kolory zresetowane do wartości domyślnych");
-            }}
-          >
-            <RotateCcw className="mr-2 h-3.5 w-3.5" /> Reset
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <Tabs defaultValue="light">
-            <TabsList>
-              <TabsTrigger value="light" className="gap-1.5"><Sun className="h-3.5 w-3.5" /> Light</TabsTrigger>
-              <TabsTrigger value="dark" className="gap-1.5"><Moon className="h-3.5 w-3.5" /> Dark</TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="light" className="mt-4 space-y-6">
-              {/* Ogólne */}
-              <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Ogólne</p>
-                <div className="grid grid-cols-3 gap-4">
-                  <ColorField label="Primary" field="primary_color" defaultVal={LIGHT_DEFAULTS.primary_color} />
-                  <ColorField label="Secondary" field="secondary_color" defaultVal={LIGHT_DEFAULTS.secondary_color} />
-                  <ColorField label="Tło (background)" field="background_color" defaultVal={LIGHT_DEFAULTS.background_color} />
-                </div>
-                <div className="grid grid-cols-3 gap-4 mt-4">
-                  <ColorField label="Czcionka (foreground)" field="foreground_color" defaultVal={LIGHT_DEFAULTS.foreground_color} />
-                  <ColorField label="Obramowanie (border)" field="border_color" defaultVal={LIGHT_DEFAULTS.border_color} />
-                  <ColorField label="Opisy" field="sidebar_muted_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_muted_foreground_color} />
-                </div>
-                <div className="grid grid-cols-3 gap-4 mt-4">
-                  <ColorField label="Destructive" field="destructive_color" defaultVal={LIGHT_DEFAULTS.destructive_color} />
-                  <ColorField label="Muted" field="muted_color" defaultVal={LIGHT_DEFAULTS.muted_color} />
-                </div>
+        {/* ── Tab: Ogólne ── */}
+        <TabsContent value="general" className="mt-6 space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Tożsamość aplikacji</CardTitle>
+              <CardDescription>Nazwa i opis widoczne w interfejsie</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label>Nazwa aplikacji</Label>
+                <Input value={branding?.app_name || ""} onChange={(e) => update("app_name", e.target.value)} />
               </div>
-              {/* Menu / Sidebar */}
-              <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Menu / Sidebar</p>
-                <div className="grid grid-cols-3 gap-4">
-                  <ColorField label="Tło" field="sidebar_color" defaultVal={LIGHT_DEFAULTS.sidebar_color} />
-                  <ColorField label="Tło hover" field="sidebar_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_hover_color} />
-                  <ColorField label="Tło active" field="sidebar_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_active_color} />
-                </div>
-                <div className="grid grid-cols-3 gap-4 mt-4">
-                  <ColorField label="Czcionka" field="sidebar_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_color} />
-                  <ColorField label="Czcionka hover" field="sidebar_foreground_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_hover_color} />
-                  <ColorField label="Czcionka active" field="sidebar_foreground_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_active_color} />
-                </div>
+              <div className="space-y-2">
+                <Label>Opis</Label>
+                <Input value={branding?.app_description || ""} onChange={(e) => update("app_description", e.target.value)} />
               </div>
-              {/* Wykresy */}
-              <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Wykresy</p>
-                <div className="grid grid-cols-5 gap-4">
-                  <ColorField label="Wykres 1" field="chart_1_color" defaultVal={LIGHT_DEFAULTS.chart_1_color} />
-                  <ColorField label="Wykres 2" field="chart_2_color" defaultVal={LIGHT_DEFAULTS.chart_2_color} />
-                  <ColorField label="Wykres 3" field="chart_3_color" defaultVal={LIGHT_DEFAULTS.chart_3_color} />
-                  <ColorField label="Wykres 4" field="chart_4_color" defaultVal={LIGHT_DEFAULTS.chart_4_color} />
-                  <ColorField label="Wykres 5" field="chart_5_color" defaultVal={LIGHT_DEFAULTS.chart_5_color} />
-                </div>
-              </div>
-              {/* Cień */}
-              <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Cień</p>
-                <div className="grid grid-cols-3 gap-4">
-                  <ColorField label="Kolor cienia" field="box_shadow_color" defaultVal="#000000" />
-                </div>
-              </div>
-            </TabsContent>
+            </CardContent>
+          </Card>
 
-            <TabsContent value="dark" className="mt-4 space-y-6">
-              {/* Ogólne */}
-              <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Ogólne</p>
-                <div className="grid grid-cols-3 gap-4">
-                  <ColorField label="Primary" field="dark_primary_color" defaultVal={DARK_DEFAULTS.dark_primary_color} />
-                  <ColorField label="Secondary" field="dark_secondary_color" defaultVal={DARK_DEFAULTS.dark_secondary_color} />
-                  <ColorField label="Tło (background)" field="dark_background_color" defaultVal={DARK_DEFAULTS.dark_background_color} />
-                </div>
-                <div className="grid grid-cols-3 gap-4 mt-4">
-                  <ColorField label="Czcionka (foreground)" field="dark_foreground_color" defaultVal={DARK_DEFAULTS.dark_foreground_color} />
-                  <ColorField label="Obramowanie (border)" field="dark_border_color" defaultVal={DARK_DEFAULTS.dark_border_color} />
-                  <ColorField label="Opisy" field="dark_sidebar_muted_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_muted_foreground_color} />
-                </div>
-                <div className="grid grid-cols-3 gap-4 mt-4">
-                  <ColorField label="Destructive" field="dark_destructive_color" defaultVal={DARK_DEFAULTS.dark_destructive_color} />
-                  <ColorField label="Muted" field="dark_muted_color" defaultVal={DARK_DEFAULTS.dark_muted_color} />
-                </div>
-              </div>
-              {/* Menu / Sidebar */}
-              <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Menu / Sidebar</p>
-                <div className="grid grid-cols-3 gap-4">
-                  <ColorField label="Tło" field="dark_sidebar_color" defaultVal={DARK_DEFAULTS.dark_sidebar_color} />
-                  <ColorField label="Tło hover" field="dark_sidebar_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_hover_color} />
-                  <ColorField label="Tło active" field="dark_sidebar_active_color" defaultVal={DARK_DEFAULTS.dark_sidebar_active_color} />
-                </div>
-                <div className="grid grid-cols-3 gap-4 mt-4">
-                  <ColorField label="Czcionka" field="dark_sidebar_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_color} />
-                  <ColorField label="Czcionka hover" field="dark_sidebar_foreground_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_hover_color} />
-                  <ColorField label="Czcionka active" field="dark_sidebar_foreground_active_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_active_color} />
-                </div>
-              </div>
-              {/* Wykresy */}
-              <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Wykresy</p>
-                <div className="grid grid-cols-5 gap-4">
-                  <ColorField label="Wykres 1" field="dark_chart_1_color" defaultVal={DARK_DEFAULTS.dark_chart_1_color} />
-                  <ColorField label="Wykres 2" field="dark_chart_2_color" defaultVal={DARK_DEFAULTS.dark_chart_2_color} />
-                  <ColorField label="Wykres 3" field="dark_chart_3_color" defaultVal={DARK_DEFAULTS.dark_chart_3_color} />
-                  <ColorField label="Wykres 4" field="dark_chart_4_color" defaultVal={DARK_DEFAULTS.dark_chart_4_color} />
-                  <ColorField label="Wykres 5" field="dark_chart_5_color" defaultVal={DARK_DEFAULTS.dark_chart_5_color} />
-                </div>
-              </div>
-              {/* Cień */}
-              <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Cień</p>
-                <div className="grid grid-cols-3 gap-4">
-                  <ColorField label="Kolor cienia" field="dark_box_shadow_color" defaultVal="#000000" />
-                </div>
-              </div>
-            </TabsContent>
-          </Tabs>
+          <Card>
+            <CardHeader>
+              <CardTitle>Domyślny motyw</CardTitle>
+              <CardDescription>Motyw wyświetlany nowym użytkownikom i gościom</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Select
+                value={branding?.default_theme || "system"}
+                onValueChange={(v) => update("default_theme", v)}
+              >
+                <SelectTrigger className="w-[280px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="system">
+                    <span className="flex items-center gap-2"><Monitor className="h-4 w-4" /> Systemowy</span>
+                  </SelectItem>
+                  <SelectItem value="light">
+                    <span className="flex items-center gap-2"><Sun className="h-4 w-4" /> Jasny</span>
+                  </SelectItem>
+                  <SelectItem value="dark">
+                    <span className="flex items-center gap-2"><Moon className="h-4 w-4" /> Ciemny</span>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-          {/* Live Preview */}
-          <div className="rounded-lg border border-border p-4 space-y-4">
-            <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-              <Eye className="h-4 w-4" />
-              Podgląd na żywo
-            </div>
+        {/* ── Tab: Kolory ── */}
+        <TabsContent value="colors" className="mt-6 space-y-6">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <div>
+                <CardTitle>Kolory</CardTitle>
+                <CardDescription>Kolory główne aplikacji (format HEX) — zmiany widoczne natychmiast</CardDescription>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                onClick={() => {
+                  Object.entries({ ...LIGHT_DEFAULTS, ...DARK_DEFAULTS }).forEach(([k, v]) => update(k, v));
+                  notify.info("Kolory zresetowane do wartości domyślnych");
+                }}
+              >
+                <RotateCcw className="mr-2 h-3.5 w-3.5" /> Reset
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <Tabs defaultValue="light">
+                <TabsList>
+                  <TabsTrigger value="light" className="gap-1.5"><Sun className="h-3.5 w-3.5" /> Light</TabsTrigger>
+                  <TabsTrigger value="dark" className="gap-1.5"><Moon className="h-3.5 w-3.5" /> Dark</TabsTrigger>
+                </TabsList>
 
-            <div className="grid grid-cols-2 gap-4">
-              {/* Sidebar Preview */}
-              <div className="rounded-lg overflow-hidden border" style={{ backgroundColor: "hsl(var(--sidebar-background))" }}>
-                <div className="p-3 border-b text-xs font-semibold" style={{ color: "hsl(var(--sidebar-foreground))" }}>Menu</div>
-                <div className="p-2 space-y-1">
-                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ backgroundColor: "hsl(var(--sidebar-primary))", color: "hsl(var(--sidebar-primary-foreground))" }}>
-                    <span className="font-medium">Panel</span>
-                    <p className="text-xs mt-0.5 opacity-70">Strona główna</p>
+                <TabsContent value="light" className="mt-4 space-y-6">
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Ogólne</p>
+                    <div className="grid grid-cols-3 gap-4">
+                      <ColorField label="Primary" field="primary_color" defaultVal={LIGHT_DEFAULTS.primary_color} />
+                      <ColorField label="Secondary" field="secondary_color" defaultVal={LIGHT_DEFAULTS.secondary_color} />
+                      <ColorField label="Tło (background)" field="background_color" defaultVal={LIGHT_DEFAULTS.background_color} />
+                    </div>
+                    <div className="grid grid-cols-3 gap-4 mt-4">
+                      <ColorField label="Czcionka (foreground)" field="foreground_color" defaultVal={LIGHT_DEFAULTS.foreground_color} />
+                      <ColorField label="Obramowanie (border)" field="border_color" defaultVal={LIGHT_DEFAULTS.border_color} />
+                      <ColorField label="Opisy" field="sidebar_muted_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_muted_foreground_color} />
+                    </div>
+                    <div className="grid grid-cols-3 gap-4 mt-4">
+                      <ColorField label="Destructive" field="destructive_color" defaultVal={LIGHT_DEFAULTS.destructive_color} />
+                      <ColorField label="Muted" field="muted_color" defaultVal={LIGHT_DEFAULTS.muted_color} />
+                    </div>
                   </div>
-                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ backgroundColor: "hsl(var(--sidebar-accent))", color: "hsl(var(--sidebar-accent-foreground))" }}>
-                    <span className="font-medium">Użytkownicy</span>
-                    <p className="text-xs mt-0.5" style={{ color: "hsl(var(--sidebar-muted-foreground))" }}>Zarządzanie kontami</p>
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Menu / Sidebar</p>
+                    <div className="grid grid-cols-3 gap-4">
+                      <ColorField label="Tło" field="sidebar_color" defaultVal={LIGHT_DEFAULTS.sidebar_color} />
+                      <ColorField label="Tło hover" field="sidebar_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_hover_color} />
+                      <ColorField label="Tło active" field="sidebar_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_active_color} />
+                    </div>
+                    <div className="grid grid-cols-3 gap-4 mt-4">
+                      <ColorField label="Czcionka" field="sidebar_foreground_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_color} />
+                      <ColorField label="Czcionka hover" field="sidebar_foreground_hover_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_hover_color} />
+                      <ColorField label="Czcionka active" field="sidebar_foreground_active_color" defaultVal={LIGHT_DEFAULTS.sidebar_foreground_active_color} />
+                    </div>
                   </div>
-                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ color: "hsl(var(--sidebar-foreground))" }}>
-                    <span>Grupy</span>
-                    <p className="text-xs mt-0.5" style={{ color: "hsl(var(--sidebar-muted-foreground))" }}>Organizacja użytkowników</p>
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Wykresy</p>
+                    <div className="grid grid-cols-5 gap-4">
+                      <ColorField label="Wykres 1" field="chart_1_color" defaultVal={LIGHT_DEFAULTS.chart_1_color} />
+                      <ColorField label="Wykres 2" field="chart_2_color" defaultVal={LIGHT_DEFAULTS.chart_2_color} />
+                      <ColorField label="Wykres 3" field="chart_3_color" defaultVal={LIGHT_DEFAULTS.chart_3_color} />
+                      <ColorField label="Wykres 4" field="chart_4_color" defaultVal={LIGHT_DEFAULTS.chart_4_color} />
+                      <ColorField label="Wykres 5" field="chart_5_color" defaultVal={LIGHT_DEFAULTS.chart_5_color} />
+                    </div>
                   </div>
-                  <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ color: "hsl(var(--sidebar-foreground))" }}>
-                    <span>Ustawienia</span>
-                    <p className="text-xs mt-0.5" style={{ color: "hsl(var(--sidebar-muted-foreground))" }}>Konfiguracja systemu</p>
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Cień</p>
+                    <div className="grid grid-cols-3 gap-4">
+                      <ColorField label="Kolor cienia" field="box_shadow_color" defaultVal="#000000" />
+                    </div>
+                  </div>
+                </TabsContent>
+
+                <TabsContent value="dark" className="mt-4 space-y-6">
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Ogólne</p>
+                    <div className="grid grid-cols-3 gap-4">
+                      <ColorField label="Primary" field="dark_primary_color" defaultVal={DARK_DEFAULTS.dark_primary_color} />
+                      <ColorField label="Secondary" field="dark_secondary_color" defaultVal={DARK_DEFAULTS.dark_secondary_color} />
+                      <ColorField label="Tło (background)" field="dark_background_color" defaultVal={DARK_DEFAULTS.dark_background_color} />
+                    </div>
+                    <div className="grid grid-cols-3 gap-4 mt-4">
+                      <ColorField label="Czcionka (foreground)" field="dark_foreground_color" defaultVal={DARK_DEFAULTS.dark_foreground_color} />
+                      <ColorField label="Obramowanie (border)" field="dark_border_color" defaultVal={DARK_DEFAULTS.dark_border_color} />
+                      <ColorField label="Opisy" field="dark_sidebar_muted_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_muted_foreground_color} />
+                    </div>
+                    <div className="grid grid-cols-3 gap-4 mt-4">
+                      <ColorField label="Destructive" field="dark_destructive_color" defaultVal={DARK_DEFAULTS.dark_destructive_color} />
+                      <ColorField label="Muted" field="dark_muted_color" defaultVal={DARK_DEFAULTS.dark_muted_color} />
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Menu / Sidebar</p>
+                    <div className="grid grid-cols-3 gap-4">
+                      <ColorField label="Tło" field="dark_sidebar_color" defaultVal={DARK_DEFAULTS.dark_sidebar_color} />
+                      <ColorField label="Tło hover" field="dark_sidebar_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_hover_color} />
+                      <ColorField label="Tło active" field="dark_sidebar_active_color" defaultVal={DARK_DEFAULTS.dark_sidebar_active_color} />
+                    </div>
+                    <div className="grid grid-cols-3 gap-4 mt-4">
+                      <ColorField label="Czcionka" field="dark_sidebar_foreground_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_color} />
+                      <ColorField label="Czcionka hover" field="dark_sidebar_foreground_hover_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_hover_color} />
+                      <ColorField label="Czcionka active" field="dark_sidebar_foreground_active_color" defaultVal={DARK_DEFAULTS.dark_sidebar_foreground_active_color} />
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Wykresy</p>
+                    <div className="grid grid-cols-5 gap-4">
+                      <ColorField label="Wykres 1" field="dark_chart_1_color" defaultVal={DARK_DEFAULTS.dark_chart_1_color} />
+                      <ColorField label="Wykres 2" field="dark_chart_2_color" defaultVal={DARK_DEFAULTS.dark_chart_2_color} />
+                      <ColorField label="Wykres 3" field="dark_chart_3_color" defaultVal={DARK_DEFAULTS.dark_chart_3_color} />
+                      <ColorField label="Wykres 4" field="dark_chart_4_color" defaultVal={DARK_DEFAULTS.dark_chart_4_color} />
+                      <ColorField label="Wykres 5" field="dark_chart_5_color" defaultVal={DARK_DEFAULTS.dark_chart_5_color} />
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Cień</p>
+                    <div className="grid grid-cols-3 gap-4">
+                      <ColorField label="Kolor cienia" field="dark_box_shadow_color" defaultVal="#000000" />
+                    </div>
+                  </div>
+                </TabsContent>
+              </Tabs>
+
+              {/* Live Preview */}
+              <div className="rounded-lg border border-border p-4 space-y-4">
+                <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                  <Eye className="h-4 w-4" />
+                  Podgląd na żywo
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="rounded-lg overflow-hidden border" style={{ backgroundColor: "hsl(var(--sidebar-background))" }}>
+                    <div className="p-3 border-b text-xs font-semibold" style={{ color: "hsl(var(--sidebar-foreground))" }}>Menu</div>
+                    <div className="p-2 space-y-1">
+                      <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ backgroundColor: "hsl(var(--sidebar-primary))", color: "hsl(var(--sidebar-primary-foreground))" }}>
+                        <span className="font-medium">Panel</span>
+                        <p className="text-xs mt-0.5 opacity-70">Strona główna</p>
+                      </div>
+                      <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ backgroundColor: "hsl(var(--sidebar-accent))", color: "hsl(var(--sidebar-accent-foreground))" }}>
+                        <span className="font-medium">Użytkownicy</span>
+                        <p className="text-xs mt-0.5" style={{ color: "hsl(var(--sidebar-muted-foreground))" }}>Zarządzanie kontami</p>
+                      </div>
+                      <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ color: "hsl(var(--sidebar-foreground))" }}>
+                        <span>Grupy</span>
+                        <p className="text-xs mt-0.5" style={{ color: "hsl(var(--sidebar-muted-foreground))" }}>Organizacja użytkowników</p>
+                      </div>
+                      <div className="rounded-md px-3 py-2 text-sm cursor-default" style={{ color: "hsl(var(--sidebar-foreground))" }}>
+                        <span>Ustawienia</span>
+                        <p className="text-xs mt-0.5" style={{ color: "hsl(var(--sidebar-muted-foreground))" }}>Konfiguracja systemu</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap gap-3 items-center">
+                      <Button size="sm">Primary</Button>
+                      <Button size="sm" variant="secondary">Secondary</Button>
+                      <Button size="sm" variant="outline">Outline</Button>
+                      <Button size="sm" variant="destructive">Destructive</Button>
+                    </div>
+                    <div className="flex flex-wrap gap-2 items-center">
+                      <Badge>Badge primary</Badge>
+                      <Badge variant="secondary">Badge secondary</Badge>
+                      <Badge variant="outline">Badge outline</Badge>
+                    </div>
+                    <div className="rounded-md border p-3 text-sm">
+                      <p className="font-medium text-foreground">Przykładowa karta</p>
+                      <p className="text-muted-foreground mt-1">Elementy interfejsu z wybranymi kolorami.</p>
+                      <div className="mt-2 flex gap-2">
+                        <Button size="sm" variant="default">Akcja</Button>
+                        <Button size="sm" variant="ghost">Anuluj</Button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
+            </CardContent>
+          </Card>
 
-              {/* Buttons & Badges Preview */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Zaokrąglenie rogów</CardTitle>
+              <CardDescription>Globalna wartość border-radius dla przycisków, kart, inputów itp.</CardDescription>
+            </CardHeader>
+            <CardContent>
               <div className="space-y-4">
-                <div className="flex flex-wrap gap-3 items-center">
-                  <Button size="sm">Primary</Button>
-                  <Button size="sm" variant="secondary">Secondary</Button>
+                <div className="flex items-center gap-4">
+                  <Label className="w-24 shrink-0 text-sm">Radius</Label>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1.5"
+                    step="0.125"
+                    value={parseFloat(branding?.border_radius || "0.5")}
+                    onChange={(e) => update("border_radius", `${e.target.value}rem`)}
+                    className="flex-1"
+                  />
+                  <span className="text-sm font-mono w-16 text-right">{branding?.border_radius || "0.5rem"}</span>
+                </div>
+                <div className="flex gap-3 items-center">
+                  {["0rem", "0.25rem", "0.5rem", "0.75rem", "1rem", "1.5rem"].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => update("border_radius", v)}
+                      className={`px-3 py-1.5 text-xs border transition-colors ${branding?.border_radius === v ? "bg-primary text-primary-foreground" : "bg-muted hover:bg-muted/80"}`}
+                      style={{ borderRadius: v }}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-3 items-center mt-4">
+                  <Button size="sm">Przycisk</Button>
                   <Button size="sm" variant="outline">Outline</Button>
-                  <Button size="sm" variant="destructive">Destructive</Button>
+                  <Input className="max-w-[200px] h-9" placeholder="Przykładowy input" />
+                  <Badge>Badge</Badge>
                 </div>
-                <div className="flex flex-wrap gap-2 items-center">
-                  <Badge>Badge primary</Badge>
-                  <Badge variant="secondary">Badge secondary</Badge>
-                  <Badge variant="outline">Badge outline</Badge>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Cienie (box-shadow)</CardTitle>
+              <CardDescription>Cień stosowany do kart, popoverów i kontenerów</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                <div className="grid grid-cols-3 gap-3">
+                  {(() => {
+                    const isDark = document.documentElement.classList.contains("dark");
+                    const sc = (isDark ? branding?.dark_box_shadow_color : branding?.box_shadow_color) || "#000000";
+                    const c1 = hexToRgba(sc, 0.05);
+                    const c2 = hexToRgba(sc, 0.1);
+                    return [
+                      { label: "Brak", value: "none" },
+                      { label: "XS", value: `0 1px 2px 0 ${c1}` },
+                      { label: "SM", value: `0 1px 3px 0 ${c2}, 0 1px 2px -1px ${c2}` },
+                      { label: "MD", value: `0 4px 6px -1px ${c2}, 0 2px 4px -2px ${c2}` },
+                      { label: "LG", value: `0 10px 15px -3px ${c2}, 0 4px 6px -4px ${c2}` },
+                      { label: "XL", value: `0 20px 25px -5px ${c2}, 0 8px 10px -6px ${c2}` },
+                    ];
+                  })().map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => update("box_shadow", preset.value)}
+                      className={`rounded-lg border p-4 text-center text-xs transition-colors ${branding?.box_shadow === preset.value ? "border-primary bg-primary/5 font-semibold" : "hover:bg-muted/50"}`}
+                      style={{ boxShadow: preset.value }}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
                 </div>
-                <div className="rounded-md border p-3 text-sm">
-                  <p className="font-medium text-foreground">Przykładowa karta</p>
-                  <p className="text-muted-foreground mt-1">Elementy interfejsu z wybranymi kolorami.</p>
-                  <div className="mt-2 flex gap-2">
-                    <Button size="sm" variant="default">Akcja</Button>
-                    <Button size="sm" variant="ghost">Anuluj</Button>
+                <div className="space-y-2">
+                  <Label className="text-xs">Własna wartość CSS</Label>
+                  <Input
+                    value={branding?.box_shadow || ""}
+                    onChange={(e) => update("box_shadow", e.target.value)}
+                    placeholder="np. 0 4px 6px -1px rgba(0,0,0,0.1)"
+                    className="text-xs font-mono"
+                  />
+                </div>
+                <div className="flex gap-4 mt-4">
+                  <div className="rounded-lg border p-4 flex-1 text-sm" style={{ boxShadow: branding?.box_shadow || "none" }}>
+                    <p className="font-medium">Podgląd karty</p>
+                    <p className="text-muted-foreground text-xs mt-1">Z wybranym cieniem</p>
+                  </div>
+                  <div className="rounded-lg border p-4 flex-1 text-sm" style={{ boxShadow: branding?.box_shadow || "none" }}>
+                    <p className="font-medium">Druga karta</p>
+                    <p className="text-muted-foreground text-xs mt-1">Porównanie efektu</p>
                   </div>
                 </div>
               </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-      {/* Border Radius */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Zaokrąglenie rogów</CardTitle>
-          <CardDescription>Globalna wartość border-radius dla przycisków, kart, inputów itp.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            <div className="flex items-center gap-4">
-              <Label className="w-24 shrink-0 text-sm">Radius</Label>
-              <input
-                type="range"
-                min="0"
-                max="1.5"
-                step="0.125"
-                value={parseFloat(branding?.border_radius || "0.5")}
-                onChange={(e) => update("border_radius", `${e.target.value}rem`)}
-                className="flex-1"
-              />
-              <span className="text-sm font-mono w-16 text-right">{branding?.border_radius || "0.5rem"}</span>
-            </div>
-            <div className="flex gap-3 items-center">
-              {["0rem", "0.25rem", "0.5rem", "0.75rem", "1rem", "1.5rem"].map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => update("border_radius", v)}
-                  className={`px-3 py-1.5 text-xs border transition-colors ${branding?.border_radius === v ? "bg-primary text-primary-foreground" : "bg-muted hover:bg-muted/80"}`}
-                  style={{ borderRadius: v }}
-                >
-                  {v}
-                </button>
-              ))}
-            </div>
-            <div className="flex gap-3 items-center mt-4">
-              <Button size="sm">Przycisk</Button>
-              <Button size="sm" variant="outline">Outline</Button>
-              <Input className="max-w-[200px] h-9" placeholder="Przykładowy input" />
-              <Badge>Badge</Badge>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+        {/* ── Tab: Logotypy ── */}
+        <TabsContent value="logos" className="mt-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Logotypy</CardTitle>
+              <CardDescription>Prześlij pliki lub wklej URL-e do logotypów</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <Tabs defaultValue="light">
+                <TabsList>
+                  <TabsTrigger value="light" className="gap-1.5"><Sun className="h-3.5 w-3.5" /> Light</TabsTrigger>
+                  <TabsTrigger value="dark" className="gap-1.5"><Moon className="h-3.5 w-3.5" /> Dark</TabsTrigger>
+                </TabsList>
+                <TabsContent value="light" className="mt-4 space-y-6">
+                  {LIGHT_LOGO_FIELDS.map(({ field, label, hint }) => (
+                    <LogoUploadField key={field} field={field} label={label} hint={hint} value={branding?.[field] || ""} onUploaded={(url) => update(field, url)} onClear={() => update(field, "")} onUrlChange={(url) => update(field, url)} />
+                  ))}
+                </TabsContent>
+                <TabsContent value="dark" className="mt-4 space-y-6">
+                  {DARK_LOGO_FIELDS.map(({ field, label, hint }) => (
+                    <LogoUploadField key={field} field={field} label={label} hint={hint} value={branding?.[field] || ""} onUploaded={(url) => update(field, url)} onClear={() => update(field, "")} onUrlChange={(url) => update(field, url)} />
+                  ))}
+                </TabsContent>
+              </Tabs>
 
-      {/* Box Shadow */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Cienie (box-shadow)</CardTitle>
-          <CardDescription>Cień stosowany do kart, popoverów i kontenerów</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-3">
-              {(() => {
-                const isDark = document.documentElement.classList.contains("dark");
-                const sc = (isDark ? branding?.dark_box_shadow_color : branding?.box_shadow_color) || "#000000";
-                const c1 = hexToRgba(sc, 0.05);
-                const c2 = hexToRgba(sc, 0.1);
-                return [
-                  { label: "Brak", value: "none" },
-                  { label: "XS", value: `0 1px 2px 0 ${c1}` },
-                  { label: "SM", value: `0 1px 3px 0 ${c2}, 0 1px 2px -1px ${c2}` },
-                  { label: "MD", value: `0 4px 6px -1px ${c2}, 0 2px 4px -2px ${c2}` },
-                  { label: "LG", value: `0 10px 15px -3px ${c2}, 0 4px 6px -4px ${c2}` },
-                  { label: "XL", value: `0 20px 25px -5px ${c2}, 0 8px 10px -6px ${c2}` },
-                ];
-              })().map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => update("box_shadow", preset.value)}
-                  className={`rounded-lg border p-4 text-center text-xs transition-colors ${branding?.box_shadow === preset.value ? "border-primary bg-primary/5 font-semibold" : "hover:bg-muted/50"}`}
-                  style={{ boxShadow: preset.value }}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-            <div className="space-y-2">
-              <Label className="text-xs">Własna wartość CSS</Label>
-              <Input
-                value={branding?.box_shadow || ""}
-                onChange={(e) => update("box_shadow", e.target.value)}
-                placeholder="np. 0 4px 6px -1px rgba(0,0,0,0.1)"
-                className="text-xs font-mono"
-              />
-            </div>
-            <div className="flex gap-4 mt-4">
-              <div className="rounded-lg border p-4 flex-1 text-sm" style={{ boxShadow: branding?.box_shadow || "none" }}>
-                <p className="font-medium">Podgląd karty</p>
-                <p className="text-muted-foreground text-xs mt-1">Z wybranym cieniem</p>
-              </div>
-              <div className="rounded-lg border p-4 flex-1 text-sm" style={{ boxShadow: branding?.box_shadow || "none" }}>
-                <p className="font-medium">Druga karta</p>
-                <p className="text-muted-foreground text-xs mt-1">Porównanie efektu</p>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Logos */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Logotypy</CardTitle>
-          <CardDescription>Prześlij pliki lub wklej URL-e do logotypów</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <Tabs defaultValue="light">
-            <TabsList>
-              <TabsTrigger value="light" className="gap-1.5"><Sun className="h-3.5 w-3.5" /> Light</TabsTrigger>
-              <TabsTrigger value="dark" className="gap-1.5"><Moon className="h-3.5 w-3.5" /> Dark</TabsTrigger>
-            </TabsList>
-            <TabsContent value="light" className="mt-4 space-y-6">
-              {LIGHT_LOGO_FIELDS.map(({ field, label, hint }) => (
-                <LogoUploadField key={field} field={field} label={label} hint={hint} value={branding?.[field] || ""} onUploaded={(url) => update(field, url)} onClear={() => update(field, "")} onUrlChange={(url) => update(field, url)} />
-              ))}
-            </TabsContent>
-            <TabsContent value="dark" className="mt-4 space-y-6">
-              {DARK_LOGO_FIELDS.map(({ field, label, hint }) => (
-                <LogoUploadField key={field} field={field} label={label} hint={hint} value={branding?.[field] || ""} onUploaded={(url) => update(field, url)} onClear={() => update(field, "")} onUrlChange={(url) => update(field, url)} />
-              ))}
-            </TabsContent>
-          </Tabs>
-
-          <div className="border-t pt-6">
-            {COMMON_LOGO_FIELDS.map(({ field, label, hint }) => (
-              <LogoUploadField key={field} field={field} label={label} hint={hint} value={branding?.[field] || ""} onUploaded={(url) => update(field, url)} onClear={() => update(field, "")} onUrlChange={(url) => update(field, url)} />
-            ))}
-          </div>
-
-          {/* Logo Preview */}
-          <div className="border-t pt-6 space-y-4">
-            <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-              <Eye className="h-4 w-4" />
-              Podgląd logotypów w kontekście
-            </div>
-
-            <div className="grid grid-cols-3 gap-4">
-              {/* Sidebar */}
-              <div className="rounded-lg border overflow-hidden">
-                <div className="text-xs font-medium text-muted-foreground px-3 py-2 border-b bg-muted/30">Sidebar</div>
-                <div className="p-3 flex items-center gap-2" style={{ backgroundColor: "hsl(var(--sidebar-background))" }}>
-                  {branding?.logo_square_url && (
-                    <img src={branding.logo_square_url} alt="Logo" className="h-8 w-8 rounded object-contain" loading="lazy" />
-                  )}
-                  <span className="text-sm font-semibold" style={{ color: "hsl(var(--sidebar-foreground))" }}>{branding?.app_name || "SaaS Starter"}</span>
-                </div>
-                <div className="p-3 flex items-center gap-2 bg-zinc-900">
-                  {branding?.logo_dark_square_url && (
-                    <img src={branding.logo_dark_square_url} alt="Logo dark" className="h-8 w-8 rounded object-contain" loading="lazy" />
-                  )}
-                  <span className="text-sm font-semibold text-zinc-100">{branding?.app_name || "SaaS Starter"}</span>
-                </div>
+              <div className="border-t pt-6">
+                {COMMON_LOGO_FIELDS.map(({ field, label, hint }) => (
+                  <LogoUploadField key={field} field={field} label={label} hint={hint} value={branding?.[field] || ""} onUploaded={(url) => update(field, url)} onClear={() => update(field, "")} onUrlChange={(url) => update(field, url)} />
+                ))}
               </div>
 
-              {/* Login page */}
-              <div className="rounded-lg border overflow-hidden">
-                <div className="text-xs font-medium text-muted-foreground px-3 py-2 border-b bg-muted/30">Strona logowania</div>
-                <div className="p-4 flex flex-col items-center gap-2 bg-background">
-                  {branding?.logo_horizontal_url ? (
-                    <img src={branding.logo_horizontal_url} alt="Logo" className="h-8 object-contain" loading="lazy" />
-                  ) : branding?.logo_square_url ? (
-                    <img src={branding.logo_square_url} alt="Logo" className="h-10 w-10 object-contain" loading="lazy" />
-                  ) : (
-                    <div className="h-10 w-10 rounded bg-primary/10 flex items-center justify-center text-primary font-bold text-lg">S</div>
-                  )}
-                  <span className="text-xs text-muted-foreground">Zaloguj się do konta</span>
+              <div className="border-t pt-6 space-y-4">
+                <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                  <Eye className="h-4 w-4" />
+                  Podgląd logotypów w kontekście
                 </div>
-                <div className="p-4 flex flex-col items-center gap-2 bg-zinc-900">
-                  {branding?.logo_dark_url ? (
-                    <img src={branding.logo_dark_url} alt="Logo dark" className="h-8 object-contain" loading="lazy" />
-                  ) : branding?.logo_dark_square_url ? (
-                    <img src={branding.logo_dark_square_url} alt="Logo dark" className="h-10 w-10 object-contain" loading="lazy" />
-                  ) : (
-                    <div className="h-10 w-10 rounded bg-white/10 flex items-center justify-center text-white font-bold text-lg">S</div>
-                  )}
-                  <span className="text-xs text-zinc-400">Zaloguj się do konta</span>
-                </div>
-              </div>
-
-              {/* Favicon */}
-              <div className="rounded-lg border overflow-hidden">
-                <div className="text-xs font-medium text-muted-foreground px-3 py-2 border-b bg-muted/30">Favicon / Tab</div>
-                <div className="p-4 flex flex-col items-center gap-3">
-                  <div className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-1.5">
-                    {branding?.favicon_url ? (
-                      <img src={branding.favicon_url} alt="Favicon" className="h-4 w-4 object-contain" loading="lazy" />
-                    ) : (
-                      <div className="h-4 w-4 rounded-sm bg-primary/20" />
-                    )}
-                    <span className="text-xs truncate max-w-[80px]">{branding?.app_name || "SaaS Starter"}</span>
-                    <span className="text-xs text-muted-foreground ml-1">×</span>
+                <div className="grid grid-cols-3 gap-4">
+                  <div className="rounded-lg border overflow-hidden">
+                    <div className="text-xs font-medium text-muted-foreground px-3 py-2 border-b bg-muted/30">Sidebar</div>
+                    <div className="p-3 flex items-center gap-2" style={{ backgroundColor: "hsl(var(--sidebar-background))" }}>
+                      {branding?.logo_square_url && (
+                        <img src={branding.logo_square_url} alt="Logo" className="h-8 w-8 rounded object-contain" loading="lazy" />
+                      )}
+                      <span className="text-sm font-semibold" style={{ color: "hsl(var(--sidebar-foreground))" }}>{branding?.app_name || "SaaS Starter"}</span>
+                    </div>
+                    <div className="p-3 flex items-center gap-2 bg-zinc-900">
+                      {branding?.logo_dark_square_url && (
+                        <img src={branding.logo_dark_square_url} alt="Logo dark" className="h-8 w-8 rounded object-contain" loading="lazy" />
+                      )}
+                      <span className="text-sm font-semibold text-zinc-100">{branding?.app_name || "SaaS Starter"}</span>
+                    </div>
                   </div>
-                  <span className="text-[10px] text-muted-foreground">Symulacja zakładki przeglądarki</span>
+                  <div className="rounded-lg border overflow-hidden">
+                    <div className="text-xs font-medium text-muted-foreground px-3 py-2 border-b bg-muted/30">Strona logowania</div>
+                    <div className="p-4 flex flex-col items-center gap-2 bg-background">
+                      {branding?.logo_horizontal_url ? (
+                        <img src={branding.logo_horizontal_url} alt="Logo" className="h-8 object-contain" loading="lazy" />
+                      ) : branding?.logo_square_url ? (
+                        <img src={branding.logo_square_url} alt="Logo" className="h-10 w-10 object-contain" loading="lazy" />
+                      ) : (
+                        <div className="h-10 w-10 rounded bg-primary/10 flex items-center justify-center text-primary font-bold text-lg">S</div>
+                      )}
+                      <span className="text-xs text-muted-foreground">Zaloguj się do konta</span>
+                    </div>
+                    <div className="p-4 flex flex-col items-center gap-2 bg-zinc-900">
+                      {branding?.logo_dark_url ? (
+                        <img src={branding.logo_dark_url} alt="Logo dark" className="h-8 object-contain" loading="lazy" />
+                      ) : branding?.logo_dark_square_url ? (
+                        <img src={branding.logo_dark_square_url} alt="Logo dark" className="h-10 w-10 object-contain" loading="lazy" />
+                      ) : (
+                        <div className="h-10 w-10 rounded bg-white/10 flex items-center justify-center text-white font-bold text-lg">S</div>
+                      )}
+                      <span className="text-xs text-zinc-400">Zaloguj się do konta</span>
+                    </div>
+                  </div>
+                  <div className="rounded-lg border overflow-hidden">
+                    <div className="text-xs font-medium text-muted-foreground px-3 py-2 border-b bg-muted/30">Favicon / Tab</div>
+                    <div className="p-4 flex flex-col items-center gap-3">
+                      <div className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-1.5">
+                        {branding?.favicon_url ? (
+                          <img src={branding.favicon_url} alt="Favicon" className="h-4 w-4 object-contain" loading="lazy" />
+                        ) : (
+                          <div className="h-4 w-4 rounded-sm bg-primary/20" />
+                        )}
+                        <span className="text-xs truncate max-w-[80px]">{branding?.app_name || "SaaS Starter"}</span>
+                        <span className="text-xs text-muted-foreground ml-1">×</span>
+                      </div>
+                      <span className="text-[10px] text-muted-foreground">Symulacja zakładki przeglądarki</span>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ── Tab: Motywy ── */}
+        <TabsContent value="themes" className="mt-6 space-y-6">
+          <BrandingThemeManager
+            branding={branding as unknown as Record<string, string | null>}
+            onLoadTheme={(colorData, borderRadius, boxShadow, extras) => {
+              setBranding((b) => {
+                if (!b) return b;
+                const updated = { ...b };
+                Object.entries(colorData).forEach(([key, value]) => {
+                  (updated as any)[key] = value;
+                });
+                updated.border_radius = borderRadius;
+                updated.box_shadow = boxShadow;
+                return updated;
+              });
+              if (extras) {
+                const hasAny =
+                  Object.keys(extras.typography).length > 0 ||
+                  Object.keys(extras.spacing).length > 0 ||
+                  Object.keys(extras.overrides).length > 0;
+                setThemeExtras(hasAny ? extras : null);
+              } else {
+                setThemeExtras(null);
+              }
+            }}
+          />
+
+          {themeExtras && Object.keys(themeExtras.typography).length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Typografia (z motywu)</CardTitle>
+                <CardDescription>
+                  Dane z zaimportowanego motywu. Edycja niedostępna w MVP — wartości zostaną zachowane w rekordzie motywu.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ReadonlyTokenList data={themeExtras.typography} />
+              </CardContent>
+            </Card>
+          )}
+
+          {themeExtras && Object.keys(themeExtras.spacing).length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Spacing (z motywu)</CardTitle>
+                <CardDescription>Skala odstępów z motywu (read-only).</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ReadonlyTokenList data={themeExtras.spacing} />
+              </CardContent>
+            </Card>
+          )}
+
+          {themeExtras && Object.keys(themeExtras.overrides).length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Component overrides (z motywu)</CardTitle>
+                <CardDescription>
+                  Status colors, zIndex, motion oraz nadpisania per komponent. Status colors widoczne w podglądzie aplikacji.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ReadonlyOverrides data={themeExtras.overrides} />
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
+
+        {/* ── Tab: Historia ── */}
+        <TabsContent value="history" className="mt-6">
+          <SettingsHistoryList
+            domain="branding_settings"
+            title="Historia zmian brandingu"
+            description="Ostatnie modyfikacje kolorów, logotypów i motywu."
+          />
+        </TabsContent>
+      </Tabs>
 
       <div className="rounded-lg border border-amber-300/40 bg-amber-50/40 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
         <div className="flex items-start gap-2">
@@ -1011,12 +1015,6 @@ export default function BrandingSettingsPage() {
         {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
         Zapisz branding
       </Button>
-
-      <SettingsHistoryList
-        domain="branding_settings"
-        title="Historia zmian brandingu"
-        description="Ostatnie modyfikacje kolorów, logotypów i motywu."
-      />
 
       <ConfirmDialog
         open={confirmSave}
