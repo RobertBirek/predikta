@@ -416,7 +416,7 @@ export default function AiProviderDetailsPage() {
             {pricing.length === 0 ? (
               <EmptyState
                 title="Brak danych cennika"
-                description="Kliknij „Więcej → Synchronizuj cennik" aby załadować ceny z wbudowanego katalogu (OpenAI, Anthropic, Google)."
+                description={'Kliknij „Więcej → Synchronizuj cennik” aby załadować ceny z wbudowanego katalogu (OpenAI, Anthropic, Google).'}
               />
             ) : (
               <div className="rounded-md border">
