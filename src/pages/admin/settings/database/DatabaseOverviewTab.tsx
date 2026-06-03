@@ -9,6 +9,7 @@ type DatabaseOverviewTabProps = {
   config: any;
   onExport: () => Promise<void>;
   exporting: boolean;
+  canManageBackups?: boolean;
   onSeed: () => Promise<void>;
   seeding: boolean;
   onTestConnection: () => Promise<void>;
@@ -19,6 +20,7 @@ export function DatabaseOverviewTab({
   config,
   onExport,
   exporting,
+  canManageBackups = true,
   onSeed,
   seeding,
   onTestConnection,
@@ -72,13 +74,17 @@ export function DatabaseOverviewTab({
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Szybkie akcje</CardTitle>
-          <CardDescription>Zarządzaj bazą danych</CardDescription>
+          <CardDescription>
+            {canManageBackups ? "Zarządzaj bazą danych" : "Część operacji wymaga roli super_admin"}
+          </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
-          <Button onClick={onExport} disabled={exporting} variant="outline" size="sm">
-            {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-            Utwórz backup
-          </Button>
+          {canManageBackups && (
+            <Button onClick={onExport} disabled={exporting} variant="outline" size="sm">
+              {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+              Utwórz backup
+            </Button>
+          )}
           <Button onClick={onTestConnection} disabled={testingConnection} variant="outline" size="sm">
             {testingConnection ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Activity className="mr-2 h-4 w-4" />}
             Testuj połączenie
@@ -86,20 +92,21 @@ export function DatabaseOverviewTab({
         </CardContent>
       </Card>
 
-      {/* Seed */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle className="text-base">Dane domyślne</CardTitle>
-              <CardDescription>Załaduj standardowe uprawnienia, ustawienia i konfigurację</CardDescription>
+      {canManageBackups && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-base">Dane domyślne</CardTitle>
+                <CardDescription>Załaduj standardowe uprawnienia, ustawienia i konfigurację</CardDescription>
+              </div>
+              <Button onClick={() => setShowSeedConfirm(true)} variant="outline" size="sm">
+                <RefreshCw className="mr-2 h-4 w-4" /> Załaduj seed
+              </Button>
             </div>
-            <Button onClick={() => setShowSeedConfirm(true)} variant="outline" size="sm">
-              <RefreshCw className="mr-2 h-4 w-4" /> Załaduj seed
-            </Button>
-          </div>
-        </CardHeader>
-      </Card>
+          </CardHeader>
+        </Card>
+      )}
 
       <ConfirmDialog
         open={showSeedConfirm}

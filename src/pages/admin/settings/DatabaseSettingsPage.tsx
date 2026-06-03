@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 
+import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
+import { useUserRole } from "@/hooks/useUserRole";
 import { supabase } from "@/integrations/supabase/client";
 import {
   createBackup,
@@ -9,19 +11,20 @@ import {
   downloadBackupArchive,
   getRestoreJob,
   listBackups,
+  listRestoreJobs,
   setDefaultBackup,
   startRestore,
   startRestoreFromUpload,
   uploadBackupArchive,
   type BackupListItem,
   type BackupPreflightResult,
+  type RestoreJobListItem,
 } from "@/lib/backupsApi";
 import { fetchBootstrapStatus } from "@/lib/bootstrapApi";
-import { ArrowRightLeft, Database, HardDrive, RotateCcw } from "lucide-react";
+import { AlertTriangle, Database, HardDrive, RotateCcw } from "lucide-react";
 import { notify } from '@/features/shared/helpers/messages';
 
 import { DatabaseBackupsTab } from "./database/DatabaseBackupsTab";
-import { DatabaseMigrationTab } from "./database/DatabaseMigrationTab";
 import { DatabaseOverviewTab } from "./database/DatabaseOverviewTab";
 import { DatabaseRestoreTab } from "./database/DatabaseRestoreTab";
 
@@ -58,6 +61,7 @@ function preflightFailureMessage(preflight: BackupPreflightResult): string {
 }
 
 export default function DatabaseSettingsPage() {
+  const { isSuperAdmin, loading: rolesLoading } = useUserRole();
   const [config, setConfig] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -72,11 +76,30 @@ export default function DatabaseSettingsPage() {
   const [restoring, setRestoring] = useState(false);
   const [restoreLogs, setRestoreLogs] = useState<string[]>([]);
   const [restoreProgress, setRestoreProgress] = useState(0);
+  const [restoreJobs, setRestoreJobs] = useState<RestoreJobListItem[]>([]);
+  const [restoreJobsLoading, setRestoreJobsLoading] = useState(false);
 
   useEffect(() => {
     void loadConfig();
-    void loadBackups();
   }, []);
+
+  useEffect(() => {
+    if (rolesLoading) {
+      return;
+    }
+
+    if (!isSuperAdmin) {
+      setBackups([]);
+      setDefaultBackupId(null);
+      setRestoreJobs([]);
+      setBackupsLoading(false);
+      setRestoreJobsLoading(false);
+      return;
+    }
+
+    void loadBackups();
+    void loadRestoreJobs();
+  }, [isSuperAdmin, rolesLoading]);
 
   async function loadConfig() {
     setLoading(true);
@@ -110,6 +133,19 @@ export default function DatabaseSettingsPage() {
       setDefaultBackupId(null);
     } finally {
       setBackupsLoading(false);
+    }
+  }
+
+  async function loadRestoreJobs() {
+    setRestoreJobsLoading(true);
+    try {
+      const { jobs } = await listRestoreJobs({ limit: 10 });
+      setRestoreJobs(jobs);
+    } catch (error: unknown) {
+      notify.error(error instanceof Error ? error.message : "Nie udało się pobrać historii restore.");
+      setRestoreJobs([]);
+    } finally {
+      setRestoreJobsLoading(false);
     }
   }
 
@@ -177,9 +213,14 @@ export default function DatabaseSettingsPage() {
   }
 
   async function handleDeleteBackup(backupId: string) {
-    await deleteBackup(backupId);
-    notify.success("Backup usunięty");
-    await loadBackups();
+    try {
+      await deleteBackup(backupId);
+      notify.success("Backup usunięty");
+      await loadBackups();
+    } catch (error: unknown) {
+      notify.error(error instanceof Error ? error.message : "Nie udało się usunąć backupu.");
+      throw error;
+    }
   }
 
   async function handleSetDefaultBackup(backupId: string) {
@@ -260,16 +301,18 @@ export default function DatabaseSettingsPage() {
       notify.success("Przywracanie zakończone pomyślnie.");
       await loadConfig();
       await loadBackups();
+      await loadRestoreJobs();
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "Nieznany błąd restore.";
       setRestoreLogs((logs) => [...logs, `Błąd: ${message}`]);
       notify.error(message);
+      await loadRestoreJobs();
     } finally {
       setRestoring(false);
     }
   }
 
-  if (loading) {
+  if (loading || rolesLoading) {
     return <LoadingState />;
   }
 
@@ -286,20 +329,35 @@ export default function DatabaseSettingsPage() {
 
   return (
     <div className="space-y-6">
+      {!isSuperAdmin && (
+        <Card className="border-amber-500/50 bg-amber-50/50 dark:bg-amber-950/20">
+          <CardContent className="flex items-start gap-3 pt-4">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div>
+              <p className="font-medium text-sm text-amber-700 dark:text-amber-300">Backup i restore wymagają roli super_admin</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Ta sekcja pozostaje dostępna tylko do podglądu połączenia. Operacje bazodanowe są ukryte dla zwykłego administratora.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       <Tabs defaultValue="overview">
         <TabsList>
           <TabsTrigger value="overview" className="gap-1.5">
             <Database className="h-4 w-4" /> Przegląd
           </TabsTrigger>
-          <TabsTrigger value="backups" className="gap-1.5">
-            <HardDrive className="h-4 w-4" /> Kopie zapasowe
-          </TabsTrigger>
-          <TabsTrigger value="restore" className="gap-1.5">
-            <RotateCcw className="h-4 w-4" /> Przywracanie
-          </TabsTrigger>
-          <TabsTrigger value="migration" className="gap-1.5">
-            <ArrowRightLeft className="h-4 w-4" /> Migracja
-          </TabsTrigger>
+          {isSuperAdmin && (
+            <TabsTrigger value="backups" className="gap-1.5">
+              <HardDrive className="h-4 w-4" /> Kopie zapasowe
+            </TabsTrigger>
+          )}
+          {isSuperAdmin && (
+            <TabsTrigger value="restore" className="gap-1.5">
+              <RotateCcw className="h-4 w-4" /> Przywracanie
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="overview">
@@ -307,6 +365,7 @@ export default function DatabaseSettingsPage() {
             config={config}
             onExport={handleExport}
             exporting={exporting}
+            canManageBackups={isSuperAdmin}
             onSeed={handleSeed}
             seeding={seeding}
             onTestConnection={handleTestConnection}
@@ -314,39 +373,41 @@ export default function DatabaseSettingsPage() {
           />
         </TabsContent>
 
-        <TabsContent value="backups">
-          <DatabaseBackupsTab
-            backups={backupViewItems}
-            loading={backupsLoading}
-            onExport={handleExport}
-            exporting={exporting}
-            onDownload={(id) => {
-              void handleDownloadBackup(id);
-            }}
-            onDelete={handleDeleteBackup}
-            onRestore={(id) => {
-              void handleRestore({ type: "backup", id });
-            }}
-            defaultBackupId={defaultBackupId}
-            onSetDefault={(id) => {
-              void handleSetDefaultBackup(id);
-            }}
-          />
-        </TabsContent>
+        {isSuperAdmin && (
+          <TabsContent value="backups">
+            <DatabaseBackupsTab
+              backups={backupViewItems}
+              loading={backupsLoading}
+              onExport={handleExport}
+              exporting={exporting}
+              onDownload={(id) => {
+                void handleDownloadBackup(id);
+              }}
+              onDelete={handleDeleteBackup}
+              onRestore={(id) => handleRestore({ type: "backup", id })}
+              defaultBackupId={defaultBackupId}
+              onSetDefault={(id) => {
+                void handleSetDefaultBackup(id);
+              }}
+            />
+          </TabsContent>
+        )}
 
-        <TabsContent value="restore">
-          <DatabaseRestoreTab
-            backups={backupViewItems}
-            onRestore={handleRestore}
-            restoring={restoring}
-            restoreLogs={restoreLogs}
-            restoreProgress={restoreProgress}
-          />
-        </TabsContent>
+        {isSuperAdmin && (
+          <TabsContent value="restore">
+            <DatabaseRestoreTab
+              backups={backupViewItems}
+              onRestore={handleRestore}
+              restoring={restoring}
+              restoreLogs={restoreLogs}
+              restoreProgress={restoreProgress}
+              restoreJobs={restoreJobs}
+              restoreJobsLoading={restoreJobsLoading}
+              onRefreshRestoreJobs={loadRestoreJobs}
+            />
+          </TabsContent>
+        )}
 
-        <TabsContent value="migration">
-          <DatabaseMigrationTab />
-        </TabsContent>
       </Tabs>
     </div>
   );

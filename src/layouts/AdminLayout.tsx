@@ -19,6 +19,7 @@ import AdminSidebar from '@/components/admin/AdminSidebar';
 import { User, LogOut, LayoutDashboard } from 'lucide-react';
 import NotificationBell from '@/components/NotificationBell';
 import { useThemeSync } from '@/hooks/useThemeSync';
+import { getTransformedStorageUrlFromPublicUrl } from '@/lib/storageImageUrl';
 
 export default function AdminLayout() {
   const { user, signOut } = useAuth();
@@ -29,6 +30,12 @@ export default function AdminLayout() {
   const initials = profile
     ? `${profile.first_name?.[0] || ''}${profile.last_name?.[0] || ''}`.toUpperCase() || 'A'
     : 'A';
+  const avatarUrl = getTransformedStorageUrlFromPublicUrl(profile?.avatar_url, {
+    width: 64,
+    height: 64,
+    resize: 'cover',
+    quality: 85,
+  });
 
   return (
     <SidebarProvider>
@@ -43,7 +50,7 @@ export default function AdminLayout() {
               <DropdownMenu>
                 <DropdownMenuTrigger className="flex items-center gap-2 rounded-full outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring">
                   <Avatar className="h-8 w-8">
-                    <AvatarImage src={profile?.avatar_url || undefined} alt="Avatar" />
+                    <AvatarImage src={avatarUrl || undefined} alt="Avatar" />
                     <AvatarFallback className="text-xs">{initials}</AvatarFallback>
                   </Avatar>
                 </DropdownMenuTrigger>

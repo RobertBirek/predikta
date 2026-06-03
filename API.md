@@ -286,7 +286,7 @@ Output:
 ### POST /api/migrations/jobs/:id/cutover
 
 ## Zasady
-- wszystkie operacje backup/restore/migration są admin-only,
+- wszystkie operacje backup/restore/migration wymagają `super_admin`,
 - wszystkie są auditowane,
 - restore i migration muszą mieć preflight,
 - sekrety nigdy nie wracają do klienta.

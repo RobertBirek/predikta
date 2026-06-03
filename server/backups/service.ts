@@ -15,6 +15,8 @@ import {
   BACKUP_UPLOADS_DIR,
   CHECKSUMS_FILE,
   DEFAULT_BACKUPS_ROOT,
+  LIVE_RESTORE_EXCLUDED_TABLES,
+  LIVE_RESTORE_PROFILE,
   MANIFEST_FILE,
   MIGRATION_HISTORY_DIR,
   MIGRATION_INDEX_FILE,
@@ -23,13 +25,15 @@ import {
 } from "./constants";
 import { runCommand } from "./command";
 import { ApiError } from "./errors";
-import { evaluatePreflightChecks, isExactVersionCompatible } from "./preflight";
+import { evaluatePreflightChecks, isExactVersionCompatible, isRuntimeLiveRestoreSafe } from "./preflight";
+import { buildStorageRestorePlan, type StorageBucketSnapshot } from "./storageRestorePlan";
 import type {
   BackupCatalogRow,
   BackupListItem,
   BackupManifest,
   BackupPreflightResult,
   RestoreJobRow,
+  RestoreJobListItem,
   StorageManifest,
   UploadMetadata,
 } from "./types";
@@ -100,6 +104,11 @@ type SetDefaultInput = {
 
 type GetJobInput = {
   jobId: string;
+  serviceClient: SupabaseClient;
+};
+
+type ListRestoreJobsInput = {
+  limit: number;
   serviceClient: SupabaseClient;
 };
 
@@ -183,6 +192,10 @@ function getBackupDsn(): string {
 
 function ensureBoolean(value: unknown): boolean {
   return value === true;
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
 function toStringOrNull(value: unknown): string | null {
@@ -339,6 +352,16 @@ async function listBucketObjects(serviceClient: SupabaseClient, bucket: string):
   return discovered;
 }
 
+function chunkPaths(paths: string[], size = 100): string[][] {
+  const chunks: string[][] = [];
+
+  for (let index = 0; index < paths.length; index += size) {
+    chunks.push(paths.slice(index, index + size));
+  }
+
+  return chunks;
+}
+
 async function exportStorageObjects(serviceClient: SupabaseClient, outputRoot: string): Promise<StorageExportResult> {
   const storageRoot = resolve(outputRoot, "storage-files");
   await ensureDir(storageRoot);
@@ -348,32 +371,38 @@ async function exportStorageObjects(serviceClient: SupabaseClient, outputRoot: s
     throw new ApiError(500, "storage_list_buckets_failed", `Nie udało się pobrać listy bucketów: ${bucketsError.message}`);
   }
 
-  const bucketNames = (buckets ?? [])
-    .map((bucket: { id?: string | null; name?: string | null }) => bucket.id || bucket.name)
-    .filter((name: string | null | undefined): name is string => Boolean(name))
-    .filter((name) => name !== "backups")
-    .sort();
+  const availableBuckets = (buckets ?? [])
+    .map((bucket: { id?: string | null; name?: string | null; public?: boolean | null }) => ({
+      name: bucket.id || bucket.name,
+      public: bucket.public === true,
+    }))
+    .filter((bucket): bucket is { name: string; public: boolean } => Boolean(bucket.name))
+    .sort((left, right) => left.name.localeCompare(right.name));
+
+  const bucketsToExport = availableBuckets
+    .filter((bucket) => bucket.name !== "backups")
+    .map((bucket) => bucket);
 
   const manifest: StorageManifest = {
     buckets: [],
     total_objects: 0,
   };
 
-  for (const bucket of bucketNames) {
-    const objects = await listBucketObjects(serviceClient, bucket);
-    const bucketFolder = resolve(storageRoot, bucket);
+  for (const bucketInfo of bucketsToExport) {
+    const objects = await listBucketObjects(serviceClient, bucketInfo.name);
+    const bucketFolder = resolve(storageRoot, bucketInfo.name);
     await ensureDir(bucketFolder);
 
     for (const objectInfo of objects) {
       const localPath = resolve(bucketFolder, objectInfo.path);
       await ensureDir(dirname(localPath));
 
-      const { data: fileBlob, error: downloadError } = await serviceClient.storage.from(bucket).download(objectInfo.path);
+      const { data: fileBlob, error: downloadError } = await serviceClient.storage.from(bucketInfo.name).download(objectInfo.path);
       if (downloadError) {
         throw new ApiError(
           500,
           "storage_download_failed",
-          `Nie udało się pobrać obiektu ${bucket}/${objectInfo.path}: ${downloadError.message}`,
+          `Nie udało się pobrać obiektu ${bucketInfo.name}/${objectInfo.path}: ${downloadError.message}`,
         );
       }
 
@@ -382,7 +411,8 @@ async function exportStorageObjects(serviceClient: SupabaseClient, outputRoot: s
     }
 
     manifest.buckets.push({
-      bucket,
+      bucket: bucketInfo.name,
+      public: bucketInfo.public,
       object_count: objects.length,
       objects,
     });
@@ -399,7 +429,7 @@ async function exportStorageObjects(serviceClient: SupabaseClient, outputRoot: s
 
   return {
     manifest,
-    buckets: bucketNames,
+    buckets: bucketsToExport.map((bucket) => bucket.name),
   };
 }
 
@@ -421,20 +451,38 @@ async function createBackupArtifact(
     const rolesPath = resolve(payloadDir, "roles.sql");
     const schemaPath = resolve(payloadDir, "schema.sql");
     const dataPath = resolve(payloadDir, "data.sql");
+    const excludeTableArgs = LIVE_RESTORE_EXCLUDED_TABLES.flatMap((table) => [`--exclude-table=${table}`]);
+
+    await writeFile(
+      rolesPath,
+      "-- Roles are intentionally excluded from runtime live restore backups.\n",
+      "utf8",
+    );
 
     await runCommand({
-      command: "pg_dumpall",
-      args: ["--roles-only", `--dbname=${dsn}`, `--file=${rolesPath}`],
+      command: "pg_dump",
+      args: [
+        "--schema-only",
+        "--clean",
+        "--if-exists",
+        "--no-owner",
+        "--no-privileges",
+        ...excludeTableArgs,
+        `--dbname=${dsn}`,
+        `--file=${schemaPath}`,
+      ],
     });
 
     await runCommand({
       command: "pg_dump",
-      args: ["--schema-only", `--dbname=${dsn}`, `--file=${schemaPath}`],
-    });
-
-    await runCommand({
-      command: "pg_dump",
-      args: ["--data-only", `--dbname=${dsn}`, `--file=${dataPath}`],
+      args: [
+        "--data-only",
+        "--disable-triggers",
+        "--no-owner",
+        ...excludeTableArgs,
+        `--dbname=${dsn}`,
+        `--file=${dataPath}`,
+      ],
     });
 
     const migrationHistory = await createMigrationHistorySnapshot(payloadDir);
@@ -448,10 +496,13 @@ async function createBackupArtifact(
       db_schema_version: input.currentSchemaVersion ?? "unknown",
       source_kind: input.sourceKind ?? "runtime",
       created_at: nowIso(),
-      includes_roles: true,
+      includes_roles: false,
       includes_schema: true,
       includes_data: true,
       includes_storage: true,
+      live_restore_safe: true,
+      restore_profile: LIVE_RESTORE_PROFILE,
+      excluded_tables: [...LIVE_RESTORE_EXCLUDED_TABLES],
       storage_bucket_scope: "all_except_backups",
       required_files: [...REQUIRED_BACKUP_FILES, MIGRATION_INDEX_FILE],
       checksums: {
@@ -610,6 +661,13 @@ async function runBackupPreflight(archivePath: string, context: PreflightContext
     preflight.checksums_valid = evaluation.checksums_valid;
     preflight.compatible = evaluation.compatible;
     preflight.errors = Array.from(new Set([...preflight.errors, ...evaluation.errors]));
+
+    if (!isRuntimeLiveRestoreSafe(manifest)) {
+      preflight.compatible = false;
+      preflight.errors.push(
+        "Backup nie wspiera bezpiecznego live restore. Utwórz nowy backup w aktualnej wersji aplikacji.",
+      );
+    }
 
     if (!preflight.compatible) {
       preflight.warnings.push("Preflight restore wykrył niezgodności i restore zostanie zablokowany.");
@@ -805,10 +863,13 @@ export class BackupsService {
         is_default_template: mapped.is_default_template,
         app_version: mapped.app_version,
         db_schema_version: mapped.db_schema_version,
-        compatibility: isExactVersionCompatible(mapped.app_version, mapped.db_schema_version, {
-          appVersion: input.appVersion,
-          currentSchemaVersion: input.currentSchemaVersion,
-        })
+        compatibility: (
+          isExactVersionCompatible(mapped.app_version, mapped.db_schema_version, {
+            appVersion: input.appVersion,
+            currentSchemaVersion: input.currentSchemaVersion,
+          })
+          && isRuntimeLiveRestoreSafe(mapped.manifest_json)
+        )
           ? "compatible"
           : "incompatible",
       };
@@ -836,8 +897,6 @@ export class BackupsService {
     const backup = await fetchCatalogRow(input.serviceClient, input.backupId);
     const archivePath = resolveWithinRoot(this.backupsRoot, backup.storage_path);
 
-    await safeRm(archivePath);
-
     const { error } = await input.serviceClient
       .from("backup_catalog")
       .delete()
@@ -846,6 +905,8 @@ export class BackupsService {
     if (error) {
       throw new ApiError(500, "backup_catalog_delete_failed", `Nie udało się usunąć backupu z katalogu: ${error.message}`);
     }
+
+    await safeRm(archivePath);
 
     await writeAuditLog({
       serviceClient: input.serviceClient,
@@ -1034,6 +1095,53 @@ export class BackupsService {
     };
   }
 
+  async listRestoreJobs(input: ListRestoreJobsInput): Promise<{ jobs: RestoreJobListItem[] }> {
+    const limit = Math.min(Math.max(input.limit, 1), 50);
+    const { data, error } = await input.serviceClient
+      .from("restore_jobs")
+      .select("*")
+      .order("requested_at", { ascending: false })
+      .limit(limit);
+
+    if (error) {
+      throw new ApiError(500, "restore_jobs_list_failed", `Nie udało się odczytać restore jobs: ${error.message}`);
+    }
+
+    const rows = (data ?? []).map((row) => mapRestoreJobRow(row as Record<string, unknown>));
+    const backupIds = Array.from(new Set(rows.map((row) => row.backup_id).filter(Boolean)));
+    const backupMeta = new Map<string, { label: string | null; backup_key: string | null }>();
+
+    if (backupIds.length > 0) {
+      const { data: backups, error: backupsError } = await input.serviceClient
+        .from("backup_catalog")
+        .select("id, label, backup_key")
+        .in("id", backupIds);
+
+      if (backupsError) {
+        throw new ApiError(500, "restore_jobs_backup_meta_failed", `Nie udało się odczytać metadanych backupów: ${backupsError.message}`);
+      }
+
+      for (const backup of backups ?? []) {
+        const record = backup as Record<string, unknown>;
+        backupMeta.set(String(record.id), {
+          label: typeof record.label === "string" ? record.label : null,
+          backup_key: typeof record.backup_key === "string" ? record.backup_key : null,
+        });
+      }
+    }
+
+    return {
+      jobs: rows.map((job) => {
+        const meta = backupMeta.get(job.backup_id);
+        return {
+          ...job,
+          backup_label: meta?.label ?? null,
+          backup_key: meta?.backup_key ?? null,
+        };
+      }),
+    };
+  }
+
   async uploadArchive(input: UploadArchiveInput): Promise<{ upload: UploadMetadata }> {
     await this.ensureRoots();
 
@@ -1106,6 +1214,10 @@ export class BackupsService {
   async requestRestoreFromUpload(input: RestoreUploadRequestInput, req?: IncomingMessage): Promise<{ job: RestoreJobRow; preflight: BackupPreflightResult }> {
     if (!input.confirmDestructive) {
       throw new ApiError(400, "destructive_confirm_required", "Restore wymaga confirm_destructive=true.");
+    }
+
+    if (!isUuid(input.uploadId)) {
+      throw new ApiError(400, "invalid_upload_id", "Nieprawidłowy identyfikator uploadu backupu.");
     }
 
     const uploadRoot = resolve(getUploadsRoot(this.backupsRoot), input.uploadId);
@@ -1222,8 +1334,9 @@ export class BackupsService {
         args: ["-xzf", input.archivePath, "-C", extractDir],
       });
       logs.push("Wypakowano archiwum backupu.");
+      logs.push("Pominięto restore ról PostgreSQL dla profilu live restore runtime.");
 
-      for (const fileName of ["roles.sql", "schema.sql", "data.sql"]) {
+      for (const fileName of ["schema.sql", "data.sql"]) {
         await runCommand({
           command: "psql",
           args: ["--dbname", dsn, "-v", "ON_ERROR_STOP=1", "-f", resolve(extractDir, fileName)],
@@ -1301,21 +1414,61 @@ export class BackupsService {
       throw new ApiError(500, "restore_storage_buckets_failed", `Nie udało się pobrać bucketów: ${bucketsError.message}`);
     }
 
-    const knownBuckets = new Set(
-      (existingBuckets ?? [])
-        .map((bucket: { id?: string | null; name?: string | null }) => bucket.id || bucket.name)
-        .filter((value: string | null | undefined): value is string => Boolean(value)),
-    );
-
-    for (const bucketData of manifest.buckets) {
-      if (!knownBuckets.has(bucketData.bucket)) {
-        const { error: createError } = await serviceClient.storage.createBucket(bucketData.bucket, { public: false });
-        if (createError && !createError.message.toLowerCase().includes("already exists")) {
-          throw new ApiError(500, "restore_storage_bucket_create_failed", `Nie udało się utworzyć bucketu ${bucketData.bucket}: ${createError.message}`);
-        }
-        knownBuckets.add(bucketData.bucket);
+    const currentBuckets: StorageBucketSnapshot[] = [];
+    for (const bucket of existingBuckets ?? []) {
+      const bucketName = bucket.id || bucket.name;
+      if (!bucketName || bucketName === "backups") {
+        continue;
       }
 
+      const objects = await listBucketObjects(serviceClient, bucketName);
+      currentBuckets.push({
+        bucket: bucketName,
+        public: bucket.public === true,
+        objects: objects.map((objectInfo) => ({ path: objectInfo.path })),
+      });
+    }
+
+    const plan = buildStorageRestorePlan(manifest, currentBuckets);
+
+    for (const bucketToCreate of plan.bucketsToCreate) {
+      const { error: createError } = await serviceClient.storage.createBucket(bucketToCreate.bucket, { public: bucketToCreate.public });
+      if (createError && !createError.message.toLowerCase().includes("already exists")) {
+        throw new ApiError(
+          500,
+          "restore_storage_bucket_create_failed",
+          `Nie udało się utworzyć bucketu ${bucketToCreate.bucket}: ${createError.message}`,
+        );
+      }
+      logs.push(`Przygotowano bucket ${bucketToCreate.bucket}.`);
+    }
+
+    for (const mismatch of plan.bucketsWithVisibilityMismatch) {
+      logs.push(
+        `Bucket ${mismatch.bucket} ma inną widoczność niż backup (current=${mismatch.currentPublic}, backup=${mismatch.targetPublic}).`,
+      );
+    }
+
+    let removedObjects = 0;
+    for (const staleEntry of plan.staleObjects) {
+      for (const batch of chunkPaths(staleEntry.paths)) {
+        const { error: removeError } = await serviceClient.storage.from(staleEntry.bucket).remove(batch);
+        if (removeError) {
+          throw new ApiError(
+            500,
+            "restore_storage_remove_failed",
+            `Nie udało się usunąć nadmiarowych obiektów z bucketu ${staleEntry.bucket}: ${removeError.message}`,
+          );
+        }
+        removedObjects += batch.length;
+      }
+    }
+
+    if (removedObjects > 0) {
+      logs.push(`Usunięto ${removedObjects} nadmiarowych obiektów storage spoza backupu.`);
+    }
+
+    for (const bucketData of manifest.buckets) {
       for (const objectInfo of bucketData.objects) {
         const sourcePath = resolve(restoreRoot, bucketData.bucket, objectInfo.path);
         if (!(await pathExists(sourcePath))) {

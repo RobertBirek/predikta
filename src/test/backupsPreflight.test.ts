@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { BackupsService } from "../../server/backups/service";
-import { evaluatePreflightChecks, isExactVersionCompatible } from "../../server/backups/preflight";
+import { evaluatePreflightChecks, isExactVersionCompatible, isRuntimeLiveRestoreSafe } from "../../server/backups/preflight";
 import type { BackupManifest } from "../../server/backups/types";
 
 function createManifest(overrides: Partial<BackupManifest> = {}): BackupManifest {
@@ -17,6 +17,16 @@ function createManifest(overrides: Partial<BackupManifest> = {}): BackupManifest
     includes_schema: true,
     includes_data: true,
     includes_storage: true,
+    live_restore_safe: true,
+    restore_profile: "runtime_live_v1",
+    excluded_tables: [
+      "public.app_releases",
+      "public.audit_logs",
+      "public.backup_catalog",
+      "public.connection_profiles_meta",
+      "public.migration_jobs",
+      "public.restore_jobs",
+    ],
     storage_bucket_scope: "all_except_backups",
     required_files: ["manifest.json"],
     checksums: {
@@ -63,6 +73,11 @@ describe("Backup preflight helpers", () => {
         currentSchemaVersion: "2026.04.13",
       }),
     ).toBe(false);
+  });
+
+  it("oznacza backup jako bezpieczny dla live restore tylko z profilem runtime", () => {
+    expect(isRuntimeLiveRestoreSafe(createManifest())).toBe(true);
+    expect(isRuntimeLiveRestoreSafe(createManifest({ live_restore_safe: false }))).toBe(false);
   });
 
   it("zwraca błąd preflight przy brakujących plikach", () => {

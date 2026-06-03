@@ -256,7 +256,25 @@ export const BrandingProvider: FC<{ children: React.ReactNode }> = ({ children }
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 
-    return () => observer.disconnect();
+    const channel = supabase
+      .channel('branding-settings-live')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'branding_settings',
+        },
+        () => {
+          void fetchBranding();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      observer.disconnect();
+      void supabase.removeChannel(channel);
+    };
   }, [fetchBranding]);
 
   const value = useMemo<BrandingContextValue>(

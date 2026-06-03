@@ -153,6 +153,14 @@ BOOTSTRAP_CONFIG_PATH=/app/runtime-config/bootstrap-config.enc.json
 BACKUP_PG_DSN=postgresql://postgres:<POSTGRES_PASSWORD>@db:5432/postgres
 ```
 
+Lokalny dev z `npm run dev` używa hostowego procesu Node, nie kontenera `admincore-api`.
+Jeśli chcesz wykonywać backup/restore z hosta, wystaw lokalnego Postgresa na `127.0.0.1:15433`
+i ustaw w głównym `.env`:
+
+```
+BACKUP_PG_DSN=postgresql://postgres:<POSTGRES_PASSWORD>@127.0.0.1:15433/postgres
+```
+
 Klucze Supabase (`ANON_KEY`, `SERVICE_ROLE_KEY`, `JWT_SECRET`, `POSTGRES_PASSWORD` itd.) są
 konsumowane przez usługi `kong`, `auth`, `rest`, `storage`, `functions`, `studio` i również
 pochodzą z `deploy/.env`. `admincore-api` łączy się z Supabase przez runtime bootstrap config
@@ -255,6 +263,8 @@ Przed włączeniem funkcji backup/restore:
 - przetestować restore do testowej bazy,
 - przetestować listę backupów w setup wizard,
 - przetestować zgodność app_version i db_schema_version.
+- używać wyłącznie backupów z profilem live restore `runtime_live_v1`.
+- wykonać checklistę z [docs/ops/ADMINCORE_BACKUP_RESTORE_RUNBOOK.md](/opt/admincore/app/docs/ops/ADMINCORE_BACKUP_RESTORE_RUNBOOK.md).
 
 ---
 

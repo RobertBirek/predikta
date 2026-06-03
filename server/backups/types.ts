@@ -43,6 +43,9 @@ export type BackupManifest = {
   includes_schema: boolean;
   includes_data: boolean;
   includes_storage: boolean;
+  live_restore_safe?: boolean;
+  restore_profile?: string;
+  excluded_tables?: string[];
   storage_bucket_scope: "all_except_backups";
   required_files: string[];
   checksums: {
@@ -98,6 +101,11 @@ export type RestoreJobRow = {
   finished_at: string | null;
 };
 
+export type RestoreJobListItem = RestoreJobRow & {
+  backup_label: string | null;
+  backup_key: string | null;
+};
+
 export type BackupListItem = {
   id: string;
   backup_key: string;
@@ -113,6 +121,7 @@ export type BackupListItem = {
 export type StorageManifest = {
   buckets: Array<{
     bucket: string;
+    public?: boolean;
     object_count: number;
     objects: Array<{
       path: string;

@@ -2,8 +2,9 @@
 
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { requireAdminContext } from "./auth";
-import { toApiError } from "./errors";
+import { ApiError, toApiError } from "./errors";
 import { BackupsService } from "./service";
+import { appendChunkWithinLimit, getBackupUploadMaxBytes } from "./uploadLimits";
 
 const backupsService = new BackupsService();
 
@@ -19,6 +20,15 @@ function writeJson(req: IncomingMessage, res: ServerResponse, status: number, pa
 function normalizePath(req: IncomingMessage): string {
   const url = req.url ?? "/";
   return new URL(url, "http://localhost").pathname;
+}
+
+function parseLimit(req: IncomingMessage, fallback = 10): number {
+  const url = new URL(req.url ?? "/", "http://localhost");
+  const raw = Number(url.searchParams.get("limit") ?? fallback);
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return fallback;
+  }
+  return Math.min(Math.floor(raw), 50);
 }
 
 async function readJson(req: IncomingMessage): Promise<JsonBody> {
@@ -40,11 +50,20 @@ async function readJson(req: IncomingMessage): Promise<JsonBody> {
   return JSON.parse(raw) as JsonBody;
 }
 
-async function readRawBody(req: IncomingMessage): Promise<Buffer> {
+async function readRawBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
+
+  const headerValue = req.headers["content-length"];
+  const contentLength = typeof headerValue === "string" ? Number(headerValue) : Number.NaN;
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new ApiError(413, "backup_upload_too_large", `Archiwum backupu przekracza limit ${maxBytes} B.`);
+  }
 
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const bufferChunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes = appendChunkWithinLimit(totalBytes, bufferChunk.length, maxBytes);
+    chunks.push(bufferChunk);
   }
 
   return Buffer.concat(chunks);
@@ -92,6 +111,15 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
       return true;
     }
 
+    if (req.method === "GET" && path === "/api/backups/jobs") {
+      const result = await backupsService.listRestoreJobs({
+        limit: parseLimit(req),
+        serviceClient: auth.serviceClient,
+      });
+      writeJson(req, res, 200, result);
+      return true;
+    }
+
     const jobMatch = path.match(/^\/api\/backups\/jobs\/([^/]+)$/);
     if (req.method === "GET" && jobMatch) {
       const result = await backupsService.getRestoreJob({
@@ -107,7 +135,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
         ? req.headers["x-backup-file-name"]
         : "uploaded-backup.tar.gz";
 
-      const archiveBuffer = await readRawBody(req);
+      const archiveBuffer = await readRawBody(req, getBackupUploadMaxBytes());
       if (archiveBuffer.length === 0) {
         writeJson(req, res, 400, { error: "Pusty payload uploadu backupu." });
         return true;

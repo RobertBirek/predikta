@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -94,14 +94,73 @@ export default function WebhooksSettingsPage() {
     staleTime: 5 * 60 * 1000,
   });
 
-  const fetchWebhooks = async () => {
+  const fetchWebhooks = useCallback(async () => {
     setLoading(true);
     const data = await listWebhooks();
     setWebhooks(data);
     setLoading(false);
-  };
+  }, []);
 
-  useEffect(() => { fetchWebhooks(); }, []);
+  const fetchLogs = useCallback(async (webhookId: string) => {
+    const { data } = await supabase
+      .from('webhook_logs')
+      .select('*')
+      .eq('webhook_id', webhookId)
+      .order('created_at', { ascending: false })
+      .limit(50);
+    setLogs((data as WebhookLog[]) || []);
+  }, []);
+
+  useEffect(() => {
+    void fetchWebhooks();
+
+    const channel = supabase
+      .channel('webhooks-live')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'webhooks',
+        },
+        () => {
+          void fetchWebhooks();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [fetchWebhooks]);
+
+  useEffect(() => {
+    if (!logsOpen || !selectedWebhookId) {
+      return;
+    }
+
+    void fetchLogs(selectedWebhookId);
+
+    const channel = supabase
+      .channel(`webhook-logs-${selectedWebhookId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'webhook_logs',
+          filter: `webhook_id=eq.${selectedWebhookId}`,
+        },
+        () => {
+          void fetchLogs(selectedWebhookId);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [fetchLogs, logsOpen, selectedWebhookId]);
 
   const openCreate = () => {
     setEditId(null);
@@ -208,8 +267,7 @@ export default function WebhooksSettingsPage() {
   const openLogs = async (webhookId: string) => {
     setSelectedWebhookId(webhookId);
     setLogsOpen(true);
-    const { data } = await supabase.from('webhook_logs').select('*').eq('webhook_id', webhookId).order('created_at', { ascending: false }).limit(50);
-    setLogs((data as any[]) || []);
+    await fetchLogs(webhookId);
   };
 
   const handleTestDispatch = async (webhookId: string) => {

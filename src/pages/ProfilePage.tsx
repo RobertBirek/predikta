@@ -26,6 +26,7 @@ import { PasswordInput } from '@/components/PasswordInput';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
 import { passwordWithConfirm } from '@/features/shared/forms/schemas';
 import { notify, MSG } from '@/features/shared/helpers/messages';
+import { getTransformedStorageUrlFromPublicUrl } from '@/lib/storageImageUrl';
 
 const optionalText = z.string().optional().or(z.literal(''));
 const profileSchema = z.object({
@@ -148,6 +149,12 @@ export default function ProfilePage() {
   };
 
   const initials = [profile?.first_name?.[0], profile?.last_name?.[0]].filter(Boolean).join('').toUpperCase() || '?';
+  const avatarPreviewUrl = getTransformedStorageUrlFromPublicUrl(profile?.avatar_url, {
+    width: 160,
+    height: 160,
+    resize: 'cover',
+    quality: 85,
+  });
 
   return (
     <div className="space-y-6">
@@ -175,7 +182,7 @@ export default function ProfilePage() {
                   <div className="flex items-center gap-4">
                     <div className="relative group">
                       <Avatar className="h-20 w-20 text-lg">
-                        <AvatarImage src={profile?.avatar_url || undefined} alt="Avatar" />
+                        <AvatarImage src={avatarPreviewUrl || undefined} alt="Avatar" />
                         <AvatarFallback>{initials}</AvatarFallback>
                       </Avatar>
                       <button

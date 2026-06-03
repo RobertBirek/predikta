@@ -82,8 +82,11 @@ W repo istnieją funkcje:
   - `data.sql`
   - manifest
   - storage archive
-  - snapshot historii migracji
-- restore używa `psql` i przywraca także storage
+- snapshot historii migracji
+- live restore akceptuje tylko backupi z profilem `runtime_live_v1`
+- live restore nie przywraca ról PostgreSQL i wyklucza tabele sterujące backup/migration/audit
+- restore używa `psql` dla `schema.sql` i `data.sql` oraz przywraca storage
+- backup/restore są dostępne wyłącznie dla `super_admin`
 
 ## Wymagane porty
 

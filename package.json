@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "node --env-file=.env node_modules/.bin/vite",
+    "dev:stack": "docker compose --env-file deploy/.env -f deploy/compose.yaml up -d",
+    "dev:stack:logs:api": "docker logs -f admincore-admincore-api-1",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
     "build:dev": "vite build --mode development",

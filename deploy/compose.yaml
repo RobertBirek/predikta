@@ -321,6 +321,8 @@ services:
       - config_file=/etc/postgresql/postgresql.conf
       - -c
       - log_min_messages=fatal
+    ports:
+      - ${POSTGRES_BIND_IP:-127.0.0.1}:${POSTGRES_HOST_PORT:-15433}:${POSTGRES_PORT:-5432}
     networks:
       - internal
 

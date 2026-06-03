@@ -7,8 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
 import {
   AlertTriangle, Upload, RotateCcw, Loader2, FileJson, CheckCircle2,
-  XCircle, Clock, Shield, Users, Settings, Key, HardDrive, Mail, CircleDot,
+  XCircle, Clock, Shield, Users, Settings, Key, HardDrive, Mail, CircleDot, RefreshCw,
 } from "lucide-react";
+import type { RestoreJobListItem } from "@/lib/backupsApi";
 
 type BackupFile = {
   id: string;
@@ -24,11 +25,21 @@ type DatabaseRestoreTabProps = {
   restoring: boolean;
   restoreLogs: string[];
   restoreProgress: number;
+  restoreJobs: RestoreJobListItem[];
+  restoreJobsLoading: boolean;
+  onRefreshRestoreJobs: () => Promise<void>;
 };
 
 const COMPATIBILITY_CONFIG = {
   compatible: { label: "Zgodny", variant: "default" as const, className: "bg-emerald-600 hover:bg-emerald-600" },
   incompatible: { label: "Niezgodny", variant: "destructive" as const, className: "" },
+};
+
+const RESTORE_STATUS_CONFIG = {
+  queued: { label: "W kolejce", variant: "secondary" as const, className: "" },
+  running: { label: "W toku", variant: "secondary" as const, className: "" },
+  succeeded: { label: "Sukces", variant: "default" as const, className: "bg-emerald-600 hover:bg-emerald-600" },
+  failed: { label: "Błąd", variant: "destructive" as const, className: "" },
 };
 
 type RestoreStage = "validation" | "import" | "verification" | "completion";
@@ -60,6 +71,9 @@ export function DatabaseRestoreTab({
   restoring,
   restoreLogs,
   restoreProgress,
+  restoreJobs,
+  restoreJobsLoading,
+  onRefreshRestoreJobs,
 }: DatabaseRestoreTabProps) {
   const [source, setSource] = useState<"file" | "backup" | null>(null);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
@@ -97,6 +111,69 @@ export function DatabaseRestoreTab({
     ? ("compatible" as const)
     : selectedBackupData?.compatibility ?? null;
 
+  function renderRestoreHistory() {
+    return (
+      <Card>
+        <CardHeader>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <CardTitle className="text-base">Historia przywracania</CardTitle>
+              <CardDescription>Ostatnie operacje restore i ich wynik.</CardDescription>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={restoreJobsLoading}
+              onClick={() => { void onRefreshRestoreJobs(); }}
+            >
+              {restoreJobsLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+              Odśwież
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {restoreJobsLoading && restoreJobs.length === 0 ? (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Ładowanie historii restore...
+            </div>
+          ) : restoreJobs.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Brak historii przywracania.</p>
+          ) : (
+            <div className="space-y-2">
+              {restoreJobs.map((job) => {
+                const status = RESTORE_STATUS_CONFIG[job.status];
+                const backupName = job.backup_label || job.backup_key || job.backup_id;
+                const logs = job.result_json?.logs ?? [];
+                const lastLog = job.result_json?.error || logs.at(-1);
+                const timestamp = job.finished_at || job.started_at || job.requested_at;
+
+                return (
+                  <div key={job.id} className="rounded-lg border p-3">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 space-y-1">
+                        <p className="truncate font-mono text-xs text-foreground">{backupName}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {new Date(timestamp).toLocaleString("pl-PL")}
+                        </p>
+                      </div>
+                      <Badge variant={status.variant} className={`w-fit ${status.className}`}>
+                        {status.label}
+                      </Badge>
+                    </div>
+                    {lastLog && (
+                      <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">{lastLog}</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
+
   if (restoring) {
     return (
       <div className="space-y-4">
@@ -132,6 +209,7 @@ export function DatabaseRestoreTab({
             </div>
           </CardContent>
         </Card>
+        {renderRestoreHistory()}
       </div>
     );
   }
@@ -330,7 +408,8 @@ export function DatabaseRestoreTab({
         loading={restoring}
         confirmLabel="Przywróć"
       />
+
+      {renderRestoreHistory()}
     </div>
   );
 }
-

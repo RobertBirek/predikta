@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { updateMaintenanceMode } from '@/lib/securitySettingsApi';
 
@@ -13,7 +13,7 @@ export function useMaintenanceMode() {
   const [maintenance, setMaintenance] = useState<MaintenanceData>({ enabled: false });
   const [loading, setLoading] = useState(true);
 
-  const fetchStatus = async () => {
+  const fetchStatus = useCallback(async () => {
     const { data } = await supabase
       .from('app_settings')
       .select('value')
@@ -26,11 +26,31 @@ export function useMaintenanceMode() {
       setMaintenance({ enabled: false });
     }
     setLoading(false);
-  };
+  }, []);
 
   useEffect(() => {
     fetchStatus();
-  }, []);
+
+    const channel = supabase
+      .channel('maintenance-mode-settings')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'app_settings',
+          filter: `key=eq.${MAINTENANCE_KEY}`,
+        },
+        () => {
+          void fetchStatus();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [fetchStatus]);
 
   const setMaintenanceMode = async (enabled: boolean, message?: string) => {
     const value = { enabled, message: message || '' };

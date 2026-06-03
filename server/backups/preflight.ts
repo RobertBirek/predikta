@@ -1,3 +1,4 @@
+import { LIVE_RESTORE_EXCLUDED_TABLES, LIVE_RESTORE_PROFILE } from "./constants";
 import type { BackupManifest } from "./types";
 
 type CompatibilityContext = {
@@ -32,6 +33,15 @@ export function isExactVersionCompatible(
 
   return backupAppVersion === context.appVersion
     && backupSchemaVersion === context.currentSchemaVersion;
+}
+
+export function isRuntimeLiveRestoreSafe(manifest: BackupManifest | null | undefined): boolean {
+  if (!manifest || manifest.live_restore_safe !== true || manifest.restore_profile !== LIVE_RESTORE_PROFILE) {
+    return false;
+  }
+
+  const excludedTables = new Set(manifest.excluded_tables ?? []);
+  return LIVE_RESTORE_EXCLUDED_TABLES.every((table) => excludedTables.has(table));
 }
 
 export function evaluatePreflightChecks(input: EvaluatePreflightInput): EvaluatePreflightResult {

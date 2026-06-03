@@ -1,7 +1,7 @@
 ﻿import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { createReadStream } from "node:fs";
-import { resolve } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 
 export function nowIso(): string {
   return new Date().toISOString();
@@ -54,9 +54,9 @@ export async function readJsonFile<T>(path: string): Promise<T> {
 export function resolveWithinRoot(root: string, targetPath: string): string {
   const rootResolved = resolve(root);
   const pathResolved = resolve(targetPath);
+  const relativePath = relative(rootResolved, pathResolved);
 
-  const normalizedRoot = `${rootResolved}${rootResolved.endsWith("\\") ? "" : "\\"}`;
-  if (!pathResolved.startsWith(normalizedRoot) && pathResolved !== rootResolved) {
+  if (relativePath.startsWith("..") || isAbsolute(relativePath)) {
     throw new Error(`Ścieżka ${pathResolved} wychodzi poza katalog backupów.`);
   }
 

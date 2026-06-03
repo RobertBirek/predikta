@@ -5,10 +5,16 @@ import { render, waitFor } from "@testing-library/react";
 import { BrandingProvider, hexToHSL } from "@/contexts/BrandingContext";
 
 const mockFrom = vi.fn();
+const mockChannel = {
+  on: vi.fn(() => mockChannel),
+  subscribe: vi.fn(() => mockChannel),
+};
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: (...args: unknown[]) => mockFrom(...args),
+    channel: vi.fn(() => mockChannel),
+    removeChannel: vi.fn(),
   },
 }));
 

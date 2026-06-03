@@ -59,6 +59,11 @@ export type RestoreJob = {
   finished_at: string | null;
 };
 
+export type RestoreJobListItem = RestoreJob & {
+  backup_label: string | null;
+  backup_key: string | null;
+};
+
 export type UploadMetadata = {
   upload_id: string;
   file_name: string;
@@ -155,6 +160,11 @@ export async function startRestore(backupId: string, options?: { accessToken?: s
 
 export async function getRestoreJob(jobId: string, options?: { accessToken?: string }): Promise<{ job: RestoreJob }> {
   return requestJson<{ job: RestoreJob }>(`/api/backups/jobs/${jobId}`, { method: "GET" }, options?.accessToken);
+}
+
+export async function listRestoreJobs(options?: { limit?: number; accessToken?: string }): Promise<{ jobs: RestoreJobListItem[] }> {
+  const limit = options?.limit ?? 10;
+  return requestJson<{ jobs: RestoreJobListItem[] }>(`/api/backups/jobs?limit=${encodeURIComponent(String(limit))}`, { method: "GET" }, options?.accessToken);
 }
 
 export async function uploadBackupArchive(file: File, options?: { accessToken?: string }): Promise<{ upload: UploadMetadata }> {

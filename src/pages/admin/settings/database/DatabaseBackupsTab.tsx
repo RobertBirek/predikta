@@ -26,7 +26,7 @@ type DatabaseBackupsTabProps = {
   exporting: boolean;
   onDownload: (id: string) => void;
   onDelete: (id: string) => Promise<void>;
-  onRestore: (id: string) => void;
+  onRestore: (id: string) => Promise<void> | void;
   defaultBackupId?: string | null;
   onSetDefault?: (id: string) => void;
   hideSetDefault?: boolean;
@@ -46,6 +46,8 @@ export function DatabaseBackupsTab({
 }: DatabaseBackupsTabProps) {
   const [deleteTarget, setDeleteTarget] = useState<BackupFile | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState<BackupFile | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [selectedBackup, setSelectedBackup] = useState<BackupFile | null>(null);
 
   async function handleDelete() {
@@ -56,6 +58,17 @@ export function DatabaseBackupsTab({
       setDeleteTarget(null);
     } finally {
       setDeleting(false);
+    }
+  }
+
+  async function handleRestore() {
+    if (!restoreTarget) return;
+    setRestoring(true);
+    try {
+      await onRestore(restoreTarget.id);
+      setRestoreTarget(null);
+    } finally {
+      setRestoring(false);
     }
   }
 
@@ -148,7 +161,11 @@ export function DatabaseBackupsTab({
         open={!!selectedBackup}
         onOpenChange={(open) => { if (!open) setSelectedBackup(null); }}
         onDownload={onDownload}
-        onRestore={onRestore}
+        onRestore={(id) => {
+          const target = backups.find((item) => item.id === id) ?? null;
+          setSelectedBackup(null);
+          setRestoreTarget(target);
+        }}
         onDelete={(id) => {
           const target = backups.find((item) => item.id === id) ?? null;
           setSelectedBackup(null);
@@ -167,6 +184,16 @@ export function DatabaseBackupsTab({
         onConfirm={handleDelete}
         loading={deleting}
         confirmLabel="Usuń"
+      />
+
+      <ConfirmDialog
+        open={!!restoreTarget}
+        onOpenChange={(open) => { if (!open) setRestoreTarget(null); }}
+        title="Przywrócić dane z backupu?"
+        description={`Backup "${restoreTarget?.name ?? ""}" nadpisze istniejące dane w bazie. Upewnij się, że posiadasz aktualną kopię zapasową obecnego stanu.`}
+        onConfirm={handleRestore}
+        loading={restoring}
+        confirmLabel="Przywróć"
       />
     </div>
   );

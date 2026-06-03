@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom';
 
 import { getOAuthProviderMeta } from '@/lib/oauthProviders';
+import LoginPage from '@/pages/LoginPage';
 
 // ── Supabase mock ────────────────────────────────────────────────────────────
 const mockFrom = vi.fn();
@@ -37,11 +38,14 @@ vi.mock('@/hooks/useBrandingLogo', () => ({
   useBrandingLogo: () => ({ horizontalLogo: null, squareLogo: null, appName: 'Test' }),
 }));
 
-// ── Toast mock ───────────────────────────────────────────────────────────────
+// ── Notify mock ──────────────────────────────────────────────────────────────
 const mockToastError = vi.fn();
 const mockToastSuccess = vi.fn();
-vi.mock('sonner', () => ({
-  toast: { error: (...args: unknown[]) => mockToastError(...args), success: (...args: unknown[]) => mockToastSuccess(...args) },
+vi.mock('@/features/shared/helpers/messages', () => ({
+  notify: {
+    error: (...args: unknown[]) => mockToastError(...args),
+    success: (...args: unknown[]) => mockToastSuccess(...args),
+  },
 }));
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -54,7 +58,6 @@ function makeProvidersMock(providers: Array<{ provider_name: string; is_enabled:
 }
 
 async function renderLoginPage() {
-  const { default: LoginPage } = await import('@/pages/LoginPage');
   const result = render(createElement(
     MemoryRouter,
     { future: { v7_startTransition: true, v7_relativeSplatPath: true } },
@@ -88,11 +91,7 @@ describe('oauthProviders registry', () => {
 describe('LoginPage OAuth button', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.unstubAllGlobals();
-  });
-
-  afterEach(() => {
-    vi.resetModules();
+    window.history.pushState({}, '', '/login');
   });
 
   it('T-27: przycisk Google NIE renderuje się gdy google provider is_enabled=false', async () => {
@@ -134,11 +133,7 @@ describe('LoginPage OAuth button', () => {
   });
 
   it('T-31: toast.error wywoływany gdy URL zawiera ?error= przy mount', async () => {
-    vi.stubGlobal('location', {
-      search: '?error=access_denied',
-      origin: 'http://localhost',
-      href: 'http://localhost/login?error=access_denied',
-    });
+    window.history.pushState({}, '', '/login?error=access_denied');
     makeProvidersMock([]);
 
     await renderLoginPage();

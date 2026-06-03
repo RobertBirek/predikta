@@ -1,5 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import {
+  deleteBrandingTheme,
+  listBrandingThemes,
+  saveBrandingTheme,
+  setDefaultBrandingTheme,
+  type BrandingThemeRecord,
+} from '@/lib/brandingThemesApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -61,21 +68,7 @@ const COLOR_LABELS: Record<string, string> = {
 
 type JsonObj = Record<string, unknown>;
 
-type Theme = {
-  id: string;
-  name: string;
-  description: string;
-  tokens_json: Record<string, string | null>;
-  typography_json: JsonObj | null;
-  spacing_json: JsonObj | null;
-  overrides_json: JsonObj | null;
-  source: string | null;
-  source_meta: JsonObj | null;
-  border_radius: string;
-  box_shadow: string;
-  is_default: boolean;
-  created_at: string;
-};
+type Theme = BrandingThemeRecord;
 
 type BrandingData = Record<string, string | null>;
 
@@ -197,16 +190,39 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
   const [saving, setSaving] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const fetchThemes = async () => {
-    const { data } = await supabase
-      .from('branding_themes')
-      .select('*')
-      .order('created_at', { ascending: false });
-    setThemes((data as unknown as Theme[]) || []);
-    setLoading(false);
-  };
+  const fetchThemes = useCallback(async () => {
+    try {
+      const data = await listBrandingThemes();
+      setThemes(data);
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : 'Nie udało się pobrać motywów');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  useEffect(() => { fetchThemes(); }, []);
+  useEffect(() => {
+    void fetchThemes();
+
+    const channel = supabase
+      .channel('branding-themes-live')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'branding_themes',
+        },
+        () => {
+          void fetchThemes();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [fetchThemes]);
 
   const extractColors = (): Record<string, string | null> => {
     if (!branding) return {};
@@ -227,16 +243,24 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
       box_shadow: branding?.box_shadow || 'none',
     };
 
-    const { error } = editTheme
-      ? await supabase.from('branding_themes').update(payload).eq('id', editTheme.id)
-      : await supabase.from('branding_themes').insert(payload as any);
-
-    setSaving(false);
-    if (error) { notify.error(error.message); return; }
-    notify.success(editTheme ? 'Motyw zaktualizowany' : 'Motyw zapisany');
-    setSaveOpen(false);
-    setEditTheme(null);
-    fetchThemes();
+    try {
+      await saveBrandingTheme({
+        id: editTheme?.id,
+        name: payload.name,
+        description: payload.description,
+        tokens_json: colorData,
+        border_radius: payload.border_radius,
+        box_shadow: payload.box_shadow,
+      });
+      notify.success(editTheme ? 'Motyw zaktualizowany' : 'Motyw zapisany');
+      setSaveOpen(false);
+      setEditTheme(null);
+      await fetchThemes();
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : 'Nie udało się zapisać motywu');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleLoadTheme = (theme: Theme) => {
@@ -253,15 +277,25 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
 
   const handleDeleteTheme = async () => {
     if (!deleteTheme) return;
-    const { error } = await supabase.from('branding_themes').delete().eq('id', deleteTheme.id);
-    if (error) { notify.error(error.message); } else { notify.success('Motyw usunięty'); fetchThemes(); }
-    setDeleteTheme(null);
+    try {
+      await deleteBrandingTheme(deleteTheme.id);
+      notify.success('Motyw usunięty');
+      await fetchThemes();
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : 'Nie udało się usunąć motywu');
+    } finally {
+      setDeleteTheme(null);
+    }
   };
 
   const handleSetDefault = async (theme: Theme) => {
-    await supabase.from('branding_themes').update({ is_default: false } as any).eq('is_default', true);
-    const { error } = await supabase.from('branding_themes').update({ is_default: true } as any).eq('id', theme.id);
-    if (error) { notify.error(error.message); } else { notify.success(`Motyw "${theme.name}" ustawiony jako domyślny`); fetchThemes(); }
+    try {
+      await setDefaultBrandingTheme(theme.id);
+      notify.success(`Motyw "${theme.name}" ustawiony jako domyślny`);
+      await fetchThemes();
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : 'Nie udało się ustawić motywu domyślnego');
+    }
   };
 
   const openEdit = (theme: Theme) => { setEditTheme(theme); setThemeName(theme.name); setThemeDesc(theme.description || ''); setSaveOpen(true); };
@@ -541,4 +575,3 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
     </Card>
   );
 }
-

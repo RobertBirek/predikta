@@ -52,6 +52,10 @@ async function getCurrentSchemaVersion(serviceClient: SupabaseClient): Promise<s
   return null;
 }
 
+export function hasSuperAdminRole(roles: string[]): boolean {
+  return roles.includes("super_admin");
+}
+
 export async function requireAdminContext(req: IncomingMessage): Promise<AuthContext> {
   const token = parseBearerToken(req.headers.authorization);
   if (!token) {
@@ -92,9 +96,8 @@ export async function requireAdminContext(req: IncomingMessage): Promise<AuthCon
   }
 
   const roles = (rolesData ?? []).map((entry: { role: string }) => entry.role);
-  const isAdmin = roles.includes("admin") || roles.includes("super_admin");
-  if (!isAdmin) {
-    throw new ApiError(403, "forbidden", "Operacja dostępna tylko dla administratora.");
+  if (!hasSuperAdminRole(roles)) {
+    throw new ApiError(403, "forbidden", "Operacja dostępna tylko dla super_admin.");
   }
 
   const currentSchemaVersion = await getCurrentSchemaVersion(serviceClient);

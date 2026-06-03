@@ -11,6 +11,7 @@ import { notify } from '@/features/shared/helpers/messages';
 import { Loader2, Save, Upload, X, Eye, RotateCcw, Sun, Moon, Monitor, AlertTriangle } from "lucide-react";
 import BrandingThemeManager, { type ThemeExtras } from "@/components/admin/BrandingThemeManager";
 import { validateImage, type ImageValidationError } from "@/lib/imageValidation";
+import { getTransformedStorageUrlFromPublicUrl } from "@/lib/storageImageUrl";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { applyColorVariable, generateForegroundColor, useBranding } from "@/contexts/BrandingContext";
 import ColorPicker from "@/components/ColorPicker";
@@ -92,6 +93,14 @@ const COMMON_LOGO_FIELDS: { field: LogoField; label: string; hint: string }[] = 
   { field: "favicon_url", label: "Favicon", hint: "Zalecany rozmiar: 32×32 lub 64×64 px" },
 ];
 
+const LOGO_PREVIEW_TRANSFORMS: Record<LogoField, { width: number; height: number; resize: 'cover' | 'contain' }> = {
+  logo_square_url: { width: 128, height: 128, resize: 'contain' },
+  logo_horizontal_url: { width: 320, height: 120, resize: 'contain' },
+  logo_dark_url: { width: 320, height: 120, resize: 'contain' },
+  logo_dark_square_url: { width: 128, height: 128, resize: 'contain' },
+  favicon_url: { width: 64, height: 64, resize: 'contain' },
+};
+
 function LogoUploadField({
   field,
   label,
@@ -111,6 +120,7 @@ function LogoUploadField({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const previewUrl = getTransformedStorageUrlFromPublicUrl(value, LOGO_PREVIEW_TRANSFORMS[field]);
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -159,7 +169,7 @@ function LogoUploadField({
       {value && (
         <div className="relative inline-block rounded-md border border-border bg-muted/30 p-2">
           <img
-            src={value}
+            src={previewUrl ?? value}
             alt={label}
             className="max-h-20 max-w-[200px] object-contain"
             onError={(e) => {
@@ -868,13 +878,13 @@ export default function BrandingSettingsPage() {
                     <div className="text-xs font-medium text-muted-foreground px-3 py-2 border-b bg-muted/30">Sidebar</div>
                     <div className="p-3 flex items-center gap-2" style={{ backgroundColor: "hsl(var(--sidebar-background))" }}>
                       {branding?.logo_square_url && (
-                        <img src={branding.logo_square_url} alt="Logo" className="h-8 w-8 rounded object-contain" loading="lazy" />
+                        <img src={getTransformedStorageUrlFromPublicUrl(branding.logo_square_url, LOGO_PREVIEW_TRANSFORMS.logo_square_url) ?? branding.logo_square_url} alt="Logo" className="h-8 w-8 rounded object-contain" loading="lazy" />
                       )}
                       <span className="text-sm font-semibold" style={{ color: "hsl(var(--sidebar-foreground))" }}>{branding?.app_name || "SaaS Starter"}</span>
                     </div>
                     <div className="p-3 flex items-center gap-2 bg-zinc-900">
                       {branding?.logo_dark_square_url && (
-                        <img src={branding.logo_dark_square_url} alt="Logo dark" className="h-8 w-8 rounded object-contain" loading="lazy" />
+                        <img src={getTransformedStorageUrlFromPublicUrl(branding.logo_dark_square_url, LOGO_PREVIEW_TRANSFORMS.logo_dark_square_url) ?? branding.logo_dark_square_url} alt="Logo dark" className="h-8 w-8 rounded object-contain" loading="lazy" />
                       )}
                       <span className="text-sm font-semibold text-zinc-100">{branding?.app_name || "SaaS Starter"}</span>
                     </div>
@@ -883,9 +893,9 @@ export default function BrandingSettingsPage() {
                     <div className="text-xs font-medium text-muted-foreground px-3 py-2 border-b bg-muted/30">Strona logowania</div>
                     <div className="p-4 flex flex-col items-center gap-2 bg-background">
                       {branding?.logo_horizontal_url ? (
-                        <img src={branding.logo_horizontal_url} alt="Logo" className="h-8 object-contain" loading="lazy" />
+                        <img src={getTransformedStorageUrlFromPublicUrl(branding.logo_horizontal_url, LOGO_PREVIEW_TRANSFORMS.logo_horizontal_url) ?? branding.logo_horizontal_url} alt="Logo" className="h-8 object-contain" loading="lazy" />
                       ) : branding?.logo_square_url ? (
-                        <img src={branding.logo_square_url} alt="Logo" className="h-10 w-10 object-contain" loading="lazy" />
+                        <img src={getTransformedStorageUrlFromPublicUrl(branding.logo_square_url, LOGO_PREVIEW_TRANSFORMS.logo_square_url) ?? branding.logo_square_url} alt="Logo" className="h-10 w-10 object-contain" loading="lazy" />
                       ) : (
                         <div className="h-10 w-10 rounded bg-primary/10 flex items-center justify-center text-primary font-bold text-lg">S</div>
                       )}
@@ -893,9 +903,9 @@ export default function BrandingSettingsPage() {
                     </div>
                     <div className="p-4 flex flex-col items-center gap-2 bg-zinc-900">
                       {branding?.logo_dark_url ? (
-                        <img src={branding.logo_dark_url} alt="Logo dark" className="h-8 object-contain" loading="lazy" />
+                        <img src={getTransformedStorageUrlFromPublicUrl(branding.logo_dark_url, LOGO_PREVIEW_TRANSFORMS.logo_dark_url) ?? branding.logo_dark_url} alt="Logo dark" className="h-8 object-contain" loading="lazy" />
                       ) : branding?.logo_dark_square_url ? (
-                        <img src={branding.logo_dark_square_url} alt="Logo dark" className="h-10 w-10 object-contain" loading="lazy" />
+                        <img src={getTransformedStorageUrlFromPublicUrl(branding.logo_dark_square_url, LOGO_PREVIEW_TRANSFORMS.logo_dark_square_url) ?? branding.logo_dark_square_url} alt="Logo dark" className="h-10 w-10 object-contain" loading="lazy" />
                       ) : (
                         <div className="h-10 w-10 rounded bg-white/10 flex items-center justify-center text-white font-bold text-lg">S</div>
                       )}
@@ -907,7 +917,7 @@ export default function BrandingSettingsPage() {
                     <div className="p-4 flex flex-col items-center gap-3">
                       <div className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-1.5">
                         {branding?.favicon_url ? (
-                          <img src={branding.favicon_url} alt="Favicon" className="h-4 w-4 object-contain" loading="lazy" />
+                          <img src={getTransformedStorageUrlFromPublicUrl(branding.favicon_url, LOGO_PREVIEW_TRANSFORMS.favicon_url) ?? branding.favicon_url} alt="Favicon" className="h-4 w-4 object-contain" loading="lazy" />
                         ) : (
                           <div className="h-4 w-4 rounded-sm bg-primary/20" />
                         )}

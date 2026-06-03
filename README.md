@@ -132,6 +132,7 @@ cp .env.example .env
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Anon/public key projektu |
 | `VITE_SUPABASE_PROJECT_ID` | ID projektu |
 | `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` | Klucz szyfrowania runtime config (min. 32 znaki) |
+| `BACKUP_PG_DSN` | Wymagane dla `npm run dev`, bo backup/restore działa wtedy z hostowego procesu Node |
 
 ### 2. Migracje Supabase
 ```bash
@@ -145,6 +146,28 @@ npm run dev
 ```
 
 Aplikacja dostępna na `http://localhost:8080`.
+
+### 3a. Backup/restore w lokalnym stacku
+
+Przy `npm run dev` endpointy `/api/backups/*` obsługuje hostowy proces Node wpięty do Vite.
+Żeby backup/restore działał lokalnie, ten proces musi mieć bezpośredni dostęp do Postgresa.
+Repo jest teraz skonfigurowane pod domyślny lokalny tor:
+
+- `deploy/compose.yaml` publikuje Postgresa na `127.0.0.1:15433`
+- `.env` ustawia `BACKUP_PG_DSN=postgresql://postgres:...@127.0.0.1:15433/postgres`
+
+Jeśli zmienisz hasło albo port w `deploy/.env`, zaktualizuj też `BACKUP_PG_DSN` w głównym `.env`.
+
+```bash
+npm run dev:stack
+npm run dev
+```
+
+Szybka weryfikacja po stronie hosta:
+
+```bash
+pg_isready -h 127.0.0.1 -p 15433
+```
 
 ### 4. Pierwszy start
 Po pierwszym uruchomieniu bez skonfigurowanej bazy danych aplikacja uruchomi **Setup Wizard** (`/setup`).

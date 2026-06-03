@@ -13,8 +13,6 @@ type BackupFile = {
   db_schema_version: string;
   compatibility: "compatible" | "incompatible";
   is_default_template: boolean;
-  table_count?: number | null;
-  row_count?: number | null;
 };
 
 type BackupDetailsSheetProps = {
@@ -86,25 +84,16 @@ export function BackupDetailsSheet({
             </div>
           </div>
 
-          {/* Extended metadata (placeholders) */}
-            <div className="grid grid-cols-2 gap-4 text-sm border-t pt-4">
-              <div>
-                <p className="text-muted-foreground text-xs mb-1">Wersja aplikacji</p>
-                <p className="font-medium font-mono text-xs">{backup.app_version}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground text-xs mb-1">Wersja schematu</p>
-                <p className="font-medium font-mono text-xs">{backup.db_schema_version}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground text-xs mb-1">Liczba tabel</p>
-                <p className="font-medium">{backup.table_count ?? "—"}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground text-xs mb-1">Liczba rekordów</p>
-                <p className="font-medium">{backup.row_count ?? "—"}</p>
-              </div>
+          <div className="grid grid-cols-2 gap-4 text-sm border-t pt-4">
+            <div>
+              <p className="text-muted-foreground text-xs mb-1">Wersja aplikacji</p>
+              <p className="font-medium font-mono text-xs">{backup.app_version}</p>
             </div>
+            <div>
+              <p className="text-muted-foreground text-xs mb-1">Wersja schematu</p>
+              <p className="font-medium font-mono text-xs">{backup.db_schema_version}</p>
+            </div>
+          </div>
 
           {/* Warning if incompatible */}
           {compat === "incompatible" && (
