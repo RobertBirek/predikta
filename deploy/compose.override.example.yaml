@@ -1,6 +1,16 @@
 # Skopiuj do compose.override.yaml i dostosuj. Compose ładuje override automatycznie,
 # gdy uruchamiasz `docker compose` z tego katalogu (bez jawnego -f).
 #
+# --- WAŻNE: trwałość klucza Vault/pgsodium (dotyczy każdego wariantu) ---
+# Obraz db trzyma klucz szyfrujący Vault w /etc/postgresql-custom/pgsodium_root.key
+# — POZA wolumenem danych. Bez poniższego montowania KAŻDE odtworzenie kontenera db
+# generuje nowy losowy klucz i wszystkie zapisane sekrety Vault (klucze API, SMTP,
+# webhooki) stają się nieodszyfrowywalne. Plik tworzy generate-secrets.sh.
+#   services:
+#     db:
+#       volumes:
+#         - ${DATA_ROOT:-./volumes}/pgsodium/pgsodium_root.key:/etc/postgresql-custom/pgsodium_root.key
+#
 # --- Wariant A: bezpośrednie bindowanie portów (dev / LAN) ---
 services:
   admincore-web:

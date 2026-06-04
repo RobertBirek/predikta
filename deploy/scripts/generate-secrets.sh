@@ -101,3 +101,24 @@ replace_placeholder '__GENERATE_LOGFLARE_PRIVATE_ACCESS_TOKEN__' "$(generate_hex
 replace_placeholder '__GENERATE_DASHBOARD_PASSWORD__' "$(generate_base64 24)"
 
 printf 'Sekrety zostały wygenerowane w %s\n' "${ENV_FILE}"
+
+# Vault/pgsodium root key — persisted on the host and bind-mounted into db (see
+# compose.override.yaml). Must exist before `docker compose up`, otherwise Docker
+# would create a directory at the bind source. The db image expects 64 hex chars;
+# losing/rotating this key makes all stored Vault secrets undecryptable.
+DATA_ROOT_VALUE="$(grep -E '^DATA_ROOT=' "${ENV_FILE}" | head -1 | cut -d= -f2-)"
+DATA_ROOT_VALUE="${DATA_ROOT_VALUE:-./volumes}"
+case "${DATA_ROOT_VALUE}" in
+  /*) PGSODIUM_DIR="${DATA_ROOT_VALUE}/pgsodium" ;;
+  *)  PGSODIUM_DIR="${DEPLOY_DIR}/${DATA_ROOT_VALUE#./}/pgsodium" ;;
+esac
+PGSODIUM_KEY_FILE="${PGSODIUM_DIR}/pgsodium_root.key"
+if [ ! -f "${PGSODIUM_KEY_FILE}" ]; then
+  mkdir -p "${PGSODIUM_DIR}"
+  generate_hex 32 > "${PGSODIUM_KEY_FILE}"
+  chmod 600 "${PGSODIUM_KEY_FILE}"
+  chown 105:0 "${PGSODIUM_KEY_FILE}" 2>/dev/null || true  # 105 = postgres uid in supabase/postgres
+  printf 'Wygenerowano klucz Vault/pgsodium: %s\n' "${PGSODIUM_KEY_FILE}"
+else
+  printf 'Klucz Vault/pgsodium już istnieje: %s\n' "${PGSODIUM_KEY_FILE}"
+fi

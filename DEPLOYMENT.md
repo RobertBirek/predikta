@@ -79,6 +79,14 @@ docker compose --env-file .env up -d --build
 ./scripts/smoke-test.sh
 ```
 
+> **Klucz Vault/pgsodium musi być trwały.** Obraz `db` trzyma klucz szyfrujący
+> Vault w `/etc/postgresql-custom/pgsodium_root.key` — poza wolumenem danych.
+> `generate-secrets.sh` tworzy go pod `${DATA_ROOT}/pgsodium/pgsodium_root.key`, a
+> `compose.override.yaml` montuje go do kontenera. Bez tego KAŻDE odtworzenie
+> kontenera `db` (`up --build`, zmiana obrazu) generuje nowy klucz i wszystkie
+> sekrety Vault (klucze API providerów AI, SMTP, webhooki) stają się
+> nieodszyfrowywalne — trzeba je wpisać ponownie. Nie usuwaj i nie nadpisuj tego pliku.
+
 Domyślne URL-e lokalne:
 - aplikacja: `http://admincore.localhost:8080`
 - Supabase gateway: `http://supabase.localhost:8000`
