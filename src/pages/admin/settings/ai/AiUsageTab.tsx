@@ -5,8 +5,13 @@ import { Badge } from '@/components/ui/badge';
 import {
   Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
 } from '@/components/ui/select';
+import {
+  Accordion, AccordionContent, AccordionItem, AccordionTrigger,
+} from '@/components/ui/accordion';
+import {
+  Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
+} from '@/components/ui/table';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
-import { DataTable } from '@/features/shared/table/DataTable';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { EmptyState } from '@/features/shared/ui/states/EmptyState';
 import { BarChart3 } from 'lucide-react';
@@ -146,46 +151,68 @@ export default function AiUsageTab() {
           description="Gdy aplikacje zaczną raportować zużycie (ingestion) lub po synchronizacji z providerem, dane pojawią się tutaj."
         />
       ) : (
-        <>
-          <Card>
-            <CardHeader><CardTitle className="text-base">Per provider</CardTitle></CardHeader>
-            <CardContent>
-              <DataTable
-                rows={providerRows}
-                searchableText={(r) => r.provider?.name ?? r.provider_id}
-                searchPlaceholder="Szukaj providera..."
-                columns={[
-                  { id: 'name', header: 'Provider', sortable: true, accessor: (r) => r.provider?.name ?? r.provider_id, cell: (r) => <span className="font-medium">{r.provider?.name ?? '—'}</span> },
-                  { id: 'billing', header: 'Rozliczenie', className: 'hidden md:table-cell', cell: (r) => r.provider ? <Badge variant="outline">{BILLING_MODE_LABELS[r.provider.billing_mode as BillingMode]}</Badge> : '—' },
-                  { id: 'in', header: 'Wejście', sortable: true, accessor: (r) => r.input_tokens, cell: (r) => <span className="tabular-nums">{formatTokens(r.input_tokens)}</span> },
-                  { id: 'out', header: 'Wyjście', sortable: true, accessor: (r) => r.output_tokens, cell: (r) => <span className="tabular-nums">{formatTokens(r.output_tokens)}</span> },
-                  { id: 'req', header: 'Zapytania', className: 'hidden lg:table-cell', sortable: true, accessor: (r) => r.requests, cell: (r) => <span className="tabular-nums">{formatTokens(r.requests)}</span> },
-                  { id: 'credits', header: 'Kredyty', className: 'hidden lg:table-cell', sortable: true, accessor: (r) => r.credits_used, cell: (r) => <span className="tabular-nums">{r.credits_used ? r.credits_used.toFixed(2) : '—'}</span> },
-                  { id: 'cost', header: 'Koszt (PLN)', sortable: true, accessor: (r) => r.cost_pln, cell: (r) => <span className="font-medium tabular-nums">{formatPln(r.cost_pln)}</span> },
-                  { id: 'budget', header: 'Budżet', cell: (r) => r.provider ? <BudgetUsageBar used={r.cost_pln} budget={r.provider.budget_monthly_pln} threshold={r.provider.budget_warning_threshold} currency="PLN" compact /> : '—' },
-                ]}
-              />
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader><CardTitle className="text-base">Per model</CardTitle></CardHeader>
-            <CardContent>
-              <DataTable
-                rows={modelRows}
-                searchableText={(r) => `${r.provider?.name ?? ''} ${r.model_id}`}
-                searchPlaceholder="Szukaj modelu..."
-                columns={[
-                  { id: 'model', header: 'Model', sortable: true, accessor: (r) => r.model_id, cell: (r) => <div><div className="font-medium">{r.model_id}</div><div className="text-xs text-muted-foreground">{r.provider?.name ?? '—'}</div></div> },
-                  { id: 'in', header: 'Wejście', sortable: true, accessor: (r) => r.input_tokens, cell: (r) => <span className="tabular-nums">{formatTokens(r.input_tokens)}</span> },
-                  { id: 'out', header: 'Wyjście', sortable: true, accessor: (r) => r.output_tokens, cell: (r) => <span className="tabular-nums">{formatTokens(r.output_tokens)}</span> },
-                  { id: 'req', header: 'Zapytania', className: 'hidden lg:table-cell', sortable: true, accessor: (r) => r.requests, cell: (r) => <span className="tabular-nums">{formatTokens(r.requests)}</span> },
-                  { id: 'cost', header: 'Koszt (PLN)', sortable: true, accessor: (r) => r.cost_pln, cell: (r) => <span className="font-medium tabular-nums">{formatPln(r.cost_pln)}</span> },
-                ]}
-              />
-            </CardContent>
-          </Card>
-        </>
+        <Card>
+          <CardHeader><CardTitle className="text-base">Providerzy</CardTitle></CardHeader>
+          <CardContent>
+            <Accordion type="multiple" defaultValue={[providerRows[0].provider_id]} className="space-y-2">
+              {providerRows.map((r) => {
+                const models = modelRows.filter((m) => m.provider_id === r.provider_id);
+                return (
+                  <AccordionItem key={r.provider_id} value={r.provider_id} className="rounded-md border px-3">
+                    <AccordionTrigger className="hover:no-underline">
+                      <div className="flex w-full items-center justify-between gap-4 pr-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="truncate font-medium">{r.provider?.name ?? r.provider_id}</span>
+                          {r.provider && (
+                            <Badge variant="outline" className="hidden sm:inline-flex">
+                              {BILLING_MODE_LABELS[r.provider.billing_mode as BillingMode]}
+                            </Badge>
+                          )}
+                          <span className="hidden text-xs text-muted-foreground md:inline">{models.length} modeli</span>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs tabular-nums text-muted-foreground">
+                          <span className="hidden lg:inline">↓ {formatTokens(r.input_tokens)} · ↑ {formatTokens(r.output_tokens)}</span>
+                          <span className="text-sm font-semibold text-foreground">{formatPln(r.cost_pln)}</span>
+                        </div>
+                      </div>
+                    </AccordionTrigger>
+                    <AccordionContent>
+                      {r.provider && r.provider.budget_monthly_pln > 0 && (
+                        <div className="mb-3 max-w-xs">
+                          <BudgetUsageBar used={r.cost_pln} budget={r.provider.budget_monthly_pln} threshold={r.provider.budget_warning_threshold} currency="PLN" />
+                        </div>
+                      )}
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Model</TableHead>
+                            <TableHead className="text-right">Wejście</TableHead>
+                            <TableHead className="text-right">Wyjście</TableHead>
+                            <TableHead className="hidden text-right lg:table-cell">Zapytania</TableHead>
+                            <TableHead className="text-right">Koszt (PLN)</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {models.length === 0 ? (
+                            <TableRow><TableCell colSpan={5} className="text-center text-sm text-muted-foreground">Brak danych per model</TableCell></TableRow>
+                          ) : models.map((m) => (
+                            <TableRow key={m.model_id}>
+                              <TableCell className="font-medium">{m.model_id}</TableCell>
+                              <TableCell className="text-right tabular-nums">{formatTokens(m.input_tokens)}</TableCell>
+                              <TableCell className="text-right tabular-nums">{formatTokens(m.output_tokens)}</TableCell>
+                              <TableCell className="hidden text-right tabular-nums lg:table-cell">{formatTokens(m.requests)}</TableCell>
+                              <TableCell className="text-right font-medium tabular-nums">{formatPln(m.cost_pln)}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </AccordionContent>
+                  </AccordionItem>
+                );
+              })}
+            </Accordion>
+          </CardContent>
+        </Card>
       )}
     </div>
   );
