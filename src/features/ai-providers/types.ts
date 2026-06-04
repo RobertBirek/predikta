@@ -22,6 +22,12 @@ export type AiProviderStatus =
 
 export type SyncSchedule = 'manual' | 'hourly' | 'daily';
 export type BudgetOverflowMode = 'warn' | 'block';
+export type BillingMode = 'metered' | 'subscription' | 'credits' | 'prepaid' | 'free';
+
+// Functional sections a model can be registered into (ai_model_registry.category).
+export type ModelCategory =
+  | 'chat' | 'embedding' | 'search' | 'rerank'
+  | 'voice_tts' | 'voice_stt' | 'image' | 'vision';
 export type ModelLifecycleStatus = 'active' | 'legacy' | 'deprecated' | 'unavailable' | 'unknown';
 export type ModelModality = 'text' | 'image' | 'audio' | 'video' | 'embeddings';
 // Matches ai_model_pricing.unit_type CHECK constraint in DB.
@@ -62,6 +68,7 @@ export type AiProvider = {
   deployment_name?: string;
   extra_headers?: Record<string, string>;
   default_currency: string;
+  billing_mode: BillingMode;
   budget_monthly: number;
   budget_monthly_pln: number;
   budget_used: number;
@@ -119,4 +126,49 @@ export type AiSyncJob = {
   started_at: string;
   finished_at: string | null;
   error_message: string | null;
+};
+
+// One row of ai_model_registry — a provider model assigned to a section with a
+// manual fallback priority (lower = higher; first enabled in a category = primary).
+export type RegisteredModel = {
+  id: string;
+  category: ModelCategory;
+  provider_id: string;
+  source_model_id: string;
+  display_name: string;
+  is_enabled: boolean;
+  priority: number;
+  params: Record<string, unknown>;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// Aggregated usage per (provider, model, category) — ai_model_usage_totals view.
+export type ModelUsageTotals = {
+  provider_id: string;
+  model_id: string;
+  category: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cached_input_tokens: number;
+  requests: number;
+  credits_used: number;
+  cost_native: number;
+  cost_pln: number;
+  events: number;
+  last_used_at: string | null;
+};
+
+// Aggregated usage per provider — ai_provider_usage_totals view.
+export type ProviderUsageTotals = {
+  provider_id: string;
+  input_tokens: number;
+  output_tokens: number;
+  cached_input_tokens: number;
+  requests: number;
+  credits_used: number;
+  cost_pln: number;
+  events: number;
+  last_used_at: string | null;
 };

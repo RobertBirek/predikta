@@ -6,11 +6,21 @@ import type {
   AiProviderPricing,
   AiProviderStatus,
   AiProviderType,
+  BillingMode,
   BudgetOverflowMode,
+  ModelCategory,
+  ModelUsageTotals,
+  ProviderUsageTotals,
+  RegisteredModel,
   SyncSchedule,
 } from '@/features/ai-providers/types';
 
 export type { AiProviderPricing };
+
+export const BILLING_MODES = ['metered', 'subscription', 'credits', 'prepaid', 'free'] as const;
+export const MODEL_CATEGORIES = [
+  'chat', 'embedding', 'search', 'rerank', 'voice_tts', 'voice_stt', 'image', 'vision',
+] as const;
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -42,6 +52,7 @@ export type AiProviderSafe = {
   is_enabled: boolean;
   status: ProviderStatus;
   default_currency: string;
+  billing_mode: BillingMode;
   organization_id: string | null;
   project_id: string | null;
   workspace_id: string | null;
@@ -97,6 +108,7 @@ export const createProviderSchema = z.object({
   azure_deployment_name: z.string().max(200).nullable().optional(),
   config: z.record(z.unknown()).optional().default({}),
   default_currency: z.string().length(3, 'Waluta musi być 3-literowym kodem ISO 4217').optional().default('USD'),
+  billing_mode: z.enum(BILLING_MODES).optional().default('metered'),
   is_enabled: z.boolean().optional().default(false),
 });
 
@@ -125,6 +137,7 @@ export function adaptSafeToProvider(safe: AiProviderSafe, modelCount = 0): AiPro
     deployment_name: safe.azure_deployment_name ?? undefined,
     extra_headers: (cfg.extra_headers as Record<string, string>) ?? undefined,
     default_currency: safe.default_currency,
+    billing_mode: (safe.billing_mode ?? 'metered') as BillingMode,
     budget_monthly: (cfg.budget_monthly as number) ?? 0,
     budget_monthly_pln: (cfg.budget_monthly_pln as number) ?? 0,
     budget_used: 0,
@@ -281,4 +294,78 @@ export async function syncFxRates(currencies?: string[]): Promise<Record<string,
 export function calculatePricePln(price: number, fxRate: number | null): number | null {
   if (fxRate === null || fxRate <= 0) return null;
   return price * fxRate;
+}
+
+// ─── AI Models registry ─────────────────────────────────────────────────────
+
+export const upsertRegisteredModelSchema = z.object({
+  id: z.string().uuid().optional(),
+  category: z.enum(MODEL_CATEGORIES, { errorMap: () => ({ message: 'Wybierz sekcję' }) }),
+  provider_id: z.string().uuid('Wybierz providera'),
+  source_model_id: z.string().min(1, 'Wybierz model').max(200),
+  display_name: z.string().max(200).optional().default(''),
+  params: z.record(z.unknown()).optional().default({}),
+  notes: z.string().max(1000).nullable().optional(),
+  is_enabled: z.boolean().optional().default(true),
+});
+
+export type UpsertRegisteredModelInput = z.infer<typeof upsertRegisteredModelSchema>;
+
+export async function listRegisteredModels(category?: ModelCategory): Promise<RegisteredModel[]> {
+  const result = await invokeAiProviders({ action: 'list_registered_models', ...(category ? { category } : {}) });
+  return (result.data as RegisteredModel[]) ?? [];
+}
+
+export async function upsertRegisteredModel(input: UpsertRegisteredModelInput): Promise<{ id: string }> {
+  const validated = upsertRegisteredModelSchema.parse(input);
+  const result = await invokeAiProviders({ action: 'upsert_registered_model', ...validated });
+  return { id: result.id as string };
+}
+
+export async function deleteRegisteredModel(id: string): Promise<void> {
+  await invokeAiProviders({ action: 'delete_registered_model', id });
+}
+
+export async function reorderRegisteredModels(category: ModelCategory, orderedIds: string[]): Promise<void> {
+  await invokeAiProviders({ action: 'reorder_registered_models', category, ordered_ids: orderedIds });
+}
+
+// ─── AI usage ───────────────────────────────────────────────────────────────
+
+export async function getUsageSummary(range?: { from?: string; to?: string }): Promise<{
+  by_provider: ProviderUsageTotals[];
+  by_model: ModelUsageTotals[];
+  events: Array<Record<string, unknown>>;
+  ranged: boolean;
+}> {
+  const result = await invokeAiProviders({ action: 'get_usage_summary', ...(range ?? {}) });
+  return {
+    by_provider: (result.by_provider as ProviderUsageTotals[]) ?? [],
+    by_model: (result.by_model as ModelUsageTotals[]) ?? [],
+    events: (result.events as Array<Record<string, unknown>>) ?? [],
+    ranged: Boolean(result.ranged),
+  };
+}
+
+export async function recordUsage(input: {
+  provider_id: string;
+  model_id: string;
+  category?: ModelCategory;
+  input_tokens?: number;
+  output_tokens?: number;
+  cached_input_tokens?: number;
+  requests?: number;
+  credits_used?: number;
+  cost_native?: number | null;
+  currency?: string;
+  source?: 'ingestion' | 'manual';
+  external_ref?: string | null;
+  occurred_at?: string;
+}): Promise<{ id: string }> {
+  const result = await invokeAiProviders({ action: 'record_usage', ...input });
+  return { id: result.id as string };
+}
+
+export async function syncProviderUsage(providerId: string): Promise<Record<string, unknown>> {
+  return invokeAiProviders({ action: 'sync_usage', provider_id: providerId });
 }

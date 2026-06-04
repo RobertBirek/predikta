@@ -31,7 +31,12 @@ export type AuditAction =
   | 'ai_provider.models_synced'
   | 'ai_provider.pricing_synced'
   | 'ai_provider.secret_rotated'
-  | 'fx_rates.synced';
+  | 'fx_rates.synced'
+  | 'ai_model.registered'
+  | 'ai_model.updated'
+  | 'ai_model.unregistered'
+  | 'ai_model.reordered'
+  | 'ai_model_usage.synced';
 
 export async function logAuditEvent(params: {
   action: AuditAction;

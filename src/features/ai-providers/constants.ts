@@ -1,7 +1,9 @@
 import type {
   AiProviderStatus,
   AiProviderType,
+  BillingMode,
   BudgetOverflowMode,
+  ModelCategory,
   ModelLifecycleStatus,
   PricingSource,
   PricingUnitType,
@@ -94,6 +96,31 @@ export const SYNC_JOB_STATUS_LABELS: Record<SyncJobStatus, { label: string; tone
   success: { label: 'Sukces', tone: 'default' },
   failed: { label: 'Błąd', tone: 'destructive' },
 };
+
+export const BILLING_MODE_LABELS: Record<BillingMode, string> = {
+  metered: 'Rozliczane wg użycia',
+  subscription: 'Subskrypcja',
+  credits: 'Kredyty',
+  prepaid: 'Przedpłata',
+  free: 'Darmowy',
+};
+
+// Model sections (ai_model_registry.category). `group` is the section heading in UI.
+export const MODEL_CATEGORY_LABELS: Record<ModelCategory, { label: string; group: string }> = {
+  chat:      { label: 'Chat / LLM',           group: 'Konwersacja' },
+  embedding: { label: 'Embeddings',           group: 'Wektory' },
+  search:    { label: 'Wyszukiwanie web',     group: 'Wyszukiwanie' },
+  rerank:    { label: 'Rerank',               group: 'Wyszukiwanie' },
+  voice_tts: { label: 'Synteza mowy (TTS)',   group: 'Głos' },
+  voice_stt: { label: 'Transkrypcja (STT)',   group: 'Głos' },
+  image:     { label: 'Generowanie obrazu',   group: 'Obraz' },
+  vision:    { label: 'Analiza obrazu (Vision)', group: 'Obraz' },
+};
+
+// Stable display order of sections in the "Modele AI" tab.
+export const MODEL_CATEGORY_ORDER: ModelCategory[] = [
+  'chat', 'embedding', 'search', 'rerank', 'voice_tts', 'voice_stt', 'image', 'vision',
+];
 
 export const PROVIDER_TYPE_HELP: Partial<Record<AiProviderType, string>> = {
   openai_compatible:

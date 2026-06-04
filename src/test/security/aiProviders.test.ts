@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   PROVIDER_TYPES,
+  BILLING_MODES,
+  MODEL_CATEGORIES,
   createProviderSchema,
+  upsertRegisteredModelSchema,
   sanitizeAiProviderRow,
   calculatePricePln,
   type AiProviderSafe,
@@ -204,5 +207,71 @@ describe('AI Providers — security and validation', () => {
     expect(src).toContain('"authorization"');
     // Verify recursive call pattern exists
     expect(src).toContain('redactSecrets(v as Record<string, unknown>)');
+  });
+});
+
+describe('AI Models — registry, billing and usage', () => {
+  it('T-AIM-01: upsertRegisteredModelSchema rejects an unknown category', () => {
+    const result = upsertRegisteredModelSchema.safeParse({
+      category: 'translation',
+      provider_id: '00000000-0000-0000-0000-000000000000',
+      source_model_id: 'gpt-4o',
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('T-AIM-02: upsertRegisteredModelSchema accepts every known category', () => {
+    for (const category of MODEL_CATEGORIES) {
+      const result = upsertRegisteredModelSchema.safeParse({
+        category,
+        provider_id: '11111111-1111-1111-1111-111111111111',
+        source_model_id: 'model-x',
+      });
+      expect(result.success, `Should accept ${category}`).toBe(true);
+    }
+  });
+
+  it('T-AIM-03: createProviderSchema accepts billing_mode and rejects unknown values', () => {
+    for (const mode of BILLING_MODES) {
+      const ok = createProviderSchema.safeParse({ name: 'P', provider_type: 'openai_native', billing_mode: mode });
+      expect(ok.success, `Should accept ${mode}`).toBe(true);
+    }
+    const bad = createProviderSchema.safeParse({ name: 'P', provider_type: 'openai_native', billing_mode: 'invoice' });
+    expect(bad.success).toBe(false);
+  });
+
+  it('T-AIM-04: usage RPC migration converts to PLN and grants only to service_role', () => {
+    const sql = readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20260603100200_ai_model_usage.sql'),
+      'utf8',
+    );
+    expect(sql).toContain('SECURITY DEFINER');
+    expect(sql).toContain('cost_pln');
+    // PLN base case must short-circuit fx lookup to 1.
+    expect(sql).toContain("IF _currency = 'PLN' THEN");
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.record_ai_model_usage');
+    expect(sql).toContain('TO service_role');
+    expect(sql).not.toContain('TO PUBLIC');
+  });
+
+  it('T-AIM-05: registry RLS gates reads by permission and writes by service_role', () => {
+    const sql = readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20260603100300_ai_model_registry_rls.sql'),
+      'utf8',
+    );
+    expect(sql).toContain("has_permission(auth.uid(), 'ai.providers.read')");
+    expect(sql).toContain("has_permission(auth.uid(), 'ai.usage.read')");
+    expect(sql).toContain('FOR ALL TO service_role');
+  });
+
+  it('T-AIM-06: new AI permissions are granted to super_admin', () => {
+    const sql = readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20260603100400_ai_models_permissions.sql'),
+      'utf8',
+    );
+    for (const code of ['ai.models.manage', 'ai.usage.read', 'ai.usage.write']) {
+      expect(sql).toContain(code);
+    }
+    expect(sql).toContain("SELECT 'super_admin', id FROM public.permissions");
   });
 });

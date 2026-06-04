@@ -508,8 +508,14 @@ const createProviderSchema = z.object({
   azure_deployment_name: z.string().max(200).nullable().optional(),
   config: z.record(z.unknown()).optional().default({}),
   default_currency: z.string().length(3).optional().default("USD"),
+  billing_mode: z.enum(["metered", "subscription", "credits", "prepaid", "free"]).optional().default("metered"),
   is_enabled: z.boolean().optional().default(false),
 });
+
+const BILLING_MODES = ["metered", "subscription", "credits", "prepaid", "free"] as const;
+const MODEL_CATEGORIES = [
+  "chat", "embedding", "search", "rerank", "voice_tts", "voice_stt", "image", "vision",
+] as const;
 
 const updateProviderSchema = z.object({
   provider_id: z.string().uuid(),
@@ -523,6 +529,7 @@ const updateProviderSchema = z.object({
   azure_deployment_name: z.string().max(200).nullable().optional(),
   config: z.record(z.unknown()).optional(),
   default_currency: z.string().length(3).optional(),
+  billing_mode: z.enum(BILLING_MODES).optional(),
   is_enabled: z.boolean().optional(),
 });
 
@@ -543,6 +550,44 @@ const actionSchemas = {
   sync_models: z.object({ provider_id: z.string().uuid() }),
   sync_pricing: z.object({ provider_id: z.string().uuid() }),
   sync_fx_rates: z.object({ currencies: z.array(z.string().length(3)).optional() }),
+
+  // ── AI Models registry & usage ──
+  list_registered_models: z.object({ category: z.enum(MODEL_CATEGORIES).optional() }),
+  upsert_registered_model: z.object({
+    id: z.string().uuid().optional(),
+    category: z.enum(MODEL_CATEGORIES),
+    provider_id: z.string().uuid(),
+    source_model_id: z.string().min(1).max(200),
+    display_name: z.string().max(200).optional().default(""),
+    params: z.record(z.unknown()).optional().default({}),
+    notes: z.string().max(1000).nullable().optional(),
+    is_enabled: z.boolean().optional().default(true),
+  }),
+  delete_registered_model: z.object({ id: z.string().uuid() }),
+  reorder_registered_models: z.object({
+    category: z.enum(MODEL_CATEGORIES),
+    ordered_ids: z.array(z.string().uuid()).min(1),
+  }),
+  record_usage: z.object({
+    provider_id: z.string().uuid(),
+    model_id: z.string().min(1).max(200),
+    category: z.enum(MODEL_CATEGORIES).optional(),
+    input_tokens: z.number().int().min(0).optional().default(0),
+    output_tokens: z.number().int().min(0).optional().default(0),
+    cached_input_tokens: z.number().int().min(0).optional().default(0),
+    requests: z.number().int().min(0).optional().default(1),
+    credits_used: z.number().min(0).optional().default(0),
+    cost_native: z.number().min(0).nullable().optional(),
+    currency: z.string().length(3).optional(),
+    source: z.enum(["ingestion", "manual"]).optional().default("ingestion"),
+    external_ref: z.string().max(200).nullable().optional(),
+    occurred_at: z.string().datetime().optional(),
+  }),
+  get_usage_summary: z.object({
+    from: z.string().datetime().optional(),
+    to: z.string().datetime().optional(),
+  }),
+  sync_usage: z.object({ provider_id: z.string().uuid() }),
 } as const;
 
 const requestSchema = z.object({
@@ -987,6 +1032,208 @@ async function handleSyncFxRates(
   return jsonResponse(result);
 }
 
+// ─── AI Models registry handlers ─────────────────────────────────────────────
+
+async function handleListRegisteredModels(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  userId: string,
+  input: z.infer<typeof actionSchemas.list_registered_models>,
+) {
+  await requirePermission(serviceClient, userId, "ai.providers.read");
+  let query = serviceClient
+    .from("ai_model_registry")
+    .select("*")
+    .order("category")
+    .order("priority")
+    .order("created_at");
+  if (input.category) query = query.eq("category", input.category);
+  const { data, error } = await query;
+  if (error) return jsonResponse({ error: error.message }, 500);
+  return jsonResponse({ data: data ?? [] });
+}
+
+async function handleUpsertRegisteredModel(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  userId: string,
+  input: z.infer<typeof actionSchemas.upsert_registered_model>,
+) {
+  await requirePermission(serviceClient, userId, "ai.models.manage");
+  const { id, ...fields } = input;
+
+  if (id) {
+    const { error } = await serviceClient
+      .from("ai_model_registry")
+      .update({
+        display_name: fields.display_name,
+        params: fields.params,
+        notes: fields.notes ?? null,
+        is_enabled: fields.is_enabled,
+      })
+      .eq("id", id);
+    if (error) return jsonResponse({ error: error.message }, 500);
+    await writeAudit(serviceClient, userId, "ai_model.updated", id, {
+      category: fields.category,
+      provider_id: fields.provider_id,
+      source_model_id: fields.source_model_id,
+    });
+    return jsonResponse({ id, success: true });
+  }
+
+  // New registration: append to the end of the category (highest priority value).
+  const { data: maxRow } = await serviceClient
+    .from("ai_model_registry")
+    .select("priority")
+    .eq("category", fields.category)
+    .order("priority", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const nextPriority = ((maxRow?.priority as number | undefined) ?? 0) + 10;
+
+  const { data, error } = await serviceClient
+    .from("ai_model_registry")
+    .insert({
+      category: fields.category,
+      provider_id: fields.provider_id,
+      source_model_id: fields.source_model_id,
+      display_name: fields.display_name,
+      params: fields.params,
+      notes: fields.notes ?? null,
+      is_enabled: fields.is_enabled,
+      priority: nextPriority,
+      created_by: userId,
+    })
+    .select("id")
+    .single();
+  if (error) return jsonResponse({ error: error.message }, 500);
+  await writeAudit(serviceClient, userId, "ai_model.registered", data.id, {
+    category: fields.category,
+    provider_id: fields.provider_id,
+    source_model_id: fields.source_model_id,
+  });
+  return jsonResponse({ id: data.id, success: true });
+}
+
+async function handleDeleteRegisteredModel(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  userId: string,
+  input: z.infer<typeof actionSchemas.delete_registered_model>,
+) {
+  await requirePermission(serviceClient, userId, "ai.models.manage");
+  const { error } = await serviceClient.from("ai_model_registry").delete().eq("id", input.id);
+  if (error) return jsonResponse({ error: error.message }, 500);
+  await writeAudit(serviceClient, userId, "ai_model.unregistered", input.id, {});
+  return jsonResponse({ success: true });
+}
+
+async function handleReorderRegisteredModels(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  userId: string,
+  input: z.infer<typeof actionSchemas.reorder_registered_models>,
+) {
+  await requirePermission(serviceClient, userId, "ai.models.manage");
+  // Assign priorities 10, 20, 30… in the supplied order (scoped to the category).
+  for (let i = 0; i < input.ordered_ids.length; i++) {
+    const { error } = await serviceClient
+      .from("ai_model_registry")
+      .update({ priority: (i + 1) * 10 })
+      .eq("id", input.ordered_ids[i])
+      .eq("category", input.category);
+    if (error) return jsonResponse({ error: error.message }, 500);
+  }
+  await writeAudit(serviceClient, userId, "ai_model.reordered", null, {
+    category: input.category,
+    count: input.ordered_ids.length,
+  });
+  return jsonResponse({ success: true });
+}
+
+async function handleRecordUsage(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  userId: string,
+  input: z.infer<typeof actionSchemas.record_usage>,
+) {
+  await requirePermission(serviceClient, userId, "ai.usage.write");
+  const { data, error } = await serviceClient.rpc("record_ai_model_usage" as never, {
+    p_provider_id: input.provider_id,
+    p_model_id: input.model_id,
+    p_category: input.category ?? null,
+    p_input_tokens: input.input_tokens,
+    p_output_tokens: input.output_tokens,
+    p_cached_input_tokens: input.cached_input_tokens,
+    p_requests: input.requests,
+    p_credits_used: input.credits_used,
+    p_cost_native: input.cost_native ?? null,
+    p_currency: input.currency ?? null,
+    p_source: input.source,
+    p_external_ref: input.external_ref ?? null,
+    p_occurred_at: input.occurred_at ?? new Date().toISOString(),
+  } as never);
+  if (error) return jsonResponse({ error: error.message }, 500);
+  return jsonResponse({ id: data as unknown as string, success: true });
+}
+
+async function handleGetUsageSummary(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  userId: string,
+  input: z.infer<typeof actionSchemas.get_usage_summary>,
+) {
+  await requirePermission(serviceClient, userId, "ai.usage.read");
+  // Date-range filtering aggregates from the raw ledger; the unbounded case uses
+  // the precomputed rollup views for speed.
+  if (input.from || input.to) {
+    let q = serviceClient
+      .from("ai_model_usage")
+      .select("provider_id, model_id, category, input_tokens, output_tokens, cached_input_tokens, requests, credits_used, cost_pln, cost_native, occurred_at");
+    if (input.from) q = q.gte("occurred_at", input.from);
+    if (input.to) q = q.lte("occurred_at", input.to);
+    const { data, error } = await q;
+    if (error) return jsonResponse({ error: error.message }, 500);
+    return jsonResponse({ events: data ?? [], by_provider: [], by_model: [], ranged: true });
+  }
+  const [byProvider, byModel] = await Promise.all([
+    serviceClient.from("ai_provider_usage_totals").select("*"),
+    serviceClient.from("ai_model_usage_totals").select("*"),
+  ]);
+  if (byProvider.error) return jsonResponse({ error: byProvider.error.message }, 500);
+  if (byModel.error) return jsonResponse({ error: byModel.error.message }, 500);
+  return jsonResponse({
+    by_provider: byProvider.data ?? [],
+    by_model: byModel.data ?? [],
+    events: [],
+    ranged: false,
+  });
+}
+
+async function handleSyncUsage(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  userId: string,
+  input: z.infer<typeof actionSchemas.sync_usage>,
+) {
+  await requirePermission(serviceClient, userId, "ai.providers.sync");
+  const { provider_id } = input;
+  const { data: provider } = await serviceClient
+    .from("ai_providers")
+    .select("provider_type, name")
+    .eq("id", provider_id)
+    .maybeSingle();
+  if (!provider) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
+
+  const jobId = await startSyncJob(serviceClient, provider_id, "sync_usage", userId);
+  // No native provider supports an admin-key-free aggregate usage endpoint yet,
+  // so usage is sourced via the ingestion RPC (record_usage). This sync records
+  // a partial job so the operator sees that automatic import is not available
+  // for this provider type — rather than fabricating numbers.
+  const result = {
+    success: true,
+    rows_imported: 0,
+    note: "Automatyczny import zużycia niedostępny dla tego typu providera — użyj ingestion (record_usage).",
+    provider_type: provider.provider_type,
+  };
+  await finishSyncJob(serviceClient, jobId, "partial", result);
+  await writeAudit(serviceClient, userId, "ai_model_usage.synced", provider_id, result);
+  return jsonResponse(result);
+}
+
 // ─── Main handler ────────────────────────────────────────────────────────────
 
 serve(async (req: Request) => {
@@ -1026,6 +1273,13 @@ serve(async (req: Request) => {
       case "sync_models":      return handleSyncModels(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_models>);
       case "sync_pricing":     return handleSyncPricing(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_pricing>);
       case "sync_fx_rates":    return handleSyncFxRates(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_fx_rates>);
+      case "list_registered_models":    return handleListRegisteredModels(serviceClient, userId, input as z.infer<typeof actionSchemas.list_registered_models>);
+      case "upsert_registered_model":   return handleUpsertRegisteredModel(serviceClient, userId, input as z.infer<typeof actionSchemas.upsert_registered_model>);
+      case "delete_registered_model":   return handleDeleteRegisteredModel(serviceClient, userId, input as z.infer<typeof actionSchemas.delete_registered_model>);
+      case "reorder_registered_models": return handleReorderRegisteredModels(serviceClient, userId, input as z.infer<typeof actionSchemas.reorder_registered_models>);
+      case "record_usage":              return handleRecordUsage(serviceClient, userId, input as z.infer<typeof actionSchemas.record_usage>);
+      case "get_usage_summary":         return handleGetUsageSummary(serviceClient, userId, input as z.infer<typeof actionSchemas.get_usage_summary>);
+      case "sync_usage":                return handleSyncUsage(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_usage>);
       default:
         return jsonResponse({ error: "Nieznana akcja" }, 400);
     }
