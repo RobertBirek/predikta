@@ -137,6 +137,37 @@ interface NormalizedModel {
   supports_tools: boolean;
   supports_json: boolean;
   supports_vision: boolean;
+  categories?: string[];
+}
+
+// Heuristic mapping of a discovered model to functional sections, used to filter
+// the model picker per section. Mutually-exclusive primary kind, with "vision"
+// added on top of chat for multimodal models. Unknown/utility models (moderation,
+// guard) get no category and won't appear in any section's picker.
+function categorizeModel(m: NormalizedModel): string[] {
+  const id = m.model_id.toLowerCase();
+  const mods = Array.isArray(m.modalities) ? m.modalities : [];
+  const hit = (...subs: string[]) => subs.some((s) => id.includes(s));
+  const cats: string[] = [];
+
+  if (mods.includes("embeddings") || hit("embedding", "embed")) {
+    cats.push("embedding");
+  } else if (hit("rerank")) {
+    cats.push("rerank");
+  } else if (hit("dall-e", "dalle", "gpt-image", "image-1", "imagen", "stable-diffusion", "sdxl", "flux", "image-gen")) {
+    cats.push("image");
+  } else if (hit("whisper", "transcribe", "speech-to-text", "asr")) {
+    cats.push("voice_stt");
+  } else if (hit("tts", "text-to-speech", "audio-speech")) {
+    cats.push("voice_tts");
+  } else if (hit("moderation", "guard")) {
+    // safety/utility models — no user-facing section
+  } else {
+    cats.push("chat");
+    if (m.supports_vision || mods.includes("image")) cats.push("vision");
+  }
+  if (hit("search") && !cats.includes("search")) cats.push("search");
+  return cats;
 }
 
 // Strip trailing slashes and a trailing /v1 (or /v1beta) segment so adapters can
@@ -857,11 +888,12 @@ async function handleSyncModels(
     .eq("provider_id", provider_id)
     .in("model_id", models.map((m) => m.model_id));
 
-  // Batch upsert — replaces N+1 loop
+  // Batch upsert — replaces N+1 loop. Categorize each model so the picker can
+  // filter by section.
   const { error: upsertError } = await serviceClient
     .from("ai_provider_models")
     .upsert(
-      models.map((m) => ({ provider_id, ...m, last_seen_at: now })),
+      models.map((m) => ({ provider_id, ...m, categories: categorizeModel(m), last_seen_at: now })),
       { onConflict: "provider_id,model_id" },
     );
   if (upsertError) {

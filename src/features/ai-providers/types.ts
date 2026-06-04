@@ -101,6 +101,9 @@ export type AiProviderModel = {
   supports_vision: boolean;
   is_default: boolean;
   last_seen_at: string | null;
+  // Heuristic sections this model fits (set during sync_models). May be empty for
+  // older syncs or unclassifiable/utility models.
+  categories?: ModelCategory[];
 };
 
 // One row per (provider_id, model_id, unit_type). price is "per 1M tokens" for token types.

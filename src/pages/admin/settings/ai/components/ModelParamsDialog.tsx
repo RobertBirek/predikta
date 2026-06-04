@@ -87,13 +87,13 @@ export function ModelParamsDialog({ open, onOpenChange, model }: ModelParamsDial
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto]">
         <DialogHeader>
           <DialogTitle>{model.display_name || model.source_model_id}</DialogTitle>
           <DialogDescription>Parametry, możliwości i cennik modelu.</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="space-y-4 overflow-y-auto pr-1">
           {/* Capabilities (read-only, from provider catalog) */}
           <div className="flex flex-wrap gap-2">
             {catalogModel?.context_window != null && (

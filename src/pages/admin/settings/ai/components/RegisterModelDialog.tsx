@@ -29,9 +29,11 @@ export function RegisterModelDialog({ open, onOpenChange, defaultCategory }: Reg
   const [providerId, setProviderId] = useState<string>('');
   const [modelId, setModelId] = useState<string>('');
   const [displayName, setDisplayName] = useState('');
+  const [nameEdited, setNameEdited] = useState(false);
   const [notes, setNotes] = useState('');
   const [paramsText, setParamsText] = useState('');
   const [isEnabled, setIsEnabled] = useState(true);
+  const [showAllModels, setShowAllModels] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const { data: providersData } = useQuery({
@@ -47,15 +49,28 @@ export function RegisterModelDialog({ open, onOpenChange, defaultCategory }: Reg
     enabled: open && !!providerId,
   });
   const models = providerDetail?.models ?? [];
+  // Show only models whose heuristic categories include the chosen section, unless
+  // the admin opts to see the provider's full catalog.
+  const suited = models.filter((m) => (m.categories ?? []).includes(category));
+  const visibleModels = showAllModels ? models : suited;
+
+  // Auto display name: "Provider - Model" (e.g. "openAI - gpt-5.4-mini"), unless the
+  // admin has typed their own value.
+  const buildAutoName = (pid: string, mid: string) => {
+    const pname = providers.find((p) => p.id === pid)?.name ?? '';
+    return pname && mid ? `${pname} - ${mid}` : '';
+  };
 
   const reset = () => {
     setCategory(defaultCategory ?? 'chat');
     setProviderId('');
     setModelId('');
     setDisplayName('');
+    setNameEdited(false);
     setNotes('');
     setParamsText('');
     setIsEnabled(true);
+    setShowAllModels(false);
     setError(null);
   };
 
@@ -96,7 +111,7 @@ export function RegisterModelDialog({ open, onOpenChange, defaultCategory }: Reg
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) reset(); onOpenChange(o); }}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto]">
         <DialogHeader>
           <DialogTitle>Dodaj model do sekcji</DialogTitle>
           <DialogDescription>
@@ -104,9 +119,14 @@ export function RegisterModelDialog({ open, onOpenChange, defaultCategory }: Reg
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="space-y-4 overflow-y-auto pr-1">
           <SettingsField id="rm-category" label="Sekcja">
-            <Select value={category} onValueChange={(v) => setCategory(v as ModelCategory)}>
+            <Select value={category} onValueChange={(v) => {
+              setCategory(v as ModelCategory);
+              // Suited models differ per section — clear the current pick.
+              setModelId('');
+              if (!nameEdited) setDisplayName('');
+            }}>
               <SelectTrigger id="rm-category"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {MODEL_CATEGORY_ORDER.map((c) => (
@@ -117,7 +137,10 @@ export function RegisterModelDialog({ open, onOpenChange, defaultCategory }: Reg
           </SettingsField>
 
           <SettingsField id="rm-provider" label="Provider">
-            <Select value={providerId} onValueChange={(v) => { setProviderId(v); setModelId(''); }}>
+            <Select value={providerId} onValueChange={(v) => {
+              setProviderId(v); setModelId('');
+              if (!nameEdited) setDisplayName('');
+            }}>
               <SelectTrigger id="rm-provider"><SelectValue placeholder="Wybierz providera" /></SelectTrigger>
               <SelectContent>
                 {providers.map((p) => (
@@ -130,24 +153,45 @@ export function RegisterModelDialog({ open, onOpenChange, defaultCategory }: Reg
           <SettingsField
             id="rm-model"
             label="Model"
-            hint={providerId && models.length === 0 ? 'Brak zsynchronizowanych modeli — uruchom „Synchronizuj modele" na providerze.' : undefined}
+            hint={
+              providerId && models.length === 0
+                ? 'Brak zsynchronizowanych modeli — uruchom „Synchronizuj modele" na providerze.'
+                : providerId && !showAllModels
+                  ? `Pokazane tylko modele pasujące do sekcji „${MODEL_CATEGORY_LABELS[category].label}" (${suited.length} z ${models.length}).`
+                  : undefined
+            }
           >
             <Select value={modelId} onValueChange={(v) => {
               setModelId(v);
-              const m = models.find((x) => x.model_id === v);
-              if (m && !displayName) setDisplayName(m.display_name || m.model_id);
+              if (!nameEdited) setDisplayName(buildAutoName(providerId, v));
             }} disabled={!providerId}>
               <SelectTrigger id="rm-model"><SelectValue placeholder="Wybierz model" /></SelectTrigger>
               <SelectContent>
-                {models.map((m) => (
+                {visibleModels.map((m) => (
                   <SelectItem key={m.id} value={m.model_id}>{m.display_name || m.model_id}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {providerId && (
+              <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5"
+                  checked={showAllModels}
+                  onChange={(e) => setShowAllModels(e.target.checked)}
+                />
+                Pokaż wszystkie modele providera
+              </label>
+            )}
           </SettingsField>
 
-          <SettingsField id="rm-display" label="Nazwa wyświetlana" hint="Opcjonalna — domyślnie nazwa modelu.">
-            <Input id="rm-display" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="np. Główny chat" />
+          <SettingsField id="rm-display" label="Nazwa wyświetlana" hint={'Domyślnie „Provider - Model”; można nadpisać.'}>
+            <Input
+              id="rm-display"
+              value={displayName}
+              onChange={(e) => { setDisplayName(e.target.value); setNameEdited(true); }}
+              placeholder="np. openAI - gpt-5.4-mini"
+            />
           </SettingsField>
 
           <SettingsField id="rm-params" label="Parametry (JSON)" hint="Opcjonalne nadpisania, np. {&quot;temperature&quot;: 0.2, &quot;max_output_tokens&quot;: 2048}">
