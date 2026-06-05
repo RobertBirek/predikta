@@ -6,6 +6,8 @@ import type {
   AiProviderPricing,
   AiProviderStatus,
   AiProviderType,
+  AiRuntimeInvokeInput,
+  AiRuntimeInvokeResult,
   BillingMode,
   BudgetOverflowMode,
   ModelCategory,
@@ -15,11 +17,18 @@ import type {
   SyncSchedule,
 } from '@/features/ai-providers/types';
 
-export type { AiProviderPricing };
+export type { AiProviderModel, AiProviderPricing };
 
 export const BILLING_MODES = ['metered', 'subscription', 'credits', 'prepaid', 'free'] as const;
 export const MODEL_CATEGORIES = [
   'chat', 'embedding', 'search', 'rerank', 'voice_tts', 'voice_stt', 'image', 'vision',
+] as const;
+export const MODEL_MODALITIES = ['text', 'image', 'audio', 'video', 'embeddings'] as const;
+export const PRICING_UNIT_TYPES = [
+  'input_token', 'cached_input_token', 'output_token',
+  'batch_input_token', 'batch_output_token',
+  'request', 'image', 'audio_minute', 'video_second',
+  'search_query', 'tool_call', 'credit', 'other',
 ] as const;
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -70,6 +79,13 @@ export type AiProviderSafe = {
   created_at: string;
   updated_at: string;
   has_secret: boolean;
+  budget_monthly?: number | null;
+  budget_monthly_pln?: number | null;
+  budget_used?: number | null;
+  budget_used_pln?: number | null;
+  budget_warning_threshold?: 70 | 85 | 95 | null;
+  budget_overflow_mode?: BudgetOverflowMode | null;
+  budget_hard_limit_enabled?: boolean | null;
 };
 
 export type SyncJob = {
@@ -117,6 +133,43 @@ export const updateProviderSchema = createProviderSchema.partial().omit({ provid
 export type CreateProviderInput = z.infer<typeof createProviderSchema>;
 export type UpdateProviderInput = z.infer<typeof updateProviderSchema>;
 
+const nullablePositiveIntSchema = z.number().int().positive().nullable().optional();
+
+export const updateProviderModelSchema = z.object({
+  provider_id: z.string().uuid(),
+  model_id: z.string().min(1).max(200),
+  display_name: z.string().trim().max(200).optional(),
+  lifecycle_status: z.enum(['active', 'legacy', 'deprecated', 'unavailable', 'unknown']).optional(),
+  modalities: z.array(z.enum(MODEL_MODALITIES)).optional(),
+  input_modalities: z.array(z.enum(MODEL_MODALITIES)).optional(),
+  output_modalities: z.array(z.enum(MODEL_MODALITIES)).optional(),
+  context_window: nullablePositiveIntSchema,
+  max_output_tokens: nullablePositiveIntSchema,
+  speed_tier: z.string().trim().max(80).nullable().optional(),
+  knowledge_cutoff: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Użyj formatu RRRR-MM-DD').nullable().optional(),
+  reasoning_supported: z.boolean().optional(),
+  reasoning_token_support: z.boolean().optional(),
+  cache_supported: z.boolean().optional(),
+  supports_tools: z.boolean().optional(),
+  supports_json: z.boolean().optional(),
+  supports_vision: z.boolean().optional(),
+  is_default: z.boolean().optional(),
+  capabilities: z.record(z.unknown()).optional(),
+});
+
+export const upsertProviderModelPricingSchema = z.object({
+  provider_id: z.string().uuid(),
+  model_id: z.string().min(1).max(200),
+  pricing: z.array(z.object({
+    unit_type: z.enum(PRICING_UNIT_TYPES),
+    price: z.number().min(0),
+    currency: z.string().trim().length(3).default('USD'),
+  })).max(PRICING_UNIT_TYPES.length),
+});
+
+export type UpdateProviderModelInput = z.infer<typeof updateProviderModelSchema>;
+export type UpsertProviderModelPricingInput = z.infer<typeof upsertProviderModelPricingSchema>;
+
 // ─── Adapter: AiProviderSafe → AiProvider (UI type) ─────────────────────────
 
 export function adaptSafeToProvider(safe: AiProviderSafe, modelCount = 0): AiProvider {
@@ -138,12 +191,12 @@ export function adaptSafeToProvider(safe: AiProviderSafe, modelCount = 0): AiPro
     extra_headers: (cfg.extra_headers as Record<string, string>) ?? undefined,
     default_currency: safe.default_currency,
     billing_mode: (safe.billing_mode ?? 'metered') as BillingMode,
-    budget_monthly: (cfg.budget_monthly as number) ?? 0,
-    budget_monthly_pln: (cfg.budget_monthly_pln as number) ?? 0,
-    budget_used: 0,
-    budget_used_pln: 0,
-    budget_warning_threshold: ((cfg.budget_warning_threshold as number) ?? 85) as 70 | 85 | 95,
-    budget_overflow_mode: (cfg.budget_overflow_mode as BudgetOverflowMode) ?? 'warn',
+    budget_monthly: Number(safe.budget_monthly ?? (cfg.budget_monthly as number) ?? 0),
+    budget_monthly_pln: Number(safe.budget_monthly_pln ?? (cfg.budget_monthly_pln as number) ?? 0),
+    budget_used: Number(safe.budget_used ?? 0),
+    budget_used_pln: Number(safe.budget_used_pln ?? 0),
+    budget_warning_threshold: ((safe.budget_warning_threshold ?? (cfg.budget_warning_threshold as number) ?? 85)) as 70 | 85 | 95,
+    budget_overflow_mode: (safe.budget_overflow_mode ?? (cfg.budget_overflow_mode as BudgetOverflowMode) ?? 'warn') as BudgetOverflowMode,
     sync_models: (cfg.sync_models as boolean) ?? true,
     sync_pricing: (cfg.sync_pricing as boolean) ?? true,
     sync_limits: (cfg.sync_limits as boolean) ?? false,
@@ -200,6 +253,26 @@ async function invokeAiProviders(body: Record<string, unknown>): Promise<Record<
   return data as Record<string, unknown>;
 }
 
+async function invokeEdgeFunction(functionName: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { data, error } = await supabase.functions.invoke(functionName, { body });
+  if (error) {
+    let detail = error.message;
+    const ctx = (error as { context?: unknown }).context;
+    if (ctx instanceof Response) {
+      try {
+        const payload = await ctx.clone().json() as { error?: unknown; details?: unknown };
+        if (payload?.error) detail = typeof payload.error === 'string' ? payload.error : JSON.stringify(payload.error);
+        if (payload?.details) detail += ` — ${JSON.stringify(payload.details)}`;
+      } catch {
+        try { const text = await ctx.clone().text(); if (text) detail = text; } catch { /* ignore */ }
+      }
+    }
+    throw new Error(detail);
+  }
+  if ((data as Record<string, unknown>)?.error) throw new Error((data as Record<string, unknown>).error as string);
+  return data as Record<string, unknown>;
+}
+
 // ─── Read functions ───────────────────────────────────────────────────────────
 
 export async function listAiProviders(filters?: {
@@ -209,24 +282,11 @@ export async function listAiProviders(filters?: {
   page?: number;
   page_size?: number;
 }): Promise<{ data: AiProviderSafe[]; total: number }> {
-  let query = supabase
-    .from('ai_providers_safe')
-    .select('*', { count: 'exact' })
-    .order('created_at', { ascending: false });
-
-  if (filters?.search) query = query.ilike('name', `%${filters.search}%`);
-  if (filters?.provider_type) query = query.eq('provider_type', filters.provider_type);
-  if (filters?.status) query = query.eq('status', filters.status);
-  if (filters?.page && filters?.page_size) {
-    const from = (filters.page - 1) * filters.page_size;
-    query = query.range(from, from + filters.page_size - 1);
-  }
-
-  const { data, error, count } = await query;
-  if (error) throw error;
+  const result = await invokeAiProviders({ action: 'list_providers', ...(filters ?? {}) });
+  const data = (result.data as Array<Record<string, unknown>> | undefined) ?? [];
   return {
-    data: (data ?? []).map(row => sanitizeAiProviderRow(row as Record<string, unknown>)),
-    total: count ?? 0,
+    data: data.map(row => sanitizeAiProviderRow(row)),
+    total: Number(result.total ?? 0),
   };
 }
 
@@ -283,6 +343,16 @@ export async function syncAiProviderModels(providerId: string): Promise<Record<s
 
 export async function syncAiProviderPricing(providerId: string): Promise<Record<string, unknown>> {
   return invokeAiProviders({ action: 'sync_pricing', provider_id: providerId });
+}
+
+export async function updateProviderModel(input: UpdateProviderModelInput): Promise<void> {
+  const validated = updateProviderModelSchema.parse(input);
+  await invokeAiProviders({ action: 'update_provider_model', ...validated });
+}
+
+export async function upsertProviderModelPricing(input: UpsertProviderModelPricingInput): Promise<void> {
+  const validated = upsertProviderModelPricingSchema.parse(input);
+  await invokeAiProviders({ action: 'upsert_model_pricing', ...validated });
 }
 
 export async function syncFxRates(currencies?: string[]): Promise<Record<string, unknown>> {
@@ -368,4 +438,11 @@ export async function recordUsage(input: {
 
 export async function syncProviderUsage(providerId: string): Promise<Record<string, unknown>> {
   return invokeAiProviders({ action: 'sync_usage', provider_id: providerId });
+}
+
+// ─── AI runtime ──────────────────────────────────────────────────────────────
+
+export async function invokeAiRuntime(input: AiRuntimeInvokeInput): Promise<AiRuntimeInvokeResult> {
+  const result = await invokeEdgeFunction('ai-runtime', { action: 'invoke', ...input });
+  return result as AiRuntimeInvokeResult;
 }

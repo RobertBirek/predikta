@@ -39,8 +39,8 @@ export type PricingUnitType =
   | 'search_query' | 'tool_call' | 'credit' | 'other';
 
 export type PricingSource = 'provider_api' | 'public_parser' | 'manual' | 'compatible_aggregator';
-export type SyncJobType = 'test_connection' | 'sync_models' | 'sync_pricing' | 'sync_limits';
-export type SyncJobStatus = 'pending' | 'running' | 'success' | 'failed';
+export type SyncJobType = 'test_connection' | 'sync_models' | 'sync_pricing' | 'sync_limits' | 'sync_usage' | 'sync_fx_rates' | 'sync_all';
+export type SyncJobStatus = 'pending' | 'running' | 'success' | 'failed' | 'partial';
 
 export type ConnectionTestResult = {
   checked_at: string | null;
@@ -94,13 +94,22 @@ export type AiProviderModel = {
   display_name: string;
   lifecycle_status: ModelLifecycleStatus;
   modalities: ModelModality[];
+  input_modalities?: ModelModality[];
+  output_modalities?: ModelModality[];
   context_window: number | null;
   max_output_tokens: number | null;
+  speed_tier?: string | null;
+  knowledge_cutoff?: string | null;
+  reasoning_supported?: boolean;
+  reasoning_token_support?: boolean;
+  cache_supported?: boolean;
   supports_tools: boolean;
   supports_json: boolean;
   supports_vision: boolean;
   is_default: boolean;
   last_seen_at: string | null;
+  capabilities?: Record<string, unknown>;
+  raw_metadata?: Record<string, unknown>;
   // Heuristic sections this model fits (set during sync_models). May be empty for
   // older syncs or unclassifiable/utility models.
   categories?: ModelCategory[];
@@ -174,4 +183,35 @@ export type ProviderUsageTotals = {
   cost_pln: number;
   events: number;
   last_used_at: string | null;
+};
+
+export type AiRuntimeMessage = {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+};
+
+export type AiRuntimeInvokeInput = {
+  category: ModelCategory;
+  input?: string;
+  messages?: AiRuntimeMessage[];
+  params?: Record<string, unknown>;
+  idempotency_key?: string;
+  metadata?: Record<string, unknown>;
+};
+
+export type AiRuntimeInvokeResult = {
+  success: boolean;
+  output?: string;
+  provider_id?: string;
+  model_id?: string;
+  registered_model_id?: string;
+  usage?: {
+    input_tokens: number;
+    output_tokens: number;
+    requests: number;
+  };
+  usage_id?: string | null;
+  error?: string;
+  error_code?: string;
+  trace?: Array<Record<string, unknown>>;
 };

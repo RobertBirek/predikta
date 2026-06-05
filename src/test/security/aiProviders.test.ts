@@ -8,6 +8,8 @@ import {
   MODEL_CATEGORIES,
   createProviderSchema,
   upsertRegisteredModelSchema,
+  updateProviderModelSchema,
+  upsertProviderModelPricingSchema,
   sanitizeAiProviderRow,
   calculatePricePln,
   type AiProviderSafe,
@@ -273,5 +275,101 @@ describe('AI Models — registry, billing and usage', () => {
       expect(sql).toContain(code);
     }
     expect(sql).toContain("SELECT 'super_admin', id FROM public.permissions");
+  });
+
+  it('T-AIM-07: runtime permission migration grants invoke access only through permissions', () => {
+    const sql = readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20260605120000_ai_runtime_permission.sql'),
+      'utf8',
+    );
+    expect(sql).toContain("'ai.runtime.invoke'");
+    expect(sql).toContain("SELECT 'super_admin', id");
+    expect(sql).toContain('ON CONFLICT');
+  });
+
+  it('T-AIM-08: AI runtime enforces permission, budget limit, fallback and usage recording', () => {
+    const src = readFileSync(
+      path.resolve(process.cwd(), 'supabase/functions/ai-runtime/index.ts'),
+      'utf8',
+    );
+    expect(src).toContain('requirePermission(serviceClient, userId, "ai.runtime.invoke")');
+    expect(src).toContain('get_active_models');
+    expect(src).toContain('hardLimit && budget.budgetPln > 0 && budget.usedPln >= budget.budgetPln');
+    expect(src).toContain('record_ai_model_usage');
+    expect(src).toContain('all_models_failed');
+  });
+
+  it('T-AIM-09: AI UI action permissions match backend action permissions', () => {
+    const listSrc = readFileSync(
+      path.resolve(process.cwd(), 'src/pages/admin/settings/ai/AiProvidersListPage.tsx'),
+      'utf8',
+    );
+    const detailSrc = readFileSync(
+      path.resolve(process.cwd(), 'src/pages/admin/settings/ai/AiProviderDetailsPage.tsx'),
+      'utf8',
+    );
+    for (const src of [listSrc, detailSrc]) {
+      expect(src).toContain("useHasPermission('ai.providers.test')");
+      expect(src).toContain("useHasPermission('ai.providers.sync')");
+      expect(src).toContain("useHasPermission('ai.providers.delete')");
+    }
+  });
+
+  it('T-AIM-10: provider details removes standalone pricing tab and keeps pricing on models', () => {
+    const detailSrc = readFileSync(
+      path.resolve(process.cwd(), 'src/pages/admin/settings/ai/AiProviderDetailsPage.tsx'),
+      'utf8',
+    );
+    expect(detailSrc).not.toContain('<TabsTrigger value="pricing">Cennik</TabsTrigger>');
+    expect(detailSrc).not.toContain('<TabsContent value="pricing">');
+    expect(detailSrc).toContain('ProviderModelDetailsDialog');
+    expect(detailSrc).toContain("getPrice(pricingByModelId[m.model_id], 'input_token')");
+    expect(detailSrc).toContain("getPrice(pricingByModelId[m.model_id], 'output_token')");
+    expect(detailSrc).toContain("getPrice(pricingByModelId[m.model_id], 'cached_input_token')");
+  });
+
+  it('T-AIM-11: catalog model schemas validate metadata and pricing edits', () => {
+    const modelResult = updateProviderModelSchema.safeParse({
+      provider_id: '11111111-1111-1111-1111-111111111111',
+      model_id: 'gpt-4.1',
+      display_name: 'GPT-4.1',
+      input_modalities: ['text', 'image'],
+      output_modalities: ['text'],
+      context_window: 1047576,
+      max_output_tokens: 32768,
+      knowledge_cutoff: '2024-06-01',
+      reasoning_supported: true,
+      reasoning_token_support: true,
+      cache_supported: true,
+    });
+    expect(modelResult.success).toBe(true);
+
+    const badPrice = upsertProviderModelPricingSchema.safeParse({
+      provider_id: '11111111-1111-1111-1111-111111111111',
+      model_id: 'gpt-4.1',
+      pricing: [{ unit_type: 'input_token', price: -1, currency: 'USD' }],
+    });
+    expect(badPrice.success).toBe(false);
+  });
+
+  it('T-AIM-12: catalog metadata migration and backend actions are permission-gated', () => {
+    const migration = readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20260605133000_ai_model_catalog_metadata.sql'),
+      'utf8',
+    );
+    expect(migration).toContain('input_modalities');
+    expect(migration).toContain('output_modalities');
+    expect(migration).toContain('knowledge_cutoff');
+    expect(migration).toContain("'ai.pricing.manage'");
+    expect(migration).toContain("SELECT 'super_admin', id");
+
+    const edgeSrc = readFileSync(
+      path.resolve(process.cwd(), 'supabase/functions/ai-providers/index.ts'),
+      'utf8',
+    );
+    expect(edgeSrc).toContain('update_provider_model');
+    expect(edgeSrc).toContain('upsert_model_pricing');
+    expect(edgeSrc).toContain('requirePermission(serviceClient, userId, "ai.models.manage")');
+    expect(edgeSrc).toContain('requirePermission(serviceClient, userId, "ai.pricing.manage")');
   });
 });

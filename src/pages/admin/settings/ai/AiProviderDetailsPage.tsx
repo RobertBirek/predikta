@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { notify } from '@/features/shared/helpers/messages';
-import { ArrowLeft, Pencil, Plug, RefreshCw, Power, Trash2, MoreHorizontal } from 'lucide-react';
+import { ArrowLeft, Eye, Pencil, Plug, RefreshCw, Power, Trash2, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -35,7 +35,6 @@ import type { AiProviderPricing } from '@/lib/aiProvidersApi';
 import {
   BUDGET_OVERFLOW_LABELS,
   MODEL_LIFECYCLE_LABELS,
-  PRICING_SOURCE_LABELS,
   PRICING_UNIT_LABELS,
   PROVIDER_TYPE_LABELS,
   SYNC_JOB_STATUS_LABELS,
@@ -48,6 +47,7 @@ import { DataTable } from '@/features/shared/table/DataTable';
 import { BudgetUsageBar } from './components/BudgetUsageBar';
 import { ConnectionStatusCard } from './components/ConnectionStatusCard';
 import { ProviderStatusBadge } from './components/ProviderStatusBadge';
+import { ProviderModelDetailsDialog } from './components/ProviderModelDetailsDialog';
 import type { AiProviderModel } from '@/features/ai-providers/types';
 
 type CriticalType = 'delete' | 'disable' | 'sync';
@@ -62,7 +62,11 @@ export default function AiProviderDetailsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { allowed: canManage } = useHasPermission('ai.providers.manage');
+  const { allowed: canTest } = useHasPermission('ai.providers.test');
+  const { allowed: canSync } = useHasPermission('ai.providers.sync');
+  const { allowed: canDelete } = useHasPermission('ai.providers.delete');
   const [confirm, setConfirm] = useState<CriticalType | null>(null);
+  const [selectedModel, setSelectedModel] = useState<AiProviderModel | null>(null);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
@@ -76,6 +80,10 @@ export default function AiProviderDetailsPage() {
   const models = (data?.models ?? []) as AiProviderModel[];
   const jobs = data?.sync_jobs ?? [];
   const pricing = (data?.pricing ?? []) as AiProviderPricing[];
+  const pricingByModelId = pricing.reduce<Record<string, AiProviderPricing[]>>((acc, row) => {
+    acc[row.model_id] = [...(acc[row.model_id] ?? []), row];
+    return acc;
+  }, {});
   const [syncingPricing, setSyncingPricing] = useState(false);
 
   const deleteMutation = useMutation({
@@ -202,11 +210,13 @@ export default function AiProviderDetailsPage() {
             <Button variant="outline" onClick={() => navigate('/admin/settings/ai')}>
               <ArrowLeft className="mr-2 h-4 w-4" /> Lista
             </Button>
-            {canManage && (
+            {(canManage || canTest || canSync || canDelete) && (
               <>
-                <Button variant="outline" onClick={() => navigate(`/admin/settings/ai/providers/${provider.id}/edit`)}>
-                  <Pencil className="mr-2 h-4 w-4" /> Edytuj
-                </Button>
+                {canManage && (
+                  <Button variant="outline" onClick={() => navigate(`/admin/settings/ai/providers/${provider.id}/edit`)}>
+                    <Pencil className="mr-2 h-4 w-4" /> Edytuj
+                  </Button>
+                )}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="outline" aria-label="Więcej akcji">
@@ -214,24 +224,36 @@ export default function AiProviderDetailsPage() {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={handleTest} disabled={testing}>
-                      <Plug className="mr-2 h-4 w-4" /> {testing ? 'Testowanie…' : 'Testuj połączenie'}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setConfirm('sync')} disabled={syncing}>
-                      <RefreshCw className="mr-2 h-4 w-4" /> {syncing ? 'Synchronizacja…' : 'Synchronizuj modele'}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={handleSyncPricing} disabled={syncingPricing}>
-                      <RefreshCw className="mr-2 h-4 w-4" /> {syncingPricing ? 'Synchronizacja cennika…' : 'Synchronizuj cennik'}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => (provider.is_enabled ? setConfirm('disable') : toggleMutation.mutate(true))}
-                    >
-                      <Power className="mr-2 h-4 w-4" /> {provider.is_enabled ? 'Wyłącz' : 'Włącz'}
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem className="text-destructive" onClick={() => setConfirm('delete')}>
-                      <Trash2 className="mr-2 h-4 w-4" /> Usuń
-                    </DropdownMenuItem>
+                    {canTest && (
+                      <DropdownMenuItem onClick={handleTest} disabled={testing}>
+                        <Plug className="mr-2 h-4 w-4" /> {testing ? 'Testowanie…' : 'Testuj połączenie'}
+                      </DropdownMenuItem>
+                    )}
+                    {canSync && (
+                      <>
+                        <DropdownMenuItem onClick={() => setConfirm('sync')} disabled={syncing}>
+                          <RefreshCw className="mr-2 h-4 w-4" /> {syncing ? 'Synchronizacja…' : 'Synchronizuj modele'}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={handleSyncPricing} disabled={syncingPricing}>
+                          <RefreshCw className="mr-2 h-4 w-4" /> {syncingPricing ? 'Synchronizacja cennika…' : 'Synchronizuj cennik'}
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                    {canManage && (
+                      <DropdownMenuItem
+                        onClick={() => (provider.is_enabled ? setConfirm('disable') : toggleMutation.mutate(true))}
+                      >
+                        <Power className="mr-2 h-4 w-4" /> {provider.is_enabled ? 'Wyłącz' : 'Włącz'}
+                      </DropdownMenuItem>
+                    )}
+                    {canDelete && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem className="text-destructive" onClick={() => setConfirm('delete')}>
+                          <Trash2 className="mr-2 h-4 w-4" /> Usuń
+                        </DropdownMenuItem>
+                      </>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </>
@@ -269,7 +291,6 @@ export default function AiProviderDetailsPage() {
           <TabsTrigger value="config">Konfiguracja</TabsTrigger>
           <TabsTrigger value="limits">Limity i budżet</TabsTrigger>
           <TabsTrigger value="models">Modele</TabsTrigger>
-          <TabsTrigger value="pricing">Cennik</TabsTrigger>
           <TabsTrigger value="sync">Synchronizacja</TabsTrigger>
           <TabsTrigger value="history">Historia</TabsTrigger>
         </TabsList>
@@ -329,33 +350,45 @@ export default function AiProviderDetailsPage() {
         </TabsContent>
 
         <TabsContent value="models">
-          <SettingsSection title="Modele providera" description="Konfiguracja modeli. Uruchom synchronizację, aby pobrać aktualną listę.">
+          <SettingsSection title="Modele providera" description="Modele, ich możliwości i cennik per model.">
             {models.length === 0 ? (
               <EmptyState title="Brak modeli" description="Uruchom synchronizację, aby pobrać listę dostępnych modeli." />
             ) : (
-              <DataTable<AiProviderModel>
-                rows={models}
-                searchableText={(m) => `${m.model_id} ${m.display_name}`}
-                searchPlaceholder="Szukaj po ID lub nazwie modelu..."
-                columns={[
+              <div className="min-w-0 max-w-full">
+                <DataTable<AiProviderModel>
+                  rows={models}
+                  searchableText={(m) => `${m.model_id} ${m.display_name}`}
+                  searchPlaceholder="Szukaj po ID lub nazwie modelu..."
+                  columns={[
                   {
                     id: 'model_id',
                     header: 'Model ID',
                     sortable: true,
+                    className: 'w-[220px] max-w-[220px]',
                     accessor: (m) => m.model_id,
-                    cell: (m) => <span className="font-mono text-xs">{m.model_id}</span>,
+                    cell: (m) => (
+                      <span className="block max-w-[210px] truncate font-mono text-xs" title={m.model_id}>
+                        {m.model_id}
+                      </span>
+                    ),
                   },
                   {
                     id: 'display_name',
                     header: 'Nazwa',
                     sortable: true,
+                    className: 'w-[180px] max-w-[180px]',
                     accessor: (m) => m.display_name,
-                    cell: (m) => m.display_name,
+                    cell: (m) => (
+                      <span className="block max-w-[170px] truncate" title={m.display_name || m.model_id}>
+                        {m.display_name || m.model_id}
+                      </span>
+                    ),
                   },
                   {
                     id: 'status',
                     header: 'Status',
                     sortable: true,
+                    className: 'hidden md:table-cell',
                     accessor: (m) => m.lifecycle_status,
                     cell: (m) => (
                       <Badge variant="outline">
@@ -364,10 +397,31 @@ export default function AiProviderDetailsPage() {
                     ),
                   },
                   {
+                    id: 'pricing_input',
+                    header: 'Input',
+                    className: 'text-right',
+                    accessor: (m) => getPrice(pricingByModelId[m.model_id], 'input_token')?.price ?? null,
+                    cell: (m) => <PriceCell row={getPrice(pricingByModelId[m.model_id], 'input_token')} />,
+                  },
+                  {
+                    id: 'pricing_output',
+                    header: 'Output',
+                    className: 'text-right',
+                    accessor: (m) => getPrice(pricingByModelId[m.model_id], 'output_token')?.price ?? null,
+                    cell: (m) => <PriceCell row={getPrice(pricingByModelId[m.model_id], 'output_token')} />,
+                  },
+                  {
+                    id: 'pricing_cache',
+                    header: 'Cache',
+                    className: 'hidden text-right xl:table-cell',
+                    accessor: (m) => getPrice(pricingByModelId[m.model_id], 'cached_input_token')?.price ?? null,
+                    cell: (m) => <PriceCell row={getPrice(pricingByModelId[m.model_id], 'cached_input_token')} />,
+                  },
+                  {
                     id: 'context',
                     header: 'Context',
                     sortable: true,
-                    className: 'text-right',
+                    className: 'hidden text-right lg:table-cell',
                     accessor: (m) => m.context_window ?? null,
                     cell: (m) => <span className="tabular-nums">{m.context_window?.toLocaleString('pl-PL') ?? '—'}</span>,
                   },
@@ -375,85 +429,63 @@ export default function AiProviderDetailsPage() {
                     id: 'max_output',
                     header: 'Max output',
                     sortable: true,
-                    className: 'text-right',
+                    className: 'hidden text-right xl:table-cell',
                     accessor: (m) => m.max_output_tokens ?? null,
                     cell: (m) => <span className="tabular-nums">{m.max_output_tokens?.toLocaleString('pl-PL') ?? '—'}</span>,
                   },
                   {
                     id: 'caps',
                     header: 'Możliwości',
+                    className: 'hidden lg:table-cell',
                     cell: (m) => (
-                      <div className="flex flex-wrap gap-1">
+                      <div className="flex max-w-[180px] flex-wrap gap-1">
                         {m.supports_tools && <Badge variant="outline" className="text-[10px]">tools</Badge>}
                         {m.supports_json && <Badge variant="outline" className="text-[10px]">json</Badge>}
                         {m.supports_vision && <Badge variant="outline" className="text-[10px]">vision</Badge>}
+                        {m.reasoning_supported && <Badge variant="outline" className="text-[10px]">reasoning</Badge>}
+                        {m.cache_supported && <Badge variant="outline" className="text-[10px]">cache</Badge>}
+                        {m.speed_tier && <Badge variant="outline" className="text-[10px]">{m.speed_tier}</Badge>}
                       </div>
+                    ),
+                  },
+                  {
+                    id: 'io',
+                    header: 'I/O',
+                    className: 'hidden 2xl:table-cell',
+                    cell: (m) => (
+                      <span className="text-xs text-muted-foreground">
+                        {formatModalities(m.input_modalities?.length ? m.input_modalities : m.modalities)}
+                        {' → '}
+                        {formatModalities(m.output_modalities?.length ? m.output_modalities : m.modalities)}
+                      </span>
                     ),
                   },
                   {
                     id: 'last_seen',
                     header: 'Ostatnia akt.',
                     sortable: true,
+                    className: 'hidden 2xl:table-cell',
                     accessor: (m) => m.last_seen_at,
                     cell: (m) => <span className="text-xs text-muted-foreground">{formatDate(m.last_seen_at)}</span>,
                   },
                   {
                     id: 'default',
                     header: 'Domyślny',
+                    className: 'hidden md:table-cell',
                     cell: (m) => (m.is_default ? <Badge>Domyślny</Badge> : null),
                   },
-                ]}
-              />
-            )}
-          </SettingsSection>
-        </TabsContent>
-
-        <TabsContent value="pricing">
-          <SettingsSection
-            title="Cennik"
-            description="Stawki za tokeny i zapytania. Ceny per 1M tokenów (USD). Synchronizuj za pomocą opcji &quot;Synchronizuj cennik&quot; w menu akcji."
-          >
-            {pricing.length === 0 ? (
-              <EmptyState
-                title="Brak danych cennika"
-                description={'Kliknij „Więcej → Synchronizuj cennik” aby załadować ceny z wbudowanego katalogu (OpenAI, Anthropic, Google).'}
-              />
-            ) : (
-              <div className="rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Model</TableHead>
-                      <TableHead>Typ</TableHead>
-                      <TableHead className="text-right">Cena (USD)</TableHead>
-                      <TableHead className="text-right hidden lg:table-cell">Cena (PLN)</TableHead>
-                      <TableHead className="hidden xl:table-cell">Źródło</TableHead>
-                      <TableHead className="hidden xl:table-cell">Aktualizacja</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {pricing.map((row) => (
-                      <TableRow key={row.id}>
-                        <TableCell className="font-mono text-xs">{row.model_id}</TableCell>
-                        <TableCell className="text-sm">
-                          {PRICING_UNIT_LABELS[row.unit_type as PricingUnitType] ?? row.unit_type}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          ${row.price.toFixed(4)}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums hidden lg:table-cell text-muted-foreground">
-                          {row.price_pln !== null ? `${row.price_pln.toFixed(4)} zł` : '—'}
-                        </TableCell>
-                        <TableCell className="hidden xl:table-cell text-xs text-muted-foreground">
-                          {PRICING_SOURCE_LABELS[row.source as keyof typeof PRICING_SOURCE_LABELS] ?? row.source}
-                        </TableCell>
-                        <TableCell className="hidden xl:table-cell text-xs text-muted-foreground">
-                          {formatDate(row.updated_at)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                  {
+                    id: 'actions',
+                    header: '',
+                    className: 'text-right',
+                    cell: (m) => (
+                      <Button variant="outline" size="sm" onClick={() => setSelectedModel(m)}>
+                        <Eye className="mr-2 h-4 w-4" /> Podgląd
+                      </Button>
+                    ),
+                  },
+                  ]}
+                />
               </div>
             )}
           </SettingsSection>
@@ -517,8 +549,32 @@ export default function AiProviderDetailsPage() {
         confirmVariant={confirm ? confirmMeta[confirm].variant : 'destructive'}
         onConfirm={handleConfirm}
       />
+      <ProviderModelDetailsDialog
+        open={!!selectedModel}
+        onOpenChange={(open) => { if (!open) setSelectedModel(null); }}
+        model={selectedModel}
+        pricing={selectedModel ? (pricingByModelId[selectedModel.model_id] ?? []) : []}
+        onSaved={() => queryClient.invalidateQueries({ queryKey: ['ai-providers', providerId] })}
+      />
     </div>
   );
+}
+
+function getPrice(rows: AiProviderPricing[] | undefined, unitType: PricingUnitType) {
+  return rows?.find((row) => row.unit_type === unitType);
+}
+
+function PriceCell({ row }: { row?: AiProviderPricing }) {
+  if (!row) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className="tabular-nums" title={`${PRICING_UNIT_LABELS[row.unit_type]} • ${row.currency}`}>
+      {row.price.toLocaleString('pl-PL', { maximumFractionDigits: 6 })} {row.currency}
+    </span>
+  );
+}
+
+function formatModalities(values: string[] | undefined) {
+  return values?.length ? values.join(', ') : '—';
 }
 
 function Row({ label, value }: { label: string; value: string }) {

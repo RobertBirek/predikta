@@ -46,6 +46,9 @@ export default function AiProvidersListPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { allowed: canManage } = useHasPermission('ai.providers.manage');
+  const { allowed: canTest } = useHasPermission('ai.providers.test');
+  const { allowed: canSync } = useHasPermission('ai.providers.sync');
+  const { allowed: canDelete } = useHasPermission('ai.providers.delete');
 
   const { data: listData, isLoading, isError, refetch } = useQuery({
     queryKey: ['ai-providers', 'list'],
@@ -215,10 +218,10 @@ export default function AiProvidersListPage() {
               header: 'Wykorzystanie budżetu',
               cell: (p) => (
                 <BudgetUsageBar
-                  used={p.budget_used}
-                  budget={p.budget_monthly}
+                  used={p.budget_monthly_pln > 0 ? p.budget_used_pln : p.budget_used}
+                  budget={p.budget_monthly_pln > 0 ? p.budget_monthly_pln : p.budget_monthly}
                   threshold={p.budget_warning_threshold}
-                  currency={p.default_currency}
+                  currency={p.budget_monthly_pln > 0 ? 'PLN' : p.default_currency}
                   compact
                 />
               ),
@@ -250,11 +253,13 @@ export default function AiProvidersListPage() {
                   <Button variant="ghost" size="icon" title="Szczegóły" aria-label="Szczegóły" onClick={() => navigate(`/admin/settings/ai/providers/${p.id}`)}>
                     <Eye className="h-4 w-4" />
                   </Button>
-                  {canManage && (
+                  {(canManage || canTest || canSync || canDelete) && (
                     <>
-                      <Button variant="ghost" size="icon" title="Edytuj" aria-label="Edytuj" onClick={() => navigate(`/admin/settings/ai/providers/${p.id}/edit`)}>
-                        <Pencil className="h-4 w-4" />
-                      </Button>
+                      {canManage && (
+                        <Button variant="ghost" size="icon" title="Edytuj" aria-label="Edytuj" onClick={() => navigate(`/admin/settings/ai/providers/${p.id}/edit`)}>
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                      )}
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="ghost" size="icon" title="Więcej akcji" aria-label="Więcej akcji">
@@ -262,25 +267,35 @@ export default function AiProvidersListPage() {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem disabled={testingId === p.id} onClick={() => handleTest(p)}>
-                            <Plug className="mr-2 h-4 w-4" /> Testuj połączenie
-                          </DropdownMenuItem>
-                          <DropdownMenuItem disabled={syncingId === p.id} onClick={() => setConfirm({ provider: p, type: 'sync' })}>
-                            <RefreshCw className="mr-2 h-4 w-4" /> Synchronizuj modele
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() =>
-                              p.is_enabled
-                                ? setConfirm({ provider: p, type: 'disable' })
-                                : toggleMutation.mutate({ id: p.id, enabled: true })
-                            }
-                          >
-                            <Power className="mr-2 h-4 w-4" /> {p.is_enabled ? 'Wyłącz' : 'Włącz'}
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem className="text-destructive" onClick={() => setConfirm({ provider: p, type: 'delete' })}>
-                            <Trash2 className="mr-2 h-4 w-4" /> Usuń
-                          </DropdownMenuItem>
+                          {canTest && (
+                            <DropdownMenuItem disabled={testingId === p.id} onClick={() => handleTest(p)}>
+                              <Plug className="mr-2 h-4 w-4" /> Testuj połączenie
+                            </DropdownMenuItem>
+                          )}
+                          {canSync && (
+                            <DropdownMenuItem disabled={syncingId === p.id} onClick={() => setConfirm({ provider: p, type: 'sync' })}>
+                              <RefreshCw className="mr-2 h-4 w-4" /> Synchronizuj modele
+                            </DropdownMenuItem>
+                          )}
+                          {canManage && (
+                            <DropdownMenuItem
+                              onClick={() =>
+                                p.is_enabled
+                                  ? setConfirm({ provider: p, type: 'disable' })
+                                  : toggleMutation.mutate({ id: p.id, enabled: true })
+                              }
+                            >
+                              <Power className="mr-2 h-4 w-4" /> {p.is_enabled ? 'Wyłącz' : 'Włącz'}
+                            </DropdownMenuItem>
+                          )}
+                          {canDelete && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem className="text-destructive" onClick={() => setConfirm({ provider: p, type: 'delete' })}>
+                                <Trash2 className="mr-2 h-4 w-4" /> Usuń
+                              </DropdownMenuItem>
+                            </>
+                          )}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </>

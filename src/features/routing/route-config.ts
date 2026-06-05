@@ -36,7 +36,12 @@ export type AppPermission =
   | 'ai.providers.sync'
   | 'ai.providers.delete'
   | 'ai.pricing.read'
-  | 'ai.budget.manage';
+  | 'ai.pricing.manage'
+  | 'ai.budget.manage'
+  | 'ai.models.manage'
+  | 'ai.usage.read'
+  | 'ai.usage.write'
+  | 'ai.runtime.invoke';
 
 export type AppRouteMeta = {
   path: string;

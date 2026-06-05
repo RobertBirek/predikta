@@ -107,6 +107,86 @@ async function finishSyncJob(
     .eq("id", jobId);
 }
 
+type ProviderRow = Record<string, unknown> & { id: string; config?: Record<string, unknown> | null };
+
+function numberFromConfig(config: Record<string, unknown>, key: string): number {
+  const value = config[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+async function enrichProviderRows(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  providers: ProviderRow[],
+): Promise<ProviderRow[]> {
+  const ids = providers.map((provider) => provider.id);
+  if (ids.length === 0) return providers;
+
+  const [budgetsRes, usageRes] = await Promise.all([
+    serviceClient
+      .from("ai_provider_budgets")
+      .select("provider_id, budget_amount, budget_amount_pln, warning_threshold_percent, hard_limit_enabled")
+      .eq("period", "monthly")
+      .in("provider_id", ids),
+    serviceClient
+      .from("ai_provider_usage_totals")
+      .select("provider_id, cost_pln")
+      .in("provider_id", ids),
+  ]);
+
+  if (budgetsRes.error) throw new Error(budgetsRes.error.message);
+  if (usageRes.error) throw new Error(usageRes.error.message);
+
+  const budgetByProvider = new Map<string, Record<string, unknown>>();
+  for (const row of budgetsRes.data ?? []) {
+    budgetByProvider.set(String(row.provider_id), row as Record<string, unknown>);
+  }
+  const usageByProvider = new Map<string, Record<string, unknown>>();
+  for (const row of usageRes.data ?? []) {
+    usageByProvider.set(String(row.provider_id), row as Record<string, unknown>);
+  }
+
+  return providers.map((provider) => {
+    const config = (provider.config ?? {}) as Record<string, unknown>;
+    const budget = budgetByProvider.get(provider.id);
+    const usage = usageByProvider.get(provider.id);
+    const warning = Number(budget?.warning_threshold_percent ?? config.budget_warning_threshold ?? 85);
+    const hardLimit = Boolean(budget?.hard_limit_enabled ?? config.budget_overflow_mode === "block");
+    return {
+      ...provider,
+      budget_monthly: Number(budget?.budget_amount ?? numberFromConfig(config, "budget_monthly")),
+      budget_monthly_pln: Number(budget?.budget_amount_pln ?? numberFromConfig(config, "budget_monthly_pln")),
+      budget_used: 0,
+      budget_used_pln: Number(usage?.cost_pln ?? 0),
+      budget_warning_threshold: warning === 70 || warning === 85 || warning === 95 ? warning : 85,
+      budget_overflow_mode: hardLimit ? "block" : "warn",
+      budget_hard_limit_enabled: hardLimit,
+    };
+  });
+}
+
+async function upsertProviderBudget(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  providerId: string,
+  config: Record<string, unknown> | undefined,
+  defaultCurrency: string | undefined,
+): Promise<void> {
+  const cfg = config ?? {};
+  const budgetAmount = numberFromConfig(cfg, "budget_monthly");
+  const budgetAmountPln = numberFromConfig(cfg, "budget_monthly_pln");
+  const warningThreshold = Number(cfg.budget_warning_threshold ?? 85);
+  const overflowMode = cfg.budget_overflow_mode === "block" ? "block" : "warn";
+  const { error } = await serviceClient.from("ai_provider_budgets").upsert({
+    provider_id: providerId,
+    period: "monthly",
+    currency: defaultCurrency ?? "USD",
+    budget_amount: budgetAmount > 0 ? budgetAmount : null,
+    budget_amount_pln: budgetAmountPln > 0 ? budgetAmountPln : null,
+    warning_threshold_percent: warningThreshold,
+    hard_limit_enabled: overflowMode === "block",
+  }, { onConflict: "provider_id,period" });
+  if (error) throw new Error(error.message);
+}
+
 // ─── Provider adapters ───────────────────────────────────────────────────────
 
 interface ProviderConfig {
@@ -547,6 +627,13 @@ const BILLING_MODES = ["metered", "subscription", "credits", "prepaid", "free"] 
 const MODEL_CATEGORIES = [
   "chat", "embedding", "search", "rerank", "voice_tts", "voice_stt", "image", "vision",
 ] as const;
+const MODEL_MODALITIES = ["text", "image", "audio", "video", "embeddings"] as const;
+const PRICING_UNIT_TYPES = [
+  "input_token", "cached_input_token", "output_token",
+  "batch_input_token", "batch_output_token",
+  "request", "image", "audio_minute", "video_second",
+  "search_query", "tool_call", "credit", "other",
+] as const;
 
 const updateProviderSchema = z.object({
   provider_id: z.string().uuid(),
@@ -581,6 +668,36 @@ const actionSchemas = {
   sync_models: z.object({ provider_id: z.string().uuid() }),
   sync_pricing: z.object({ provider_id: z.string().uuid() }),
   sync_fx_rates: z.object({ currencies: z.array(z.string().length(3)).optional() }),
+  update_provider_model: z.object({
+    provider_id: z.string().uuid(),
+    model_id: z.string().min(1).max(200),
+    display_name: z.string().trim().max(200).optional(),
+    lifecycle_status: z.enum(["active", "legacy", "deprecated", "unavailable", "unknown"]).optional(),
+    modalities: z.array(z.enum(MODEL_MODALITIES)).optional(),
+    input_modalities: z.array(z.enum(MODEL_MODALITIES)).optional(),
+    output_modalities: z.array(z.enum(MODEL_MODALITIES)).optional(),
+    context_window: z.number().int().positive().nullable().optional(),
+    max_output_tokens: z.number().int().positive().nullable().optional(),
+    speed_tier: z.string().trim().max(80).nullable().optional(),
+    knowledge_cutoff: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    reasoning_supported: z.boolean().optional(),
+    reasoning_token_support: z.boolean().optional(),
+    cache_supported: z.boolean().optional(),
+    supports_tools: z.boolean().optional(),
+    supports_json: z.boolean().optional(),
+    supports_vision: z.boolean().optional(),
+    is_default: z.boolean().optional(),
+    capabilities: z.record(z.unknown()).optional(),
+  }),
+  upsert_model_pricing: z.object({
+    provider_id: z.string().uuid(),
+    model_id: z.string().min(1).max(200),
+    pricing: z.array(z.object({
+      unit_type: z.enum(PRICING_UNIT_TYPES),
+      price: z.number().min(0),
+      currency: z.string().trim().length(3).default("USD"),
+    })).max(PRICING_UNIT_TYPES.length),
+  }),
 
   // ── AI Models registry & usage ──
   list_registered_models: z.object({ category: z.enum(MODEL_CATEGORIES).optional() }),
@@ -642,7 +759,8 @@ async function handleListProviders(
   query = query.range(from, from + page_size - 1).order("created_at", { ascending: false });
   const { data, error, count } = await query;
   if (error) return jsonResponse({ error: error.message }, 500);
-  return jsonResponse({ data, total: count ?? 0, page, page_size });
+  const enriched = await enrichProviderRows(serviceClient, (data ?? []) as ProviderRow[]);
+  return jsonResponse({ data: enriched, total: count ?? 0, page, page_size });
 }
 
 async function handleGetProvider(
@@ -659,8 +777,9 @@ async function handleGetProvider(
     serviceClient.from("ai_model_pricing").select("*").eq("provider_id", provider_id).order("model_id").order("unit_type"),
   ]);
   if (!providerRes.data) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
+  const [provider] = await enrichProviderRows(serviceClient, [providerRes.data as ProviderRow]);
   return jsonResponse({
-    provider: providerRes.data,
+    provider,
     models: modelsRes.data ?? [],
     sync_jobs: syncJobsRes.data ?? [],
     pricing: pricingRes.data ?? [],
@@ -691,6 +810,7 @@ async function handleCreateProvider(
       return jsonResponse({ error: "Nie udało się zapisać API key w Vault: " + vaultError.message }, 500);
     }
   }
+  await upsertProviderBudget(serviceClient, providerId, providerData.config as Record<string, unknown> | undefined, providerData.default_currency);
   await writeAudit(serviceClient, userId, "ai_provider.created", providerId, {
     name: providerData.name,
     provider_type: providerData.provider_type,
@@ -708,6 +828,19 @@ async function handleUpdateProvider(
   const { provider_id, ...updates } = input;
   const { error } = await serviceClient.from("ai_providers").update(updates).eq("id", provider_id);
   if (error) return jsonResponse({ error: error.message }, 500);
+  if ("config" in updates || "default_currency" in updates) {
+    const { data: current } = await serviceClient
+      .from("ai_providers")
+      .select("config, default_currency")
+      .eq("id", provider_id)
+      .maybeSingle();
+    await upsertProviderBudget(
+      serviceClient,
+      provider_id,
+      current?.config as Record<string, unknown> | undefined,
+      current?.default_currency as string | undefined,
+    );
+  }
 
   const isToggle = "is_enabled" in updates && Object.keys(updates).length === 1;
   const action = isToggle
@@ -893,7 +1026,14 @@ async function handleSyncModels(
   const { error: upsertError } = await serviceClient
     .from("ai_provider_models")
     .upsert(
-      models.map((m) => ({ provider_id, ...m, categories: categorizeModel(m), last_seen_at: now })),
+      models.map((m) => ({
+        provider_id,
+        ...m,
+        input_modalities: m.modalities,
+        output_modalities: m.modalities,
+        categories: categorizeModel(m),
+        last_seen_at: now,
+      })),
       { onConflict: "provider_id,model_id" },
     );
   if (upsertError) {
@@ -1266,6 +1406,93 @@ async function handleSyncUsage(
   return jsonResponse(result);
 }
 
+async function handleUpdateProviderModel(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  userId: string,
+  input: z.infer<typeof actionSchemas.update_provider_model>,
+) {
+  await requirePermission(serviceClient, userId, "ai.models.manage");
+  const { provider_id, model_id, ...fields } = input;
+  const update: Record<string, unknown> = {};
+
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) update[key] = value;
+  }
+  if (Object.keys(update).length === 0) return jsonResponse({ success: true });
+
+  const { data, error } = await serviceClient
+    .from("ai_provider_models")
+    .update(update)
+    .eq("provider_id", provider_id)
+    .eq("model_id", model_id)
+    .select("id")
+    .maybeSingle();
+  if (error) return jsonResponse({ error: error.message }, 500);
+  if (!data) return jsonResponse({ error: "Model nie znaleziony" }, 404);
+
+  await writeAudit(serviceClient, userId, "ai_provider_model.updated", data.id, {
+    provider_id,
+    model_id,
+    fields: Object.keys(update),
+  });
+  return jsonResponse({ success: true, id: data.id });
+}
+
+async function handleUpsertModelPricing(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  userId: string,
+  input: z.infer<typeof actionSchemas.upsert_model_pricing>,
+) {
+  await requirePermission(serviceClient, userId, "ai.pricing.manage");
+  const now = new Date().toISOString();
+  const { provider_id, model_id } = input;
+
+  const { data: model } = await serviceClient
+    .from("ai_provider_models")
+    .select("id")
+    .eq("provider_id", provider_id)
+    .eq("model_id", model_id)
+    .maybeSingle();
+  if (!model) return jsonResponse({ error: "Model nie znaleziony" }, 404);
+
+  const rows = input.pricing.map((row) => ({
+    provider_id,
+    model_id,
+    unit_type: row.unit_type,
+    price: row.price,
+    currency: row.currency.toUpperCase(),
+    source: "manual",
+    raw_pricing: { edited_manually_at: now },
+  }));
+  const submittedUnits = new Set(rows.map((row) => row.unit_type));
+  const unitsToDelete = PRICING_UNIT_TYPES.filter((unit) => !submittedUnits.has(unit));
+
+  if (unitsToDelete.length > 0) {
+    const { error } = await serviceClient
+      .from("ai_model_pricing")
+      .delete()
+      .eq("provider_id", provider_id)
+      .eq("model_id", model_id)
+      .in("unit_type", unitsToDelete);
+    if (error) return jsonResponse({ error: error.message }, 500);
+  }
+
+  if (rows.length > 0) {
+    const { error } = await serviceClient
+      .from("ai_model_pricing")
+      .upsert(rows, { onConflict: "provider_id,model_id,unit_type" });
+    if (error) return jsonResponse({ error: error.message }, 500);
+  }
+
+  await writeAudit(serviceClient, userId, "ai_model_pricing.updated", model.id, {
+    provider_id,
+    model_id,
+    unit_types: rows.map((row) => row.unit_type),
+    removed_unit_types: unitsToDelete,
+  });
+  return jsonResponse({ success: true, total: rows.length });
+}
+
 // ─── Main handler ────────────────────────────────────────────────────────────
 
 serve(async (req: Request) => {
@@ -1305,6 +1532,8 @@ serve(async (req: Request) => {
       case "sync_models":      return handleSyncModels(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_models>);
       case "sync_pricing":     return handleSyncPricing(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_pricing>);
       case "sync_fx_rates":    return handleSyncFxRates(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_fx_rates>);
+      case "update_provider_model": return handleUpdateProviderModel(serviceClient, userId, input as z.infer<typeof actionSchemas.update_provider_model>);
+      case "upsert_model_pricing":  return handleUpsertModelPricing(serviceClient, userId, input as z.infer<typeof actionSchemas.upsert_model_pricing>);
       case "list_registered_models":    return handleListRegisteredModels(serviceClient, userId, input as z.infer<typeof actionSchemas.list_registered_models>);
       case "upsert_registered_model":   return handleUpsertRegisteredModel(serviceClient, userId, input as z.infer<typeof actionSchemas.upsert_registered_model>);
       case "delete_registered_model":   return handleDeleteRegisteredModel(serviceClient, userId, input as z.infer<typeof actionSchemas.delete_registered_model>);

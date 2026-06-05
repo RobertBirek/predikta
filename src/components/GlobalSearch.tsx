@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useUserRole } from '@/hooks/useUserRole';
+import { usePermissions } from '@/hooks/usePermissions';
 import {
   CommandDialog,
   CommandEmpty,
@@ -14,7 +15,8 @@ import { APP_ROUTES } from '@/features/routing/route-config';
 export default function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
-  const { isAdmin } = useUserRole();
+  const { roles, isAdmin } = useUserRole();
+  const { permissions, rolePermissions } = usePermissions();
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -32,7 +34,16 @@ export default function GlobalSearch() {
     navigate(href);
   }, [navigate]);
 
-  const searchableRoutes = APP_ROUTES.filter((route) => route.searchable && (!route.requiresAdmin || isAdmin));
+  const permissionIdByCode = new Map(permissions.map((permission) => [permission.code, permission.id]));
+  const canAccessRoute = (route: (typeof APP_ROUTES)[number]) => {
+    if (route.requiresAdmin && !isAdmin) return false;
+    if (!route.requiredPermissions?.length) return true;
+    return route.requiredPermissions.every((code) => {
+      const permissionId = permissionIdByCode.get(code);
+      return !!permissionId && rolePermissions.some((rp) => (roles as string[]).includes(rp.role) && rp.permission_id === permissionId);
+    });
+  };
+  const searchableRoutes = APP_ROUTES.filter((route) => route.searchable && canAccessRoute(route));
 
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>

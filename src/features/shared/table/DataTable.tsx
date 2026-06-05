@@ -97,7 +97,7 @@ export function DataTable<T extends { id: string }>({
   const selectable = !!bulkActions && bulkActions.length > 0;
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 max-w-full space-y-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-1 items-center gap-2">
           <Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder={searchPlaceholder} className="max-w-sm" />
@@ -115,8 +115,8 @@ export function DataTable<T extends { id: string }>({
       </div>
 
       {loading ? (
-        <div className="rounded-md border">
-          <Table>
+        <div className="max-w-full overflow-x-auto rounded-md border">
+          <Table className="min-w-max">
             <TableHeader>
               <TableRow>
                 {selectable && <TableHead className="w-10" />}
@@ -144,8 +144,8 @@ export function DataTable<T extends { id: string }>({
       ) : filteredRows.length === 0 ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />
       ) : (
-        <div className="rounded-md border">
-          <Table>
+        <div className="max-w-full overflow-x-auto rounded-md border">
+          <Table className="min-w-max">
             <TableHeader>
               <TableRow>
                 {selectable && (

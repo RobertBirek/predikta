@@ -88,6 +88,9 @@ export const SYNC_JOB_TYPE_LABELS: Record<SyncJobType, string> = {
   sync_models: 'Synchronizacja modeli',
   sync_pricing: 'Synchronizacja cennika',
   sync_limits: 'Synchronizacja limitów',
+  sync_usage: 'Synchronizacja zużycia',
+  sync_fx_rates: 'Synchronizacja kursów walut',
+  sync_all: 'Pełna synchronizacja',
 };
 
 export const SYNC_JOB_STATUS_LABELS: Record<SyncJobStatus, { label: string; tone: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
@@ -95,6 +98,7 @@ export const SYNC_JOB_STATUS_LABELS: Record<SyncJobStatus, { label: string; tone
   running: { label: 'W trakcie', tone: 'secondary' },
   success: { label: 'Sukces', tone: 'default' },
   failed: { label: 'Błąd', tone: 'destructive' },
+  partial: { label: 'Częściowo', tone: 'secondary' },
 };
 
 export const BILLING_MODE_LABELS: Record<BillingMode, string> = {

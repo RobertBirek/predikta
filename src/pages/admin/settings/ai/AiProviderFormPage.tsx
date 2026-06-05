@@ -17,6 +17,8 @@ import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsField } from '@/features/shared/forms/SettingsField';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { ErrorState } from '@/features/shared/ui/states/ErrorState';
+import { useHasPermission } from '@/hooks/useHasPermission';
 import {
   getAiProvider,
   createAiProvider,
@@ -144,6 +146,9 @@ export default function AiProviderFormPage() {
   const [pendingSave, setPendingSave] = useState(false);
   const [testingConn, setTestingConn] = useState(false);
   const [syncingModels, setSyncingModels] = useState(false);
+  const { allowed: canManageProvider, loading: managePermissionLoading } = useHasPermission('ai.providers.manage');
+  const { allowed: canTest } = useHasPermission('ai.providers.test');
+  const { allowed: canSync } = useHasPermission('ai.providers.sync');
   const baselineRef = useRef<FormState>(EMPTY_FORM);
 
   const isDirty = JSON.stringify(form) !== JSON.stringify(baselineRef.current);
@@ -340,11 +345,20 @@ export default function AiProviderFormPage() {
     return acc;
   }, {});
 
-  if (loading) {
+  if (loading || managePermissionLoading) {
     return (
       <>
         <PageHeader title="Provider AI" showBreadcrumbs={false} />
         <LoadingState />
+      </>
+    );
+  }
+
+  if (!canManageProvider) {
+    return (
+      <>
+        <PageHeader title="Provider AI" showBreadcrumbs={false} />
+        <ErrorState title="Brak uprawnienia" description="Nie masz uprawnienia do zarządzania providerami AI." />
       </>
     );
   }
@@ -534,12 +548,16 @@ export default function AiProviderFormPage() {
             </Select>
           </SettingsField>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" type="button" onClick={handleTest} disabled={testingConn || !isEdit}>
-              <Plug className="mr-2 h-4 w-4" /> {testingConn ? 'Testowanie…' : 'Testuj połączenie'}
-            </Button>
-            <Button variant="outline" type="button" onClick={handleSync} disabled={syncingModels || !isEdit}>
-              <RefreshCw className="mr-2 h-4 w-4" /> {syncingModels ? 'Synchronizacja…' : 'Synchronizuj teraz'}
-            </Button>
+            {canTest && (
+              <Button variant="outline" type="button" onClick={handleTest} disabled={testingConn || !isEdit}>
+                <Plug className="mr-2 h-4 w-4" /> {testingConn ? 'Testowanie…' : 'Testuj połączenie'}
+              </Button>
+            )}
+            {canSync && (
+              <Button variant="outline" type="button" onClick={handleSync} disabled={syncingModels || !isEdit}>
+                <RefreshCw className="mr-2 h-4 w-4" /> {syncingModels ? 'Synchronizacja…' : 'Synchronizuj teraz'}
+              </Button>
+            )}
           </div>
           {!isEdit && (
             <p className="text-xs text-muted-foreground">Test i synchronizacja są dostępne po zapisaniu providera.</p>
