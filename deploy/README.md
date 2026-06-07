@@ -17,6 +17,13 @@ Domyślne URL-e lokalne:
 
 Uwaga: `VITE_SUPABASE_PUBLISHABLE_KEY` może być tym samym JWT co `ANON_KEY`, ale `SUPABASE_PUBLISHABLE_KEY` w warstwie Kong zostaw puste, jeśli nie używasz osobnych opaque API keys.
 
+`admincore-api` korzysta z `SUPABASE_INTERNAL_URL=http://kong:8000` do wewnętrznych wywołań Supabase REST/Auth. Publiczny `VITE_SUPABASE_URL` nadal musi być osiągalny z przeglądarki.
+
+Sekrety integracji płatności ustawiaj tylko w `.env`/runtime:
+- `STRIPE_SECRET_KEY`
+- `STRIPE_WEBHOOK_SECRET`
+- `BUYMEACOFFEE_WEBHOOK_SECRET`
+
 ## Profile opcjonalne
 
 - `admin` - `studio`, `meta`, `analytics`

@@ -5,6 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { applyCorsHeaders } from "./cors";
 import { RuntimeConfigStore } from "./runtime-config-store";
 import { BootstrapService } from "./service";
+import { serverSupabaseUrl } from "./supabase-url";
 import type {
   BootstrapConnectionInput,
   BootstrapInitializeRequest,
@@ -55,7 +56,8 @@ async function isCallerSuperAdmin(req: IncomingMessage): Promise<boolean> {
   }
 
   try {
-    const callerClient = createClient(config.supabase_url, config.anon_key, {
+    const apiUrl = serverSupabaseUrl(config);
+    const callerClient = createClient(apiUrl, config.anon_key, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: { headers: { Authorization: authHeader } },
     });
@@ -68,7 +70,7 @@ async function isCallerSuperAdmin(req: IncomingMessage): Promise<boolean> {
       return false;
     }
 
-    const adminClient = createClient(config.supabase_url, config.service_role_key, {
+    const adminClient = createClient(apiUrl, config.service_role_key, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const { data: roles, error: rolesErr } = await adminClient

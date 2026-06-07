@@ -55,6 +55,7 @@ const DatabaseSettingsPage = lazy(() => import("@/pages/admin/settings/DatabaseS
 const WidgetLabSettingsPage = lazy(() => import("@/pages/admin/settings/WidgetLabSettingsPage"));
 const AnalyticsSettingsPage = lazy(() => import("@/pages/admin/settings/AnalyticsSettingsPage"));
 const PaymentsSettingsPage = lazy(() => import("@/pages/admin/settings/PaymentsSettingsPage"));
+const ApiKeysSettingsPage = lazy(() => import("@/pages/admin/settings/ApiKeysSettingsPage"));
 const AiSettingsPage = lazy(() => import("@/pages/admin/settings/ai/AiSettingsPage"));
 const AiProviderFormPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderFormPage"));
 const AiProviderDetailsPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderDetailsPage"));
@@ -124,6 +125,7 @@ const App = () => (
                         <Route path="widgetlab" element={<WidgetLabSettingsPage />} />
                         <Route path="analytics" element={<AnalyticsSettingsPage />} />
                         <Route path="payments" element={<PaymentsSettingsPage />} />
+                        <Route path="api" element={<ApiKeysSettingsPage />} />
                         <Route path="ai" element={<AiSettingsPage />} />
                         <Route path="ai/providers" element={<Navigate to="/admin/settings/ai" replace />} />
                         <Route path="ai/providers/new" element={<AiProviderFormPage />} />

@@ -27,6 +27,7 @@ import { PageHeader } from '@/features/shared/ui/PageHeader';
 import { passwordWithConfirm } from '@/features/shared/forms/schemas';
 import { notify, MSG } from '@/features/shared/helpers/messages';
 import { getTransformedStorageUrlFromPublicUrl } from '@/lib/storageImageUrl';
+import ApiKeysPanel from '@/components/ApiKeysPanel';
 
 const optionalText = z.string().optional().or(z.literal(''));
 const profileSchema = z.object({
@@ -164,6 +165,7 @@ export default function ProfilePage() {
         <TabsList>
           <TabsTrigger value="profile">Profil</TabsTrigger>
           <TabsTrigger value="security">Bezpieczeństwo</TabsTrigger>
+          <TabsTrigger value="api">API</TabsTrigger>
           <TabsTrigger value="preferences">Preferencje</TabsTrigger>
         </TabsList>
 
@@ -355,6 +357,10 @@ export default function ProfilePage() {
 
           {/* 2FA */}
           <MfaSetupCard />
+        </TabsContent>
+
+        <TabsContent value="api" className="mt-6">
+          <ApiKeysPanel />
         </TabsContent>
 
         {/* ── Tab: Preferencje ── */}

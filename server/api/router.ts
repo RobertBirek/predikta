@@ -1,5 +1,6 @@
 ﻿import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { handleApiKeysRequest } from "../api-keys/router";
 import { handleBackupsApiRequest } from "../backups/router";
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { handleBootstrapApiRequest } from "../bootstrap/router";
@@ -26,6 +27,10 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
   }
 
   if (await handlePaymentsApiRequest(req, res)) {
+    return true;
+  }
+
+  if (await handleApiKeysRequest(req, res)) {
     return true;
   }
 

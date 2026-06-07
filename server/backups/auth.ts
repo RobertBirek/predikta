@@ -4,6 +4,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { RuntimeConfigStore } from "../bootstrap/runtime-config-store";
 import { SCHEMA_VERSION_SETTING_KEY } from "../bootstrap/constants";
+import { serverSupabaseUrl } from "../bootstrap/supabase-url";
 import type { BootstrapRuntimeConfig } from "../bootstrap/types";
 import { ApiError } from "./errors";
 import { parseBearerToken } from "./utils";
@@ -18,7 +19,7 @@ type AuthContext = {
 };
 
 function createServiceClient(runtimeConfig: BootstrapRuntimeConfig): SupabaseClient {
-  return createClient(runtimeConfig.supabase_url, runtimeConfig.service_role_key, {
+  return createClient(serverSupabaseUrl(runtimeConfig), runtimeConfig.service_role_key, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -67,7 +68,7 @@ export async function requireAdminContext(req: IncomingMessage): Promise<AuthCon
     throw new ApiError(503, "missing_runtime_config", "Brak aktywnej konfiguracji runtime dla managera backupów.");
   }
 
-  const authClient = createClient(runtimeConfig.supabase_url, runtimeConfig.anon_key, {
+  const authClient = createClient(serverSupabaseUrl(runtimeConfig), runtimeConfig.anon_key, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,

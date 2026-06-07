@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
 import { SCHEMA_VERSION_SETTING_KEY } from "./constants";
+import { serverSupabaseUrl } from "./supabase-url";
 import type { BootstrapConnectionInput, BootstrapConnectionProbe, BootstrapIssue } from "./types";
 import { isVersionAtLeast } from "./version";
 
@@ -41,7 +42,8 @@ export async function probeSupabaseConnection(
 ): Promise<BootstrapConnectionProbe> {
   const issues: BootstrapIssue[] = [];
 
-  const healthUrl = `${connection.supabase_url.replace(/\/+$/, "")}/auth/v1/health`;
+  const apiUrl = serverSupabaseUrl(connection);
+  const healthUrl = `${apiUrl.replace(/\/+$/, "")}/auth/v1/health`;
   let apiOk = false;
 
   try {
@@ -77,7 +79,7 @@ export async function probeSupabaseConnection(
   let schemaVersion: string | null = null;
 
   try {
-    const adminClient = createClient(connection.supabase_url, connection.service_role_key, {
+    const adminClient = createClient(apiUrl, connection.service_role_key, {
       auth: {
         persistSession: false,
         autoRefreshToken: false,

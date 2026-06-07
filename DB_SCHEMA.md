@@ -1,6 +1,6 @@
 # DB_SCHEMA.md
 
-> **Stan dokumentu:** 2026-04-19 — opisuje **rzeczywisty stan bazy** po migracjach P0 + Phase 2 (C-01 do C-14).
+> **Stan dokumentu:** 2026-06-07 — opisuje **rzeczywisty stan bazy** po migracjach P0, Phase 2, AI Providers, legal docs, analytics, payments i API keys.
 > Sekcja "Backlog zmian schematu" na końcu pliku zbiera różnice między tym stanem a docelowym modelem domeny z `DOMAIN_MODEL.md`.
 
 ## Zasada: DB_SCHEMA.md vs DOMAIN_MODEL.md
@@ -14,7 +14,7 @@
 - `profiles.user_id = auth.users.id` (`profiles.id` jest technicznym PK rekordu profilu)
 - RLS domyślnie aktywne na wszystkich tabelach
 - logical delete dla użytkownika (`profiles.deleted_at`)
-- sekrety nie wracają do klienta — SMTP password i webhook secrets są w `vault.secrets`
+- sekrety nie wracają do klienta — SMTP password, webhook secrets i AI provider keys są w `vault.secrets`; payment provider secrets są wyłącznie w env/runtime; API keys są hashowane w DB
 - settings krytyczne wymagają audit log (obecnie inline w handlerach UI, brak triggerów aktywnych w `public`)
 
 ## Podział odpowiedzialności
@@ -34,6 +34,13 @@
 - `notifications.type`: `info | success | warning | error`
 - `auth_providers.provider_type`: `email_password | oauth | mfa`
 - `app_setup_config.db_type`: `postgres`
+- `payment_providers.provider_type`: `stripe | buymeacoffee | custom`
+- `payment_provider_plan_mappings.mode`: `payment | subscription | support`
+- `payment_checkout_sessions.status`: `pending | completed | expired | failed`
+- `payment_transactions.status`: `pending | succeeded | failed | refunded | unmatched`
+- `payment_subscriptions.status`: `active | past_due | canceled | incomplete | unknown`
+- `payment_events.status`: `received | processed | failed | ignored`
+- `user_plan_entitlements.status`: `active | expired | revoked`
 
 ## Reguły statusów użytkownika
 Legalne przejścia (egzekwowane w warstwie aplikacji):
@@ -377,6 +384,83 @@ RLS: read admin, INSERT przez admina (faktycznie powinno być service-role-only 
 
 RLS: admin SELECT, super_admin manage. Tabela jest źródłem prawdy listy zdarzeń webhooków w UI (`WebhooksSettingsPage` ładuje aktywne kody przez `useQuery`).
 
+### payment_providers
+- id uuid pk
+- key text unique not null (`stripe`, `buymeacoffee`, custom)
+- name text not null
+- provider_type text not null
+- is_enabled boolean default false not null
+- public_config jsonb default '{}'
+- created_at / updated_at timestamptz
+
+RLS: SELECT dla authenticated; zarządzanie wymaga `payments.manage`. Sekrety providerów nie są przechowywane w tej tabeli — są czytane przez `admincore-api` z env/runtime.
+
+### payment_plans
+- id uuid pk
+- key text unique not null
+- name text not null
+- description text default ''
+- entitlement_keys text[] default '{}'
+- duration_days integer nullable
+- is_active boolean default true
+- sort_order integer default 100
+- created_at / updated_at timestamptz
+
+RLS: SELECT dla authenticated; zarządzanie wymaga `payments.manage`.
+
+### payment_provider_plan_mappings
+Mapowania providerów na plany i zewnętrzne identyfikatory produktów/cen.
+
+Kluczowe pola: `provider_id`, `plan_id`, `external_price_id`, `external_level_id`, `min_amount`, `currency`, `mode`, `public_label`, `checkout_enabled`.
+
+RLS: SELECT dla authenticated; zarządzanie wymaga `payments.manage`.
+
+### payment_checkout_sessions
+Sesje checkout użytkowników. Kluczowe pola: `user_id`, `provider_id`, `mapping_id`, `status`, `external_session_id`, `external_url`, `amount`, `currency`, `metadata`.
+
+RLS: użytkownik widzi własne rekordy; admin z `payments.read` widzi wszystkie.
+
+### payment_transactions
+Transakcje z providerów płatności. Kluczowe pola: `user_id`, `provider_id`, `mapping_id`, `external_transaction_id`, `amount`, `currency`, `status`, `payer_email`, `raw_payload`, `occurred_at`.
+
+RLS: użytkownik widzi własne rekordy; admin z `payments.read` widzi wszystkie.
+
+### payment_subscriptions
+Subskrypcje z providerów płatności. Kluczowe pola: `user_id`, `provider_id`, `mapping_id`, `external_subscription_id`, `status`, `current_period_end`, `raw_payload`.
+
+RLS: użytkownik widzi własne rekordy; admin z `payments.read` widzi wszystkie.
+
+### payment_events
+Audit techniczny webhooków płatniczych. Kluczowe pola: `provider_key`, `external_event_id`, `event_type`, `status`, `payload`, `error_message`, `processed_at`.
+
+RLS: SELECT wymaga `payments.events.read`.
+
+### user_plan_entitlements
+Uprawnienia użytkowników wynikające z płatności, subskrypcji albo nadania ręcznego. Kluczowe pola: `user_id`, `plan_id`, `source`, `provider_key`, `transaction_id`, `subscription_id`, `status`, `entitlement_keys`, `starts_at`, `expires_at`.
+
+RLS: użytkownik widzi własne rekordy; admin z `payments.read` widzi wszystkie. Funkcja `get_active_entitlement_keys(_user_id)` zwraca aktywne entitlementy dla routingu modułów.
+
+### api_keys
+- id uuid pk
+- owner_user_id uuid not null references `auth.users`
+- name text not null
+- key_prefix text not null
+- key_hash text unique not null
+- scopes text[] not null (`read`, `write`, `admin`)
+- is_active boolean default true
+- expires_at timestamptz nullable
+- last_used_at timestamptz nullable
+- revoked_at timestamptz nullable
+- created_by uuid nullable
+- created_at / updated_at timestamptz
+
+RLS:
+- użytkownik SELECT/INSERT/UPDATE własnych kluczy,
+- `api.keys.read` lub `api.keys.manage` pozwala czytać wszystkie,
+- `api.keys.manage` pozwala zarządzać cudzymi kluczami.
+
+Pełny sekret klucza API nigdy nie jest zapisywany w DB. Backend generuje sekret `ac_<random>`, zapisuje SHA-256 w `key_hash`, a klientowi pokazuje pełny sekret tylko raz przy utworzeniu lub rotacji.
+
 ---
 
 ## Funkcje pomocnicze (`security definer`, `search_path = public`)
@@ -397,8 +481,11 @@ Funkcje aktualnie zarejestrowane w schemacie `public`:
 - `get_webhook_secret(_secret_ref text) -> text` — odczyt sekretu webhooka z `vault.secrets`
 - `handle_new_user()` — handler dla `auth.users` AFTER INSERT (tworzy profile + nadaje rolę 'user')
 - `get_public_tables()` — pomocnicze API dla Edge Function `db-management`
+- `get_public_analytics_config()` — publiczny, bezpieczny odczyt konfiguracji GTM z `app_settings`
+- `get_active_entitlement_keys(_user_id uuid) -> text[]` — aktywne entitlementy płatności dla bieżącego użytkownika lub admina z `payments.read`
 - `prevent_last_auth_provider_disabled()` — trigger BEFORE UPDATE/DELETE na `auth_providers`; blokuje operację, gdy jej skutkiem byłoby 0 aktywnych providerów (`is_enabled = true`). SECURITY DEFINER. Analogiczne do `prevent_last_super_admin_loss`.
 - `prevent_last_super_admin_loss()` — trigger BEFORE DELETE/UPDATE na `user_roles`; blokuje usunięcie lub zdegradowanie ostatniego konta `super_admin`.
+- `audit_api_key_change()` — trigger auditowy dla `api_keys`; zapisuje `api_key.created/updated/rotated/revoked/deleted` bez sekretów i bez `key_hash`.
 
 ---
 
@@ -421,6 +508,15 @@ W schemacie `public` aktywne są następujące triggery:
 | `auth_providers` | `trg_prevent_last_auth_provider_disabled` | BEFORE UPDATE/DELETE | `prevent_last_auth_provider_disabled()` |
 | `registration_settings` | `trg_registration_settings_audit` | AFTER INSERT/UPDATE/DELETE | `audit_table_change()` |
 | `registration_settings` | `trg_registration_settings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `api_keys` | `trg_api_keys_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `api_keys` | `trg_audit_api_key_change` | AFTER INSERT/UPDATE/DELETE | `audit_api_key_change()` |
+| `payment_providers` | `trg_payment_providers_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `payment_plans` | `trg_payment_plans_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `payment_provider_plan_mappings` | `trg_payment_provider_plan_mappings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `payment_checkout_sessions` | `trg_payment_checkout_sessions_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `payment_transactions` | `trg_payment_transactions_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `payment_subscriptions` | `trg_payment_subscriptions_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `user_plan_entitlements` | `trg_user_plan_entitlements_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
 
 | `user_roles` | `trg_prevent_last_super_admin_loss` | BEFORE DELETE/UPDATE | `prevent_last_super_admin_loss()` |
 
@@ -433,6 +529,7 @@ Sekrety przechowywane poza `public` w `vault.secrets`:
 
 - `smtp_password` — hasło SMTP. Tworzone/aktualizowane wyłącznie przez RPC `update_smtp_settings()`.
 - `webhook_secret_<webhook_id>_<random>` — wzorzec nazewniczy dla sekretów webhooków po normalizacji. `webhooks.secret_ref` przechowuje UUID wpisu z `vault.secrets`.
+- `ai_provider_<provider_id>` — API key providera AI. `ai_providers.secret_ref` przechowuje nazwę sekretu, nie plaintext.
 
 Klient nigdy nie odczytuje wartości — używa widoków `*_safe` lub maskowanych odczytów.
 
@@ -456,10 +553,13 @@ Widoki używają `security_invoker = true` (zgodnie z core regułą projektu).
 ## Seed data wymagane
 - `permissions` (per moduł)
 - `role_permissions` dla `super_admin`, `admin`, `user`
+- `system_modules` — katalog modułów aplikacji, w tym `payments`, `payments_admin`, `api_admin`
 - `auth_providers` — `email_password`, `google_oauth`, `mfa_totp`
 - `email_templates` — komplet domyślnych szablonów
 - `branding_settings` — pojedynczy rekord z domyślnymi tokenami
 - `registration_settings` — pojedynczy rekord
+- `app_settings` — m.in. `analytics.gtm_enabled`, `analytics.gtm_container_id`
+- `payment_providers` — domyślnie `stripe` i `buymeacoffee`, wyłączone do czasu konfiguracji
 - `app_setup_config` — pojedynczy rekord (z `is_initialized` ustawionym przez Setup Wizard)
 - pierwszy `super_admin` — przez Setup Wizard
 
@@ -479,7 +579,7 @@ Tabele zaprojektowane, ale **jeszcze nie zaimplementowane w DB**:
 ### Rdzeń produktu
 - ~~`setting_history`~~ — **wdrożone** (tabela + triggery `log_settings_change` / `audit_table_change`).
 - ~~`webhook_events`~~ — **wdrożone** (UI ładuje aktywne kody przez `useQuery`).
-- `system_modules` — katalog modułów aplikacji
+- ~~`system_modules`~~ — **wdrożone** (katalog modułów aplikacji, w tym moduły user/admin dla płatności i API).
 - `maintenance_settings` — dedykowana tabela na tryb konserwacji (obecnie trzymane w `app_settings` jako klucz)
 
 ### Post-MVP
@@ -556,4 +656,3 @@ Wszystkie: `SECURITY DEFINER`, `REVOKE ALL FROM PUBLIC`, `GRANT EXECUTE TO servi
 
 ### Permissiony (kategoria `ai`)
 `ai.providers.read`, `ai.providers.manage`, `ai.providers.test`, `ai.providers.sync`, `ai.providers.delete`, `ai.pricing.read`, `ai.budget.manage` — wszystkie przyznane `super_admin`. Brak domyślnych grantów dla `admin`.
-

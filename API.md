@@ -6,7 +6,7 @@ Zdefiniować kontrakty backendowe i operacje krytyczne dla Core Admin Panel.
 ## Zasady dostępu
 
 ### admincore-api (backend Node.js)
-Operacje `bootstrap`, `backups` i `migrations` są realizowane wyłącznie przez admincore-api — backend Node.js działający w Docker Compose po stronie serwera.
+Operacje `bootstrap`, `backups`, `migrations`, `payments` i `api-keys` są realizowane przez admincore-api — backend Node.js działający w Docker Compose po stronie serwera.
 
 - Frontend nie wykonuje operacji wymagających `service_role_key`.
 - UI korzysta z odpowiedzi już przetworzonych przez backend — bez surowych sekretów, kluczy ani poświadczeń.
@@ -198,6 +198,13 @@ Zasady:
 - settings.registration_updated
 - settings.maintenance_toggled
 - webhook.test_dispatched
+- api_key.created
+- api_key.updated
+- api_key.rotated
+- api_key.revoked
+- payment.checkout_created
+- payment.webhook_received
+- payment.webhook_processed
 
 ## Runtime Bootstrap API
 
@@ -290,6 +297,140 @@ Output:
 - wszystkie są auditowane,
 - restore i migration muszą mieć preflight,
 - sekrety nigdy nie wracają do klienta.
+
+---
+
+## Analytics Settings
+
+Konfiguracja Google Tag Manager jest trzymana w `app_settings`:
+- `analytics.gtm_enabled`
+- `analytics.gtm_container_id`
+
+Publiczny odczyt odbywa się przez RPC `get_public_analytics_config()`, dostępne dla `anon` i `authenticated`. Funkcja zwraca tylko bezpieczne pola:
+- `enabled`
+- `container_id`
+
+UI admina zapisuje ustawienia przez `app_settings`; GTM ID musi mieć format `GTM-XXXXXXX`. Tagi GA4 konfiguruje się w samym GTM.
+
+---
+
+## Payments API
+
+### POST /api/payments/checkout
+Cel:
+utworzyć checkout dla aktywnego mapowania planu płatności.
+
+Auth:
+- Bearer JWT użytkownika.
+
+Input:
+- `mapping_id`
+
+Output:
+- `checkoutUrl`
+- `sessionId`
+
+Zasady:
+- backend pobiera provider, plan i mapping z DB przez service role,
+- Stripe checkout wymaga `STRIPE_SECRET_KEY` i `external_price_id`,
+- Buy Me a Coffee korzysta z publicznego `support_url` w konfiguracji providera,
+- frontend nie dostaje sekretów providerów.
+
+### POST /api/payments/webhooks/stripe
+Cel:
+obsługa webhooków Stripe.
+
+Zasady:
+- raw body,
+- weryfikacja `Stripe-Signature`,
+- wymaga `STRIPE_WEBHOOK_SECRET`,
+- eventy są zapisywane w `payment_events`.
+
+### POST /api/payments/webhooks/buymeacoffee
+Cel:
+obsługa webhooków Buy Me a Coffee.
+
+Zasady:
+- opcjonalna weryfikacja HMAC przez `BUYMEACOFFEE_WEBHOOK_SECRET`,
+- eventy są zapisywane w `payment_events`.
+
+---
+
+## API Keys API
+
+Klucze API są zarządzane przez `admincore-api`. Pełny sekret jest generowany po stronie backendu i zwracany tylko raz przy utworzeniu albo rotacji. W DB trafia wyłącznie SHA-256 hash oraz `key_prefix`.
+
+Scope MVP:
+- `read`
+- `write`
+- `admin`
+
+### GET /api/api-keys
+Auth:
+- Bearer JWT.
+
+Output:
+- lista bezpiecznych rekordów kluczy bez `key_hash`.
+
+Dostęp:
+- użytkownik widzi własne klucze,
+- użytkownik z `api.keys.read` lub `api.keys.manage` widzi wszystkie.
+
+### POST /api/api-keys
+Auth:
+- Bearer JWT.
+
+Input:
+- `name`
+- `scopes[]`
+- `expires_at` opcjonalnie
+- `owner_user_id` opcjonalnie dla admina z `api.keys.manage`
+
+Output:
+- `api_key` bez hasha,
+- `secret` widoczny tylko w tej odpowiedzi.
+
+### PATCH /api/api-keys/:id
+Auth:
+- Bearer JWT.
+
+Input:
+- `name`
+- `scopes[]`
+- `is_active`
+- `expires_at`
+
+Output:
+- zaktualizowany `api_key`.
+
+### POST /api/api-keys/:id/rotate
+Auth:
+- Bearer JWT.
+
+Output:
+- zaktualizowany `api_key`,
+- nowy jednorazowy `secret`.
+
+### DELETE /api/api-keys/:id
+Auth:
+- Bearer JWT.
+
+Efekt:
+- logiczne unieważnienie przez `revoked_at` i `is_active=false`.
+
+### POST /api/api-keys/verify
+Auth:
+- brak sesji użytkownika,
+- klucz w `Authorization: Bearer <api_key>`, `x-admincore-api-key` albo body `api_key`.
+
+Output:
+- `valid`
+- dla poprawnego klucza: `key_id`, `owner_user_id`, `key_prefix`, `scopes`
+
+Zasady:
+- endpoint aktualizuje `last_used_at`,
+- odrzuca klucze wyłączone, wygasłe i unieważnione,
+- v1 nie autoryzuje jeszcze pozostałych endpointów `/api/*` tymi kluczami.
 
 ---
 

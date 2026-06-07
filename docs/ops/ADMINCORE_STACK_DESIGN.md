@@ -44,6 +44,8 @@ Browser
   - bootstrap
   - backup/restore manager
   - migration manager
+  - payment checkout/webhook API
+  - API keys CRUD i verification API
   - runtime config
 
 ### db
@@ -150,9 +152,11 @@ Browser
 ## Zasady środowiskowe
 
 - `VITE_SUPABASE_URL` musi być osiągalny z przeglądarki
+- `SUPABASE_INTERNAL_URL` wskazuje wewnętrzny gateway Supabase dla `admincore-api` (`http://kong:8000` w compose)
 - lokalnie rekomendowane są hosty `*.localhost`
 - `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` zawsze poza repo
 - `BACKUP_PG_DSN` budowany z env compose i sieci `internal`
+- sekrety płatności (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `BUYMEACOFFEE_WEBHOOK_SECRET`) są wyłącznie w runtime env
 
 ## Proces uruchomienia nowej instancji
 

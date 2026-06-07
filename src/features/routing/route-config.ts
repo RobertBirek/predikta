@@ -11,6 +11,7 @@ import {
   FolderOpen,
   Info,
   LayoutDashboard,
+  KeyRound,
   Lock,
   Mail,
   Palette,
@@ -36,6 +37,8 @@ export type AppPermission =
   | 'payments.read'
   | 'payments.manage'
   | 'payments.events.read'
+  | 'api.keys.read'
+  | 'api.keys.manage'
   | 'ai.providers.read'
   | 'ai.providers.manage'
   | 'ai.providers.test'
@@ -92,6 +95,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/settings/widgetlab', label: 'WidgetLab', icon: Boxes, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'WidgetLab'] },
   { path: '/admin/settings/analytics', label: 'Analityka', icon: BarChart3, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Analityka'] },
   { path: '/admin/settings/payments', label: 'Płatności', icon: CreditCard, section: 'admin', moduleKey: 'payments_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['payments.manage'], breadcrumbs: ['Admin', 'Ustawienia', 'Płatności'] },
+  { path: '/admin/settings/api', label: 'API', icon: KeyRound, section: 'admin', moduleKey: 'api_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['api.keys.manage'], breadcrumbs: ['Admin', 'Ustawienia', 'API'] },
   { path: '/admin/settings/ai', label: 'AI', icon: Bot, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['ai.providers.read'], breadcrumbs: ['Admin', 'Ustawienia', 'AI'] },
 ];
 

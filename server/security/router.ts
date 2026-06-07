@@ -7,6 +7,7 @@ import { ApiError, toApiError } from "../backups/errors";
 import { parseBearerToken } from "../backups/utils";
 import { requireSuperAdminContext } from "../migrations/auth";
 import { applyCorsHeaders } from "../bootstrap/cors";
+import { serverSupabaseUrl } from "../bootstrap/supabase-url";
 import type { BootstrapRuntimeConfig } from "../bootstrap/types";
 
 type JsonBody = Record<string, unknown>;
@@ -46,7 +47,7 @@ function createCallerClient(req: IncomingMessage, runtimeConfig: BootstrapRuntim
     throw new ApiError(401, "unauthorized", "Brak tokenu autoryzacji.");
   }
 
-  return createClient(runtimeConfig.supabase_url, runtimeConfig.anon_key, {
+  return createClient(serverSupabaseUrl(runtimeConfig), runtimeConfig.anon_key, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,

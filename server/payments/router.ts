@@ -5,6 +5,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { RuntimeConfigStore } from "../bootstrap/runtime-config-store";
+import { serverSupabaseUrl } from "../bootstrap/supabase-url";
 import type { BootstrapRuntimeConfig } from "../bootstrap/types";
 import { ApiError, toApiError } from "../backups/errors";
 import { parseBearerToken } from "../backups/utils";
@@ -87,7 +88,7 @@ function requiredString(value: unknown, field: string): string {
 }
 
 function createServiceClient(runtimeConfig: BootstrapRuntimeConfig): SupabaseClient {
-  return createClient(runtimeConfig.supabase_url, runtimeConfig.service_role_key, {
+  return createClient(serverSupabaseUrl(runtimeConfig), runtimeConfig.service_role_key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
@@ -107,7 +108,7 @@ async function requireUserContext(req: IncomingMessage): Promise<AuthContext> {
   }
 
   const runtimeConfig = await loadRuntimeConfig();
-  const authClient = createClient(runtimeConfig.supabase_url, runtimeConfig.anon_key, {
+  const authClient = createClient(serverSupabaseUrl(runtimeConfig), runtimeConfig.anon_key, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: `Bearer ${token}` } },
   });

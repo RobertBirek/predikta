@@ -14,7 +14,10 @@ Projekt ma skrócić start kolejnych produktów przez dostarczenie gotowego admi
 - audit log,
 - users management,
 - webhooki,
-- konfiguracja providerów AI.
+- konfiguracja providerów AI,
+- analityka GTM,
+- płatności,
+- klucze API dla integracji.
 
 ## Co zawiera MVP
 - login / register / forgot / reset
@@ -34,11 +37,13 @@ Projekt ma skrócić start kolejnych produktów przez dostarczenie gotowego admi
 - maintenance mode
 - webhooks
 - AI Providers (konfiguracja providerów modeli AI)
+- Analityka (Google Tag Manager / GA4 przez GTM)
+- Płatności (Stripe, Buy Me a Coffee, plany i uprawnienia)
+- API keys (klucze użytkowników i panel admina)
 
 ## Czego nie zawiera teraz
 - multi-tenant
 - feature flags
-- billing
 - impersonation
 - enterprise SSO
 
@@ -69,7 +74,11 @@ Projekt ma skrócić start kolejnych produktów przez dostarczenie gotowego admi
 | Zmienna | Opis |
 |---------|------|
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role key — wyłącznie dla admincore-api (Docker env) |
+| `SUPABASE_INTERNAL_URL` | Wewnętrzny URL Supabase dla kontenera `admincore-api` (domyślnie `http://kong:8000`) |
 | `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` | Klucz szyfrowania runtime config (min. 32 znaki) |
+| `STRIPE_SECRET_KEY` | Sekretny klucz Stripe do tworzenia checkout sessions |
+| `STRIPE_WEBHOOK_SECRET` | Sekret podpisu webhooków Stripe |
+| `BUYMEACOFFEE_WEBHOOK_SECRET` | Opcjonalny sekret HMAC webhooków Buy Me a Coffee |
 
 > **Ważne:** `SUPABASE_SERVICE_ROLE_KEY` nigdy nie trafia do frontendu ani do buildu Vite.
 > Operacje wymagające service role key są realizowane wyłącznie przez admincore-api po stronie serwera.
@@ -179,7 +188,7 @@ Zarejestruj się przez UI — pierwszy zarejestrowany użytkownik automatycznie 
 ### 6. Weryfikacja
 - `npm run typecheck` — sprawdzenie TypeScript
 - `npm run lint` — sprawdzenie ESLint
-- `npm run test` — testy (81 przypadków)
+- `npm run test` — testy (213 przypadków)
 - `npm run build` — build produkcyjny
 
 ## Zasady architektoniczne

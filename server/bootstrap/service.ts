@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { RuntimeConfigStore } from "./runtime-config-store";
+import { serverSupabaseUrl } from "./supabase-url";
 import { probeSupabaseConnection } from "./supabase-probe";
 import type {
   BootstrapConnectionInput,
@@ -89,7 +90,7 @@ function normalizeConnection(connection: BootstrapConnectionInput): BootstrapCon
 }
 
 async function getServiceClient(connection: BootstrapConnectionInput): Promise<SupabaseClient> {
-  return createClient(connection.supabase_url, connection.service_role_key, {
+  return createClient(serverSupabaseUrl(connection), connection.service_role_key, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,

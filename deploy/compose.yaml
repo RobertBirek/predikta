@@ -25,6 +25,7 @@ services:
     networks:
       - internal
       - public
+      - proxy
 
   admincore-api:
     image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
@@ -47,6 +48,7 @@ services:
       BOOTSTRAP_MIN_SCHEMA_VERSION: ${BOOTSTRAP_MIN_SCHEMA_VERSION:-}
       BACKUP_STORAGE_ROOT: /app/backups
       BACKUP_PG_DSN: postgresql://postgres:${POSTGRES_PASSWORD}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
+      SUPABASE_INTERNAL_URL: http://kong:8000
       GIT_COMMIT_SHA: ${ADMINCORE_GIT_SHA:-local}
       APP_BASE_URL: ${APP_BASE_URL}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
@@ -435,3 +437,5 @@ networks:
     driver: bridge
   public:
     driver: bridge
+  proxy:
+    external: true
