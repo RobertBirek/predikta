@@ -15,10 +15,24 @@ describe("payments module contracts", () => {
     expect(sql).toContain("CREATE TABLE IF NOT EXISTS public.payment_transactions");
     expect(sql).toContain("CREATE TABLE IF NOT EXISTS public.user_plan_entitlements");
     expect(sql).toContain("'payments.manage'");
+    expect(sql).toContain("ON CONFLICT (role, permission_id) DO NOTHING");
     expect(sql).toContain("CREATE OR REPLACE FUNCTION public.get_active_entitlement_keys");
     expect(sql).toContain("_user_id = auth.uid() OR public.has_permission(auth.uid(), 'payments.read')");
     expect(sql).toContain("ALTER TABLE public.system_modules");
     expect(sql).toContain("required_entitlement_key");
+  });
+
+  it("grants payments permissions to super_admin after the original module migration", () => {
+    const sql = readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/20260607133000_payments_super_admin_grants.sql"),
+      "utf8",
+    );
+
+    expect(sql).toContain("'super_admin'::public.app_role");
+    expect(sql).toContain("'payments.read'");
+    expect(sql).toContain("'payments.manage'");
+    expect(sql).toContain("'payments.events.read'");
+    expect(sql).toContain("ON CONFLICT (role, permission_id) DO NOTHING");
   });
 
   it("keeps payment records protected by RLS and own-row policies", () => {

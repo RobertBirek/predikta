@@ -100,21 +100,24 @@ export default function PaymentsSettingsPage() {
   async function load() {
     setLoading(true);
     try {
-      const [providerRows, planRows, mappingRows, eventRows] = await Promise.all([
+      const [providerRows, planRows, mappingRows] = await Promise.all([
         listPaymentProviders(),
         listPaymentPlans(true),
         listPaymentMappings(),
-        listPaymentEvents(),
       ]);
       setProviders(providerRows);
       setPlans(planRows);
       setMappings(mappingRows);
-      setEvents(eventRows);
       setMappingForm((current) => ({
         ...current,
         providerId: current.providerId || providerRows[0]?.id || "",
         planId: current.planId || planRows[0]?.id || "",
       }));
+      try {
+        setEvents(await listPaymentEvents());
+      } catch {
+        setEvents([]);
+      }
     } catch (error) {
       notify.error(MSG.LOAD_ERROR, error instanceof Error ? error.message : undefined);
     } finally {

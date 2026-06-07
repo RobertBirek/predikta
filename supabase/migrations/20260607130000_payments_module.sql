@@ -166,6 +166,12 @@ ON CONFLICT (code) DO UPDATE SET
   description = EXCLUDED.description,
   category = EXCLUDED.category;
 
+INSERT INTO public.role_permissions (role, permission_id)
+SELECT 'super_admin'::public.app_role, id
+FROM public.permissions
+WHERE code IN ('payments.read', 'payments.manage', 'payments.events.read')
+ON CONFLICT (role, permission_id) DO NOTHING;
+
 INSERT INTO public.system_modules (key, name, description, nav_section, route_path, is_enabled, is_core, sort_order)
 VALUES
   ('payments', 'Płatności', 'Panel użytkownika z planem, wsparciem i historią płatności.', 'user', '/payments', true, false, 45),
