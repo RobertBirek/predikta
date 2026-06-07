@@ -17,6 +17,7 @@ const mockUseMaintenanceMode = vi.fn();
 
 const mockFrom = vi.fn();
 const mockMfaListFactors = vi.fn();
+const mockGetRequiredLegalAcceptanceState = vi.fn();
 
 let currentPath = "/dashboard";
 
@@ -38,6 +39,10 @@ vi.mock("@/hooks/useMaintenanceMode", () => ({
 
 vi.mock("@/pages/MaintenancePage", () => ({
   default: () => createElement("div", { "data-testid": "maintenance-page" }, "maintenance"),
+}));
+
+vi.mock("@/lib/legalDocumentsApi", () => ({
+  getRequiredLegalAcceptanceState: (...args: unknown[]) => mockGetRequiredLegalAcceptanceState(...args),
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
@@ -88,6 +93,10 @@ function setDefaultHookMocks() {
   mockUseMaintenanceMode.mockReturnValue({
     maintenance: { enabled: false, message: "" },
     loading: false,
+  });
+  mockGetRequiredLegalAcceptanceState.mockResolvedValue({
+    requiredDocuments: [],
+    missingDocuments: [],
   });
 }
 

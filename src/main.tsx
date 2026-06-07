@@ -3,6 +3,7 @@ import App from "./App.tsx";
 import "./index.css";
 import { fetchBootstrapStatus } from "@/lib/bootstrapApi";
 import { configureSupabaseClient } from "@/integrations/supabase/client";
+import { initializeAnalytics } from "@/lib/analytics";
 
 async function bootstrapRuntimeClient() {
   try {
@@ -23,5 +24,6 @@ async function bootstrapRuntimeClient() {
 }
 
 bootstrapRuntimeClient().finally(() => {
+  initializeAnalytics();
   createRoot(document.getElementById("root")!).render(<App />);
 });

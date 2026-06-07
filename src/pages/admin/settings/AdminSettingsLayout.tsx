@@ -9,10 +9,13 @@ const SETTINGS_SECTIONS: Record<string, { label: string; group: string }> = {
   '/admin/settings/registration': { label: 'Rejestracja', group: 'Bezpieczeństwo' },
   '/admin/settings/smtp': { label: 'SMTP', group: 'Komunikacja' },
   '/admin/settings/email-templates': { label: 'Szablony email', group: 'Komunikacja' },
+  '/admin/settings/legal': { label: 'Dokumenty prawne', group: 'Bezpieczeństwo' },
   '/admin/settings/maintenance': { label: 'Konserwacja', group: 'System' },
   '/admin/settings/webhooks': { label: 'Webhooks', group: 'System' },
   '/admin/settings/database': { label: 'Baza danych', group: 'System' },
   '/admin/settings/widgetlab': { label: 'WidgetLab', group: 'Integracje' },
+  '/admin/settings/analytics': { label: 'Analityka', group: 'Integracje' },
+  '/admin/settings/payments': { label: 'Płatności', group: 'Integracje' },
   '/admin/settings/ai': { label: 'AI', group: 'Konfiguracja' },
 };
 

@@ -23,11 +23,14 @@ const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const RegisterPage = lazy(() => import("@/pages/RegisterPage"));
 const ForgotPasswordPage = lazy(() => import("@/pages/ForgotPasswordPage"));
 const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
+const LegalDocumentPage = lazy(() => import("@/pages/LegalDocumentPage"));
+const LegalAcceptancePage = lazy(() => import("@/pages/LegalAcceptancePage"));
 const SetupWizardPage = lazy(() => import("@/pages/SetupWizardPage"));
 const OnboardingPage = lazy(() => import("@/pages/OnboardingPage"));
 const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
 const ProfilePage = lazy(() => import("@/pages/ProfilePage"));
 const SettingsPage = lazy(() => import("@/pages/SettingsPage"));
+const PaymentsPage = lazy(() => import("@/pages/PaymentsPage"));
 const NotificationsPage = lazy(() => import("@/pages/NotificationsPage"));
 const AboutPage = lazy(() => import("@/pages/AboutPage"));
 const UserLogsPage = lazy(() => import("@/pages/UserLogsPage"));
@@ -45,10 +48,13 @@ const AuthSettingsPage = lazy(() => import("@/pages/admin/settings/AuthSettingsP
 const RegistrationSettingsPage = lazy(() => import("@/pages/admin/settings/RegistrationSettingsPage"));
 const SmtpSettingsPage = lazy(() => import("@/pages/admin/settings/SmtpSettingsPage"));
 const EmailTemplatesPage = lazy(() => import("@/pages/admin/settings/EmailTemplatesPage"));
+const LegalDocumentsSettingsPage = lazy(() => import("@/pages/admin/settings/LegalDocumentsSettingsPage"));
 const MaintenanceSettingsPage = lazy(() => import("@/pages/admin/settings/MaintenanceSettingsPage"));
 const WebhooksSettingsPage = lazy(() => import("@/pages/admin/settings/WebhooksSettingsPage"));
 const DatabaseSettingsPage = lazy(() => import("@/pages/admin/settings/DatabaseSettingsPage"));
 const WidgetLabSettingsPage = lazy(() => import("@/pages/admin/settings/WidgetLabSettingsPage"));
+const AnalyticsSettingsPage = lazy(() => import("@/pages/admin/settings/AnalyticsSettingsPage"));
+const PaymentsSettingsPage = lazy(() => import("@/pages/admin/settings/PaymentsSettingsPage"));
 const AiSettingsPage = lazy(() => import("@/pages/admin/settings/ai/AiSettingsPage"));
 const AiProviderFormPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderFormPage"));
 const AiProviderDetailsPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderDetailsPage"));
@@ -73,16 +79,21 @@ const App = () => (
                     <Route path="/register" element={<RegisterPage />} />
                     <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                     <Route path="/reset-password" element={<ResetPasswordPage />} />
+                    <Route path="/terms" element={<LegalDocumentPage documentKey="terms" />} />
+                    <Route path="/security-policy" element={<LegalDocumentPage documentKey="security_policy" />} />
+                    <Route path="/privacy-policy" element={<LegalDocumentPage documentKey="privacy_policy" />} />
                     <Route path="/setup" element={<SetupWizardPage />} />
 
                     {/* Onboarding */}
                     <Route path="/onboarding" element={<ProtectedRoute><OnboardingPage /></ProtectedRoute>} />
+                    <Route path="/legal/accept" element={<LegalAcceptancePage />} />
 
                     {/* User area */}
                     <Route element={<ProtectedRoute><UserLayout /></ProtectedRoute>}>
                       <Route path="/dashboard" element={<DashboardPage />} />
                       <Route path="/profile" element={<ProfilePage />} />
                       <Route path="/settings" element={<SettingsPage />} />
+                      <Route path="/payments" element={<PaymentsPage />} />
                       <Route path="/notifications" element={<NotificationsPage />} />
                       <Route path="/about" element={<AboutPage />} />
                       <Route path="/logs" element={<UserLogsPage />} />
@@ -106,10 +117,13 @@ const App = () => (
                         <Route path="registration" element={<RegistrationSettingsPage />} />
                         <Route path="smtp" element={<SmtpSettingsPage />} />
                         <Route path="email-templates" element={<EmailTemplatesPage />} />
+                        <Route path="legal" element={<LegalDocumentsSettingsPage />} />
                         <Route path="maintenance" element={<MaintenanceSettingsPage />} />
                         <Route path="webhooks" element={<WebhooksSettingsPage />} />
                         <Route path="database" element={<DatabaseSettingsPage />} />
                         <Route path="widgetlab" element={<WidgetLabSettingsPage />} />
+                        <Route path="analytics" element={<AnalyticsSettingsPage />} />
+                        <Route path="payments" element={<PaymentsSettingsPage />} />
                         <Route path="ai" element={<AiSettingsPage />} />
                         <Route path="ai/providers" element={<Navigate to="/admin/settings/ai" replace />} />
                         <Route path="ai/providers/new" element={<AiProviderFormPage />} />

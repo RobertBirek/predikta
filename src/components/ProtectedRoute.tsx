@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { supabase } from '@/integrations/supabase/client';
 import { shouldShowMaintenanceScreen } from '@/lib/maintenanceModeGuards';
+import { getRequiredLegalAcceptanceState } from '@/lib/legalDocumentsApi';
 
 type Props = {
   children: React.ReactNode;
@@ -24,6 +25,8 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
   const location = useLocation();
   const [mfaReady, setMfaReady] = useState(false);
   const [mfaAllowed, setMfaAllowed] = useState(false);
+  const [legalReady, setLegalReady] = useState(false);
+  const [legalAllowed, setLegalAllowed] = useState(false);
 
   useEffect(() => {
     const fetchMfaState = async () => {
@@ -53,7 +56,29 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
     fetchMfaState();
   }, [isAdmin, user]);
 
-  if (authLoading || roleLoading || profileLoading || maintenanceLoading || !mfaReady) {
+  useEffect(() => {
+    const fetchLegalState = async () => {
+      if (!user) {
+        setLegalAllowed(false);
+        setLegalReady(true);
+        return;
+      }
+
+      try {
+        const state = await getRequiredLegalAcceptanceState(user.id);
+        setLegalAllowed(state.missingDocuments.length === 0);
+      } catch {
+        setLegalAllowed(true);
+      } finally {
+        setLegalReady(true);
+      }
+    };
+
+    setLegalReady(false);
+    fetchLegalState();
+  }, [user]);
+
+  if (authLoading || roleLoading || profileLoading || maintenanceLoading || !mfaReady || !legalReady) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -85,6 +110,10 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
 
   if (!mfaAllowed && location.pathname !== '/profile' && location.pathname !== '/admin/profile') {
     return <Navigate to={requireAdmin ? '/admin/profile' : '/profile'} replace />;
+  }
+
+  if (!legalAllowed && location.pathname !== '/legal/accept') {
+    return <Navigate to="/legal/accept" replace state={{ from: location.pathname }} />;
   }
 
   if (profile && !profile.onboarding_completed && location.pathname !== '/onboarding') {

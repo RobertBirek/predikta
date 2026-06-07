@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Loader2 } from 'lucide-react';
 import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
+import { PublicLegalLinks } from '@/components/PublicLegalLinks';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { PasswordInput } from '@/components/PasswordInput';
 import { isProfileAllowedToLogin } from '@/lib/authLoginGuards';
@@ -171,10 +172,12 @@ export default function LoginPage() {
               </div>
             </div>
           )}
+          <PublicLegalLinks placement="auth" className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-muted-foreground" />
         </CardContent>
         <CardFooter className="flex flex-col gap-2 text-sm text-muted-foreground">
           <Link to="/register" className="text-primary hover:underline">Nie masz konta? Zarejestruj się</Link>
           <Link to="/forgot-password" className="text-primary hover:underline">Zapomniałeś hasła?</Link>
+          <PublicLegalLinks placement="frontpage" />
         </CardFooter>
       </Card>
     </div>

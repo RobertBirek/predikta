@@ -253,6 +253,46 @@ Wartość dostępna w **Panelu Admina → Ustawienia → Autoryzacja** przy dost
 | Komunikat błędu na stronie logowania | GoTrue zwrócił błąd OAuth (np. anulowanie) | Widoczny jako toast — szczegóły w parametrze `?error=` URL |
 | Profil nie tworzony po OAuth | Brak triggera `on_auth_user_created` | Sprawdź migrację `20260402114733_*` (trigger `handle_new_user`) |
 
+## Konfiguracja Google Tag Manager
+
+AdminCore ładuje Google Analytics przez kontener Google Tag Manager. Nie ustawiaj
+osobnego `gtag.js` w `index.html`; tag GA4, reguły i dodatkowe zdarzenia skonfiguruj
+w Google Tag Managerze.
+
+1. Zastosuj migracje bazy danych.
+2. W Google Tag Manager utwórz kontener typu **Web** i skopiuj identyfikator `GTM-...`.
+3. W **Panelu Admina → Ustawienia → Analityka** wpisz `Container ID` i włącz kontener.
+4. Zapisz ustawienia. Kontener będzie ładowany publicznie po starcie aplikacji.
+
+Konfiguracja jest przechowywana w `app_settings`, a publiczny frontend odczytuje tylko
+bezpieczne pola przez RPC `get_public_analytics_config()`. Zmiana ID nie wymaga przebudowy
+obrazu `admincore-web`.
+
+## Konfiguracja płatności
+
+Moduł płatności działa przez backend `admincore-api`; sekrety providerów nie trafiają
+do frontendu ani do `app_settings`.
+
+Ustaw w `deploy/.env`:
+
+```
+STRIPE_SECRET_KEY=sk_live_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+BUYMEACOFFEE_WEBHOOK_SECRET=<opcjonalny-sekret-hmac>
+```
+
+Endpointy webhooków:
+
+```
+https://<APP_BASE_URL>/api/payments/webhooks/stripe
+https://<APP_BASE_URL>/api/payments/webhooks/buymeacoffee
+```
+
+W **Panelu Admina → Ustawienia → Płatności** włącz providerów, utwórz plany i
+mapowania. Stripe wymaga `Price ID` z dashboardu Stripe. Buy Me a Coffee może
+mapować wsparcie po `level ID` albo minimalnej kwocie; jeśli webhook nie zawiera
+`user_id`, transakcja zostanie zapisana jako nierozpoznana do ręcznego rozliczenia.
+
 ## Wymagania infrastrukturalne
 
 ### Runtime Control Plane

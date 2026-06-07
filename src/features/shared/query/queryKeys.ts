@@ -24,6 +24,13 @@ export const queryKeys = {
     company: ['settings', 'company'] as const,
     smtp: ['settings', 'smtp'] as const,
     maintenance: ['settings', 'maintenance'] as const,
+    legal: ['settings', 'legal'] as const,
+  },
+  legalDocuments: {
+    all: ['legalDocuments'] as const,
+    published: ['legalDocuments', 'published'] as const,
+    admin: ['legalDocuments', 'admin'] as const,
+    acceptance: (userId: string) => ['legalDocuments', 'acceptance', userId] as const,
   },
   notifications: {
     all: ['notifications'] as const,

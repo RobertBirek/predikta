@@ -103,6 +103,9 @@ export default function AdminModulesPage() {
                 </div>
                 <p className="text-sm text-muted-foreground">{moduleRow.description || 'Brak opisu modułu'}</p>
                 <p className="text-xs text-muted-foreground font-mono">{moduleRow.key}</p>
+                {moduleRow.required_entitlement_key && (
+                  <p className="text-xs text-muted-foreground">Entitlement: <span className="font-mono">{moduleRow.required_entitlement_key}</span></p>
+                )}
               </div>
               {pendingKey === moduleRow.key ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

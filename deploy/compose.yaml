@@ -48,6 +48,10 @@ services:
       BACKUP_STORAGE_ROOT: /app/backups
       BACKUP_PG_DSN: postgresql://postgres:${POSTGRES_PASSWORD}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
       GIT_COMMIT_SHA: ${ADMINCORE_GIT_SHA:-local}
+      APP_BASE_URL: ${APP_BASE_URL}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      BUYMEACOFFEE_WEBHOOK_SECRET: ${BUYMEACOFFEE_WEBHOOK_SECRET:-}
     volumes:
       - ${DATA_ROOT:-./volumes}/runtime:/app/.runtime
       - ${DATA_ROOT:-./volumes}/runtime-config:/app/runtime-config

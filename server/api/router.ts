@@ -5,6 +5,7 @@ import { applyCorsHeaders } from "../bootstrap/cors";
 import { handleBootstrapApiRequest } from "../bootstrap/router";
 import { handleHealthApiRequest } from "../health/router";
 import { handleMigrationsApiRequest } from "../migrations/router";
+import { handlePaymentsApiRequest } from "../payments/router";
 import { handleSecuritySettingsApiRequest } from "../security/router";
 
 export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
@@ -21,6 +22,10 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
   }
 
   if (await handleMigrationsApiRequest(req, res)) {
+    return true;
+  }
+
+  if (await handlePaymentsApiRequest(req, res)) {
     return true;
   }
 

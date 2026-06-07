@@ -1,5 +1,6 @@
 import { useLocation } from 'react-router-dom';
 import { NavLink } from '@/components/NavLink';
+import { SidebarAppFooter } from '@/components/SidebarAppFooter';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { APP_ROUTES } from '@/features/routing/route-config';
 import { useSystemModules } from '@/hooks/useSystemModules';
@@ -8,6 +9,7 @@ import { useUserRole } from '@/hooks/useUserRole';
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -22,12 +24,13 @@ export default function AdminSidebar() {
   const { squareLogo, appName } = useBrandingLogo();
   const { state } = useSidebar();
   const { moduleState } = useSystemModules();
-  const { roles } = useUserRole();
-  const { permissions, rolePermissions } = usePermissions();
+  const { roles, isSuperAdmin } = useUserRole();
+  const { permissions, rolePermissions, loading: permissionsLoading } = usePermissions();
   const location = useLocation();
   const collapsed = state === 'collapsed';
   const permissionIdByCode = new Map(permissions.map((permission) => [permission.code, permission.id]));
   const canAccessRoute = (route: (typeof APP_ROUTES)[number]) => {
+    if (isSuperAdmin || permissionsLoading) return true;
     if (!route.requiredPermissions?.length) return true;
     return route.requiredPermissions.every((code) => {
       const permissionId = permissionIdByCode.get(code);
@@ -88,6 +91,9 @@ export default function AdminSidebar() {
           </SidebarGroup>
         ))}
       </SidebarContent>
+      <SidebarFooter className="p-0">
+        <SidebarAppFooter collapsed={collapsed} />
+      </SidebarFooter>
     </Sidebar>
   );
 }

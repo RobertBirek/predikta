@@ -1,5 +1,6 @@
 import { useLocation } from 'react-router-dom';
 import { NavLink } from '@/components/NavLink';
+import { SidebarAppFooter } from '@/components/SidebarAppFooter';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { useUserRole } from '@/hooks/useUserRole';
 import { APP_ROUTES } from '@/features/routing/route-config';
@@ -7,6 +8,7 @@ import { useSystemModules } from '@/hooks/useSystemModules';
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -88,6 +90,9 @@ export default function UserSidebar() {
           </SidebarGroup>
         )}
       </SidebarContent>
+      <SidebarFooter className="p-0">
+        <SidebarAppFooter collapsed={collapsed} />
+      </SidebarFooter>
     </Sidebar>
   );
 }

@@ -5,7 +5,7 @@ import { useUserRole } from '@/hooks/useUserRole';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { User, Shield, Calendar, LogIn, FolderOpen, Bell, UserCog, Settings, Info, BellRing, ClipboardList, LogOut } from 'lucide-react';
+import { User, Shield, Calendar, LogIn, FolderOpen, Bell, UserCog, Settings, Info, BellRing, ClipboardList, LogOut, CreditCard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
@@ -90,6 +90,7 @@ export default function DashboardPage() {
         {[
           { label: 'Profil', icon: UserCog, to: '/profile' },
           { label: 'Ustawienia', icon: Settings, to: '/settings' },
+          { label: 'Płatności', icon: CreditCard, to: '/payments' },
           { label: 'Powiadomienia', icon: BellRing, to: '/notifications' },
           { label: 'Logi', icon: ClipboardList, to: '/logs' },
         ].map((item) => (

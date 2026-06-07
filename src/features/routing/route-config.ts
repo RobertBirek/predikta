@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Construction,
   Database,
+  CreditCard,
   FileText,
   FolderOpen,
   Info,
@@ -20,6 +21,8 @@ import {
   Users,
   Webhook,
   Bot,
+  FileCheck2,
+  BarChart3,
 } from 'lucide-react';
 
 export type AppPermission =
@@ -30,6 +33,9 @@ export type AppPermission =
   | 'audit.read'
   | 'settings.read'
   | 'modules.read'
+  | 'payments.read'
+  | 'payments.manage'
+  | 'payments.events.read'
   | 'ai.providers.read'
   | 'ai.providers.manage'
   | 'ai.providers.test'
@@ -62,6 +68,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/logs', label: 'Logi aktywności', icon: ClipboardList, section: 'user', navGroup: 'Menu główne', searchable: true },
   { path: '/profile', label: 'Profil', icon: User, section: 'user', navGroup: 'Konto', searchable: true },
   { path: '/settings', label: 'Ustawienia', icon: Settings, section: 'user', navGroup: 'Konto', searchable: true },
+  { path: '/payments', label: 'Płatności', icon: CreditCard, section: 'user', moduleKey: 'payments', navGroup: 'Konto', searchable: true },
   { path: '/about', label: 'O aplikacji', icon: Info, section: 'user', navGroup: 'Konto', searchable: true },
 
   { path: '/admin', label: 'Panel', icon: LayoutDashboard, section: 'admin', moduleKey: 'admin_dashboard', navGroup: 'Przegląd', searchable: true, requiresAdmin: true, breadcrumbs: ['Admin'] },
@@ -78,10 +85,13 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/settings/registration', label: 'Rejestracja', icon: UserPlus, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Rejestracja'] },
   { path: '/admin/settings/smtp', label: 'SMTP', icon: Mail, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'SMTP'] },
   { path: '/admin/settings/email-templates', label: 'Szablony email', icon: FileText, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Szablony email'] },
+  { path: '/admin/settings/legal', label: 'Dokumenty prawne', icon: FileCheck2, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Dokumenty prawne'] },
   { path: '/admin/settings/maintenance', label: 'Konserwacja', icon: Construction, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Konserwacja'] },
   { path: '/admin/settings/webhooks', label: 'Webhooks', icon: Webhook, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Webhooks'] },
   { path: '/admin/settings/database', label: 'Baza danych', icon: Database, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Baza danych'] },
   { path: '/admin/settings/widgetlab', label: 'WidgetLab', icon: Boxes, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'WidgetLab'] },
+  { path: '/admin/settings/analytics', label: 'Analityka', icon: BarChart3, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Analityka'] },
+  { path: '/admin/settings/payments', label: 'Płatności', icon: CreditCard, section: 'admin', moduleKey: 'payments_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['payments.manage'], breadcrumbs: ['Admin', 'Ustawienia', 'Płatności'] },
   { path: '/admin/settings/ai', label: 'AI', icon: Bot, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['ai.providers.read'], breadcrumbs: ['Admin', 'Ustawienia', 'AI'] },
 ];
 

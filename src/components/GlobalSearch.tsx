@@ -15,8 +15,8 @@ import { APP_ROUTES } from '@/features/routing/route-config';
 export default function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
-  const { roles, isAdmin } = useUserRole();
-  const { permissions, rolePermissions } = usePermissions();
+  const { roles, isAdmin, isSuperAdmin } = useUserRole();
+  const { permissions, rolePermissions, loading: permissionsLoading } = usePermissions();
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -37,6 +37,7 @@ export default function GlobalSearch() {
   const permissionIdByCode = new Map(permissions.map((permission) => [permission.code, permission.id]));
   const canAccessRoute = (route: (typeof APP_ROUTES)[number]) => {
     if (route.requiresAdmin && !isAdmin) return false;
+    if (isSuperAdmin || permissionsLoading) return true;
     if (!route.requiredPermissions?.length) return true;
     return route.requiredPermissions.every((code) => {
       const permissionId = permissionIdByCode.get(code);

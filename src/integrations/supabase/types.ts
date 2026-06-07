@@ -951,6 +951,98 @@ export type Database = {
         }
         Relationships: []
       }
+      legal_document_acceptances: {
+        Row: {
+          accepted_at: string
+          accepted_ip: string | null
+          document_id: string
+          document_key: string
+          id: string
+          user_agent: string | null
+          user_id: string
+          version: string
+        }
+        Insert: {
+          accepted_at?: string
+          accepted_ip?: string | null
+          document_id: string
+          document_key: string
+          id?: string
+          user_agent?: string | null
+          user_id: string
+          version: string
+        }
+        Update: {
+          accepted_at?: string
+          accepted_ip?: string | null
+          document_id?: string
+          document_key?: string
+          id?: string
+          user_agent?: string | null
+          user_id?: string
+          version?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_document_acceptances_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "legal_documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legal_documents: {
+        Row: {
+          content_markdown: string
+          created_at: string
+          created_by: string | null
+          document_key: string
+          id: string
+          is_required: boolean
+          published_at: string | null
+          show_on_auth: boolean
+          show_on_frontpage: boolean
+          status: string
+          title: string
+          updated_at: string
+          updated_by: string | null
+          version: string
+        }
+        Insert: {
+          content_markdown?: string
+          created_at?: string
+          created_by?: string | null
+          document_key: string
+          id?: string
+          is_required?: boolean
+          published_at?: string | null
+          show_on_auth?: boolean
+          show_on_frontpage?: boolean
+          status?: string
+          title: string
+          updated_at?: string
+          updated_by?: string | null
+          version: string
+        }
+        Update: {
+          content_markdown?: string
+          created_at?: string
+          created_by?: string | null
+          document_key?: string
+          id?: string
+          is_required?: boolean
+          published_at?: string | null
+          show_on_auth?: boolean
+          show_on_frontpage?: boolean
+          status?: string
+          title?: string
+          updated_at?: string
+          updated_by?: string | null
+          version?: string
+        }
+        Relationships: []
+      }
       feature_flags: {
         Row: {
           created_at: string
@@ -1853,6 +1945,13 @@ export type Database = {
         Args: never
         Returns: {
           table_name: string
+        }[]
+      }
+      get_public_analytics_config: {
+        Args: never
+        Returns: {
+          enabled: boolean
+          gtm_container_id: string | null
         }[]
       }
       get_setup_status: { Args: never; Returns: boolean }

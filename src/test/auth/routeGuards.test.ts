@@ -12,6 +12,7 @@ const mockUseMaintenanceMode = vi.fn();
 
 const mockFrom = vi.fn();
 const mockMfaListFactors = vi.fn();
+const mockGetRequiredLegalAcceptanceState = vi.fn();
 
 let currentPath = "/dashboard";
 
@@ -33,6 +34,10 @@ vi.mock("@/hooks/useMaintenanceMode", () => ({
 
 vi.mock("@/pages/MaintenancePage", () => ({
   default: () => createElement("div", { "data-testid": "maintenance-page" }, "maintenance"),
+}));
+
+vi.mock("@/lib/legalDocumentsApi", () => ({
+  getRequiredLegalAcceptanceState: (...args: unknown[]) => mockGetRequiredLegalAcceptanceState(...args),
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
@@ -80,6 +85,10 @@ function setDefaultHookMocks() {
   mockUseMaintenanceMode.mockReturnValue({
     maintenance: { enabled: false, message: "" },
     loading: false,
+  });
+  mockGetRequiredLegalAcceptanceState.mockResolvedValue({
+    requiredDocuments: [],
+    missingDocuments: [],
   });
 }
 
@@ -178,6 +187,24 @@ describe("Route guards", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("guarded-content")).toBeInTheDocument();
+    });
+  });
+
+  it("T-12: przekierowuje na /legal/accept gdy brakuje wymaganej akceptacji", async () => {
+    mockUseProfile.mockReturnValue({
+      profile: { account_status: "active", onboarding_completed: true },
+      loading: false,
+    });
+    mockGetRequiredLegalAcceptanceState.mockResolvedValue({
+      requiredDocuments: [{ id: "doc-1", document_key: "terms", version: "2.0.0" }],
+      missingDocuments: [{ id: "doc-1", document_key: "terms", version: "2.0.0" }],
+    });
+
+    renderGuard();
+
+    await waitFor(() => {
+      const redirect = screen.getByTestId("redirect");
+      expect(redirect.getAttribute("data-to")).toBe("/legal/accept");
     });
   });
 });
