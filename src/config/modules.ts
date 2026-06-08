@@ -23,6 +23,7 @@ export const PLUGIN_MODULE_KEYS = [
   'widgetlab_admin',
   'feature_flags_admin',
   'announcements_admin',
+  'storage_admin',
 ] as const;
 
 export type PluginModuleKey = (typeof PLUGIN_MODULE_KEYS)[number];
