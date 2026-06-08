@@ -1,16 +1,24 @@
-import { useMemo, useRef, useState } from "react";
-import { Boxes, FileJson, Loader2, Upload, AlertCircle, CheckCircle2, Type, Ruler, Component } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Boxes, FileJson, Loader2, Upload, AlertCircle, CheckCircle2, Type, Ruler, Component, Download, RefreshCw, Search } from "lucide-react";
 import { notify } from '@/features/shared/helpers/messages';
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
+import {
+  exportedAssetToTheme,
+  importWidgetLabAsset,
+  listWidgetLabAssetsPage,
+  type WidgetLabAssetType,
+  type WidgetLabCatalogItem,
+} from "@/lib/widgetlabAssetsApi";
 
 import {
   parseWidgetLabJson,
@@ -24,9 +32,18 @@ import {
 import { importWidgetLabTheme } from "@/lib/widgetlabThemeApi";
 
 const MAX_FILE_BYTES = 100 * 1024; // 100 KB
+const CATALOG_PAGE_SIZE = 20;
 
 export default function WidgetLabSettingsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [catalog, setCatalog] = useState<WidgetLabCatalogItem[]>([]);
+  const [catalogType, setCatalogType] = useState<WidgetLabAssetType | "all">("all");
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogPage, setCatalogPage] = useState(0);
+  const [catalogTotal, setCatalogTotal] = useState(0);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [importingAssetKey, setImportingAssetKey] = useState<string | null>(null);
   const [rawJson, setRawJson] = useState("");
   const [parsed, setParsed] = useState<WidgetLabTheme | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
@@ -35,6 +52,71 @@ export default function WidgetLabSettingsPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const isPaired = parsed ? isPairedTheme(parsed) : false;
+
+  async function loadCatalog(page = catalogPage) {
+    setCatalogLoading(true);
+    setCatalogError(null);
+    try {
+      const result = await listWidgetLabAssetsPage({
+        asset_type: catalogType === "all" ? undefined : catalogType,
+        search: catalogSearch,
+        limit: CATALOG_PAGE_SIZE,
+        offset: page * CATALOG_PAGE_SIZE,
+      });
+      setCatalog(result.items);
+      setCatalogTotal(result.total);
+      setCatalogPage(Math.floor(result.offset / result.limit));
+    } catch (e) {
+      const message = (e as Error).message;
+      setCatalogError(message);
+      notify.error("Nie udało się pobrać katalogu WidgetLab", { description: message });
+    } finally {
+      setCatalogLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadCatalog(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalogType]);
+
+  const catalogPageCount = Math.max(1, Math.ceil(catalogTotal / CATALOG_PAGE_SIZE));
+  const catalogFrom = catalogTotal === 0 ? 0 : catalogPage * CATALOG_PAGE_SIZE + 1;
+  const catalogTo = Math.min(catalogTotal, (catalogPage + 1) * CATALOG_PAGE_SIZE);
+
+  function handleSearchCatalog() {
+    void loadCatalog(0);
+  }
+
+  function goToCatalogPage(nextPage: number) {
+    const safePage = Math.min(Math.max(nextPage, 0), catalogPageCount - 1);
+    void loadCatalog(safePage);
+  }
+
+  async function handleCatalogImport(item: WidgetLabCatalogItem) {
+    const key = `${item.type}:${item.id}`;
+    setImportingAssetKey(key);
+    try {
+      const result = await importWidgetLabAsset({ asset_type: item.type, source_id: item.id });
+      if (item.type === "theme") {
+        const theme = exportedAssetToTheme(result.exported);
+        if (!theme) throw new Error("WidgetLab nie zwrócił prawidłowego motywu.");
+        await importWidgetLabTheme(theme, defaultTargetMode(theme));
+        notify.success(`Zaimportowano motyw "${item.name}"`, {
+          description: "Zapisano snapshot assetu i utworzono motyw brandingu.",
+        });
+      } else {
+        notify.success(`Zaimportowano asset "${item.name}"`, {
+          description: "Zapisano lokalny snapshot z WidgetLab.",
+        });
+      }
+      await loadCatalog(catalogPage);
+    } catch (e) {
+      notify.error("Import assetu nie powiódł się", { description: (e as Error).message });
+    } finally {
+      setImportingAssetKey(null);
+    }
+  }
 
   const preview: MapResult | null = useMemo(() => {
     if (!parsed) return null;
@@ -137,6 +219,186 @@ export default function WidgetLabSettingsPage() {
             </div>
           </div>
         </CardHeader>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+            <div>
+              <CardTitle className="text-base">Katalog assetów UI</CardTitle>
+              <CardDescription>
+                Przeglądaj widgety, motywy, fonty i ikony z WidgetLab. Import zapisuje lokalny snapshot;
+                motywy dodatkowo trafiają do brandingu AdminCore.
+              </CardDescription>
+            </div>
+            <Button type="button" variant="outline" onClick={() => loadCatalog(catalogPage)} disabled={catalogLoading}>
+              {catalogLoading ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="mr-2 h-4 w-4" />
+              )}
+              Odśwież
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                value={catalogSearch}
+                onChange={(e) => setCatalogSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleSearchCatalog();
+                }}
+                className="pl-9"
+                placeholder="Szukaj po nazwie, slugu lub opisie"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {(["all", "widget", "theme", "font", "icon"] as const).map((type) => (
+                <Button
+                  key={type}
+                  type="button"
+                  variant={catalogType === type ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setCatalogType(type)}
+                >
+                  {assetTypeLabel(type)}
+                </Button>
+              ))}
+              <Button type="button" size="sm" variant="secondary" onClick={handleSearchCatalog}>
+                Szukaj
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2 rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              {catalogTotal > 0
+                ? `Wyniki ${catalogFrom}-${catalogTo} z ${catalogTotal}`
+                : "Brak wyników"}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => goToCatalogPage(catalogPage - 1)}
+                disabled={catalogLoading || catalogPage <= 0}
+              >
+                Poprzednia
+              </Button>
+              <span>
+                Strona {Math.min(catalogPage + 1, catalogPageCount)} / {catalogPageCount}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => goToCatalogPage(catalogPage + 1)}
+                disabled={catalogLoading || catalogPage >= catalogPageCount - 1}
+              >
+                Następna
+              </Button>
+            </div>
+          </div>
+
+          {catalogError && (
+            <Alert variant="destructive">
+              <AlertCircle className="h-4 w-4" />
+              <AlertTitle>WidgetLab API niedostępne</AlertTitle>
+              <AlertDescription>{catalogError}</AlertDescription>
+            </Alert>
+          )}
+
+          <div className="grid gap-3">
+            {catalogLoading && catalog.length === 0 ? (
+              <div className="rounded-md border p-6 text-sm text-muted-foreground">
+                Pobieranie katalogu WidgetLab...
+              </div>
+            ) : catalog.length === 0 ? (
+              <div className="rounded-md border p-6 text-sm text-muted-foreground">
+                Brak assetów dla bieżących filtrów.
+              </div>
+            ) : (
+              catalog.map((item) => {
+                const key = `${item.type}:${item.id}`;
+                return (
+                  <div key={key} className="flex flex-col gap-3 rounded-md border p-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="min-w-0 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="outline">{assetTypeLabel(item.type)}</Badge>
+                        {item.imported && (
+                          <Badge variant={item.has_update ? "secondary" : "default"}>
+                            {item.has_update ? "nowsza wersja" : "zaimportowany"}
+                          </Badge>
+                        )}
+                        {item.status && <Badge variant="secondary">{item.status}</Badge>}
+                        {item.category && <span className="text-xs text-muted-foreground">{item.category}</span>}
+                      </div>
+                      <div>
+                        <div className="font-medium">{item.name}</div>
+                        <div className="text-xs text-muted-foreground">slug: {item.slug}</div>
+                      </div>
+                      {item.description && (
+                        <p className="line-clamp-2 text-sm text-muted-foreground">{item.description}</p>
+                      )}
+                      {item.tags && item.tags.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {item.tags.slice(0, 8).map((tag) => (
+                            <Badge key={tag} variant="outline" className="text-[10px]">
+                              {tag}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={() => handleCatalogImport(item)}
+                      disabled={importingAssetKey === key}
+                      className="lg:self-center"
+                    >
+                      {importingAssetKey === key ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="mr-2 h-4 w-4" />
+                      )}
+                      {item.imported ? "Aktualizuj" : "Importuj"}
+                    </Button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {catalogTotal > CATALOG_PAGE_SIZE && (
+            <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => goToCatalogPage(catalogPage - 1)}
+                disabled={catalogLoading || catalogPage <= 0}
+              >
+                Poprzednia
+              </Button>
+              <span>
+                {catalogFrom}-{catalogTo} z {catalogTotal}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => goToCatalogPage(catalogPage + 1)}
+                disabled={catalogLoading || catalogPage >= catalogPageCount - 1}
+              >
+                Następna
+              </Button>
+            </div>
+          )}
+        </CardContent>
       </Card>
 
       <Card>
@@ -388,6 +650,14 @@ export default function WidgetLabSettingsPage() {
       />
     </div>
   );
+}
+
+function assetTypeLabel(type: WidgetLabAssetType | "all") {
+  if (type === "all") return "Wszystkie";
+  if (type === "widget") return "Widget";
+  if (type === "theme") return "Motyw";
+  if (type === "font") return "Font";
+  return "Ikona";
 }
 
 function ColorSwatches({ entries }: { entries: [string, string][] }) {
