@@ -11,6 +11,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { supabase } from '@/integrations/supabase/client';
 import { shouldShowMaintenanceScreen } from '@/lib/maintenanceModeGuards';
 import { getRequiredLegalAcceptanceState } from '@/lib/legalDocumentsApi';
+import { useSystemModules } from '@/hooks/useSystemModules';
+import { getRouteMeta } from '@/features/routing/route-config';
 
 type Props = {
   children: React.ReactNode;
@@ -22,6 +24,7 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
   const { isAdmin, loading: roleLoading } = useUserRole();
   const { profile, loading: profileLoading } = useProfile();
   const { maintenance, loading: maintenanceLoading } = useMaintenanceMode();
+  const { moduleState, loading: modulesLoading } = useSystemModules();
   const location = useLocation();
   const [mfaReady, setMfaReady] = useState(false);
   const [mfaAllowed, setMfaAllowed] = useState(false);
@@ -78,7 +81,7 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
     fetchLegalState();
   }, [user]);
 
-  if (authLoading || roleLoading || profileLoading || maintenanceLoading || !mfaReady || !legalReady) {
+  if (authLoading || roleLoading || profileLoading || maintenanceLoading || modulesLoading || !mfaReady || !legalReady) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -121,6 +124,12 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
   }
 
   if (requireAdmin && !isAdmin) return <Navigate to="/dashboard" replace />;
+
+  // Całkowite wyłączenie pluginu: zablokuj bezpośredni dostęp do trasy wyłączonego modułu.
+  const routeMeta = getRouteMeta(location.pathname);
+  if (routeMeta?.moduleKey && moduleState[routeMeta.moduleKey] === false) {
+    return <Navigate to={requireAdmin ? '/admin' : '/dashboard'} replace />;
+  }
 
   return <>{children}</>;
 }

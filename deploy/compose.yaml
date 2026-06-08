@@ -11,6 +11,7 @@ services:
         VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY}
         VITE_SUPABASE_PROJECT_ID: ${VITE_SUPABASE_PROJECT_ID}
         VITE_APP_VERSION: ${VITE_APP_VERSION:-0.1.2-alpha}
+        VITE_DISABLED_MODULES: ${VITE_DISABLED_MODULES:-}
     restart: unless-stopped
     depends_on:
       admincore-api:

@@ -4,6 +4,7 @@ import "./index.css";
 import { fetchBootstrapStatus } from "@/lib/bootstrapApi";
 import { configureSupabaseClient } from "@/integrations/supabase/client";
 import { initializeAnalytics } from "@/lib/analytics";
+import { isModuleBuildDisabled } from "@/config/modules";
 
 async function bootstrapRuntimeClient() {
   try {
@@ -24,6 +25,8 @@ async function bootstrapRuntimeClient() {
 }
 
 bootstrapRuntimeClient().finally(() => {
-  initializeAnalytics();
+  if (!isModuleBuildDisabled("analytics_admin")) {
+    initializeAnalytics();
+  }
   createRoot(document.getElementById("root")!).render(<App />);
 });

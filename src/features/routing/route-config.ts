@@ -24,6 +24,8 @@ import {
   Bot,
   FileCheck2,
   BarChart3,
+  ToggleLeft,
+  Megaphone,
 } from 'lucide-react';
 
 export type AppPermission =
@@ -50,7 +52,11 @@ export type AppPermission =
   | 'ai.models.manage'
   | 'ai.usage.read'
   | 'ai.usage.write'
-  | 'ai.runtime.invoke';
+  | 'ai.runtime.invoke'
+  | 'feature_flags.read'
+  | 'feature_flags.manage'
+  | 'announcements.read'
+  | 'announcements.manage';
 
 export type AppRouteMeta = {
   path: string;
@@ -90,13 +96,15 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/settings/email-templates', label: 'Szablony email', icon: FileText, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Szablony email'] },
   { path: '/admin/settings/legal', label: 'Dokumenty prawne', icon: FileCheck2, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Dokumenty prawne'] },
   { path: '/admin/settings/maintenance', label: 'Konserwacja', icon: Construction, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Konserwacja'] },
-  { path: '/admin/settings/webhooks', label: 'Webhooks', icon: Webhook, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Webhooks'] },
+  { path: '/admin/settings/webhooks', label: 'Webhooks', icon: Webhook, section: 'admin', moduleKey: 'webhooks_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Webhooks'] },
   { path: '/admin/settings/database', label: 'Baza danych', icon: Database, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Baza danych'] },
-  { path: '/admin/settings/widgetlab', label: 'WidgetLab', icon: Boxes, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'WidgetLab'] },
-  { path: '/admin/settings/analytics', label: 'Analityka', icon: BarChart3, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Analityka'] },
+  { path: '/admin/settings/widgetlab', label: 'WidgetLab', icon: Boxes, section: 'admin', moduleKey: 'widgetlab_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'WidgetLab'] },
+  { path: '/admin/settings/analytics', label: 'Analityka', icon: BarChart3, section: 'admin', moduleKey: 'analytics_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Analityka'] },
   { path: '/admin/settings/payments', label: 'Płatności', icon: CreditCard, section: 'admin', moduleKey: 'payments_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['payments.manage'], breadcrumbs: ['Admin', 'Ustawienia', 'Płatności'] },
   { path: '/admin/settings/api', label: 'API', icon: KeyRound, section: 'admin', moduleKey: 'api_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['api.keys.manage'], breadcrumbs: ['Admin', 'Ustawienia', 'API'] },
-  { path: '/admin/settings/ai', label: 'AI', icon: Bot, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['ai.providers.read'], breadcrumbs: ['Admin', 'Ustawienia', 'AI'] },
+  { path: '/admin/settings/ai', label: 'AI', icon: Bot, section: 'admin', moduleKey: 'ai_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['ai.providers.read'], breadcrumbs: ['Admin', 'Ustawienia', 'AI'] },
+  { path: '/admin/settings/feature-flags', label: 'Flagi funkcji', icon: ToggleLeft, section: 'admin', moduleKey: 'feature_flags_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['feature_flags.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Flagi funkcji'] },
+  { path: '/admin/settings/announcements', label: 'Ogłoszenia', icon: Megaphone, section: 'admin', moduleKey: 'announcements_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['announcements.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Ogłoszenia'] },
 ];
 
 export const getRouteMeta = (path: string) =>

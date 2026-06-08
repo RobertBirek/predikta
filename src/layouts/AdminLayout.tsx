@@ -18,6 +18,7 @@ import {
 import AdminSidebar from '@/components/admin/AdminSidebar';
 import { User, LogOut, LayoutDashboard } from 'lucide-react';
 import NotificationBell from '@/components/NotificationBell';
+import AnnouncementBanner from '@/components/AnnouncementBanner';
 import { useThemeSync } from '@/hooks/useThemeSync';
 import { getTransformedStorageUrlFromPublicUrl } from '@/lib/storageImageUrl';
 
@@ -76,6 +77,7 @@ export default function AdminLayout() {
             </div>
           </header>
           <main className="flex-1 p-4 md:p-6">
+            <AnnouncementBanner />
             <Outlet />
           </main>
           <GlobalSearch />

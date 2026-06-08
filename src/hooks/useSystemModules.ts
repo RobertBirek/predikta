@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { isModuleBuildDisabled } from '@/config/modules';
 
 export type SystemModule = {
   id: string;
@@ -45,11 +46,16 @@ export function useSystemModules() {
 
   const moduleState = useMemo(() => {
     return modules.reduce<Record<string, boolean>>((acc, moduleRow) => {
-      acc[moduleRow.key] = moduleRow.is_enabled
+      acc[moduleRow.key] = !isModuleBuildDisabled(moduleRow.key)
+        && moduleRow.is_enabled
         && (!moduleRow.required_entitlement_key || activeEntitlementKeys.has(moduleRow.required_entitlement_key));
       return acc;
     }, {});
   }, [activeEntitlementKeys, modules]);
 
-  return { modules, moduleState, loading, refetch: fetchModules };
+  const buildDisabledKeys = useMemo(() => {
+    return new Set(modules.filter((moduleRow) => isModuleBuildDisabled(moduleRow.key)).map((moduleRow) => moduleRow.key));
+  }, [modules]);
+
+  return { modules, moduleState, buildDisabledKeys, loading, refetch: fetchModules };
 }

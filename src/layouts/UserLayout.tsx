@@ -15,6 +15,7 @@ import {
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { User, LogOut, Shield } from 'lucide-react';
 import NotificationBell from '@/components/NotificationBell';
+import AnnouncementBanner from '@/components/AnnouncementBanner';
 import { PermissionGate } from '@/features/shared/auth/PermissionGate';
 import { useThemeSync } from '@/hooks/useThemeSync';
 import { getTransformedStorageUrlFromPublicUrl } from '@/lib/storageImageUrl';
@@ -79,6 +80,7 @@ export default function UserLayout() {
           </div>
         </header>
         <main className="flex-1 p-4 md:p-6">
+          <AnnouncementBanner />
           <Outlet />
         </main>
         <GlobalSearch />

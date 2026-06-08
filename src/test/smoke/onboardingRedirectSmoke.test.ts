@@ -37,6 +37,10 @@ vi.mock("@/hooks/useMaintenanceMode", () => ({
   useMaintenanceMode: () => mockUseMaintenanceMode(),
 }));
 
+vi.mock("@/hooks/useSystemModules", () => ({
+  useSystemModules: () => ({ modules: [], moduleState: {}, buildDisabledKeys: new Set(), loading: false, refetch: vi.fn() }),
+}));
+
 vi.mock("@/pages/MaintenancePage", () => ({
   default: () => createElement("div", { "data-testid": "maintenance-page" }, "maintenance"),
 }));

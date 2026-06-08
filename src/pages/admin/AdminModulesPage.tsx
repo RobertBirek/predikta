@@ -12,7 +12,7 @@ import { auditSafe } from '@/features/shared/helpers/audit';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
 
 export default function AdminModulesPage() {
-  const { modules, loading, refetch: refetchModules } = useSystemModules();
+  const { modules, buildDisabledKeys, loading, refetch: refetchModules } = useSystemModules();
   const [pendingKey, setPendingKey] = useState<string | null>(null);
 
   const sortedModules = useMemo(() => {
@@ -93,12 +93,15 @@ export default function AdminModulesPage() {
           <CardDescription>Wyłączenie modułu ukrywa go w nawigacji. Moduły core są zawsze aktywne.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {sortedModules.map((moduleRow) => (
+          {sortedModules.map((moduleRow) => {
+            const buildDisabled = buildDisabledKeys.has(moduleRow.key);
+            return (
             <div key={moduleRow.id} className="border rounded-md p-3 flex items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <p className="font-medium">{moduleRow.name}</p>
                   {moduleRow.is_core && <Badge variant="secondary">Core</Badge>}
+                  {buildDisabled && <Badge variant="destructive">Wyłączony w kompilacji</Badge>}
                   <Badge variant="outline">{moduleRow.nav_section}</Badge>
                 </div>
                 <p className="text-sm text-muted-foreground">{moduleRow.description || 'Brak opisu modułu'}</p>
@@ -111,13 +114,14 @@ export default function AdminModulesPage() {
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Switch
-                  checked={moduleRow.is_enabled}
-                  disabled={moduleRow.is_core || pendingKey !== null}
+                  checked={moduleRow.is_enabled && !buildDisabled}
+                  disabled={moduleRow.is_core || buildDisabled || pendingKey !== null}
                   onCheckedChange={(checked) => toggleModule(moduleRow.id, moduleRow.key, checked, moduleRow.is_core)}
                 />
               )}
             </div>
-          ))}
+            );
+          })}
         </CardContent>
       </Card>
 
