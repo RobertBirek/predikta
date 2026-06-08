@@ -27,6 +27,7 @@ import {
   ToggleLeft,
   Megaphone,
   HardDrive,
+  Clock,
 } from 'lucide-react';
 
 export type AppPermission =
@@ -59,7 +60,9 @@ export type AppPermission =
   | 'announcements.read'
   | 'announcements.manage'
   | 'storage.read'
-  | 'storage.manage';
+  | 'storage.manage'
+  | 'jobs.read'
+  | 'jobs.manage';
 
 export type AppRouteMeta = {
   path: string;
@@ -110,6 +113,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/settings/feature-flags', label: 'Flagi funkcji', icon: ToggleLeft, section: 'admin', moduleKey: 'feature_flags_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['feature_flags.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Flagi funkcji'] },
   { path: '/admin/settings/announcements', label: 'Ogłoszenia', icon: Megaphone, section: 'admin', moduleKey: 'announcements_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['announcements.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Ogłoszenia'] },
   { path: '/admin/settings/storage', label: 'Storage / Pliki', icon: HardDrive, section: 'admin', moduleKey: 'storage_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['storage.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Storage'] },
+  { path: '/admin/settings/jobs', label: 'Cron / Zadania', icon: Clock, section: 'admin', moduleKey: 'jobs_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['jobs.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Zadania'] },
 ];
 
 export const getRouteMeta = (path: string) =>

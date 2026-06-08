@@ -60,6 +60,7 @@ const ApiKeysSettingsPage = lazy(() => import("@/pages/admin/settings/ApiKeysSet
 const FeatureFlagsSettingsPage = lazy(() => import("@/pages/admin/settings/FeatureFlagsSettingsPage"));
 const AnnouncementsSettingsPage = lazy(() => import("@/pages/admin/settings/AnnouncementsSettingsPage"));
 const StorageSettingsPage = lazy(() => import("@/pages/admin/settings/StorageSettingsPage"));
+const JobsSettingsPage = lazy(() => import("@/pages/admin/settings/JobsSettingsPage"));
 const AiSettingsPage = lazy(() => import("@/pages/admin/settings/ai/AiSettingsPage"));
 const AiProviderFormPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderFormPage"));
 const AiProviderDetailsPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderDetailsPage"));
@@ -134,6 +135,7 @@ const App = () => (
                         <Route path="feature-flags" element={<FeatureFlagsSettingsPage />} />
                         <Route path="announcements" element={<AnnouncementsSettingsPage />} />
                         <Route path="storage" element={<StorageSettingsPage />} />
+                        <Route path="jobs" element={<JobsSettingsPage />} />
                         <Route path="ai" element={<AiSettingsPage />} />
                         <Route path="ai/providers" element={<Navigate to="/admin/settings/ai" replace />} />
                         <Route path="ai/providers/new" element={<AiProviderFormPage />} />

@@ -24,6 +24,7 @@ export const PLUGIN_MODULE_KEYS = [
   'feature_flags_admin',
   'announcements_admin',
   'storage_admin',
+  'jobs_admin',
 ] as const;
 
 export type PluginModuleKey = (typeof PLUGIN_MODULE_KEYS)[number];
