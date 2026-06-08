@@ -13,7 +13,9 @@ export interface WidgetLabCatalogItem {
   category?: string | null;
   tags?: string[];
   updated_at?: string | null;
-  metadata?: Record<string, unknown>;
+  metadata?: Record<string, unknown> & {
+    preview_colors?: Array<{ key: string; value: string }>;
+  };
   imported?: boolean;
   imported_at?: string | null;
   has_update?: boolean;
@@ -21,12 +23,27 @@ export interface WidgetLabCatalogItem {
 
 export interface ImportedWidgetLabAsset {
   id: string;
+  source: string;
   source_type: WidgetLabAssetType;
   source_id: string;
   source_slug: string;
   name: string;
+  description?: string;
+  status?: string | null;
+  category?: string | null;
+  tags?: string[];
   payload_json: Record<string, unknown>;
+  metadata_json?: Record<string, unknown>;
+  source_updated_at?: string | null;
   imported_at: string;
+  updated_at?: string;
+}
+
+export interface ImportedWidgetLabAssetsPage {
+  items: ImportedWidgetLabAsset[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 export interface WidgetLabExportedAsset {
@@ -129,6 +146,21 @@ export async function importWidgetLabAsset(input: {
   source_id: string;
 }): Promise<{ asset: ImportedWidgetLabAsset; exported: WidgetLabExportedAsset }> {
   return invokeWidgetLabAssets("import_asset", input);
+}
+
+export async function listImportedWidgetLabAssets(input: {
+  asset_type?: WidgetLabAssetType;
+  search?: string;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<ImportedWidgetLabAssetsPage> {
+  const data = await invokeWidgetLabAssets<ImportedWidgetLabAssetsPage>("list_imported_assets", input);
+  return {
+    items: data.items ?? [],
+    total: data.total ?? data.items?.length ?? 0,
+    limit: data.limit ?? input.limit ?? 50,
+    offset: data.offset ?? input.offset ?? 0,
+  };
 }
 
 export function exportedAssetToTheme(exported: WidgetLabExportedAsset): WidgetLabTheme | null {

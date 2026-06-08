@@ -14,6 +14,7 @@ const SETTINGS_SECTIONS: Record<string, { label: string; group: string }> = {
   '/admin/settings/webhooks': { label: 'Webhooks', group: 'System' },
   '/admin/settings/database': { label: 'Baza danych', group: 'System' },
   '/admin/settings/widgetlab': { label: 'WidgetLab', group: 'Integracje' },
+  '/admin/settings/widgetlab/library': { label: 'Biblioteka UI', group: 'Integracje' },
   '/admin/settings/analytics': { label: 'Analityka', group: 'Integracje' },
   '/admin/settings/payments': { label: 'Płatności', group: 'Integracje' },
   '/admin/settings/api': { label: 'API', group: 'Integracje' },

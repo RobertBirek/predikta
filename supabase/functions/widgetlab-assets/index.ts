@@ -14,7 +14,7 @@ const jsonResponse = sharedJsonResponse;
 
 const assetTypeSchema = z.enum(["widget", "theme", "font", "icon"]);
 const requestSchema = z.object({
-  action: z.enum(["healthcheck", "catalog", "import_asset"]),
+  action: z.enum(["healthcheck", "catalog", "import_asset", "list_imported_assets"]),
 }).passthrough();
 
 const catalogSchema = z.object({
@@ -27,6 +27,13 @@ const catalogSchema = z.object({
 const importSchema = z.object({
   asset_type: assetTypeSchema,
   source_id: z.string().trim().min(1).max(120),
+});
+
+const importedAssetsSchema = z.object({
+  asset_type: assetTypeSchema.optional(),
+  search: z.string().trim().max(120).optional().default(""),
+  limit: z.number().int().min(1).max(100).optional().default(50),
+  offset: z.number().int().min(0).max(10_000).optional().default(0),
 });
 
 type WidgetLabAssetType = z.infer<typeof assetTypeSchema>;
@@ -185,6 +192,37 @@ serve(async (req) => {
       });
 
       return jsonResponse({ items: enriched, total, limit, offset });
+    }
+
+    if (payload.action === "list_imported_assets") {
+      const input = importedAssetsSchema.parse(payload);
+      let query = adminClient
+        .from("ui_component_assets")
+        .select("*", { count: "exact" })
+        .eq("source", "widgetlab")
+        .order("imported_at", { ascending: false })
+        .range(input.offset, input.offset + input.limit - 1);
+
+      if (input.asset_type) {
+        query = query.eq("source_type", input.asset_type);
+      }
+
+      if (input.search) {
+        const escaped = input.search.replace(/[%_]/g, "\\$&");
+        query = query.or(`name.ilike.%${escaped}%,source_slug.ilike.%${escaped}%,description.ilike.%${escaped}%`);
+      }
+
+      const { data, error, count } = await query;
+      if (error) {
+        throw new Error(`Nie udalo sie pobrac importowanych assetow: ${error.message}`);
+      }
+
+      return jsonResponse({
+        items: data ?? [],
+        total: count ?? data?.length ?? 0,
+        limit: input.limit,
+        offset: input.offset,
+      });
     }
 
     const input = importSchema.parse(payload);

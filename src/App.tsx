@@ -53,6 +53,7 @@ const MaintenanceSettingsPage = lazy(() => import("@/pages/admin/settings/Mainte
 const WebhooksSettingsPage = lazy(() => import("@/pages/admin/settings/WebhooksSettingsPage"));
 const DatabaseSettingsPage = lazy(() => import("@/pages/admin/settings/DatabaseSettingsPage"));
 const WidgetLabSettingsPage = lazy(() => import("@/pages/admin/settings/WidgetLabSettingsPage"));
+const WidgetLabLibraryPage = lazy(() => import("@/pages/admin/settings/WidgetLabLibraryPage"));
 const AnalyticsSettingsPage = lazy(() => import("@/pages/admin/settings/AnalyticsSettingsPage"));
 const PaymentsSettingsPage = lazy(() => import("@/pages/admin/settings/PaymentsSettingsPage"));
 const ApiKeysSettingsPage = lazy(() => import("@/pages/admin/settings/ApiKeysSettingsPage"));
@@ -125,6 +126,7 @@ const App = () => (
                         <Route path="webhooks" element={<WebhooksSettingsPage />} />
                         <Route path="database" element={<DatabaseSettingsPage />} />
                         <Route path="widgetlab" element={<WidgetLabSettingsPage />} />
+                        <Route path="widgetlab/library" element={<WidgetLabLibraryPage />} />
                         <Route path="analytics" element={<AnalyticsSettingsPage />} />
                         <Route path="payments" element={<PaymentsSettingsPage />} />
                         <Route path="api" element={<ApiKeysSettingsPage />} />

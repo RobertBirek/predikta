@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { Boxes, FileJson, Loader2, Upload, AlertCircle, CheckCircle2, Type, Ruler, Component, Download, RefreshCw, Search } from "lucide-react";
 import { notify } from '@/features/shared/helpers/messages';
 
@@ -217,6 +218,11 @@ export default function WidgetLabSettingsPage() {
                 pomijany.
               </CardDescription>
             </div>
+            <Button asChild type="button" variant="outline">
+              <Link to="/admin/settings/widgetlab/library">
+                Otwórz bibliotekę UI
+              </Link>
+            </Button>
           </div>
         </CardHeader>
       </Card>
@@ -343,6 +349,9 @@ export default function WidgetLabSettingsPage() {
                       </div>
                       {item.description && (
                         <p className="line-clamp-2 text-sm text-muted-foreground">{item.description}</p>
+                      )}
+                      {item.type === "theme" && item.metadata?.preview_colors && item.metadata.preview_colors.length > 0 && (
+                        <ThemeColorPreview colors={item.metadata.preview_colors} />
                       )}
                       {item.tags && item.tags.length > 0 && (
                         <div className="flex flex-wrap gap-1">
@@ -658,6 +667,23 @@ function assetTypeLabel(type: WidgetLabAssetType | "all") {
   if (type === "theme") return "Motyw";
   if (type === "font") return "Font";
   return "Ikona";
+}
+
+function ThemeColorPreview({ colors }: { colors: Array<{ key: string; value: string }> }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 pt-1">
+      {colors.map((color) => (
+        <div key={`${color.key}:${color.value}`} className="flex items-center gap-1 rounded border px-1.5 py-1 text-[10px] text-muted-foreground">
+          <span
+            className="h-4 w-4 rounded border"
+            style={{ backgroundColor: color.value }}
+            title={`${color.key}: ${color.value}`}
+          />
+          <span className="font-mono">{color.key}</span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function ColorSwatches({ entries }: { entries: [string, string][] }) {
