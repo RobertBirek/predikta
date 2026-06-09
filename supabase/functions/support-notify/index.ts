@@ -19,6 +19,36 @@ const STATUS_LABEL: Record<string, string> = {
 
 const MAX_STAFF_RECIPIENTS = 50;
 
+type RenderedEmail = { subject: string; text: string; html?: string };
+
+/** Podstawia zmienne {{klucz}} w treści szablonu. */
+function applyVars(input: string, vars: Record<string, string>): string {
+  return input.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, key) => vars[key] ?? "");
+}
+
+/**
+ * Ładuje aktywny szablon e-mail po kodzie i renderuje zmienne.
+ * Zwraca null, gdy szablon nie istnieje lub jest nieaktywny (wtedy używany jest fallback inline).
+ */
+async function renderTemplate(
+  admin: ReturnType<typeof createServiceClient>,
+  code: string,
+  vars: Record<string, string>,
+): Promise<RenderedEmail | null> {
+  const { data: tpl } = await admin
+    .from("email_templates")
+    .select("subject, html_body, plain_text_body, is_active")
+    .eq("code", code)
+    .maybeSingle();
+  if (!tpl || tpl.is_active !== true) return null;
+
+  const subject = applyVars(String(tpl.subject ?? ""), vars).trim();
+  const text = applyVars(String(tpl.plain_text_body ?? ""), vars);
+  const html = applyVars(String(tpl.html_body ?? ""), vars).trim();
+  if (!subject || !text.trim()) return null;
+  return { subject, text, html: html || undefined };
+}
+
 /** Adresy e-mail obsługi (użytkownicy z uprawnieniem support.manage). */
 async function resolveStaffEmails(admin: ReturnType<typeof createServiceClient>): Promise<string[]> {
   const { data: perm } = await admin.from("permissions").select("id").eq("code", "support.manage").maybeSingle();
@@ -81,15 +111,22 @@ Deno.serve(async (req) => {
     // --- new_ticket: powiadom obsługę -----------------------------------------
     if (kind === "new_ticket") {
       const staffEmails = (await resolveStaffEmails(admin)).filter((e) => e); // adresaci serwerowo
-      const subject = `[Helpdesk] Nowe zgłoszenie: ${ticket.subject}`;
-      const text = `Wpłynęło nowe zgłoszenie do obsługi.\n\n`
-        + `Temat: ${ticket.subject}\n\n`
-        + `Zaloguj się do panelu administracyjnego i otwórz Helpdesk, aby odpowiedzieć.`;
+
+      const { data: reqData } = await admin.auth.admin.getUserById(ticket.user_id);
+      const requester = reqData?.user?.email ?? ticket.user_id;
+      const vars = { subject: ticket.subject, requester };
+
+      const tpl = await renderTemplate(admin, "support_new_ticket", vars);
+      const subject = tpl?.subject ?? `[Helpdesk] Nowe zgłoszenie: ${ticket.subject}`;
+      const text = tpl?.text ?? (`Wpłynęło nowe zgłoszenie do obsługi.\n\n`
+        + `Temat: ${ticket.subject}\nZgłaszający: ${requester}\n\n`
+        + `Zaloguj się do panelu administracyjnego i otwórz Helpdesk, aby odpowiedzieć.`);
+      const html = tpl?.html;
 
       let sentCount = 0;
       const reasons: string[] = [];
       for (const to of staffEmails) {
-        const r = await sendMail(admin, { to, subject, text });
+        const r = await sendMail(admin, { to, subject, text, html });
         if (r.sent) sentCount++;
         else if (r.reason) reasons.push(r.reason);
       }
@@ -111,15 +148,19 @@ Deno.serve(async (req) => {
     const email = ownerData?.user?.email;
     if (!email) return jsonResponse({ sent: false, reason: "owner_no_email" });
 
-    const subject = `[Helpdesk] Zgłoszenie: ${ticket.subject}`;
     const statusLabel = STATUS_LABEL[String(body?.status ?? ticket.status)] ?? String(ticket.status);
-    const text = kind === "status"
+    const vars = { subject: ticket.subject, status: statusLabel };
+
+    const tpl = await renderTemplate(admin, kind === "status" ? "support_status" : "support_reply", vars);
+    const subject = tpl?.subject ?? `[Helpdesk] Zgłoszenie: ${ticket.subject}`;
+    const text = tpl?.text ?? (kind === "status"
       ? `Status Twojego zgłoszenia „${ticket.subject}” został zmieniony na: ${statusLabel}.\n\n`
         + `Zaloguj się do panelu i otwórz sekcję Pomoc, aby zobaczyć szczegóły.`
       : `Otrzymałeś nową odpowiedź obsługi w zgłoszeniu „${ticket.subject}”.\n\n`
-        + `Zaloguj się do panelu i otwórz sekcję Pomoc, aby przeczytać i odpowiedzieć.`;
+        + `Zaloguj się do panelu i otwórz sekcję Pomoc, aby przeczytać i odpowiedzieć.`);
+    const html = tpl?.html;
 
-    const result = await sendMail(admin, { to: email, subject, text });
+    const result = await sendMail(admin, { to: email, subject, text, html });
 
     await admin.from("audit_logs").insert({
       user_id: user.id,
