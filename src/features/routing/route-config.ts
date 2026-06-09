@@ -28,6 +28,7 @@ import {
   Megaphone,
   HardDrive,
   Clock,
+  ShieldCheck,
 } from 'lucide-react';
 
 export type AppPermission =
@@ -62,7 +63,9 @@ export type AppPermission =
   | 'storage.read'
   | 'storage.manage'
   | 'jobs.read'
-  | 'jobs.manage';
+  | 'jobs.manage'
+  | 'compliance.read'
+  | 'compliance.manage';
 
 export type AppRouteMeta = {
   path: string;
@@ -114,6 +117,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/settings/announcements', label: 'Ogłoszenia', icon: Megaphone, section: 'admin', moduleKey: 'announcements_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['announcements.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Ogłoszenia'] },
   { path: '/admin/settings/storage', label: 'Storage / Pliki', icon: HardDrive, section: 'admin', moduleKey: 'storage_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['storage.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Storage'] },
   { path: '/admin/settings/jobs', label: 'Cron / Zadania', icon: Clock, section: 'admin', moduleKey: 'jobs_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['jobs.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Zadania'] },
+  { path: '/admin/settings/compliance', label: 'Zgody / RODO', icon: ShieldCheck, section: 'admin', moduleKey: 'compliance_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['compliance.read'], breadcrumbs: ['Admin', 'Ustawienia', 'RODO'] },
 ];
 
 export const getRouteMeta = (path: string) =>
