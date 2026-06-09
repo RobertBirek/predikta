@@ -13,6 +13,7 @@ import { shouldShowMaintenanceScreen } from '@/lib/maintenanceModeGuards';
 import { getRequiredLegalAcceptanceState } from '@/lib/legalDocumentsApi';
 import { useSystemModules } from '@/hooks/useSystemModules';
 import { getRouteMeta } from '@/features/routing/route-config';
+import { usePermissions } from '@/hooks/usePermissions';
 
 type Props = {
   children: React.ReactNode;
@@ -21,10 +22,11 @@ type Props = {
 
 export default function ProtectedRoute({ children, requireAdmin = false }: Props) {
   const { user, loading: authLoading, signOut } = useAuth();
-  const { isAdmin, loading: roleLoading } = useUserRole();
+  const { roles, isAdmin, isSuperAdmin, loading: roleLoading } = useUserRole();
   const { profile, loading: profileLoading } = useProfile();
   const { maintenance, loading: maintenanceLoading } = useMaintenanceMode();
   const { moduleState, loading: modulesLoading } = useSystemModules();
+  const { permissions, rolePermissions, loading: permissionsLoading } = usePermissions();
   const location = useLocation();
   const [mfaReady, setMfaReady] = useState(false);
   const [mfaAllowed, setMfaAllowed] = useState(false);
@@ -38,12 +40,16 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
         return;
       }
 
-      const [{ data: settings }, { data: factors, error: factorErr }] = await Promise.all([
+      const mfaApi = supabase.auth.mfa as typeof supabase.auth.mfa & {
+        getAuthenticatorAssuranceLevel?: () => Promise<{ data: { currentLevel?: string | null; nextLevel?: string | null } | null; error: unknown }>;
+      };
+      const [{ data: settings }, { data: factors, error: factorErr }, assurance] = await Promise.all([
         supabase
           .from('app_settings')
           .select('key, value')
           .in('key', ['mfa_enforced_for_admins', 'mfa_enforced_for_all']),
         supabase.auth.mfa.listFactors(),
+        mfaApi.getAuthenticatorAssuranceLevel?.() ?? Promise.resolve({ data: null, error: null }),
       ]);
 
       const map = new Map((settings || []).map((row) => [row.key, row.value]));
@@ -52,7 +58,8 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
       const verifiedFactor = factorErr ? null : factors.totp.find((factor: { status: string }) => factor.status === 'verified');
 
       const mustHaveMfa = enforceAll || (enforceAdmins && isAdmin);
-      setMfaAllowed(!mustHaveMfa || !!verifiedFactor);
+      const currentLevel = assurance.data?.currentLevel ?? null;
+      setMfaAllowed(!mustHaveMfa || (!!verifiedFactor && currentLevel === 'aal2'));
       setMfaReady(true);
     };
 
@@ -71,7 +78,7 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
         const state = await getRequiredLegalAcceptanceState(user.id);
         setLegalAllowed(state.missingDocuments.length === 0);
       } catch {
-        setLegalAllowed(true);
+        setLegalAllowed(false);
       } finally {
         setLegalReady(true);
       }
@@ -81,7 +88,7 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
     fetchLegalState();
   }, [user]);
 
-  if (authLoading || roleLoading || profileLoading || maintenanceLoading || modulesLoading || !mfaReady || !legalReady) {
+  if (authLoading || roleLoading || profileLoading || maintenanceLoading || modulesLoading || permissionsLoading || !mfaReady || !legalReady) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -129,6 +136,28 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
   const routeMeta = getRouteMeta(location.pathname);
   if (routeMeta?.moduleKey && moduleState[routeMeta.moduleKey] === false) {
     return <Navigate to={requireAdmin ? '/admin' : '/dashboard'} replace />;
+  }
+
+  if (routeMeta?.requiredPermissions?.length && !isSuperAdmin) {
+    const permissionIdByCode = new Map(permissions.map((permission) => [permission.code, permission.id]));
+    const hasRequiredPermissions = routeMeta.requiredPermissions.every((code) => {
+      const permissionId = permissionIdByCode.get(code);
+      return !!permissionId && rolePermissions.some((rp) => (roles as string[]).includes(rp.role) && rp.permission_id === permissionId);
+    });
+
+    if (!hasRequiredPermissions) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-background p-4">
+          <Card className="w-full max-w-lg">
+            <CardContent className="pt-6 space-y-4">
+              <div className="flex items-center gap-2 font-semibold"><ShieldAlert className="h-5 w-5 text-destructive" />Brak uprawnień</div>
+              <p className="text-sm text-muted-foreground">Nie masz wymaganych uprawnień do tej trasy.</p>
+              <Button variant="outline" onClick={() => history.back()}>Wróć</Button>
+            </CardContent>
+          </Card>
+        </div>
+      );
+    }
   }
 
   return <>{children}</>;

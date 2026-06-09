@@ -14,9 +14,11 @@ const mockUseAuth = vi.fn();
 const mockUseUserRole = vi.fn();
 const mockUseProfile = vi.fn();
 const mockUseMaintenanceMode = vi.fn();
+const mockUsePermissions = vi.fn();
 
 const mockFrom = vi.fn();
 const mockMfaListFactors = vi.fn();
+const mockGetAuthenticatorAssuranceLevel = vi.fn();
 const mockGetRequiredLegalAcceptanceState = vi.fn();
 
 let currentPath = "/dashboard";
@@ -41,6 +43,10 @@ vi.mock("@/hooks/useSystemModules", () => ({
   useSystemModules: () => ({ modules: [], moduleState: {}, buildDisabledKeys: new Set(), loading: false, refetch: vi.fn() }),
 }));
 
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => mockUsePermissions(),
+}));
+
 vi.mock("@/pages/MaintenancePage", () => ({
   default: () => createElement("div", { "data-testid": "maintenance-page" }, "maintenance"),
 }));
@@ -55,6 +61,7 @@ vi.mock("@/integrations/supabase/client", () => ({
     auth: {
       mfa: {
         listFactors: (...args: unknown[]) => mockMfaListFactors(...args),
+        getAuthenticatorAssuranceLevel: (...args: unknown[]) => mockGetAuthenticatorAssuranceLevel(...args),
       },
     },
   },
@@ -77,12 +84,14 @@ function setupCommonMocks() {
     }),
   });
   mockMfaListFactors.mockResolvedValue({ data: { totp: [] }, error: null });
+  mockGetAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: "aal1", nextLevel: "aal1" }, error: null });
   mockUseAuth.mockReturnValue({
     user: { id: "user-1" },
     loading: false,
     signOut: vi.fn(),
   });
-  mockUseUserRole.mockReturnValue({ isAdmin: false, loading: false });
+  mockUseUserRole.mockReturnValue({ roles: ["user"], isAdmin: false, isSuperAdmin: false, loading: false });
+  mockUsePermissions.mockReturnValue({ permissions: [], rolePermissions: [], loading: false });
   mockUseMaintenanceMode.mockReturnValue({
     maintenance: { enabled: false, message: "" },
     loading: false,

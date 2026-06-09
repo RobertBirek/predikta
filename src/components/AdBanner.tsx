@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -6,18 +6,6 @@ type AdSettings = { is_enabled: boolean; adsense_client: string; hide_for_entitl
 type AdPlacement = { is_enabled: boolean; mode: 'adsense' | 'custom'; adsense_slot: string; custom_html: string };
 
 const ADSENSE_SCRIPT_ID = 'adsbygoogle-sdk';
-
-/** Wstrzykuje HTML reklamy wraz z wykonaniem zawartych <script> (innerHTML ich nie uruchamia). */
-function injectHtmlWithScripts(container: HTMLElement, html: string) {
-  container.innerHTML = html;
-  const scripts = Array.from(container.querySelectorAll('script'));
-  for (const old of scripts) {
-    const s = document.createElement('script');
-    for (const attr of Array.from(old.attributes)) s.setAttribute(attr.name, attr.value);
-    s.text = old.textContent ?? '';
-    old.replaceWith(s);
-  }
-}
 
 /**
  * Baner reklamowy dla darmowej wersji. Renderuje się tylko gdy reklamy są włączone,
@@ -28,7 +16,6 @@ export default function AdBanner({ code = 'user_bottom' }: { code?: string }) {
   const [settings, setSettings] = useState<AdSettings | null>(null);
   const [placement, setPlacement] = useState<AdPlacement | null>(null);
   const [hidden, setHidden] = useState(true);
-  const customRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -73,12 +60,6 @@ export default function AdBanner({ code = 'user_bottom' }: { code?: string }) {
     }
   }, [hidden, settings, placement]);
 
-  // Tryb custom: wstrzyknij kod (z wykonaniem skryptów)
-  useEffect(() => {
-    if (hidden || !placement || placement.mode !== 'custom' || !customRef.current) return;
-    injectHtmlWithScripts(customRef.current, placement.custom_html);
-  }, [hidden, placement]);
-
   if (hidden || !settings || !placement) return null;
 
   return (
@@ -94,7 +75,13 @@ export default function AdBanner({ code = 'user_bottom' }: { code?: string }) {
           data-full-width-responsive="true"
         />
       ) : (
-        <div ref={customRef} />
+        <iframe
+          title={`Reklama ${code}`}
+          sandbox=""
+          srcDoc={placement.custom_html}
+          className="h-24 w-full border-0"
+          referrerPolicy="no-referrer"
+        />
       )}
     </div>
   );

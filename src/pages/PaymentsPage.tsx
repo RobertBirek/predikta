@@ -25,6 +25,7 @@ import {
   type PaymentTransaction,
   type UserPlanEntitlement,
 } from "@/lib/paymentsApi";
+import { isSafePublicHttpsUrl } from "@/lib/urlValidation";
 
 function money(amount: number, currency: string) {
   return `${amount.toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
@@ -50,7 +51,7 @@ function CheckoutButton({ mapping, provider, plan }: { mapping: PaymentMapping; 
   async function startCheckout() {
     if (provider.provider_type === "buymeacoffee") {
       const supportUrl = typeof provider.public_config.support_url === "string" ? provider.public_config.support_url : "";
-      if (supportUrl) window.open(supportUrl, "_blank", "noopener,noreferrer");
+      if (supportUrl && isSafePublicHttpsUrl(supportUrl)) window.open(supportUrl, "_blank", "noopener,noreferrer");
       return;
     }
 

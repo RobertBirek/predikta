@@ -28,6 +28,7 @@ export default function MfaSetupCard() {
   const [factorId, setFactorId] = useState('');
   const [verifyCode, setVerifyCode] = useState('');
   const [verifying, setVerifying] = useState(false);
+  const [sessionNeedsVerification, setSessionNeedsVerification] = useState(false);
   const [showDisableDialog, setShowDisableDialog] = useState(false);
   const [disabling, setDisabling] = useState(false);
 
@@ -57,8 +58,11 @@ export default function MfaSetupCard() {
     if (totpFactor) {
       setFactorId(totpFactor.id);
       setStatus('enabled');
+      const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      setSessionNeedsVerification(assurance.data?.nextLevel === 'aal2' && assurance.data?.currentLevel !== 'aal2');
     } else {
       setStatus('disabled');
+      setSessionNeedsVerification(false);
     }
   };
 
@@ -96,8 +100,9 @@ export default function MfaSetupCard() {
       notify.error('Nieprawidłowy kod', { description: verifyError.message });
       return;
     }
-    notify.success('Uwierzytelnianie dwuskładnikowe włączone');
+    notify.success(status === 'enrolling' ? 'Uwierzytelnianie dwuskładnikowe włączone' : 'Sesja MFA została zweryfikowana');
     setStatus('enabled');
+    setSessionNeedsVerification(false);
     setQrUri('');
     setSecret('');
     setVerifyCode('');
@@ -115,6 +120,7 @@ export default function MfaSetupCard() {
     notify.success('Uwierzytelnianie dwuskładnikowe wyłączone');
     setStatus('disabled');
     setFactorId('');
+    setSessionNeedsVerification(false);
   };
 
   if (status === 'loading') {
@@ -145,15 +151,36 @@ export default function MfaSetupCard() {
         </CardHeader>
         <CardContent className="space-y-4">
           {status === 'enabled' && (
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-green-600" />
-                <span className="text-sm font-medium">2FA jest włączone</span>
-                <Badge variant="secondary" className="text-xs">TOTP</Badge>
+            <div className="space-y-4">
+              {sessionNeedsVerification && (
+                <div className="rounded-md border border-amber-200 bg-amber-50 p-3 space-y-3 dark:border-amber-900/60 dark:bg-amber-950/30">
+                  <p className="text-sm font-medium">Wymagana weryfikacja tej sesji</p>
+                  <p className="text-xs text-muted-foreground">Wpisz aktualny kod TOTP, aby uzyskać dostęp do chronionych obszarów.</p>
+                  <div className="flex gap-2">
+                    <Input
+                      value={verifyCode}
+                      onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="123456"
+                      maxLength={6}
+                      className="max-w-36 text-center font-mono tracking-widest"
+                    />
+                    <Button onClick={handleVerify} disabled={verifying || verifyCode.length !== 6}>
+                      {verifying && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      Zweryfikuj
+                    </Button>
+                  </div>
+                </div>
+              )}
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5 text-green-600" />
+                  <span className="text-sm font-medium">2FA jest włączone</span>
+                  <Badge variant="secondary" className="text-xs">TOTP</Badge>
+                </div>
+                <Button variant="destructive" size="sm" onClick={() => setShowDisableDialog(true)}>
+                  <ShieldOff className="mr-2 h-4 w-4" /> Wyłącz 2FA
+                </Button>
               </div>
-              <Button variant="destructive" size="sm" onClick={() => setShowDisableDialog(true)}>
-                <ShieldOff className="mr-2 h-4 w-4" /> Wyłącz 2FA
-              </Button>
             </div>
           )}
 

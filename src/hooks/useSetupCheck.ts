@@ -28,11 +28,13 @@ export function useSetupCheck() {
         const resp = await fetchBootstrapStatus();
         if (resp.status === "ready") {
           setStatus("initialized");
-        } else {
+        } else if (resp.status === "needs_setup") {
           setStatus("not_initialized");
+        } else {
+          setStatus("error");
         }
       } catch {
-        setStatus("not_initialized");
+        setStatus("error");
       }
     }
 

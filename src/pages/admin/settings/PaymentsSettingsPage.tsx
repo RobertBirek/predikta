@@ -14,6 +14,7 @@ import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 import { notify, MSG } from "@/features/shared/helpers/messages";
+import { isSafePublicHttpsUrl } from "@/lib/urlValidation";
 import {
   listPaymentEvents,
   listPaymentMappings,
@@ -133,6 +134,13 @@ export default function PaymentsSettingsPage() {
   const plansMap = useMemo(() => planById(plans), [plans]);
 
   async function handleProviderSave(provider: PaymentProvider) {
+    if (provider.provider_type === "buymeacoffee") {
+      const supportUrl = typeof provider.public_config.support_url === "string" ? provider.public_config.support_url.trim() : "";
+      if (supportUrl && !isSafePublicHttpsUrl(supportUrl)) {
+        notify.error("Publiczny URL wsparcia musi być poprawnym adresem https://.");
+        return;
+      }
+    }
     setSaving(true);
     try {
       await savePaymentProvider(provider);

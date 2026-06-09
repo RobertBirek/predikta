@@ -52,8 +52,9 @@ describe("payments module contracts", () => {
 
     expect(src).toContain("STRIPE_SECRET_KEY");
     expect(src).toContain("STRIPE_WEBHOOK_SECRET");
-    expect(src).toContain("readRawBody(req)");
+    expect(src).toContain("readLimitedRawBody(req)");
     expect(src).toContain("verifyStripeSignature");
+    expect(src).toContain("bmc_signature_secret_missing");
     expect(src).toContain("timingSafeEqual");
     expect(src).toContain("https://api.stripe.com/v1/checkout/sessions");
     expect(src).not.toContain("VITE_STRIPE_SECRET");

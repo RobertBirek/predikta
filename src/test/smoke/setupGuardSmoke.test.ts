@@ -103,12 +103,14 @@ describe("Phase 3 smoke: SetupGuard", () => {
     expect(screen.queryByTestId("redirect")).toBeNull();
   });
 
-  it("P3-SG-06: status=error traktowany jako bezpieczny — nie blokuje contentu poza /setup", async () => {
+  it("P3-SG-06: status=error blokuje content i nie uruchamia setupu", async () => {
     currentPath = "/dashboard";
     mockUseSetupCheck.mockReturnValue("error");
     renderGuard();
     await waitFor(() => {
-      expect(screen.getByTestId("guarded-content")).toBeInTheDocument();
+      expect(screen.getByText("Nie można sprawdzić statusu konfiguracji")).toBeInTheDocument();
     });
+    expect(screen.queryByTestId("guarded-content")).toBeNull();
+    expect(screen.queryByTestId("redirect")).toBeNull();
   });
 });

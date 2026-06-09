@@ -34,7 +34,14 @@ export function usePermissions() {
   };
 
   useEffect(() => {
-    if (user) fetch();
+    if (user) {
+      fetch();
+      return;
+    }
+
+    setPermissions([]);
+    setRolePermissions([]);
+    setLoading(false);
   }, [user]);
 
   const togglePermission = async (role: string, permissionId: string, enabled: boolean) => {

@@ -17,9 +17,7 @@ import { notifyAdmins } from '@/features/shared/helpers/notifyAdmins';
 import { notify, MSG } from '@/features/shared/helpers/messages';
 import { PasswordInput } from '@/components/PasswordInput';
 import { portSchema } from '@/features/shared/forms/schemas';
-import { getMaskedSmtpSettings } from '@/lib/securitySettingsApi';
-
-const PASSWORD_MASK = '••••••••';
+import { getMaskedSmtpSettings, MASKED_SECRET_VALUE } from '@/lib/securitySettingsApi';
 
 const smtpSchema = z.object({
   host: z.string().optional().or(z.literal('')),
@@ -94,7 +92,7 @@ export default function SmtpSettingsPage() {
       _host: values.host || '',
       _port: Number(values.port) || 587,
       _username: values.username || '',
-      _password: values.password_display || '',
+      _password: values.password_display === MASKED_SECRET_VALUE ? '' : values.password_display || '',
       _encryption_type: values.encryption_type || 'tls',
       _sender_name: values.sender_name || '',
       _sender_email: values.sender_email || '',
@@ -169,7 +167,7 @@ export default function SmtpSettingsPage() {
                 <FormControl>
                   <PasswordInput
                     {...field}
-                    onFocus={() => { if (field.value === PASSWORD_MASK) field.onChange(''); }}
+                    onFocus={() => { if (field.value === MASKED_SECRET_VALUE) field.onChange(''); }}
                   />
                 </FormControl>
                 <FormMessage />

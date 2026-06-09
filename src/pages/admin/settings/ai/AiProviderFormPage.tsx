@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { notify } from '@/features/shared/helpers/messages';
+import { isSafeOutboundHttpUrl } from '@/lib/urlValidation';
 import { ArrowLeft, KeyRound, Plug, RefreshCw, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -199,7 +200,7 @@ export default function AiProviderFormPage() {
     const next: Record<string, string> = {};
     if (!form.name.trim()) next.name = 'Nazwa wewnętrzna jest wymagana';
     if (form.base_url.trim()) {
-      try { new URL(form.base_url); } catch { next.base_url = 'Base URL nie jest poprawnym adresem'; }
+      if (!isSafeOutboundHttpUrl(form.base_url)) next.base_url = 'Base URL musi być publicznym adresem http(s), bez hostów lokalnych/prywatnych';
     }
     if (isAzure && !form.deployment_name.trim()) next.deployment_name = 'Dla Azure OpenAI wymagana jest nazwa deploymentu';
     if (isAzure && !form.region.trim()) next.region = 'Dla Azure OpenAI wymagany jest region';
