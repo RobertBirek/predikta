@@ -8,7 +8,7 @@ import { corsPreflight, jsonResponse } from "../_shared/cors.ts";
 import { createCallerClient, createServiceClient } from "../_shared/supabaseAdmin.ts";
 import { sendMail } from "../_shared/smtpMailer.ts";
 
-type Kind = "reply" | "status";
+type Kind = "reply" | "status" | "new_ticket";
 
 const STATUS_LABEL: Record<string, string> = {
   open: "Otwarte",
@@ -16,6 +16,29 @@ const STATUS_LABEL: Record<string, string> = {
   resolved: "Rozwiązane",
   closed: "Zamknięte",
 };
+
+const MAX_STAFF_RECIPIENTS = 50;
+
+/** Adresy e-mail obsługi (użytkownicy z uprawnieniem support.manage). */
+async function resolveStaffEmails(admin: ReturnType<typeof createServiceClient>): Promise<string[]> {
+  const { data: perm } = await admin.from("permissions").select("id").eq("code", "support.manage").maybeSingle();
+  if (!perm?.id) return [];
+
+  const { data: rolePerms } = await admin.from("role_permissions").select("role").eq("permission_id", perm.id);
+  const roles = (rolePerms ?? []).map((r) => r.role);
+  if (roles.length === 0) return [];
+
+  const { data: userRoles } = await admin.from("user_roles").select("user_id").in("role", roles);
+  const userIds = [...new Set((userRoles ?? []).map((u) => u.user_id))].slice(0, MAX_STAFF_RECIPIENTS);
+
+  const emails: string[] = [];
+  for (const id of userIds) {
+    const { data } = await admin.auth.admin.getUserById(id);
+    const email = data?.user?.email;
+    if (email) emails.push(email);
+  }
+  return [...new Set(emails)];
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return corsPreflight();
@@ -28,15 +51,9 @@ Deno.serve(async (req) => {
     const { data: { user }, error: authError } = await caller.auth.getUser();
     if (authError || !user) return jsonResponse({ error: "Unauthorized" }, 401);
 
-    const { data: canManage } = await caller.rpc("has_permission", {
-      _user_id: user.id,
-      _permission: "support.manage",
-    });
-    if (canManage !== true) return jsonResponse({ error: "Forbidden" }, 403);
-
     const body = await req.json().catch(() => null) as { ticket_id?: string; kind?: Kind; status?: string } | null;
     const ticketId = body?.ticket_id;
-    const kind: Kind = body?.kind === "status" ? "status" : "reply";
+    const kind: Kind = body?.kind === "status" ? "status" : body?.kind === "new_ticket" ? "new_ticket" : "reply";
     if (!ticketId) return jsonResponse({ error: "ticket_id wymagane" }, 400);
 
     const admin = createServiceClient();
@@ -49,6 +66,46 @@ Deno.serve(async (req) => {
     if (ticketError) throw ticketError;
     if (!ticket) return jsonResponse({ error: "Zgłoszenie nie istnieje" }, 404);
 
+    // Uprawnienia: reply/status wymagają support.manage; new_ticket może wywołać
+    // właściciel zgłoszenia (zwykły użytkownik nie ma support.manage) lub obsługa.
+    const { data: canManage } = await caller.rpc("has_permission", {
+      _user_id: user.id,
+      _permission: "support.manage",
+    });
+    if (kind === "new_ticket") {
+      if (canManage !== true && user.id !== ticket.user_id) return jsonResponse({ error: "Forbidden" }, 403);
+    } else if (canManage !== true) {
+      return jsonResponse({ error: "Forbidden" }, 403);
+    }
+
+    // --- new_ticket: powiadom obsługę -----------------------------------------
+    if (kind === "new_ticket") {
+      const staffEmails = (await resolveStaffEmails(admin)).filter((e) => e); // adresaci serwerowo
+      const subject = `[Helpdesk] Nowe zgłoszenie: ${ticket.subject}`;
+      const text = `Wpłynęło nowe zgłoszenie do obsługi.\n\n`
+        + `Temat: ${ticket.subject}\n\n`
+        + `Zaloguj się do panelu administracyjnego i otwórz Helpdesk, aby odpowiedzieć.`;
+
+      let sentCount = 0;
+      const reasons: string[] = [];
+      for (const to of staffEmails) {
+        const r = await sendMail(admin, { to, subject, text });
+        if (r.sent) sentCount++;
+        else if (r.reason) reasons.push(r.reason);
+      }
+
+      await admin.from("audit_logs").insert({
+        user_id: user.id,
+        action: "support.email_notified",
+        entity_type: "support_ticket",
+        entity_id: ticket.id,
+        details: { kind, recipients: staffEmails.length, sent: sentCount, reasons: [...new Set(reasons)] },
+      });
+
+      return jsonResponse({ sent: sentCount > 0, recipients: staffEmails.length, sent_count: sentCount });
+    }
+
+    // --- reply/status: powiadom zgłaszającego ---------------------------------
     const { data: ownerData, error: ownerError } = await admin.auth.admin.getUserById(ticket.user_id);
     if (ownerError) throw ownerError;
     const email = ownerData?.user?.email;

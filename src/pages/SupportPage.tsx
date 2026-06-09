@@ -84,9 +84,15 @@ export default function SupportPage() {
     }
     setCreating(true);
     try {
-      const { error } = await supabase.rpc('create_support_ticket' as never, { _subject: subject.trim(), _body: body.trim() } as never);
+      const { data: ticketId, error } = (await supabase.rpc('create_support_ticket' as never, { _subject: subject.trim(), _body: body.trim() } as never)) as unknown as { data: string | null; error: unknown };
       if (error) throw error;
       notify.success(MSG.CREATED, 'Zgłoszenie zostało wysłane');
+      // E-mail SMTP do obsługi (best-effort; adresaci ustalani serwerowo)
+      if (ticketId) {
+        void supabase.functions.invoke('support-notify', {
+          body: { ticket_id: ticketId, kind: 'new_ticket' },
+        });
+      }
       setSubject('');
       setBody('');
       setCreateOpen(false);
