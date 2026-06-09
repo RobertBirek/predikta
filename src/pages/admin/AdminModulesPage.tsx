@@ -8,7 +8,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { notify } from '@/features/shared/helpers/messages';
 import { Settings2, Loader2, Info, Layers, Globe, Flag } from 'lucide-react';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
-import { auditSafe } from '@/features/shared/helpers/audit';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
 
 export default function AdminModulesPage() {
@@ -33,11 +32,6 @@ export default function AdminModulesPage() {
     if (error) {
       notify.error('Nie udało się zaktualizować modułu', error.message);
     } else {
-      await auditSafe('settings.updated', {
-        entityType: 'system_module',
-        entityId: moduleId,
-        details: { key, is_enabled: enabled },
-      });
       notify.success(`Moduł ${enabled ? 'włączony' : 'wyłączony'}`);
       await refetchModules();
     }

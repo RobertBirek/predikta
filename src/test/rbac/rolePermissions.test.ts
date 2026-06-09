@@ -64,24 +64,24 @@ describe("Role permissions security", () => {
     ).toBe(false);
   });
 
-  it("T-13: logAuditEvent wysyła poprawny payload dla role.permissions_updated", async () => {
+  it("T-13: logAuditEvent wysyła poprawny payload dla user.logout", async () => {
     mockGetUser.mockResolvedValue({
       data: { user: { id: "actor-1" } },
     });
     mockRpc.mockResolvedValue({ error: null });
 
     await logAuditEvent({
-      action: "role.permissions_updated",
-      entityType: "role",
-      entityId: "admin",
-      details: { permission_code: "users.status.update" },
+      action: "user.logout",
+      entityType: "user",
+      entityId: "actor-1",
+      details: { source: "manual" },
     });
 
     expect(mockRpc).toHaveBeenCalledWith("log_audit_event", {
-      _action: "role.permissions_updated",
-      _entity_type: "role",
-      _entity_id: "admin",
-      _details: { permission_code: "users.status.update" },
+      _action: "user.logout",
+      _entity_type: "user",
+      _entity_id: "actor-1",
+      _details: { source: "manual" },
       _ip_address: null,
     });
   });
@@ -91,18 +91,12 @@ describe("Role permissions security", () => {
       data: { user: { id: "actor-1" } },
     });
     mockRpc.mockResolvedValue({ error: { message: "rpc_failed" } });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        json: async () => ({ ip: "203.0.113.11" }),
-      }),
-    );
 
     await expect(
-      auditSafe("user.role_changed", {
+      auditSafe("user.logout", {
         entityType: "user",
-        entityId: "target-1",
-        details: { role: "admin" },
+        entityId: "actor-1",
+        details: { source: "manual" },
       }),
     ).resolves.toBeUndefined();
   });
@@ -114,10 +108,10 @@ describe("Role permissions security", () => {
     mockRpc.mockResolvedValue({ error: null });
 
     await logAuditEvent({
-      action: "role.permissions_updated",
-      entityType: "role",
-      entityId: "admin",
-      details: { permission_code: "users.status.update" },
+      action: "user.logout",
+      entityType: "user",
+      entityId: "actor-1",
+      details: { source: "manual" },
     });
 
     expect(mockRpc).not.toHaveBeenCalled();

@@ -14,8 +14,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Loader2, Plus, UserPlus, MoreHorizontal, Shield, Trash2, Power, KeyRound, FolderOpen, RotateCcw, Eye, Download } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { supabase } from '@/integrations/supabase/client';
-import { auditSafe } from '@/features/shared/helpers/audit';
-import type { AuditAction } from '@/lib/auditLog';
 import { exportUsersToCsv } from '@/lib/csvExport';
 import { notifySafe } from '@/features/shared/helpers/notifications';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
@@ -91,9 +89,7 @@ export default function AdminUsersPage() {
     userIds: string[],
     operation: BulkUserOperationParams['operation'],
     successLabel: string,
-    auditAction: AuditAction,
     operationParams: Omit<Partial<BulkUserOperationParams>, 'operation' | 'user_ids'> = {},
-    auditDetails?: Record<string, unknown>,
   ) => {
     if (userIds.length === 0) {
       notify.error('Najpierw wybierz użytkowników');
@@ -107,10 +103,6 @@ export default function AdminUsersPage() {
         user_ids: userIds,
         ...operationParams,
       });
-
-      for (const id of successful_ids) {
-        await auditSafe(auditAction, { entityType: 'user', entityId: id, details: { bulk: true, ...auditDetails } });
-      }
 
       if (success_count > 0) {
         notify.success(`${successLabel} ${success_count} użytkowników`);
@@ -128,12 +120,12 @@ export default function AdminUsersPage() {
   };
 
   const bulkChangeRole = async () => {
-    await runBulkOperation(bulkTargetIds, 'update_role', 'Zmieniono rolę', 'user.bulk_role_changed', { role: bulkRole }, { new_role: bulkRole });
+    await runBulkOperation(bulkTargetIds, 'update_role', 'Zmieniono rolę', { role: bulkRole });
     setBulkRoleOpen(false);
   };
 
   const bulkAssignGroups = async () => {
-    await runBulkOperation(bulkTargetIds, 'assign_groups', 'Przypisano grupy', 'user.bulk_groups_changed', { group_ids: bulkGroupIds }, { group_ids: bulkGroupIds });
+    await runBulkOperation(bulkTargetIds, 'assign_groups', 'Przypisano grupy', { group_ids: bulkGroupIds });
     setBulkGroupsOpen(false);
   };
 
@@ -165,8 +157,7 @@ export default function AdminUsersPage() {
 
   const handleCreate = async (values: CreateForm) => {
     try {
-      const result = await adminUsersApi.createUser(values);
-      await auditSafe('user.created', { entityType: 'user', entityId: result?.user?.id, details: { email: values.email, role: values.role } });
+      await adminUsersApi.createUser(values);
       notify.success(MSG.CREATED, 'Użytkownik utworzony');
       setCreateOpen(false);
       createForm.reset({ first_name: '', last_name: '', email: '', password: '', role: 'user' });
@@ -177,7 +168,6 @@ export default function AdminUsersPage() {
   const handleInvite = async (values: InviteForm) => {
     try {
       await adminUsersApi.inviteUser(values.email);
-      await auditSafe('user.invited', { entityType: 'user', details: { email: values.email } });
       notify.success(MSG.SENT, 'Zaproszenie wysłane');
       setInviteOpen(false);
       inviteForm.reset({ email: '' });
@@ -228,7 +218,6 @@ export default function AdminUsersPage() {
     if (!selectedUser) return;
     try {
       await adminUsersApi.resetUserPassword(selectedUser.id, values.password);
-      await auditSafe('user.password_reset', { entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email } });
       notify.success(MSG.UPDATED, 'Hasło zresetowane');
       setResetPwOpen(false);
       resetForm.reset({ password: '' });
@@ -240,7 +229,6 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.updateUserRole(selectedUser.id, newRole);
-      await auditSafe('user.role_changed', { entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, new_role: newRole, old_roles: selectedUser.roles } });
       await notifySafe({ userId: selectedUser.id, title: 'Zmiana roli', message: `Twoja rola została zmieniona na: ${newRole}.`, type: 'info', link: '/profile' });
       notify.success(MSG.UPDATED, 'Rola zmieniona');
       setRoleOpen(false);
@@ -254,7 +242,6 @@ export default function AdminUsersPage() {
     setActionLoading(true);
     try {
       await adminUsersApi.assignGroups(selectedUser.id, selectedGroupIds);
-      await auditSafe('user.groups_changed', { entityType: 'user', entityId: selectedUser.id, details: { email: selectedUser.email, group_ids: selectedGroupIds } });
       const groupNames = groups.filter(g => selectedGroupIds.includes(g.id)).map(g => g.name).join(', ');
       await notifySafe({ userId: selectedUser.id, title: 'Zmiana grup', message: groupNames ? `Przypisano Cię do grup: ${groupNames}.` : 'Usunięto Cię ze wszystkich grup.', type: 'info' });
       notify.success(MSG.UPDATED, 'Grupy przypisane');
@@ -316,9 +303,9 @@ export default function AdminUsersPage() {
               </Select>
             }
             bulkActions={[
-              { id: 'activate', label: 'Aktywuj', onClick: (rows) => runBulkOperation(rows.map((r) => r.id), 'activate', 'Aktywowano', 'user.bulk_activated') },
-              { id: 'deactivate', label: 'Dezaktywuj', onClick: (rows) => runBulkOperation(rows.map((r) => r.id), 'deactivate', 'Dezaktywowano', 'user.bulk_deactivated') },
-              { id: 'suspend', label: 'Zawieś', onClick: (rows) => runBulkOperation(rows.map((r) => r.id), 'suspend', 'Zawieszono', 'user.bulk_deactivated') },
+              { id: 'activate', label: 'Aktywuj', onClick: (rows) => runBulkOperation(rows.map((r) => r.id), 'activate', 'Aktywowano') },
+              { id: 'deactivate', label: 'Dezaktywuj', onClick: (rows) => runBulkOperation(rows.map((r) => r.id), 'deactivate', 'Dezaktywowano') },
+              { id: 'suspend', label: 'Zawieś', onClick: (rows) => runBulkOperation(rows.map((r) => r.id), 'suspend', 'Zawieszono') },
               { id: 'role', label: 'Zmień rolę', onClick: (rows) => { setBulkTargetIds(rows.map((r) => r.id)); setBulkRole('user'); setBulkRoleOpen(true); } },
               { id: 'groups', label: 'Przypisz grupy', onClick: (rows) => { setBulkTargetIds(rows.map((r) => r.id)); setBulkGroupIds([]); setBulkGroupsOpen(true); } },
             ]}

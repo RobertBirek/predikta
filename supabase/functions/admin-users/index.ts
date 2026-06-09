@@ -555,6 +555,13 @@ serve(async (req) => {
           }
         }
 
+        await writeAuditLog("user.created", newUser.user.id, {
+          target_user_id: newUser.user.id,
+          email,
+          assigned_role: role ?? "user",
+          source_action: "create_user",
+        });
+
         result = { user: newUser.user };
         break;
       }
@@ -598,6 +605,12 @@ serve(async (req) => {
           getEffectiveStatus(invitedProfile as ProfileRow),
           "invite_user",
         );
+
+        await writeAuditLog("user.invited", invitedUserId, {
+          target_user_id: invitedUserId,
+          email,
+          source_action: "invite_user",
+        });
 
         result = { user: invited.user };
         break;

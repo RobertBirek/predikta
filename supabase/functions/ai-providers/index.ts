@@ -51,7 +51,8 @@ async function writeAudit(
   details: Record<string, unknown>,
 ): Promise<void> {
   try {
-    await serviceClient.rpc("log_audit_event" as never, {
+    await serviceClient.rpc("log_audit_event_as" as never, {
+      _actor_id: userId,
       _action: action,
       _entity_type: "ai_provider",
       _entity_id: entityId,

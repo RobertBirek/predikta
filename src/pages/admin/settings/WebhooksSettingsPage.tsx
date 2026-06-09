@@ -15,7 +15,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Plus, Trash2, Pencil, Loader2, Webhook, History, CheckCircle2, XCircle, Send, AlertTriangle } from 'lucide-react';
-import { auditSafe } from '@/features/shared/helpers/audit';
 import { formatDistanceToNow } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import { Form, FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
@@ -298,7 +297,6 @@ export default function WebhooksSettingsPage() {
       return;
     }
 
-    await auditSafe('webhook.test_dispatched', { entityType: 'webhook', entityId: webhookId, details: { type: 'manual_test_dispatch', event: testEvent } });
     notify.success(MSG.SENT, `Wysłano testowy webhook (${testEvent})`);
   };
 

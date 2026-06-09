@@ -117,7 +117,8 @@ async function writeAuditLog(
   requestIp: string | null,
   details: Record<string, unknown>,
 ) {
-  await adminClient.rpc("log_audit_event", {
+  await adminClient.rpc("log_audit_event_as", {
+    _actor_id: actorId,
     _action: action,
     _entity_type: "ui_component_assets",
     _entity_id: entityId,

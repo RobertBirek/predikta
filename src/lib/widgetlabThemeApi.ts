@@ -16,7 +16,6 @@ export interface ImportResult {
 /**
  * Tworzy nowy wpis w `branding_themes` na podstawie sparsowanego motywu WidgetLab.
  * Przy kolizji nazwy doklejany jest sufix " (import N)".
- * Loguje audit event `branding_theme.imported`.
  */
 export async function importWidgetLabTheme(
   theme: WidgetLabTheme,
@@ -49,33 +48,6 @@ export async function importWidgetLabTheme(
 
   if (error) throw error;
   if (!data) throw new Error("Nie udało się zapisać motywu");
-
-  // Audit log (best-effort — nie blokujemy zapisu jeśli się nie powiedzie)
-  try {
-    await (supabase.rpc as unknown as (
-      fn: string,
-      args: Record<string, unknown>,
-    ) => Promise<{ error: unknown }>)("log_audit_event", {
-      _action: "branding_theme.imported",
-      _entity_type: "branding_themes",
-      _entity_id: data.id,
-      _details: {
-        source: "widgetlab",
-        target_mode: mapped.source_meta.target_mode,
-        original_name: theme.name,
-        original_slug: theme.slug,
-        theme_type: theme.theme_type,
-        is_paired_auto: mapped.is_paired_auto,
-        has_typography: Object.keys(mapped.typography_json).length > 0,
-        has_spacing: Object.keys(mapped.spacing_json).length > 0,
-        has_overrides: Object.keys(mapped.overrides_json).length > 0,
-        ignored_fields: mapped.ignored_fields,
-      },
-      _ip_address: null,
-    });
-  } catch {
-    // ignore — audit best effort
-  }
 
   return {
     id: data.id,

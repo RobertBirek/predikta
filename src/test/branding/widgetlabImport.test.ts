@@ -354,6 +354,7 @@ describe("defaultTargetMode", () => {
 describe("API integration — insert payload zawiera nowe pola", () => {
   it("importWidgetLabTheme wysyła typography/spacing/overrides/source/source_meta", async () => {
     const captured: Record<string, unknown>[] = [];
+    const mockRpc = vi.fn().mockResolvedValue({ error: null });
 
     vi.resetModules();
     vi.doMock("@/integrations/supabase/client", () => ({
@@ -373,7 +374,7 @@ describe("API integration — insert payload zawiera nowe pola", () => {
             };
           },
         }),
-        rpc: () => Promise.resolve({ error: null }),
+        rpc: (...args: unknown[]) => mockRpc(...args),
       },
     }));
 
@@ -392,6 +393,7 @@ describe("API integration — insert payload zawiera nowe pola", () => {
     expect((payload.source_meta as Record<string, unknown>).original_slug).toBe(
       "calm-data-lab-paired",
     );
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 });
 
@@ -566,4 +568,3 @@ describe("v1.1 — typografia płaska z fontFamilyHeading + fontSize jako string
     expect(result.typography_json.letterSpacing?.base).toBe("0");
   });
 });
-
