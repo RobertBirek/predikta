@@ -131,6 +131,10 @@ export default function SupportSettingsPage() {
           type: 'info',
           link: '/support',
         });
+        // E-mail SMTP (best-effort; adresat ustalany serwerowo)
+        void supabase.functions.invoke('support-notify', {
+          body: { ticket_id: activeTicket.id, kind: 'status', status: patch.status },
+        });
       }
       void fetchTickets();
     } catch (error) {
@@ -160,6 +164,10 @@ export default function SupportSettingsPage() {
           message: `Otrzymałeś odpowiedź w zgłoszeniu "${activeTicket.subject}".`,
           type: 'info',
           link: '/support',
+        });
+        // E-mail SMTP (best-effort; adresat ustalany serwerowo)
+        void supabase.functions.invoke('support-notify', {
+          body: { ticket_id: activeTicket.id, kind: 'reply' },
         });
       }
       setReply('');
