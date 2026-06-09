@@ -65,6 +65,7 @@ const JobsSettingsPage = lazy(() => import("@/pages/admin/settings/JobsSettingsP
 const ComplianceSettingsPage = lazy(() => import("@/pages/admin/settings/ComplianceSettingsPage"));
 const SubscriptionsSettingsPage = lazy(() => import("@/pages/admin/settings/SubscriptionsSettingsPage"));
 const SupportSettingsPage = lazy(() => import("@/pages/admin/settings/SupportSettingsPage"));
+const EmailOutboxPage = lazy(() => import("@/pages/admin/settings/EmailOutboxPage"));
 const AiSettingsPage = lazy(() => import("@/pages/admin/settings/ai/AiSettingsPage"));
 const AiProviderFormPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderFormPage"));
 const AiProviderDetailsPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderDetailsPage"));
@@ -127,6 +128,7 @@ const App = () => (
                         <Route path="auth" element={<AuthSettingsPage />} />
                         <Route path="registration" element={<RegistrationSettingsPage />} />
                         <Route path="smtp" element={<SmtpSettingsPage />} />
+                        <Route path="email-outbox" element={<EmailOutboxPage />} />
                         <Route path="email-templates" element={<EmailTemplatesPage />} />
                         <Route path="legal" element={<LegalDocumentsSettingsPage />} />
                         <Route path="maintenance" element={<MaintenanceSettingsPage />} />

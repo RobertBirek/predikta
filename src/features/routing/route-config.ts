@@ -31,6 +31,7 @@ import {
   ShieldCheck,
   BadgeCheck,
   LifeBuoy,
+  Inbox,
 } from 'lucide-react';
 
 export type AppPermission =
@@ -109,6 +110,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/settings/auth', label: 'Autoryzacja', icon: Lock, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Autoryzacja'] },
   { path: '/admin/settings/registration', label: 'Rejestracja', icon: UserPlus, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Rejestracja'] },
   { path: '/admin/settings/smtp', label: 'SMTP', icon: Mail, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'SMTP'] },
+  { path: '/admin/settings/email-outbox', label: 'Kolejka e-mail', icon: Inbox, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Kolejka e-mail'] },
   { path: '/admin/settings/email-templates', label: 'Szablony email', icon: FileText, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Szablony email'] },
   { path: '/admin/settings/legal', label: 'Dokumenty prawne', icon: FileCheck2, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Dokumenty prawne'] },
   { path: '/admin/settings/maintenance', label: 'Konserwacja', icon: Construction, section: 'admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Konserwacja'] },
