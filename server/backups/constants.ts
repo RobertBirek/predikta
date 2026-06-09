@@ -7,6 +7,7 @@ export const REQUIRED_SQL_FILES = ["roles.sql", "schema.sql", "data.sql"] as con
 export const STORAGE_ARCHIVE_FILE = "storage.tar.gz";
 export const STORAGE_MANIFEST_FILE = "storage-manifest.json";
 export const CHECKSUMS_FILE = "checksums.json";
+export const SIGNATURE_FILE = "signature.json";
 export const MANIFEST_FILE = "manifest.json";
 export const MIGRATION_HISTORY_DIR = "migration-history";
 export const MIGRATION_INDEX_FILE = "migration-history/index.json";

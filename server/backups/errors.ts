@@ -15,7 +15,8 @@ export function toApiError(error: unknown): ApiError {
   }
 
   if (error instanceof Error) {
-    return new ApiError(500, "internal_error", error.message);
+    console.error(error);
+    return new ApiError(500, "internal_error", "Wewnętrzny błąd serwera.");
   }
 
   return new ApiError(500, "internal_error", "Nieznany błąd serwera backupów.");

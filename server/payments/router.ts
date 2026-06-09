@@ -3,14 +3,13 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
+import { readLimitedJsonBody, readLimitedRawBody } from "../api/body";
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { RuntimeConfigStore } from "../bootstrap/runtime-config-store";
 import { serverSupabaseUrl } from "../bootstrap/supabase-url";
 import type { BootstrapRuntimeConfig } from "../bootstrap/types";
 import { ApiError, toApiError } from "../backups/errors";
 import { parseBearerToken } from "../backups/utils";
-
-type JsonBody = Record<string, unknown>;
 
 type AuthContext = {
   userId: string;
@@ -65,19 +64,6 @@ function writeJson(req: IncomingMessage, res: ServerResponse, status: number, pa
   applyCorsHeaders(req, res);
   res.setHeader("Content-Type", "application/json");
   res.end(JSON.stringify(payload));
-}
-
-async function readRawBody(req: IncomingMessage): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-  return Buffer.concat(chunks);
-}
-
-async function readJson(req: IncomingMessage): Promise<JsonBody> {
-  const raw = (await readRawBody(req)).toString("utf8").trim();
-  return raw ? JSON.parse(raw) as JsonBody : {};
 }
 
 function requiredString(value: unknown, field: string): string {
@@ -250,7 +236,11 @@ function verifyStripeSignature(rawBody: Buffer, signatureHeader: string | undefi
 
 function verifyBuyMeACoffeeSignature(rawBody: Buffer, req: IncomingMessage): void {
   const secret = process.env.BUYMEACOFFEE_WEBHOOK_SECRET?.trim();
-  if (!secret) return;
+  const allowUnsignedDev = process.env.BUYMEACOFFEE_ALLOW_UNSIGNED_WEBHOOKS === "true";
+  if (!secret) {
+    if (allowUnsignedDev) return;
+    throw new ApiError(503, "bmc_signature_secret_missing", "Brak konfiguracji sekretu webhooka Buy Me a Coffee.");
+  }
   const supplied = String(
     req.headers["x-buymeacoffee-signature"]
     ?? req.headers["x-bmc-signature"]
@@ -455,7 +445,7 @@ export async function handlePaymentsApiRequest(req: IncomingMessage, res: Server
   try {
     if (req.method === "POST" && path === "/api/payments/checkout") {
       const auth = await requireUserContext(req);
-      const body = await readJson(req);
+      const body = await readLimitedJsonBody(req);
       const mappingId = requiredString(body.mapping_id, "mapping_id");
       const { mapping, provider, plan } = await getMappingBundle(auth.serviceClient, mappingId);
       if (!provider.is_enabled || !plan.is_active || !mapping.checkout_enabled) {
@@ -482,7 +472,7 @@ export async function handlePaymentsApiRequest(req: IncomingMessage, res: Server
     }
 
     if (req.method === "POST" && path === "/api/payments/webhooks/stripe") {
-      const rawBody = await readRawBody(req);
+      const rawBody = await readLimitedRawBody(req);
       verifyStripeSignature(rawBody, String(req.headers["stripe-signature"] ?? ""));
       const event = JSON.parse(rawBody.toString("utf8")) as Record<string, any>;
       const { serviceClient } = await requireWebhookContext();
@@ -499,7 +489,7 @@ export async function handlePaymentsApiRequest(req: IncomingMessage, res: Server
     }
 
     if (req.method === "POST" && path === "/api/payments/webhooks/buymeacoffee") {
-      const rawBody = await readRawBody(req);
+      const rawBody = await readLimitedRawBody(req);
       verifyBuyMeACoffeeSignature(rawBody, req);
       const payload = JSON.parse(rawBody.toString("utf8")) as Record<string, any>;
       const eventId = firstString(payload.id, payload.event_id, payload.data?.id) ?? `bmc_${Date.now()}`;

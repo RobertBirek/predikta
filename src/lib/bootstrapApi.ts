@@ -72,6 +72,20 @@ export type BootstrapInitializeResponse = {
   issues: BootstrapIssue[];
 };
 
+type BootstrapRequestOptions = {
+  setupToken?: string;
+};
+
+function bootstrapHeaders(options: BootstrapRequestOptions = {}): HeadersInit {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (options.setupToken?.trim()) {
+    headers["x-admincore-setup-token"] = options.setupToken.trim();
+  }
+  return headers;
+}
+
 async function readJson<T>(response: Response): Promise<T> {
   const payload = (await response.json()) as T;
   return payload;
@@ -96,12 +110,13 @@ export async function fetchBootstrapStatus(): Promise<BootstrapStatusResponse> {
   return readJson<BootstrapStatusResponse>(response);
 }
 
-export async function testBootstrapConnection(connection: BootstrapConnectionInput): Promise<BootstrapTestConnectionResponse> {
+export async function testBootstrapConnection(
+  connection: BootstrapConnectionInput,
+  options: BootstrapRequestOptions = {},
+): Promise<BootstrapTestConnectionResponse> {
   const response = await fetch("/api/bootstrap/test-connection", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
+    headers: bootstrapHeaders(options),
     body: JSON.stringify(connection),
   });
 
@@ -113,12 +128,13 @@ export async function testBootstrapConnection(connection: BootstrapConnectionInp
   return payload;
 }
 
-export async function initializeBootstrap(payload: BootstrapInitializeRequest): Promise<BootstrapInitializeResponse> {
+export async function initializeBootstrap(
+  payload: BootstrapInitializeRequest,
+  options: BootstrapRequestOptions = {},
+): Promise<BootstrapInitializeResponse> {
   const response = await fetch("/api/bootstrap/initialize", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
+    headers: bootstrapHeaders(options),
     body: JSON.stringify(payload),
   });
 

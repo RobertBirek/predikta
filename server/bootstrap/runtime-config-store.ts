@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { DEFAULT_RUNTIME_CONFIG_PATH, RUNTIME_CONFIG_VERSION } from "./constants";
@@ -40,7 +40,8 @@ export class RuntimeConfigStore implements RuntimeConfigStoreLike {
   }
 
   async save(config: BootstrapRuntimeConfig): Promise<void> {
-    await mkdir(dirname(this.resolvedPath), { recursive: true });
+    const targetDir = dirname(this.resolvedPath);
+    await mkdir(targetDir, { recursive: true, mode: 0o700 });
 
     const key = getEncryptionKey();
     const encrypted = encryptJson(
@@ -51,6 +52,13 @@ export class RuntimeConfigStore implements RuntimeConfigStoreLike {
       key,
     );
 
-    await writeFile(this.resolvedPath, JSON.stringify(encrypted, null, 2), "utf8");
+    const tempPath = `${this.resolvedPath}.tmp`;
+    const payload = JSON.stringify(encrypted, null, 2);
+
+    await writeFile(tempPath, payload, { encoding: "utf8", mode: 0o600 });
+    await rename(tempPath, this.resolvedPath);
+    await chmod(this.resolvedPath, 0o600);
+    await chmod(targetDir, 0o700);
+    await rm(tempPath, { force: true });
   }
 }

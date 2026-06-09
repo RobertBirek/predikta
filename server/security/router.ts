@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
+import { readLimitedJsonBody } from "../api/body";
 import { requireAdminContext } from "../backups/auth";
 import { ApiError, toApiError } from "../backups/errors";
 import { parseBearerToken } from "../backups/utils";
@@ -9,8 +10,6 @@ import { requireSuperAdminContext } from "../migrations/auth";
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { serverSupabaseUrl } from "../bootstrap/supabase-url";
 import type { BootstrapRuntimeConfig } from "../bootstrap/types";
-
-type JsonBody = Record<string, unknown>;
 
 function writeJson(req: IncomingMessage, res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
@@ -22,16 +21,6 @@ function writeJson(req: IncomingMessage, res: ServerResponse, status: number, pa
 function normalizePath(req: IncomingMessage): string {
   const url = req.url ?? "/";
   return new URL(url, "http://localhost").pathname;
-}
-
-async function readJson(req: IncomingMessage): Promise<JsonBody> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-
-  const raw = Buffer.concat(chunks).toString("utf8").trim();
-  return raw ? JSON.parse(raw) as JsonBody : {};
 }
 
 function requiredString(value: unknown, field: string): string {
@@ -86,7 +75,7 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
       const webhookId = webhookMatch[1];
 
       if (req.method === "POST" && !webhookId) {
-        const body = await readJson(req);
+        const body = await readLimitedJsonBody(req);
         const { error } = await callerClient.from("webhooks").insert({
           name: requiredString(body.name, "name"),
           url: requiredString(body.url, "url"),
@@ -106,7 +95,7 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
       }
 
       if (req.method === "PATCH") {
-        const body = await readJson(req);
+        const body = await readLimitedJsonBody(req);
         const payload: Record<string, unknown> = {};
         if ("name" in body) payload.name = requiredString(body.name, "name");
         if ("url" in body) payload.url = requiredString(body.url, "url");
@@ -134,7 +123,7 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
     if (req.method === "POST" && webhookToggleMatch) {
       const auth = await requireSuperAdminContext(req);
       const callerClient = createCallerClient(req, auth.runtimeConfig);
-      const body = await readJson(req);
+      const body = await readLimitedJsonBody(req);
       const { error } = await callerClient
         .from("webhooks")
         .update({ is_active: body.is_active === true })
@@ -148,7 +137,7 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
     if (req.method === "POST" && providerToggleMatch) {
       const auth = await requireSuperAdminContext(req);
       const callerClient = createCallerClient(req, auth.runtimeConfig);
-      const body = await readJson(req);
+      const body = await readLimitedJsonBody(req);
       const { error } = await callerClient
         .from("auth_providers")
         .update({ is_enabled: body.is_enabled === true })
@@ -161,7 +150,7 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
     if (req.method === "POST" && path === "/api/security/mfa") {
       const auth = await requireSuperAdminContext(req);
       const callerClient = createCallerClient(req, auth.runtimeConfig);
-      const body = await readJson(req);
+      const body = await readLimitedJsonBody(req);
       const key = requiredString(body.key, "key");
       if (!["mfa_enabled", "mfa_enforced_for_admins", "mfa_enforced_for_all"].includes(key)) {
         throw new ApiError(400, "validation_error", "Nieobsługiwane ustawienie MFA.");
@@ -178,7 +167,7 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
     if (req.method === "POST" && path === "/api/security/maintenance") {
       const auth = await requireAdminContext(req);
       const callerClient = createCallerClient(req, auth.runtimeConfig);
-      const body = await readJson(req);
+      const body = await readLimitedJsonBody(req);
       const value = {
         enabled: body.enabled === true,
         message: typeof body.message === "string" ? body.message : "",
@@ -195,7 +184,7 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
     if (req.method === "POST" && path === "/api/security/role-permissions/toggle") {
       const auth = await requireSuperAdminContext(req);
       const callerClient = createCallerClient(req, auth.runtimeConfig);
-      const body = await readJson(req);
+      const body = await readLimitedJsonBody(req);
       const role = requiredString(body.role, "role");
       const permissionId = requiredString(body.permission_id, "permission_id");
       if (role === "super_admin") {

@@ -1,7 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { timingSafeEqual } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
 
+import { readLimitedJsonBody } from "../api/body";
+import { toApiError } from "../backups/errors";
 import { applyCorsHeaders } from "./cors";
 import { RuntimeConfigStore } from "./runtime-config-store";
 import { BootstrapService } from "./service";
@@ -30,7 +33,26 @@ function checkSetupRateLimit(ip: string, maxRequests = 10, windowMs = 60_000): b
   return true;
 }
 
-type JsonBody = Record<string, unknown>;
+function hasValidSetupToken(req: IncomingMessage): boolean {
+  const expected = process.env.BOOTSTRAP_SETUP_TOKEN?.trim();
+  if (!expected) return true;
+
+  const suppliedHeader = req.headers["x-admincore-setup-token"];
+  const supplied = (Array.isArray(suppliedHeader) ? suppliedHeader[0] : suppliedHeader)?.trim() ?? "";
+  if (!supplied) return false;
+
+  const expectedBuffer = Buffer.from(expected, "utf8");
+  const suppliedBuffer = Buffer.from(supplied, "utf8");
+  return expectedBuffer.length === suppliedBuffer.length && timingSafeEqual(expectedBuffer, suppliedBuffer);
+}
+
+function getRateLimitIp(req: IncomingMessage): string {
+  if (process.env.TRUST_PROXY_HEADERS === "true") {
+    const forwarded = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim();
+    if (forwarded) return forwarded;
+  }
+  return req.socket.remoteAddress ?? "unknown";
+}
 
 /**
  * After initial setup, the bootstrap endpoints become a privileged
@@ -90,29 +112,6 @@ function writeJson(res: ServerResponse, status: number, payload: unknown): void 
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json");
   res.end(JSON.stringify(payload));
-}
-
-async function readJson(req: IncomingMessage): Promise<JsonBody> {
-  const chunks: Buffer[] = [];
-
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-
-  if (chunks.length === 0) {
-    return {};
-  }
-
-  const raw = Buffer.concat(chunks).toString("utf8");
-  if (!raw.trim()) {
-    return {};
-  }
-
-  try {
-    return JSON.parse(raw) as JsonBody;
-  } catch {
-    throw new Error("Nieprawidłowy format JSON w ciele żądania.");
-  }
 }
 
 function normalizePath(req: IncomingMessage): string {
@@ -179,14 +178,19 @@ export async function handleBootstrapApiRequest(req: IncomingMessage, res: Serve
         return true;
       }
       if (!configExists) {
-        const ip = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim() ?? "unknown";
+        if (!hasValidSetupToken(req)) {
+          applyCorsHeaders(req, res);
+          writeJson(res, 403, { error: "Nieprawidłowy token setup.", code: "setup_token_invalid" });
+          return true;
+        }
+        const ip = getRateLimitIp(req);
         if (!checkSetupRateLimit(ip)) {
           applyCorsHeaders(req, res);
           writeJson(res, 429, { error: "Zbyt wiele prób. Spróbuj ponownie za chwilę." });
           return true;
         }
       }
-      const body = await readJson(req);
+      const body = await readLimitedJsonBody(req);
       const result: BootstrapTestConnectionResponse = await bootstrapService.testConnection(
         body as Partial<BootstrapConnectionInput>,
       );
@@ -207,8 +211,12 @@ export async function handleBootstrapApiRequest(req: IncomingMessage, res: Serve
           });
           return true;
         }
+      } else if (!hasValidSetupToken(req)) {
+        applyCorsHeaders(req, res);
+        writeJson(res, 403, { error: "Nieprawidłowy token setup.", code: "setup_token_invalid" });
+        return true;
       }
-      const body = await readJson(req) as BootstrapInitializeRequest;
+      const body = await readLimitedJsonBody(req) as BootstrapInitializeRequest;
 
       // Prevent privilege escalation: the admin_user_id assigned the
       // super_admin role must match the authenticated caller (when one
@@ -230,10 +238,11 @@ export async function handleBootstrapApiRequest(req: IncomingMessage, res: Serve
     writeJson(res, 404, { error: "Nie znaleziono endpointu bootstrap." });
     return true;
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Nieznany błąd endpointu bootstrap.";
+    const apiError = toApiError(error);
     applyCorsHeaders(req, res);
-    writeJson(res, 500, {
-      error: message,
+    writeJson(res, apiError.status, {
+      error: apiError.message,
+      code: apiError.code,
     });
     return true;
   }
@@ -248,9 +257,9 @@ export function createBootstrapApiMiddleware() {
         }
       })
       .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : "Nieznany błąd middleware bootstrap.";
+        const apiError = toApiError(error);
         applyCorsHeaders(req, res);
-        writeJson(res, 500, { error: message });
+        writeJson(res, apiError.status, { error: apiError.message, code: apiError.code });
       });
   };
 }

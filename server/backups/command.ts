@@ -46,7 +46,10 @@ export async function runCommand(input: RunCommandInput): Promise<{ stdout: stri
         return;
       }
 
-      reject(new ApiError(500, "command_failed", `Polecenie ${input.command} zakończone kodem ${code}. ${stderr.trim()}`));
+      if (stderr.trim()) {
+        console.error(`Polecenie ${input.command} zakończone kodem ${code}: ${stderr.trim()}`);
+      }
+      reject(new ApiError(500, "command_failed", `Polecenie ${input.command} zakończone niepowodzeniem.`));
     });
   });
 }

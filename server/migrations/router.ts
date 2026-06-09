@@ -1,13 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { readLimitedJsonBody } from "../api/body";
 import { toApiError } from "../backups/errors";
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { requireSuperAdminContext } from "./auth";
 import { MigrationsService } from "./service";
 
 const migrationsService = new MigrationsService();
-
-type JsonBody = Record<string, unknown>;
 
 function writeJson(req: IncomingMessage, res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
@@ -19,25 +18,6 @@ function writeJson(req: IncomingMessage, res: ServerResponse, status: number, pa
 function normalizePath(req: IncomingMessage): string {
   const url = req.url ?? "/";
   return new URL(url, "http://localhost").pathname;
-}
-
-async function readJson(req: IncomingMessage): Promise<JsonBody> {
-  const chunks: Buffer[] = [];
-
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-
-  if (chunks.length === 0) {
-    return {};
-  }
-
-  const raw = Buffer.concat(chunks).toString("utf8").trim();
-  if (!raw) {
-    return {};
-  }
-
-  return JSON.parse(raw) as JsonBody;
 }
 
 function parsePagination(req: IncomingMessage): { page: number; limit: number } {
@@ -75,7 +55,7 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
     }
 
     if (req.method === "POST" && path === "/api/migrations/profiles/test") {
-      const body = await readJson(req);
+      const body = await readLimitedJsonBody(req);
       const result = await migrationsService.testConnection({
         payload: body,
         serviceClient: auth.serviceClient,
@@ -85,7 +65,7 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
     }
 
     if (req.method === "POST" && path === "/api/migrations/start") {
-      const body = await readJson(req);
+      const body = await readLimitedJsonBody(req);
       const result = await migrationsService.startMigration({
         payload: body,
         serviceClient: auth.serviceClient,

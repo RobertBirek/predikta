@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
+import { readLimitedJsonBody, type JsonBody } from "../api/body";
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { RuntimeConfigStore } from "../bootstrap/runtime-config-store";
 import { serverSupabaseUrl } from "../bootstrap/supabase-url";
@@ -10,7 +11,6 @@ import type { BootstrapRuntimeConfig } from "../bootstrap/types";
 import { ApiError, toApiError } from "../backups/errors";
 import { parseBearerToken } from "../backups/utils";
 
-type JsonBody = Record<string, unknown>;
 type ApiKeyScope = "read" | "write" | "admin";
 
 type AuthContext = {
@@ -30,16 +30,6 @@ function writeJson(req: IncomingMessage, res: ServerResponse, status: number, pa
   applyCorsHeaders(req, res);
   res.setHeader("Content-Type", "application/json");
   res.end(JSON.stringify(payload));
-}
-
-async function readJson(req: IncomingMessage): Promise<JsonBody> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-
-  const raw = Buffer.concat(chunks).toString("utf8").trim();
-  return raw ? JSON.parse(raw) as JsonBody : {};
 }
 
 function requiredString(value: unknown, field: string): string {
@@ -115,6 +105,44 @@ async function requireUserContext(req: IncomingMessage): Promise<AuthContext> {
   };
 }
 
+async function hasApiKeysManage(serviceClient: SupabaseClient, userId: string): Promise<boolean> {
+  const { data, error } = await serviceClient.rpc("has_permission", {
+    _user_id: userId,
+    _permission: "api.keys.manage",
+  });
+  if (error) throw new ApiError(500, "permission_check_failed", "Nie udało się sprawdzić uprawnień.");
+  return data === true;
+}
+
+async function requireApiKeyAccess(input: {
+  serviceClient: SupabaseClient;
+  actorUserId: string;
+  apiKeyId: string;
+  manage?: boolean;
+}): Promise<{ key: { owner_user_id: string }; canManage: boolean }> {
+  const canManage = await hasApiKeysManage(input.serviceClient, input.actorUserId);
+  const { data, error } = await input.serviceClient
+    .from("api_keys")
+    .select("owner_user_id")
+    .eq("id", input.apiKeyId)
+    .maybeSingle();
+  if (error) throw new ApiError(500, "api_key_read_failed", "Nie udało się odczytać klucza API.");
+  if (!data) throw new ApiError(404, "api_key_not_found", "Nie znaleziono klucza API.");
+  if (data.owner_user_id !== input.actorUserId && !canManage) {
+    throw new ApiError(403, "forbidden", "Brak uprawnień do tego klucza API.");
+  }
+  if (input.manage && !canManage) {
+    throw new ApiError(403, "forbidden", "Operacja wymaga uprawnienia api.keys.manage.");
+  }
+  return { key: data as { owner_user_id: string }, canManage };
+}
+
+function assertAllowedScopes(scopes: ApiKeyScope[], canManage: boolean): void {
+  if (scopes.includes("admin") && !canManage) {
+    throw new ApiError(403, "admin_scope_forbidden", "Scope admin wymaga uprawnienia api.keys.manage.");
+  }
+}
+
 function createCallerClient(req: IncomingMessage, runtimeConfig: BootstrapRuntimeConfig): SupabaseClient {
   const token = parseBearerToken(req.headers.authorization);
   if (!token) {
@@ -168,25 +196,30 @@ async function listApiKeys(req: IncomingMessage, res: ServerResponse): Promise<v
 
 async function createApiKey(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const auth = await requireUserContext(req);
-  const callerClient = createCallerClient(req, auth.runtimeConfig);
-  const body = await readJson(req);
+  const body = await readLimitedJsonBody(req);
+  const canManage = await hasApiKeysManage(auth.serviceClient, auth.userId);
   const apiKey = generateApiKey();
   const ownerUserId = typeof body.owner_user_id === "string" && body.owner_user_id.trim()
     ? body.owner_user_id.trim()
     : auth.userId;
+  if (ownerUserId !== auth.userId && !canManage) {
+    throw new ApiError(403, "forbidden", "Tworzenie klucza dla innego użytkownika wymaga api.keys.manage.");
+  }
+  const scopes = normalizeScopes(body.scopes);
+  assertAllowedScopes(scopes, canManage);
 
   const payload = {
     owner_user_id: ownerUserId,
     name: requiredString(body.name, "name"),
     key_prefix: apiKey.slice(0, 12),
     key_hash: hashApiKey(apiKey),
-    scopes: normalizeScopes(body.scopes),
+    scopes,
     is_active: body.is_active !== false,
     expires_at: normalizeExpiresAt(body.expires_at),
     created_by: auth.userId,
   };
 
-  const { data, error } = await callerClient
+  const { data, error } = await auth.serviceClient
     .from("api_keys")
     .insert(payload)
     .select("id, owner_user_id, name, key_prefix, scopes, is_active, expires_at, last_used_at, revoked_at, created_at, updated_at")
@@ -197,18 +230,21 @@ async function createApiKey(req: IncomingMessage, res: ServerResponse): Promise<
 }
 
 async function updateApiKey(req: IncomingMessage, res: ServerResponse, apiKeyId: string): Promise<void> {
-  await requireUserContext(req);
-  const runtimeConfig = await loadRuntimeConfig();
-  const callerClient = createCallerClient(req, runtimeConfig);
-  const body = await readJson(req);
+  const auth = await requireUserContext(req);
+  const { canManage } = await requireApiKeyAccess({ serviceClient: auth.serviceClient, actorUserId: auth.userId, apiKeyId });
+  const body = await readLimitedJsonBody(req);
   const payload: Record<string, unknown> = {};
 
   if ("name" in body) payload.name = requiredString(body.name, "name");
-  if ("scopes" in body) payload.scopes = normalizeScopes(body.scopes);
+  if ("scopes" in body) {
+    const scopes = normalizeScopes(body.scopes);
+    assertAllowedScopes(scopes, canManage);
+    payload.scopes = scopes;
+  }
   if ("is_active" in body) payload.is_active = body.is_active === true;
   if ("expires_at" in body) payload.expires_at = normalizeExpiresAt(body.expires_at);
 
-  const { data, error } = await callerClient
+  const { data, error } = await auth.serviceClient
     .from("api_keys")
     .update(payload)
     .eq("id", apiKeyId)
@@ -220,11 +256,10 @@ async function updateApiKey(req: IncomingMessage, res: ServerResponse, apiKeyId:
 }
 
 async function rotateApiKey(req: IncomingMessage, res: ServerResponse, apiKeyId: string): Promise<void> {
-  await requireUserContext(req);
-  const runtimeConfig = await loadRuntimeConfig();
-  const callerClient = createCallerClient(req, runtimeConfig);
+  const auth = await requireUserContext(req);
+  await requireApiKeyAccess({ serviceClient: auth.serviceClient, actorUserId: auth.userId, apiKeyId });
   const apiKey = generateApiKey();
-  const { data, error } = await callerClient
+  const { data, error } = await auth.serviceClient
     .from("api_keys")
     .update({
       key_prefix: apiKey.slice(0, 12),
@@ -242,10 +277,9 @@ async function rotateApiKey(req: IncomingMessage, res: ServerResponse, apiKeyId:
 }
 
 async function revokeApiKey(req: IncomingMessage, res: ServerResponse, apiKeyId: string): Promise<void> {
-  await requireUserContext(req);
-  const runtimeConfig = await loadRuntimeConfig();
-  const callerClient = createCallerClient(req, runtimeConfig);
-  const { data, error } = await callerClient
+  const auth = await requireUserContext(req);
+  await requireApiKeyAccess({ serviceClient: auth.serviceClient, actorUserId: auth.userId, apiKeyId });
+  const { data, error } = await auth.serviceClient
     .from("api_keys")
     .update({ revoked_at: new Date().toISOString(), is_active: false })
     .eq("id", apiKeyId)
@@ -259,7 +293,7 @@ async function revokeApiKey(req: IncomingMessage, res: ServerResponse, apiKeyId:
 async function verifyApiKey(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const runtimeConfig = await loadRuntimeConfig();
   const serviceClient = createServiceClient(runtimeConfig);
-  const body = await readJson(req);
+  const body = await readLimitedJsonBody(req);
   const suppliedKey = keyFromRequest(req, body);
   const keyHash = hashApiKey(suppliedKey);
 

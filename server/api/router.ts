@@ -1,6 +1,7 @@
 ﻿import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { handleApiKeysRequest } from "../api-keys/router";
+import { toApiError } from "../backups/errors";
 import { handleBackupsApiRequest } from "../backups/router";
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { handleBootstrapApiRequest } from "../bootstrap/router";
@@ -50,11 +51,11 @@ export function createApiMiddleware() {
         }
       })
       .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : "Nieznany błąd middleware API.";
-        res.statusCode = 500;
+        const apiError = toApiError(error);
+        res.statusCode = apiError.status;
         applyCorsHeaders(req, res);
         res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ error: message }));
+        res.end(JSON.stringify({ error: apiError.message, code: apiError.code }));
       });
   };
 }

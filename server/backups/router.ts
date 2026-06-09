@@ -1,5 +1,6 @@
 ﻿import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { readLimitedJsonBody } from "../api/body";
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { requireAdminContext } from "./auth";
 import { ApiError, toApiError } from "./errors";
@@ -7,8 +8,6 @@ import { BackupsService } from "./service";
 import { appendChunkWithinLimit, getBackupUploadMaxBytes } from "./uploadLimits";
 
 const backupsService = new BackupsService();
-
-type JsonBody = Record<string, unknown>;
 
 function writeJson(req: IncomingMessage, res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
@@ -29,25 +28,6 @@ function parseLimit(req: IncomingMessage, fallback = 10): number {
     return fallback;
   }
   return Math.min(Math.floor(raw), 50);
-}
-
-async function readJson(req: IncomingMessage): Promise<JsonBody> {
-  const chunks: Buffer[] = [];
-
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-
-  if (chunks.length === 0) {
-    return {};
-  }
-
-  const raw = Buffer.concat(chunks).toString("utf8").trim();
-  if (!raw) {
-    return {};
-  }
-
-  return JSON.parse(raw) as JsonBody;
 }
 
 async function readRawBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
@@ -85,7 +65,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
     const auth = await requireAdminContext(req);
 
     if (req.method === "POST" && path === "/api/backups/create") {
-      const body = await readJson(req);
+      const body = await readLimitedJsonBody(req);
       const result = await backupsService.createBackup(
         {
           actorUserId: auth.userId,
@@ -156,7 +136,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
 
     const uploadRestoreMatch = path.match(/^\/api\/backups\/uploads\/([^/]+)\/restore$/);
     if (req.method === "POST" && uploadRestoreMatch) {
-      const body = await readJson(req);
+      const body = await readLimitedJsonBody(req);
       const result = await backupsService.requestRestoreFromUpload(
         {
           actorUserId: auth.userId,
@@ -234,7 +214,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
 
     const restoreMatch = path.match(/^\/api\/backups\/([^/]+)\/restore$/);
     if (req.method === "POST" && restoreMatch) {
-      const body = await readJson(req);
+      const body = await readLimitedJsonBody(req);
       const result = await backupsService.requestRestore(
         {
           actorUserId: auth.userId,

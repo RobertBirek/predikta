@@ -1,4 +1,4 @@
-﻿import { randomUUID } from "node:crypto";
+﻿import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { access, copyFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -20,6 +20,7 @@ import {
   MANIFEST_FILE,
   MIGRATION_HISTORY_DIR,
   MIGRATION_INDEX_FILE,
+  SIGNATURE_FILE,
   STORAGE_ARCHIVE_FILE,
   STORAGE_MANIFEST_FILE,
 } from "./constants";
@@ -138,6 +139,28 @@ type RestoreExecutionInput = {
   requestedBy: string;
   serviceClient: SupabaseClient;
 };
+
+type BackupSignature = {
+  algorithm: "hmac-sha256";
+  signed_file: typeof CHECKSUMS_FILE;
+  hmac_sha256: string;
+};
+
+function getBackupSigningKey(): string | null {
+  return process.env.BACKUP_SIGNING_KEY?.trim()
+    || process.env.BOOTSTRAP_CONFIG_ENCRYPTION_KEY?.trim()
+    || null;
+}
+
+function signBackupChecksums(rawChecksums: string, signingKey: string): string {
+  return createHmac("sha256", signingKey).update(rawChecksums, "utf8").digest("hex");
+}
+
+function timingSafeHexEqual(actual: string, expected: string): boolean {
+  const actualBuffer = Buffer.from(actual, "hex");
+  const expectedBuffer = Buffer.from(expected, "hex");
+  return actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer);
+}
 
 type StorageExportResult = {
   manifest: StorageManifest;
@@ -541,7 +564,18 @@ async function createBackupArtifact(
       });
     }
 
-    await writeFile(resolve(payloadDir, CHECKSUMS_FILE), JSON.stringify({ algorithm: "sha256", files: checksumEntries }, null, 2), "utf8");
+    const checksumsRaw = JSON.stringify({ algorithm: "sha256", files: checksumEntries }, null, 2);
+    await writeFile(resolve(payloadDir, CHECKSUMS_FILE), checksumsRaw, "utf8");
+
+    const signingKey = getBackupSigningKey();
+    if (signingKey) {
+      const signature: BackupSignature = {
+        algorithm: "hmac-sha256",
+        signed_file: CHECKSUMS_FILE,
+        hmac_sha256: signBackupChecksums(checksumsRaw, signingKey),
+      };
+      await writeFile(resolve(payloadDir, SIGNATURE_FILE), JSON.stringify(signature, null, 2), "utf8");
+    }
 
     const archivePath = resolve(artifactsRoot, `${backupKey}.tar.gz`);
     await runCommand({
@@ -621,7 +655,8 @@ async function runBackupPreflight(archivePath: string, context: PreflightContext
 
     const checksumsPath = resolve(workDir, CHECKSUMS_FILE);
     if (await pathExists(checksumsPath)) {
-      const checksums = await readJsonFile<{ files?: Array<{ path: string; sha256: string }> }>(checksumsPath);
+      const checksumsRaw = await readFile(checksumsPath, "utf8");
+      const checksums = JSON.parse(checksumsRaw) as { files?: Array<{ path: string; sha256: string }> };
       const checksumErrors: string[] = [];
 
       for (const entry of checksums.files ?? []) {
@@ -641,6 +676,30 @@ async function runBackupPreflight(archivePath: string, context: PreflightContext
       preflight.checksums_valid = checksumErrors.length === 0;
       if (checksumErrors.length > 0) {
         preflight.errors.push("Walidacja checksums zakończona błędem.");
+      }
+
+      const signingKey = getBackupSigningKey();
+      const signaturePath = resolve(workDir, SIGNATURE_FILE);
+      if (signingKey) {
+        if (!(await pathExists(signaturePath))) {
+          preflight.checksums_valid = false;
+          preflight.checksum_errors.push("Brak signature.json.");
+          preflight.errors.push("Backup nie ma wymaganego podpisu HMAC.");
+        } else {
+          const signature = await readJsonFile<BackupSignature>(signaturePath);
+          const actualSignature = signBackupChecksums(checksumsRaw, signingKey);
+          if (
+            signature.algorithm !== "hmac-sha256"
+            || signature.signed_file !== CHECKSUMS_FILE
+            || !timingSafeHexEqual(actualSignature, signature.hmac_sha256)
+          ) {
+            preflight.checksums_valid = false;
+            preflight.checksum_errors.push("Nieprawidłowy podpis backupu.");
+            preflight.errors.push("Walidacja podpisu backupu zakończona błędem.");
+          }
+        }
+      } else if (await pathExists(signaturePath)) {
+        preflight.warnings.push("Backup zawiera podpis, ale instancja nie ma skonfigurowanego klucza weryfikacji.");
       }
     } else {
       preflight.checksum_errors = ["Brak checksums.json."];

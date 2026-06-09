@@ -1,4 +1,5 @@
 import type { BootstrapConnectionInput, BootstrapIssue } from "./types";
+import { evaluateSupabaseUrlSafety } from "./url-safety";
 
 const JWT_LIKE_RE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
@@ -27,6 +28,14 @@ export function validateConnectionInput(input: Partial<BootstrapConnectionInput>
           code: "invalid_supabase_url",
           message: "Supabase URL musi zaczynać się od http:// lub https://.",
         });
+      } else {
+        const safety = evaluateSupabaseUrlSafety(parsed.toString());
+        if (!safety.allowed) {
+          issues.push({
+            code: "invalid_supabase_url",
+            message: "Supabase URL wskazuje na niedozwolony host wewnętrzny lub prywatny.",
+          });
+        }
       }
     } catch {
       issues.push({

@@ -56,6 +56,7 @@ export default function SetupWizardPage() {
   const [sbUrl, setSbUrl] = useState("");
   const [sbAnonKey, setSbAnonKey] = useState("");
   const [sbServiceKey, setSbServiceKey] = useState("");
+  const [setupToken, setSetupToken] = useState("");
 
   // Connection test
   const [connectionTested, setConnectionTested] = useState(false);
@@ -186,7 +187,7 @@ export default function SetupWizardPage() {
         supabase_url: sbUrl,
         anon_key: sbAnonKey,
         service_role_key: sbServiceKey,
-      });
+      }, { setupToken });
 
       if (!result.success) {
         setTestError(result.issues[0]?.message || "Test połączenia nieudany");
@@ -380,7 +381,7 @@ export default function SetupWizardPage() {
           },
           company_name: companyName || "Moja Aplikacja",
           admin_user_id: signUpData.user.id,
-        });
+        }, { setupToken });
 
         if (!initializeResult.success) {
           throw new Error(initializeResult.issues[0]?.message || initializeResult.message);
@@ -670,6 +671,15 @@ export default function SetupWizardPage() {
                   value={sbServiceKey}
                   onChange={(e) => { setSbServiceKey(e.target.value); setConnectionTested(false); }}
                   placeholder="eyJ..."
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="setup-token">Setup token opcjonalnie</Label>
+                <PasswordInput
+                  id="setup-token"
+                  value={setupToken}
+                  onChange={(e) => { setSetupToken(e.target.value); setConnectionTested(false); }}
+                  placeholder="Wymagany, jeśli ustawiono BOOTSTRAP_SETUP_TOKEN"
                 />
               </div>
             </div>
