@@ -30,40 +30,11 @@ const DATA_REQUEST_STATUS: Record<string, string> = {
   pending: "Oczekuje", processing: "W realizacji", completed: "Zrealizowany", rejected: "Odrzucony",
 };
 
-const MAX_BROADCAST = 200;
+const ENQUEUE_CHUNK = 500;
 
 async function emailOf(admin: AdminClient, userId: string): Promise<string | null> {
   const { data } = await admin.auth.admin.getUserById(userId);
   return data?.user?.email ?? null;
-}
-
-async function emailsOf(admin: AdminClient, userIds: string[]): Promise<string[]> {
-  const ids = [...new Set(userIds)].slice(0, MAX_BROADCAST);
-  const out: string[] = [];
-  for (const id of ids) {
-    const email = await emailOf(admin, id);
-    if (email) out.push(email);
-  }
-  return [...new Set(out)];
-}
-
-/** Adresaci ogłoszenia wg jego audience (all / role / group), z limitem MAX_BROADCAST. */
-async function announcementRecipients(admin: AdminClient, ann: {
-  audience: string; target_roles: string[] | null; target_group_ids: string[] | null;
-}): Promise<string[]> {
-  if (ann.audience === "all") {
-    const { data } = await admin.auth.admin.listUsers({ page: 1, perPage: MAX_BROADCAST });
-    return (data?.users ?? []).map((u) => u.email).filter((e): e is string => !!e);
-  }
-  if (ann.audience === "role" && (ann.target_roles?.length ?? 0) > 0) {
-    const { data } = await admin.from("user_roles").select("user_id").in("role", ann.target_roles!);
-    return emailsOf(admin, (data ?? []).map((r) => r.user_id));
-  }
-  if (ann.audience === "group" && (ann.target_group_ids?.length ?? 0) > 0) {
-    const { data } = await admin.from("user_groups").select("user_id").in("group_id", ann.target_group_ids!);
-    return emailsOf(admin, (data ?? []).map((r) => r.user_id));
-  }
-  return [];
 }
 
 /** Zwraca treść z szablonu lub fallback inline. */
@@ -136,21 +107,47 @@ Deno.serve(async (req) => {
             subject: "Twoje konto zostało dezaktywowane",
             text: "Twoje konto zostało dezaktywowane. Skontaktuj się z administratorem.",
           });
-    } else { // announcement_published
+    } else { // announcement_published — ENQUEUE (masowa wysyłka przez kolejkę email_outbox)
       const announcementId = String(body?.announcement_id ?? "");
       if (!announcementId) return jsonResponse({ error: "announcement_id wymagane" }, 400);
       const { data: ann } = await admin
         .from("announcements")
-        .select("title, body, audience, target_roles, target_group_ids, is_active")
+        .select("title, body, is_active")
         .eq("id", announcementId)
         .maybeSingle();
       if (!ann) return jsonResponse({ error: "Ogłoszenie nie istnieje" }, 404);
-      if (ann.is_active !== true) return jsonResponse({ sent: false, reason: "announcement_inactive" });
-      recipients = await announcementRecipients(admin, ann);
-      email = await compose(admin, "announcement_published", { title: ann.title, body: ann.body ?? "" }, {
+      if (ann.is_active !== true) return jsonResponse({ queued: 0, reason: "announcement_inactive" });
+
+      // Adresaci wyliczani serwerowo (bulk RPC, bez per-user API)
+      const { data: rows } = await admin.rpc("list_announcement_recipient_emails", { _id: announcementId });
+      const emails = [...new Set(((rows ?? []) as { email: string }[]).map((r) => r.email).filter(Boolean))];
+
+      const tpl = await compose(admin, "announcement_published", { title: ann.title, body: ann.body ?? "" }, {
         subject: `[Ogłoszenie] ${ann.title}`,
         text: `${ann.title}\n\n${ann.body ?? ""}`,
       });
+
+      // Zapis do kolejki wsadami; worker process-email-outbox wyśle je w tle.
+      for (let i = 0; i < emails.length; i += ENQUEUE_CHUNK) {
+        const chunk = emails.slice(i, i + ENQUEUE_CHUNK).map((to) => ({
+          to_email: to,
+          subject: tpl.subject,
+          body_text: tpl.text,
+          body_html: tpl.html ?? null,
+          context: "announcement",
+        }));
+        await admin.from("email_outbox").insert(chunk);
+      }
+
+      await admin.from("audit_logs").insert({
+        user_id: user.id,
+        action: "module.email_queued",
+        entity_type: "announcement",
+        entity_id: announcementId,
+        details: { event, queued: emails.length },
+      });
+
+      return jsonResponse({ queued: emails.length });
     }
 
     let sentCount = 0;
