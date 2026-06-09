@@ -29,6 +29,7 @@ import {
   HardDrive,
   Clock,
   ShieldCheck,
+  BadgeCheck,
 } from 'lucide-react';
 
 export type AppPermission =
@@ -65,7 +66,9 @@ export type AppPermission =
   | 'jobs.read'
   | 'jobs.manage'
   | 'compliance.read'
-  | 'compliance.manage';
+  | 'compliance.manage'
+  | 'subscriptions.read'
+  | 'subscriptions.manage';
 
 export type AppRouteMeta = {
   path: string;
@@ -111,6 +114,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/settings/widgetlab/library', label: 'Biblioteka UI', icon: Boxes, section: 'admin', moduleKey: 'widgetlab_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'WidgetLab', 'Biblioteka UI'] },
   { path: '/admin/settings/analytics', label: 'Analityka', icon: BarChart3, section: 'admin', moduleKey: 'analytics_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Analityka'] },
   { path: '/admin/settings/payments', label: 'Płatności', icon: CreditCard, section: 'admin', moduleKey: 'payments_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['payments.manage'], breadcrumbs: ['Admin', 'Ustawienia', 'Płatności'] },
+  { path: '/admin/settings/subscriptions', label: 'Subskrypcje / Plany', icon: BadgeCheck, section: 'admin', moduleKey: 'subscriptions_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['subscriptions.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Subskrypcje'] },
   { path: '/admin/settings/api', label: 'API', icon: KeyRound, section: 'admin', moduleKey: 'api_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['api.keys.manage'], breadcrumbs: ['Admin', 'Ustawienia', 'API'] },
   { path: '/admin/settings/ai', label: 'AI', icon: Bot, section: 'admin', moduleKey: 'ai_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['ai.providers.read'], breadcrumbs: ['Admin', 'Ustawienia', 'AI'] },
   { path: '/admin/settings/feature-flags', label: 'Flagi funkcji', icon: ToggleLeft, section: 'admin', moduleKey: 'feature_flags_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['feature_flags.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Flagi funkcji'] },

@@ -26,6 +26,7 @@ export const PLUGIN_MODULE_KEYS = [
   'storage_admin',
   'jobs_admin',
   'compliance_admin',
+  'subscriptions_admin',
 ] as const;
 
 export type PluginModuleKey = (typeof PLUGIN_MODULE_KEYS)[number];
