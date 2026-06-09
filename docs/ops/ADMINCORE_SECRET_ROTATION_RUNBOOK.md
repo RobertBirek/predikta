@@ -22,6 +22,7 @@ Rotuj zawsze razem:
 - `BACKUP_SIGNING_KEY`
 - `BOOTSTRAP_SETUP_TOKEN`
 - `POSTGRES_PASSWORD`
+- `POSTGRES_PASSWORD_URI` (pochodna URL-encoded)
 - `STRIPE_SECRET_KEY`
 - `STRIPE_WEBHOOK_SECRET`
 - `BUYMEACOFFEE_WEBHOOK_SECRET`
@@ -42,6 +43,7 @@ OAuth / SMTP rotuj wg użycia:
 2. **Nowy plik env**
    - `cp deploy/.env.example deploy/.env`
    - `./deploy/scripts/generate-secrets.sh`
+   - upewnij się, że `POSTGRES_PASSWORD_URI` odpowiada aktualnemu `POSTGRES_PASSWORD`
    - uzupełnij sekrety zewnętrzne (`Stripe`, `Google OAuth`, `SMTP`) z menedżera sekretów.
 3. **Restart stacka**
    - `docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build`

@@ -128,6 +128,7 @@ Szczegóły:
 - `docs/ops/ADMINCORE_DOCKER_AUDIT.md`
 - `docs/ops/ADMINCORE_STACK_DESIGN.md`
 - `docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md`
+- `docs/ops/ADMINCORE_AUDIT_HARDENING_STAGING_SMOKE.md`
 
 ### 1. Zmienne środowiskowe
 Skopiuj `.env.example` do `.env` i uzupełnij wartości:
@@ -143,6 +144,7 @@ cp .env.example .env
 | `VITE_SUPABASE_PROJECT_ID` | ID projektu |
 | `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` | Klucz szyfrowania runtime config (min. 32 znaki) |
 | `BOOTSTRAP_SETUP_TOKEN` | Opcjonalny token wymagany przez pre-setup endpointy bootstrap |
+| `POSTGRES_PASSWORD_URI` | URL-encoded haslo Postgresa wykorzystywane w DSN usług Compose |
 | `BACKUP_PG_DSN` | Wymagane dla `npm run dev`, bo backup/restore działa wtedy z hostowego procesu Node |
 
 ### 2. Migracje Supabase
@@ -165,7 +167,7 @@ Przy `npm run dev` endpointy `/api/backups/*` obsługuje hostowy proces Node wpi
 Repo jest teraz skonfigurowane pod domyślny lokalny tor:
 
 - `deploy/compose.yaml` publikuje Postgresa na `127.0.0.1:15433`
-- `.env` ustawia `BACKUP_PG_DSN=postgresql://postgres:...@127.0.0.1:15433/postgres`
+- `.env` ustawia `BACKUP_PG_DSN=postgresql://postgres:${POSTGRES_PASSWORD_URI}@127.0.0.1:15433/postgres`
 
 Jeśli zmienisz hasło albo port w `deploy/.env`, zaktualizuj też `BACKUP_PG_DSN` w głównym `.env`.
 
@@ -190,7 +192,7 @@ Zarejestruj się przez UI — pierwszy zarejestrowany użytkownik automatycznie 
 ### 6. Weryfikacja
 - `npm run typecheck` — sprawdzenie TypeScript
 - `npm run lint` — sprawdzenie ESLint
-- `npm run test` — testy (213 przypadków)
+- `npm run test` — testy
 - `npm run build` — build produkcyjny
 
 ## Zasady architektoniczne

@@ -219,7 +219,7 @@ Przyszłość: osobna tabela `roles` (`id`, `code`, `is_system`, `scope`).
 
 **Pola:** `code PK`, `name`, `description`, `payload_schema_json`, `is_active`.
 
-**MVP eventy:** `user.created`, `user.updated`, `user.status_changed`, `role.permissions_updated`, `group.created`, `group.updated`, `branding.updated`, `settings.smtp_updated`, `settings.maintenance_toggled`.
+**MVP eventy:** `user.login`, `user.logout`, `profile.updated`, `user.created`, `user.invited`, `user.status_changed`, `user.role_changed`, `user.groups_changed`, `permission.granted`, `permission.removed`, `system_module.updated`, `webhook.test_dispatched`, `branding_theme.imported`.
 
 ### 19) system_modules
 **Cel:** sterowanie modułami panelu.

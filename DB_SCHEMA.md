@@ -153,8 +153,9 @@ RLS:
 - user SELECT własnych (`auth.uid() = user_id`)
 - **brak polityki INSERT dla `authenticated`** (odebrana w ramach C-03 — migracja `20260419125803`)
 - zapis wyłącznie przez:
-  - funkcję `public.log_audit_event(_action, _entity_type, _entity_id, _details, _ip_address)` (SECURITY DEFINER, używa `auth.uid()` jako autora; wykorzystywana przez `auditSafe` w UI),
-  - triggery DB: `audit_webhook_change` (na `webhooks`), `log_settings_change` (na `app_settings`), `audit_table_change` (na `smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings`).
+  - funkcję `public.log_audit_event(_action, _entity_type, _entity_id, _details, _ip_address)` (SECURITY DEFINER; dla `authenticated` tylko akcje self-service: `user.login`, `user.logout`, `profile.updated`),
+  - funkcję `public.log_audit_event_as(_actor_id, ...)` dla zaufanych ścieżek `service_role`,
+  - triggery DB: `audit_webhook_change`, `log_settings_change`, `audit_table_change`, `audit_role_permission_change`, `audit_system_module_change`, `audit_widgetlab_theme_import`.
 
 > ⚠️ Brak pól `target_user_id`, `user_agent`, `severity`. Pole `ip_address` nadal `text`, docelowo `inet`.
 
@@ -476,8 +477,10 @@ Funkcje aktualnie zarejestrowane w schemacie `public`:
 - `audit_webhook_change()` — trigger AFTER INSERT/UPDATE/DELETE na `webhooks`; wpisy `webhook.created/updated/deleted` w `audit_logs` (z odredagowanym `secret_ref`)
 - `normalize_webhook_secret_ref()` — trigger BEFORE INSERT/UPDATE OF `secret_ref` na `webhooks`; przenosi raw secret do `vault.secrets` i zostawia w kolumnie UUID
 - `audit_table_change()` — generyczny trigger AFTER INSERT/UPDATE/DELETE na pełnowymiarowych tabelach ustawień (`smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings`); wpis do `audit_logs` + `setting_history` z `setting_domain = TG_TABLE_NAME` i `setting_key = NEW.id::text`. Pomija UPDATE bez realnych zmian (poza `updated_at`). Redaguje pola wrażliwe: `auth_providers.config`, `smtp_settings.password`.
-- `log_audit_event(_action, _entity_type, _entity_id, _details, _ip_address) -> uuid` — kontrolowany INSERT do `audit_logs` z poziomu aplikacji (jedyna sankcjonowana ścieżka po C-03; używa `auth.uid()`). EXECUTE nadane roli `authenticated`.
+- `log_audit_event(_action, _entity_type, _entity_id, _details, _ip_address) -> uuid` — kontrolowany INSERT do `audit_logs` z poziomu aplikacji dla akcji self-service (`user.login`, `user.logout`, `profile.updated`); waliduje encję aktora i odrzuca niedozwolone akcje.
 - `log_audit_event_as(_actor_id, _action, _entity_type, _entity_id, _details, _ip_address) -> uuid` — kontrolowany INSERT dla zaufanych ścieżek `service_role` (Edge Functions) z jawnym aktorem.
+- `audit_system_module_change()` — trigger AFTER UPDATE na `system_modules`; wpis `system_module.updated`.
+- `audit_widgetlab_theme_import()` — trigger AFTER INSERT na `branding_themes` dla `source='widgetlab'`; wpis `branding_theme.imported`.
 - `get_smtp_password_for_runtime() -> text` — odczyt hasła SMTP z `vault.secrets` dla Edge Functions
 - `get_webhook_secret(_secret_ref text) -> text` — odczyt sekretu webhooka z `vault.secrets`
 - `handle_new_user()` — handler dla `auth.users` AFTER INSERT (tworzy profile + nadaje rolę 'user')
@@ -509,6 +512,9 @@ W schemacie `public` aktywne są następujące triggery:
 | `auth_providers` | `trg_prevent_last_auth_provider_disabled` | BEFORE UPDATE/DELETE | `prevent_last_auth_provider_disabled()` |
 | `registration_settings` | `trg_registration_settings_audit` | AFTER INSERT/UPDATE/DELETE | `audit_table_change()` |
 | `registration_settings` | `trg_registration_settings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
+| `role_permissions` | `trg_audit_role_permission_change` | AFTER INSERT/DELETE | `audit_role_permission_change()` |
+| `system_modules` | `trg_audit_system_module_change` | AFTER UPDATE | `audit_system_module_change()` |
+| `branding_themes` | `trg_audit_widgetlab_theme_import` | AFTER INSERT | `audit_widgetlab_theme_import()` |
 | `api_keys` | `trg_api_keys_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
 | `api_keys` | `trg_audit_api_key_change` | AFTER INSERT/UPDATE/DELETE | `audit_api_key_change()` |
 | `payment_providers` | `trg_payment_providers_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
@@ -518,10 +524,9 @@ W schemacie `public` aktywne są następujące triggery:
 | `payment_transactions` | `trg_payment_transactions_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
 | `payment_subscriptions` | `trg_payment_subscriptions_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
 | `user_plan_entitlements` | `trg_user_plan_entitlements_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-
 | `user_roles` | `trg_prevent_last_super_admin_loss` | BEFORE DELETE/UPDATE | `prevent_last_super_admin_loss()` |
 
-Skutek dla UI: ręczne `auditSafe('settings.updated', ...)` na stronach SMTP, Auth Providers, app_settings (Auth/MFA, Maintenance) zostało usunięte — wpisy audit/history powstają na poziomie bazy.
+Skutek dla UI: ręczne audytowanie operacji administracyjnych zostało usunięte (users/roles/modules/webhooks/widgetlab). Wpisy krytyczne powstają tylko przez backend/Edge/DB triggers.
 
 ---
 
@@ -600,14 +605,14 @@ Tabele zaprojektowane, ale **jeszcze nie zaimplementowane w DB**:
 - `setting_history`: indeks `(setting_domain, setting_key, changed_at desc)` dla szybkiego renderu sekcji „Historia zmian”
 
 ### Brakujące funkcje DB
-- ~~`log_audit_event(...)`~~ — **wdrożone** (C-03; jedyna ścieżka aplikacyjnego INSERT do `audit_logs`).
+- ~~`log_audit_event(...)`~~ — **wdrożone** (C-03; obecnie zawężone do self-service `authenticated`).
 - ~~`get_smtp_password_for_runtime()`~~ — **wdrożone**.
 - ~~`get_webhook_secret(text)`~~ — **wdrożone**.
 
 ### Brakujące hardening kroki
 - ~~usunięcie policy `audit_logs INSERT` dla zwykłych usersów (C-03)~~ — **wdrożone**.
-- ~~podpięcie zdefiniowanych funkcji trigger (`audit_webhook_change`, `normalize_webhook_secret_ref`, `log_settings_change`) jako AFTER triggers~~ — **wdrożone** (+ `audit_table_change` dla pełnowymiarowych tabel ustawień).
-- INSERT do `webhook_logs` przez `service_role` (Edge Function) zamiast roli `authenticated`/`is_admin`.
+- ~~podpięcie zdefiniowanych funkcji trigger (`audit_webhook_change`, `normalize_webhook_secret_ref`, `log_settings_change`) jako AFTER triggers~~ — **wdrożone** (+ `audit_table_change`, `audit_system_module_change`, `audit_widgetlab_theme_import`).
+- ~~INSERT do `webhook_logs` przez `service_role` (Edge Function) zamiast roli `authenticated`/`is_admin`~~ — **wdrożone**.
 - migracja `audit_logs.ip_address` → `inet`, dodanie `user_agent`, `target_user_id`, `severity`.
 
 ---

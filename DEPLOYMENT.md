@@ -158,7 +158,7 @@ Ustawiane przez Compose w usłudze `admincore-api`:
 API_PORT=8787
 BOOTSTRAP_CONFIG_ENCRYPTION_KEY=<min. 32 znaki>   # AES dla runtime config
 BOOTSTRAP_CONFIG_PATH=/app/runtime-config/bootstrap-config.enc.json
-BACKUP_PG_DSN=postgresql://postgres:<POSTGRES_PASSWORD>@db:5432/postgres
+BACKUP_PG_DSN=postgresql://postgres:<POSTGRES_PASSWORD_URI>@db:5432/postgres
 POSTGRES_PASSWORD_URI=<url-encoded-POSTGRES_PASSWORD>
 BOOTSTRAP_SETUP_TOKEN=<losowy-token-pierwszego-setupu>
 BOOTSTRAP_ALLOW_LOCAL_SUPABASE_URLS=false
@@ -172,7 +172,7 @@ Jeśli chcesz wykonywać backup/restore z hosta, wystaw lokalnego Postgresa na `
 i ustaw w głównym `.env`:
 
 ```
-BACKUP_PG_DSN=postgresql://postgres:<POSTGRES_PASSWORD>@127.0.0.1:15433/postgres
+BACKUP_PG_DSN=postgresql://postgres:<POSTGRES_PASSWORD_URI>@127.0.0.1:15433/postgres
 ```
 
 Klucze Supabase (`ANON_KEY`, `SERVICE_ROLE_KEY`, `JWT_SECRET`, `POSTGRES_PASSWORD` itd.) są

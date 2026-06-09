@@ -140,19 +140,30 @@ Ryzyko:
 Kontrole:
 - `ensureActorMayMutateTarget` w edge function `admin-users` — aktor niebędący `super_admin` otrzymuje `403` przy jakiejkolwiek mutacji konta `super_admin`
 
-## Audit log — kontrakt zapisu (po C-03)
+## Audit log — kontrakt zapisu (po hardeningu 2026-06-09)
 
-Tabela `public.audit_logs` nie ma już polityki `INSERT` dla roli `authenticated`. Wpisy mogą trafić do dziennika **wyłącznie dwiema drogami**:
+Tabela `public.audit_logs` nie ma już polityki `INSERT` dla roli `authenticated`. Wpisy mogą trafić do dziennika wyłącznie kontrolowanymi, zaufanymi ścieżkami:
 
-1. **Funkcja `public.log_audit_event(_action, _entity_type, _entity_id, _details, _ip_address)`** — `SECURITY DEFINER`, autorem wpisu jest `auth.uid()` z momentu wywołania. EXECUTE nadane roli `authenticated`. Używana z UI przez helper `auditSafe(...)` (`src/features/shared/helpers/audit.ts` → `src/lib/auditLog.ts`).
+1. **Funkcja `public.log_audit_event(_action, _entity_type, _entity_id, _details, _ip_address)`** — `SECURITY DEFINER`, ale dla roli `authenticated` dopuszcza wyłącznie akcje self-service:
+   - `user.login`
+   - `user.logout`
+   - `profile.updated`
+
+   Dodatkowo funkcja egzekwuje spójność aktora (`entity_id` bieżącego użytkownika), walidację payloadu (`details` jako obiekt JSON) i ignoruje klientowski `_ip_address`.
+
 2. **Triggery DB (SECURITY DEFINER)**:
    - `log_settings_change` na `app_settings` — pisze do `audit_logs` (`action='settings.updated'`) i `setting_history` (`setting_domain='app_settings'`).
    - `audit_webhook_change` + `normalize_webhook_secret_ref` na `webhooks` — pisze `webhook.created/updated/deleted` i przenosi raw secret do `vault.secrets`.
-    - `audit_table_change` na `smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings` — generyczny audyt + zapis do `setting_history` (`setting_domain = TG_TABLE_NAME`, `setting_key = NEW.id::text`).
+   - `audit_table_change` na `smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings` — generyczny audyt + zapis do `setting_history` (`setting_domain = TG_TABLE_NAME`, `setting_key = NEW.id::text`).
+   - `audit_system_module_change` na `system_modules` — wpis `system_module.updated`.
+   - `audit_widgetlab_theme_import` na `branding_themes` (`source='widgetlab'`) — wpis `branding_theme.imported`.
+   - `audit_role_permission_change` na `role_permissions` — wpisy `permission.granted` / `permission.removed`.
 
 3. **Funkcja `public.log_audit_event_as(_actor_id, ...)`** — `SECURITY DEFINER`, dostępna tylko dla `service_role`; używana przez Edge Functions zapisujące audit z jawnym aktorem.
 
-UI nie wykonuje już ręcznego `auditSafe('settings.updated', ...)` dla zmian objętych triggerami (SMTP, Auth Providers toggle, app_settings via SettingsPage) — eliminacja duplikatów.
+4. **Zaufane inserty backend/Edge** — np. `admin-users` oraz `dispatch-webhook` zapisują zdarzenia przez klienta service-level po przejściu własnych guardów autoryzacji.
+
+UI nie wykonuje już ręcznego audytu operacji administracyjnych (`AdminUsers`, `AdminRoles`, `AdminModules`, test dispatch webhooka, import WidgetLab) — źródłem prawdy są trusted paths backend/DB. Dzięki migracji cleanup triggerów (`20260609231000`) usunięto też historyczne duplikaty wpisów.
 
 Akcje audytowane przez edge function `admin-users` (bezpośredni INSERT do `audit_logs` z IP requestera):
 - `user.status_changed` — każda zmiana statusu (activate/deactivate/suspend/soft_delete/restore)
@@ -250,6 +261,7 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 - `ANON_KEY`
 - `SERVICE_ROLE_KEY`
 - `POSTGRES_PASSWORD`
+- `POSTGRES_PASSWORD_URI` (wartość pochodna, URL-encoded)
 - `BOOTSTRAP_CONFIG_ENCRYPTION_KEY`
 - `DASHBOARD_PASSWORD`
 - `PG_META_CRYPTO_KEY`

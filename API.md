@@ -185,19 +185,30 @@ Zasady:
 - provider_not_available
 
 ## Standardy eventów
+- user.login
+- user.logout
+- profile.updated
 - user.created
-- user.updated
+- user.invited
 - user.status_changed
-- user.deleted
-- role.permissions_updated
-- group.created
-- group.updated
-- branding.updated
-- settings.smtp_updated
-- settings.auth_provider_updated
-- settings.registration_updated
-- settings.maintenance_toggled
+- user.password_reset
+- user.role_changed
+- user.groups_changed
+- user.bulk_role_changed
+- user.bulk_groups_changed
+- permission.granted
+- permission.removed
+- system_module.updated
+- webhook.created
+- webhook.updated
+- webhook.deleted
+- webhook.dispatched
 - webhook.test_dispatched
+- branding_theme.imported
+- branding_theme.created
+- branding_theme.updated
+- branding_theme.deleted
+- branding_theme.default_set
 - api_key.created
 - api_key.updated
 - api_key.rotated
@@ -205,6 +216,23 @@ Zasady:
 - payment.checkout_created
 - payment.webhook_received
 - payment.webhook_processed
+
+### RPC audit (`log_audit_event`) — authenticated scope
+
+`public.log_audit_event` dla roli `authenticated` jest celowo zawężone do akcji self-service:
+
+- `user.login`
+- `user.logout`
+- `profile.updated`
+
+Dodatkowe reguły bezpieczeństwa:
+
+- `user.login` i `user.logout` wymagają `entity_type='user'` i `entity_id = auth.uid()`.
+- `profile.updated` może dotyczyć tylko bieżącego użytkownika.
+- `_details` musi być obiektem JSON.
+- `_ip_address` przekazane przez klienta jest ignorowane (zapisywane jako `NULL`).
+
+Operacje administracyjne i systemowe są audytowane wyłącznie przez backend/Edge Functions/DB triggers.
 
 ## Runtime Bootstrap API
 

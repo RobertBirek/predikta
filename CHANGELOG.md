@@ -2,6 +2,22 @@
 
 ## [0.1.3-alpha] - Unreleased
 
+### Security (audit + deploy hardening — 2026-06-09)
+- Zawężono `public.log_audit_event(...)` dla `authenticated` do akcji self-service: `user.login`, `user.logout`, `profile.updated`.
+- Dodano walidację encji aktora w `log_audit_event` (`entity_id` musi odpowiadać `auth.uid()` dla `user.login/logout`), walidację `details` jako obiektu JSON oraz ignorowanie `_ip_address` z klienta.
+- Dodano `public.log_audit_event_as(...)` (`service_role`) dla trusted backend/Edge audit paths.
+- Przeniesiono krytyczne audyty admin z UI do backend/DB:
+  - `admin-users` zapisuje `user.created` i `user.invited` po stronie Edge Function,
+  - trigger `audit_system_module_change` zapisuje `system_module.updated`,
+  - trigger `audit_widgetlab_theme_import` zapisuje `branding_theme.imported`.
+- Usunięto duplikaty triggerów po nakładających się migracjach (`20260609231000_cleanup_duplicate_triggers.sql`) — eliminuje podwójne wpisy audytu.
+- Dodano runbook smoke dla hardeningu audytu: `docs/ops/ADMINCORE_AUDIT_HARDENING_STAGING_SMOKE.md`.
+
+### Deploy / Ops (2026-06-09)
+- Dodano `POSTGRES_PASSWORD_URI` (URL-encoded) do template env i generatora sekretów (`deploy/.env.example`, `deploy/.env.template`, `deploy/scripts/generate-secrets.sh`).
+- `deploy/compose.yaml` używa `POSTGRES_PASSWORD_URI` w DSN usług (`auth`, `rest`, `storage`, `analytics`, backup DSN), co eliminuje problemy z hasłami zawierającymi znaki specjalne.
+- Dodano linkowanie i aktualizacje dokumentacji deploy/security pod nowy kontrakt audytu i obsługę DSN.
+
 ### Security (audit hardening — 2026-05-31)
 - **#1 Hierarchia ról**: aktor niebędący `super_admin` nie może mutować konta `super_admin` (reset hasła, zmiana roli, statusu, grup). Nowy guard `isPrivilegedTargetMutationBlocked` + `ensureActorMayMutateTarget` w edge function `admin-users`. Eliminuje wektor przejęcia konta przez `reset_user_password`.
 - **#2 Inwariant metod logowania w DB**: trigger `trg_prevent_last_auth_provider_disabled` (BEFORE UPDATE/DELETE na `auth_providers`) blokuje wyłączenie/usunięcie ostatniego aktywnego providera na poziomie bazy — nieobchodzalne nawet przez bezpośredni PostgREST. Analogiczny do `trg_prevent_last_super_admin_loss`.
