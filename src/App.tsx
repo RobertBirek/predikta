@@ -66,6 +66,7 @@ const ComplianceSettingsPage = lazy(() => import("@/pages/admin/settings/Complia
 const SubscriptionsSettingsPage = lazy(() => import("@/pages/admin/settings/SubscriptionsSettingsPage"));
 const SupportSettingsPage = lazy(() => import("@/pages/admin/settings/SupportSettingsPage"));
 const EmailOutboxPage = lazy(() => import("@/pages/admin/settings/EmailOutboxPage"));
+const AdsSettingsPage = lazy(() => import("@/pages/admin/settings/AdsSettingsPage"));
 const AiSettingsPage = lazy(() => import("@/pages/admin/settings/ai/AiSettingsPage"));
 const AiProviderFormPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderFormPage"));
 const AiProviderDetailsPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderDetailsPage"));
@@ -146,6 +147,7 @@ const App = () => (
                         <Route path="compliance" element={<ComplianceSettingsPage />} />
                         <Route path="subscriptions" element={<SubscriptionsSettingsPage />} />
                         <Route path="support" element={<SupportSettingsPage />} />
+                        <Route path="ads" element={<AdsSettingsPage />} />
                         <Route path="ai" element={<AiSettingsPage />} />
                         <Route path="ai/providers" element={<Navigate to="/admin/settings/ai" replace />} />
                         <Route path="ai/providers/new" element={<AiProviderFormPage />} />

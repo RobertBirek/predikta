@@ -29,6 +29,7 @@ export const PLUGIN_MODULE_KEYS = [
   'subscriptions_admin',
   'support_admin',
   'support',
+  'ads_admin',
 ] as const;
 
 export type PluginModuleKey = (typeof PLUGIN_MODULE_KEYS)[number];

@@ -32,6 +32,7 @@ import {
   BadgeCheck,
   LifeBuoy,
   Inbox,
+  BadgeDollarSign,
 } from 'lucide-react';
 
 export type AppPermission =
@@ -72,7 +73,9 @@ export type AppPermission =
   | 'subscriptions.read'
   | 'subscriptions.manage'
   | 'support.read'
-  | 'support.manage';
+  | 'support.manage'
+  | 'ads.read'
+  | 'ads.manage';
 
 export type AppRouteMeta = {
   path: string;
@@ -129,6 +132,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/settings/jobs', label: 'Cron / Zadania', icon: Clock, section: 'admin', moduleKey: 'jobs_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['jobs.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Zadania'] },
   { path: '/admin/settings/compliance', label: 'Zgody / RODO', icon: ShieldCheck, section: 'admin', moduleKey: 'compliance_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['compliance.read'], breadcrumbs: ['Admin', 'Ustawienia', 'RODO'] },
   { path: '/admin/settings/support', label: 'Helpdesk', icon: LifeBuoy, section: 'admin', moduleKey: 'support_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['support.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Helpdesk'] },
+  { path: '/admin/settings/ads', label: 'Reklamy', icon: BadgeDollarSign, section: 'admin', moduleKey: 'ads_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['ads.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Reklamy'] },
 ];
 
 export const getRouteMeta = (path: string) =>
