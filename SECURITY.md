@@ -148,7 +148,9 @@ Tabela `public.audit_logs` nie ma już polityki `INSERT` dla roli `authenticated
 2. **Triggery DB (SECURITY DEFINER)**:
    - `log_settings_change` na `app_settings` — pisze do `audit_logs` (`action='settings.updated'`) i `setting_history` (`setting_domain='app_settings'`).
    - `audit_webhook_change` + `normalize_webhook_secret_ref` na `webhooks` — pisze `webhook.created/updated/deleted` i przenosi raw secret do `vault.secrets`.
-   - `audit_table_change` na `smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings` — generyczny audyt + zapis do `setting_history` (`setting_domain = TG_TABLE_NAME`, `setting_key = NEW.id::text`).
+    - `audit_table_change` na `smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings` — generyczny audyt + zapis do `setting_history` (`setting_domain = TG_TABLE_NAME`, `setting_key = NEW.id::text`).
+
+3. **Funkcja `public.log_audit_event_as(_actor_id, ...)`** — `SECURITY DEFINER`, dostępna tylko dla `service_role`; używana przez Edge Functions zapisujące audit z jawnym aktorem.
 
 UI nie wykonuje już ręcznego `auditSafe('settings.updated', ...)` dla zmian objętych triggerami (SMTP, Auth Providers toggle, app_settings via SettingsPage) — eliminacja duplikatów.
 
@@ -202,6 +204,7 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 - restore i migration są akcjami destrukcyjnymi,
 - backup download powinien być autoryzowany i logowany,
 - jeśli backup zawiera storage export, pliki muszą być traktowane jako dane wrażliwe.
+- backupi aplikacyjne powinny zawierać `signature.json` (HMAC-SHA256 `checksums.json`, klucz `BACKUP_SIGNING_KEY` albo `BOOTSTRAP_CONFIG_ENCRYPTION_KEY`).
 
 ### Restore safety
 - obowiązkowy preflight,
@@ -256,6 +259,8 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 - `GOTRUE_EXTERNAL_GOOGLE_SECRET`
 
 Żadna z tych wartości nie może trafić do repo w realnej postaci.
+
+Procedura rotacji i walidacji po incydencie: [docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md](/opt/admincore/app/docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md).
 
 ### AI Providers — sekrety i permissiony
 

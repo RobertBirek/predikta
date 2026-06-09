@@ -47,13 +47,18 @@ if [ -d "${DATA_ROOT_PATH}/storage" ]; then
   tar -czf "${WORK_DIR}/storage.tar.gz" -C "${DATA_ROOT_PATH}/storage" .
 fi
 
+if [ -f "${DATA_ROOT_PATH}/pgsodium/pgsodium_root.key" ]; then
+  mkdir -p "${WORK_DIR}/pgsodium"
+  cp -a "${DATA_ROOT_PATH}/pgsodium/pgsodium_root.key" "${WORK_DIR}/pgsodium/pgsodium_root.key"
+fi
+
 cat > "${WORK_DIR}/manifest.json" <<EOF
 {
   "project_slug": "${PROJECT_SLUG:-admincore}",
   "created_at": "${STAMP}",
   "app_version": "${VITE_APP_VERSION:-unknown}",
   "compose_project_name": "${COMPOSE_PROJECT_NAME:-admincore}",
-  "includes": ["roles.sql", "schema.sql", "data.sql", "runtime-config", "runtime", "storage.tar.gz"]
+  "includes": ["roles.sql", "schema.sql", "data.sql", "runtime-config", "runtime", "storage.tar.gz", "pgsodium/pgsodium_root.key"]
 }
 EOF
 

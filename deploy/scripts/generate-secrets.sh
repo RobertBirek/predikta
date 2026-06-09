@@ -88,12 +88,23 @@ PY
 JWT_SECRET_VALUE="$(generate_hex 32)"
 ANON_KEY_VALUE="$(generate_jwt anon "${JWT_SECRET_VALUE}")"
 SERVICE_ROLE_KEY_VALUE="$(generate_jwt service_role "${JWT_SECRET_VALUE}")"
+POSTGRES_PASSWORD_VALUE="$(generate_base64 32)"
+POSTGRES_PASSWORD_URI_VALUE="$(python3 - "${POSTGRES_PASSWORD_VALUE}" <<'PY'
+import sys
+import urllib.parse
+
+print(urllib.parse.quote(sys.argv[1], safe=''))
+PY
+)"
 
 replace_placeholder '__GENERATE_JWT_SECRET__' "${JWT_SECRET_VALUE}"
 replace_placeholder '__GENERATE_ANON_KEY__' "${ANON_KEY_VALUE}"
 replace_placeholder '__GENERATE_SERVICE_ROLE_KEY__' "${SERVICE_ROLE_KEY_VALUE}"
-replace_placeholder '__GENERATE_POSTGRES_PASSWORD__' "$(generate_base64 32)"
+replace_placeholder '__GENERATE_POSTGRES_PASSWORD__' "${POSTGRES_PASSWORD_VALUE}"
+replace_placeholder '__GENERATE_POSTGRES_PASSWORD_URI__' "${POSTGRES_PASSWORD_URI_VALUE}"
 replace_placeholder '__GENERATE_BOOTSTRAP_CONFIG_ENCRYPTION_KEY__' "$(generate_base64 32)"
+replace_placeholder '__GENERATE_BOOTSTRAP_SETUP_TOKEN__' "$(generate_hex 24)"
+replace_placeholder '__GENERATE_BACKUP_SIGNING_KEY__' "$(generate_base64 32)"
 replace_placeholder '__GENERATE_PG_META_CRYPTO_KEY__' "$(generate_base64 32)"
 replace_placeholder '__GENERATE_SECRET_KEY_BASE__' "$(generate_base64 48)"
 replace_placeholder '__GENERATE_LOGFLARE_PUBLIC_ACCESS_TOKEN__' "$(generate_hex 24)"

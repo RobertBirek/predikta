@@ -47,14 +47,19 @@ services:
       BOOTSTRAP_CONFIG_ENCRYPTION_KEY: ${BOOTSTRAP_CONFIG_ENCRYPTION_KEY}
       BOOTSTRAP_CONFIG_PATH: /app/runtime-config/bootstrap-config.enc.json
       BOOTSTRAP_MIN_SCHEMA_VERSION: ${BOOTSTRAP_MIN_SCHEMA_VERSION:-}
+      BOOTSTRAP_SETUP_TOKEN: ${BOOTSTRAP_SETUP_TOKEN:-}
+      BOOTSTRAP_ALLOW_LOCAL_SUPABASE_URLS: ${BOOTSTRAP_ALLOW_LOCAL_SUPABASE_URLS:-false}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
       BACKUP_STORAGE_ROOT: /app/backups
-      BACKUP_PG_DSN: postgresql://postgres:${POSTGRES_PASSWORD}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
+      BACKUP_PG_DSN: postgresql://postgres:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
+      BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:-}
       SUPABASE_INTERNAL_URL: http://kong:8000
       GIT_COMMIT_SHA: ${ADMINCORE_GIT_SHA:-local}
       APP_BASE_URL: ${APP_BASE_URL}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       BUYMEACOFFEE_WEBHOOK_SECRET: ${BUYMEACOFFEE_WEBHOOK_SECRET:-}
+      BUYMEACOFFEE_ALLOW_UNSIGNED_WEBHOOKS: ${BUYMEACOFFEE_ALLOW_UNSIGNED_WEBHOOKS:-false}
     volumes:
       - ${DATA_ROOT:-./volumes}/runtime:/app/.runtime
       - ${DATA_ROOT:-./volumes}/runtime-config:/app/runtime-config
@@ -133,7 +138,7 @@ services:
       GOTRUE_API_PORT: 9999
       API_EXTERNAL_URL: ${VITE_SUPABASE_URL}
       GOTRUE_DB_DRIVER: postgres
-      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
       GOTRUE_SITE_URL: ${APP_BASE_URL}
       GOTRUE_URI_ALLOW_LIST: ${ADDITIONAL_REDIRECT_URLS}
       GOTRUE_DISABLE_SIGNUP: ${DISABLE_SIGNUP:-false}
@@ -174,7 +179,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
       PGRST_DB_SCHEMAS: ${PGRST_DB_SCHEMAS:-public,storage,graphql_public}
       PGRST_DB_MAX_ROWS: ${PGRST_DB_MAX_ROWS:-1000}
       PGRST_DB_EXTRA_SEARCH_PATH: ${PGRST_DB_EXTRA_SEARCH_PATH:-public}
@@ -242,7 +247,7 @@ services:
       SERVICE_KEY: ${SERVICE_ROLE_KEY}
       POSTGREST_URL: http://rest:3000
       AUTH_JWT_SECRET: ${JWT_SECRET}
-      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
+      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
       STORAGE_PUBLIC_URL: ${VITE_SUPABASE_URL}
       REQUEST_ALLOW_X_FORWARDED_PATH: "true"
       FILE_SIZE_LIMIT: ${FILE_SIZE_LIMIT:-52428800}
@@ -379,7 +384,7 @@ services:
       LOGFLARE_PRIVATE_ACCESS_TOKEN: ${LOGFLARE_PRIVATE_ACCESS_TOKEN}
       LOGFLARE_SINGLE_TENANT: true
       LOGFLARE_SUPABASE_MODE: true
-      POSTGRES_BACKEND_URL: postgresql://supabase_admin:${POSTGRES_PASSWORD}@db:${POSTGRES_PORT:-5432}/_supabase
+      POSTGRES_BACKEND_URL: postgresql://supabase_admin:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/_supabase
       POSTGRES_BACKEND_SCHEMA: _analytics
       LOGFLARE_FEATURE_FLAG_OVERRIDE: multibackend=true
     networks:

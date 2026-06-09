@@ -127,6 +127,7 @@ Szczegóły:
 - `deploy/README.md`
 - `docs/ops/ADMINCORE_DOCKER_AUDIT.md`
 - `docs/ops/ADMINCORE_STACK_DESIGN.md`
+- `docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md`
 
 ### 1. Zmienne środowiskowe
 Skopiuj `.env.example` do `.env` i uzupełnij wartości:
@@ -141,6 +142,7 @@ cp .env.example .env
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Anon/public key projektu |
 | `VITE_SUPABASE_PROJECT_ID` | ID projektu |
 | `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` | Klucz szyfrowania runtime config (min. 32 znaki) |
+| `BOOTSTRAP_SETUP_TOKEN` | Opcjonalny token wymagany przez pre-setup endpointy bootstrap |
 | `BACKUP_PG_DSN` | Wymagane dla `npm run dev`, bo backup/restore działa wtedy z hostowego procesu Node |
 
 ### 2. Migracje Supabase

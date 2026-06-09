@@ -477,6 +477,7 @@ Funkcje aktualnie zarejestrowane w schemacie `public`:
 - `normalize_webhook_secret_ref()` — trigger BEFORE INSERT/UPDATE OF `secret_ref` na `webhooks`; przenosi raw secret do `vault.secrets` i zostawia w kolumnie UUID
 - `audit_table_change()` — generyczny trigger AFTER INSERT/UPDATE/DELETE na pełnowymiarowych tabelach ustawień (`smtp_settings`, `branding_settings`, `auth_providers`, `registration_settings`); wpis do `audit_logs` + `setting_history` z `setting_domain = TG_TABLE_NAME` i `setting_key = NEW.id::text`. Pomija UPDATE bez realnych zmian (poza `updated_at`). Redaguje pola wrażliwe: `auth_providers.config`, `smtp_settings.password`.
 - `log_audit_event(_action, _entity_type, _entity_id, _details, _ip_address) -> uuid` — kontrolowany INSERT do `audit_logs` z poziomu aplikacji (jedyna sankcjonowana ścieżka po C-03; używa `auth.uid()`). EXECUTE nadane roli `authenticated`.
+- `log_audit_event_as(_actor_id, _action, _entity_type, _entity_id, _details, _ip_address) -> uuid` — kontrolowany INSERT dla zaufanych ścieżek `service_role` (Edge Functions) z jawnym aktorem.
 - `get_smtp_password_for_runtime() -> text` — odczyt hasła SMTP z `vault.secrets` dla Edge Functions
 - `get_webhook_secret(_secret_ref text) -> text` — odczyt sekretu webhooka z `vault.secrets`
 - `handle_new_user()` — handler dla `auth.users` AFTER INSERT (tworzy profile + nadaje rolę 'user')

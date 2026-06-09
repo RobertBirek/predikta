@@ -159,7 +159,13 @@ API_PORT=8787
 BOOTSTRAP_CONFIG_ENCRYPTION_KEY=<min. 32 znaki>   # AES dla runtime config
 BOOTSTRAP_CONFIG_PATH=/app/runtime-config/bootstrap-config.enc.json
 BACKUP_PG_DSN=postgresql://postgres:<POSTGRES_PASSWORD>@db:5432/postgres
+POSTGRES_PASSWORD_URI=<url-encoded-POSTGRES_PASSWORD>
+BOOTSTRAP_SETUP_TOKEN=<losowy-token-pierwszego-setupu>
+BOOTSTRAP_ALLOW_LOCAL_SUPABASE_URLS=false
 ```
+
+Uwaga: gdy haslo zawiera znaki specjalne (`/`, `+`, `=`), do DSN uzywaj
+`POSTGRES_PASSWORD_URI` (url-encoded), bo surowe haslo moze uszkodzic URI.
 
 Lokalny dev z `npm run dev` używa hostowego procesu Node, nie kontenera `admincore-api`.
 Jeśli chcesz wykonywać backup/restore z hosta, wystaw lokalnego Postgresa na `127.0.0.1:15433`
@@ -180,7 +186,7 @@ pochodzą z `deploy/.env`. `admincore-api` łączy się z Supabase przez runtime
 - `cp .env.example .env` (lub `./scripts/init-instance.sh`),
 - uzupełnić hosty/URL-e (`APP_BASE_URL`, `VITE_SUPABASE_URL`, `ADDITIONAL_REDIRECT_URLS`),
 - `./scripts/generate-secrets.sh` — wygenerowanie JWT_SECRET, ANON_KEY, SERVICE_ROLE_KEY,
-  POSTGRES_PASSWORD, BOOTSTRAP_CONFIG_ENCRYPTION_KEY i pozostałych sekretów.
+  POSTGRES_PASSWORD, POSTGRES_PASSWORD_URI, BOOTSTRAP_CONFIG_ENCRYPTION_KEY i pozostałych sekretów.
 
 ### 2. Start stacka
 - `docker compose --env-file .env up -d --build`,
@@ -279,6 +285,7 @@ Ustaw w `deploy/.env`:
 STRIPE_SECRET_KEY=sk_live_...
 STRIPE_WEBHOOK_SECRET=whsec_...
 BUYMEACOFFEE_WEBHOOK_SECRET=<opcjonalny-sekret-hmac>
+# Tylko dev: BUYMEACOFFEE_ALLOW_UNSIGNED_WEBHOOKS=true
 ```
 
 Endpointy webhooków:
@@ -313,6 +320,8 @@ Przed włączeniem funkcji backup/restore:
 - przetestować zgodność app_version i db_schema_version.
 - używać wyłącznie backupów z profilem live restore `runtime_live_v1`.
 - wykonać checklistę z [docs/ops/ADMINCORE_BACKUP_RESTORE_RUNBOOK.md](/opt/admincore/app/docs/ops/ADMINCORE_BACKUP_RESTORE_RUNBOOK.md).
+- przy incydencie lub cyklicznie wykonać rotację wg [docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md](/opt/admincore/app/docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md).
+- po zmianach security/audytu wykonać smoke wg [docs/ops/ADMINCORE_AUDIT_HARDENING_STAGING_SMOKE.md](/opt/admincore/app/docs/ops/ADMINCORE_AUDIT_HARDENING_STAGING_SMOKE.md).
 
 ---
 

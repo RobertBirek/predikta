@@ -17,6 +17,7 @@ require_cmd() {
 require_cmd docker
 require_cmd curl
 require_cmd python3
+require_cmd mktemp
 
 [ -f "${ENV_FILE}" ] || { printf 'Brak %s\n' "${ENV_FILE}" >&2; exit 1; }
 set -a; . "${ENV_FILE}"; set +a
@@ -24,6 +25,12 @@ set -a; . "${ENV_FILE}"; set +a
 COMPOSE=(docker compose --env-file "${ENV_FILE}" -f "${DEPLOY_DIR}/compose.yaml")
 KONG_URL="http://127.0.0.1:8000/functions/v1/ai-providers"
 TS="$(date -Is)"
+TMP_HEADERS="$(mktemp)"
+
+cleanup() {
+  rm -f "${TMP_HEADERS}"
+}
+trap cleanup EXIT
 
 # Resolve a super_admin user id (stable system account preferred).
 SUPER_ADMIN_ID="$("${COMPOSE[@]}" exec -T db psql -U postgres -d "${POSTGRES_DB:-postgres}" -tA \
@@ -33,9 +40,12 @@ if [ -z "${SUPER_ADMIN_ID}" ]; then
   exit 1
 fi
 
-JWT="$(python3 - "${JWT_SECRET}" "${SUPER_ADMIN_ID}" <<'PY'
-import sys, time, json, hmac, hashlib, base64
-secret, sub = sys.argv[1], sys.argv[2]
+JWT="$(JWT_SECRET_FOR_SIGN="${JWT_SECRET}" SUPER_ADMIN_ID_FOR_SIGN="${SUPER_ADMIN_ID}" python3 - <<'PY'
+import os, time, json, hmac, hashlib, base64
+secret = os.environ.get("JWT_SECRET_FOR_SIGN", "")
+sub = os.environ.get("SUPER_ADMIN_ID_FOR_SIGN", "")
+if not secret or not sub:
+  raise SystemExit(1)
 b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b'=')
 now = int(time.time())
 seg = b64(json.dumps({"alg":"HS256","typ":"JWT"}, separators=(',',':')).encode()) + b'.' + \
@@ -45,10 +55,15 @@ print((seg + b'.' + sig).decode())
 PY
 )"
 
+{
+  printf 'Authorization: Bearer %s\n' "${JWT}"
+  printf 'apikey: %s\n' "${ANON_KEY}"
+  printf 'Content-Type: application/json\n'
+} > "${TMP_HEADERS}"
+chmod 600 "${TMP_HEADERS}"
+
 RESPONSE="$(curl -sS -X POST "${KONG_URL}" \
-  -H "Authorization: Bearer ${JWT}" \
-  -H "apikey: ${ANON_KEY}" \
-  -H "Content-Type: application/json" \
+  -H @"${TMP_HEADERS}" \
   -d '{"action":"sync_fx_rates"}')"
 
 printf '%s sync-fx-rates: %s\n' "${TS}" "${RESPONSE}"

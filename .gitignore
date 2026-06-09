@@ -18,6 +18,7 @@ test-results
 deploy/.env
 deploy/volumes/
 deploy/volumes.*
+deploy/volumes-*/
 deploy/compose.override.yaml
 
 # Editor directories and files

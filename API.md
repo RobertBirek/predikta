@@ -235,6 +235,9 @@ Response:
 Cel:
 przetestować dane połączenia podane w wizardzie.
 
+Auth (pre-setup):
+- jeśli ustawiono `BOOTSTRAP_SETUP_TOKEN`, wymagany nagłówek `x-admincore-setup-token`.
+
 Input:
 - supabase_url
 - anon_key
@@ -252,6 +255,9 @@ Output:
 ### POST /api/bootstrap/initialize
 Cel:
 zainicjalizować runtime połączenie i dane aplikacji.
+
+Auth (pre-setup):
+- jeśli ustawiono `BOOTSTRAP_SETUP_TOKEN`, wymagany nagłówek `x-admincore-setup-token`.
 
 Input:
 - mode
@@ -351,7 +357,7 @@ Cel:
 obsługa webhooków Buy Me a Coffee.
 
 Zasady:
-- opcjonalna weryfikacja HMAC przez `BUYMEACOFFEE_WEBHOOK_SECRET`,
+- wymagana weryfikacja HMAC przez `BUYMEACOFFEE_WEBHOOK_SECRET` (`BUYMEACOFFEE_ALLOW_UNSIGNED_WEBHOOKS=true` tylko w dev),
 - eventy są zapisywane w `payment_events`.
 
 ---

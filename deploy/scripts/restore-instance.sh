@@ -68,6 +68,11 @@ if [ -d "${DATA_ROOT_PATH}/storage" ]; then
   cp -a "${DATA_ROOT_PATH}/storage" "${PRE_RESTORE_DIR}/storage"
 fi
 
+if [ -f "${DATA_ROOT_PATH}/pgsodium/pgsodium_root.key" ]; then
+  mkdir -p "${PRE_RESTORE_DIR}/pgsodium"
+  cp -a "${DATA_ROOT_PATH}/pgsodium/pgsodium_root.key" "${PRE_RESTORE_DIR}/pgsodium/pgsodium_root.key"
+fi
+
 printf 'Przywracanie SQL...\n'
 "${COMPOSE_CMD[@]}" exec -T db psql -U postgres -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1 < "${RESTORE_DIR}/roles.sql"
 "${COMPOSE_CMD[@]}" exec -T db psql -U postgres -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1 < "${RESTORE_DIR}/schema.sql"
@@ -87,6 +92,13 @@ fi
 if [ -d "${RESTORE_DIR}/runtime" ]; then
   rm -rf "${DATA_ROOT_PATH}/runtime"
   cp -a "${RESTORE_DIR}/runtime" "${DATA_ROOT_PATH}/runtime"
+fi
+
+if [ -f "${RESTORE_DIR}/pgsodium/pgsodium_root.key" ]; then
+  mkdir -p "${DATA_ROOT_PATH}/pgsodium"
+  cp -a "${RESTORE_DIR}/pgsodium/pgsodium_root.key" "${DATA_ROOT_PATH}/pgsodium/pgsodium_root.key"
+else
+  printf 'UWAGA: archiwum nie zawiera pgsodium_root.key; sekrety Vault mogą być nieodszyfrowywalne po restore.\n' >&2
 fi
 
 printf 'Restore zakończony. Snapshot sprzed restore: %s\n' "${PRE_RESTORE_DIR}"
