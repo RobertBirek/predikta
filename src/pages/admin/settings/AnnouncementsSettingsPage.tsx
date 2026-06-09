@@ -168,9 +168,15 @@ export default function AnnouncementsSettingsPage() {
         if (error) throw error;
         notify.success(MSG.SAVED, 'Ogłoszenie zaktualizowane');
       } else {
-        const { error } = await supabase.from('announcements' as never).insert(payload as never);
+        const { data, error } = (await supabase.from('announcements' as never).insert(payload as never).select('id').single()) as unknown as { data: { id: string } | null; error: unknown };
         if (error) throw error;
         notify.success(MSG.CREATED, 'Ogłoszenie utworzone');
+        // E-mail SMTP do odbiorców tylko dla aktywnych ogłoszeń krytycznych (best-effort)
+        if (data?.id && values.severity === 'critical' && values.is_active) {
+          void supabase.functions.invoke('module-notify', {
+            body: { event: 'announcement_published', announcement_id: data.id },
+          });
+        }
       }
     } catch (error) {
       notify.error(MSG.SAVE_ERROR, error instanceof Error ? error.message : 'Nieznany błąd');

@@ -198,6 +198,10 @@ export default function ComplianceSettingsPage() {
       const { error } = await supabase.rpc('set_data_request_status' as never, { _id: row.id, _status: status } as never);
       if (error) throw error;
       notify.success(MSG.SAVED, 'Status wniosku zaktualizowany');
+      // E-mail SMTP do składającego wniosek (best-effort; adresat ustalany serwerowo)
+      void supabase.functions.invoke('module-notify', {
+        body: { event: 'data_request_status', request_id: row.id },
+      });
       void fetchRequests();
     } catch (error) {
       notify.error(MSG.ACTION_ERROR, error instanceof Error ? error.message : 'Nieznany błąd');

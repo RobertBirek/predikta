@@ -191,10 +191,12 @@ export default function AdminUsersPage() {
       if (user.profile?.account_status === 'active') {
         await adminUsersApi.deactivateUser(user.id);
         await notifySafe({ userId: user.id, title: 'Konto dezaktywowane', message: 'Twoje konto zostało dezaktywowane przez administratora.', type: 'warning' });
+        void supabase.functions.invoke('module-notify', { body: { event: 'account_status', user_id: user.id, status: 'inactive' } });
         notify.success(MSG.DEACTIVATED, 'Konto dezaktywowane');
       } else {
         await adminUsersApi.activateUser(user.id);
         await notifySafe({ userId: user.id, title: 'Konto aktywowane', message: 'Twoje konto zostało ponownie aktywowane.', type: 'success' });
+        void supabase.functions.invoke('module-notify', { body: { event: 'account_status', user_id: user.id, status: 'active' } });
         notify.success(MSG.ACTIVATED, 'Konto aktywowane');
       }
       fetchUsers();

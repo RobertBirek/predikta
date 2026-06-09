@@ -103,6 +103,10 @@ export default function SubscriptionsSettingsPage() {
       } as never);
       if (error) throw error;
       notify.success(MSG.SAVED, 'Plan przyznany użytkownikowi');
+      // E-mail SMTP do użytkownika (best-effort; adresat ustalany serwerowo)
+      void supabase.functions.invoke('module-notify', {
+        body: { event: 'subscription_granted', user_id: grantUserId, plan: plans.find((p) => p.id === grantPlanId)?.name ?? '' },
+      });
       setGrantUserId('');
       setGrantPlanId('');
       setGrantExpiry('');
@@ -116,9 +120,15 @@ export default function SubscriptionsSettingsPage() {
 
   const handleRevoke = async (id: string) => {
     try {
+      const row = rows.find((r) => r.id === id);
       const { error } = await supabase.rpc('revoke_user_plan' as never, { _id: id } as never);
       if (error) throw error;
       notify.success(MSG.SAVED, 'Subskrypcja odebrana');
+      if (row) {
+        void supabase.functions.invoke('module-notify', {
+          body: { event: 'subscription_revoked', user_id: row.user_id, plan: row.plan_name ?? '' },
+        });
+      }
       void fetchSubscriptions();
     } catch (error) {
       notify.error(MSG.ACTION_ERROR, error instanceof Error ? error.message : 'Nieznany błąd');
