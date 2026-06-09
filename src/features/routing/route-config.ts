@@ -30,6 +30,7 @@ import {
   Clock,
   ShieldCheck,
   BadgeCheck,
+  LifeBuoy,
 } from 'lucide-react';
 
 export type AppPermission =
@@ -68,7 +69,9 @@ export type AppPermission =
   | 'compliance.read'
   | 'compliance.manage'
   | 'subscriptions.read'
-  | 'subscriptions.manage';
+  | 'subscriptions.manage'
+  | 'support.read'
+  | 'support.manage';
 
 export type AppRouteMeta = {
   path: string;
@@ -90,6 +93,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/profile', label: 'Profil', icon: User, section: 'user', navGroup: 'Konto', searchable: true },
   { path: '/settings', label: 'Ustawienia', icon: Settings, section: 'user', navGroup: 'Konto', searchable: true },
   { path: '/payments', label: 'Płatności', icon: CreditCard, section: 'user', moduleKey: 'payments', navGroup: 'Konto', searchable: true },
+  { path: '/support', label: 'Pomoc', icon: LifeBuoy, section: 'user', moduleKey: 'support', navGroup: 'Konto', searchable: true },
   { path: '/about', label: 'O aplikacji', icon: Info, section: 'user', navGroup: 'Konto', searchable: true },
 
   { path: '/admin', label: 'Panel', icon: LayoutDashboard, section: 'admin', moduleKey: 'admin_dashboard', navGroup: 'Przegląd', searchable: true, requiresAdmin: true, breadcrumbs: ['Admin'] },
@@ -122,6 +126,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/settings/storage', label: 'Storage / Pliki', icon: HardDrive, section: 'admin', moduleKey: 'storage_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['storage.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Storage'] },
   { path: '/admin/settings/jobs', label: 'Cron / Zadania', icon: Clock, section: 'admin', moduleKey: 'jobs_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['jobs.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Zadania'] },
   { path: '/admin/settings/compliance', label: 'Zgody / RODO', icon: ShieldCheck, section: 'admin', moduleKey: 'compliance_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['compliance.read'], breadcrumbs: ['Admin', 'Ustawienia', 'RODO'] },
+  { path: '/admin/settings/support', label: 'Helpdesk', icon: LifeBuoy, section: 'admin', moduleKey: 'support_admin', navGroup: 'Konfiguracja', searchable: true, requiresAdmin: true, requiredPermissions: ['support.read'], breadcrumbs: ['Admin', 'Ustawienia', 'Helpdesk'] },
 ];
 
 export const getRouteMeta = (path: string) =>

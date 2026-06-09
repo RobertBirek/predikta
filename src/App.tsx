@@ -34,6 +34,7 @@ const PaymentsPage = lazy(() => import("@/pages/PaymentsPage"));
 const NotificationsPage = lazy(() => import("@/pages/NotificationsPage"));
 const AboutPage = lazy(() => import("@/pages/AboutPage"));
 const UserLogsPage = lazy(() => import("@/pages/UserLogsPage"));
+const SupportPage = lazy(() => import("@/pages/SupportPage"));
 const AdminDashboardPage = lazy(() => import("@/pages/admin/AdminDashboardPage"));
 const AdminUsersPage = lazy(() => import("@/pages/admin/AdminUsersPage"));
 const AdminUserDetailsPage = lazy(() => import("@/pages/admin/AdminUserDetailsPage"));
@@ -63,6 +64,7 @@ const StorageSettingsPage = lazy(() => import("@/pages/admin/settings/StorageSet
 const JobsSettingsPage = lazy(() => import("@/pages/admin/settings/JobsSettingsPage"));
 const ComplianceSettingsPage = lazy(() => import("@/pages/admin/settings/ComplianceSettingsPage"));
 const SubscriptionsSettingsPage = lazy(() => import("@/pages/admin/settings/SubscriptionsSettingsPage"));
+const SupportSettingsPage = lazy(() => import("@/pages/admin/settings/SupportSettingsPage"));
 const AiSettingsPage = lazy(() => import("@/pages/admin/settings/ai/AiSettingsPage"));
 const AiProviderFormPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderFormPage"));
 const AiProviderDetailsPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderDetailsPage"));
@@ -105,6 +107,7 @@ const App = () => (
                       <Route path="/notifications" element={<NotificationsPage />} />
                       <Route path="/about" element={<AboutPage />} />
                       <Route path="/logs" element={<UserLogsPage />} />
+                      <Route path="/support" element={<SupportPage />} />
                     </Route>
 
                     {/* Admin area */}
@@ -140,6 +143,7 @@ const App = () => (
                         <Route path="jobs" element={<JobsSettingsPage />} />
                         <Route path="compliance" element={<ComplianceSettingsPage />} />
                         <Route path="subscriptions" element={<SubscriptionsSettingsPage />} />
+                        <Route path="support" element={<SupportSettingsPage />} />
                         <Route path="ai" element={<AiSettingsPage />} />
                         <Route path="ai/providers" element={<Navigate to="/admin/settings/ai" replace />} />
                         <Route path="ai/providers/new" element={<AiProviderFormPage />} />
