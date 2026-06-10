@@ -40,4 +40,12 @@ export const queryKeys = {
     all: ['audit'] as const,
     list: ['audit', 'list'] as const,
   },
+  landing: {
+    sections: (page: string) => ['landing', 'sections', page] as const,
+  },
+  blog: {
+    categories: ['blog', 'categories'] as const,
+    posts: ['blog', 'posts'] as const,
+    post: (slug: string) => ['blog', 'posts', slug] as const,
+  },
 };

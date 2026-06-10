@@ -167,6 +167,42 @@ export default function AdsSettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Reklamy na stronie głównej</CardTitle>
+          <CardDescription>Automatyczne wstawianie bloku reklamowego między sekcjami landing page.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {settings && (
+            <>
+              <div className="space-y-2">
+                <Label>Wstawiaj reklamę co N sekcji</Label>
+                <Input
+                  type="number" min={0} max={20}
+                  value={(settings as any).landing_injection_interval ?? 0}
+                  disabled={!canManage}
+                  onChange={(e) => setSettings({ ...settings, landing_injection_interval: parseInt(e.target.value) || 0 } as any)}
+                />
+                <p className="text-xs text-muted-foreground">0 = wyłączone. Wartość 3 = reklama pojawi się co 3 sekcje.</p>
+              </div>
+              <div className="space-y-2">
+                <Label>Placement</Label>
+                <Select value="landing_section_ad" disabled>
+                  <SelectTrigger className="w-[220px]"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="landing_section_ad">Reklama w sekcjach strony</SelectItem></SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">Placement <code>landing_section_ad</code> — skonfiguruj jego tryb i slot w tabeli <em>ad_placements</em>.</p>
+              </div>
+              {canManage && (
+                <Button onClick={saveSettings} disabled={savingSettings}>
+                  {savingSettings ? 'Zapisywanie…' : LABELS.save}
+                </Button>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

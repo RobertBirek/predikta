@@ -52,8 +52,9 @@ export function useMaintenanceMode() {
     };
   }, [fetchStatus]);
 
-  const setMaintenanceMode = async (enabled: boolean, message?: string) => {
-    const value = { enabled, message: message || '' };
+  const setMaintenanceMode = async (enabled: boolean, message?: string, pageContent?: Record<string, unknown>) => {
+    const value: any = { enabled, message: message || '' };
+    if (pageContent) value.page_content = pageContent;
     try {
       await updateMaintenanceMode(enabled, message);
       setMaintenance(value);

@@ -1,7 +1,7 @@
 import { FC, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 
-type BrandingData = {
+export type BrandingData = {
   appName: string;
   appDescription: string;
   primaryColor: string | null;
@@ -21,6 +21,8 @@ type BrandingData = {
   logoDarkUrl: string | null;
   logoDarkSquareUrl: string | null;
   faviconUrl: string | null;
+  manifestThemeColor: string | null;
+  manifestBackgroundColor: string | null;
   defaultTheme: string;
 };
 
@@ -34,6 +36,7 @@ const defaultBranding: BrandingData = {
   darkPrimaryColor: null, darkSecondaryColor: null, darkBackgroundColor: null,
   darkForegroundColor: null, darkBorderColor: null, darkSidebarColor: null,
   logoSquareUrl: null, logoHorizontalUrl: null, logoDarkUrl: null, logoDarkSquareUrl: null, faviconUrl: null,
+  manifestThemeColor: null, manifestBackgroundColor: null,
   defaultTheme: 'system',
 };
 
@@ -223,6 +226,8 @@ export const BrandingProvider: FC<{ children: React.ReactNode }> = ({ children }
       logoDarkUrl: str('logo_dark_url'),
       logoDarkSquareUrl: str('logo_dark_square_url'),
       faviconUrl: str('favicon_url'),
+      manifestThemeColor: str('manifest_theme_color'),
+      manifestBackgroundColor: str('manifest_background_color'),
       defaultTheme: str('default_theme') || 'system',
     });
 

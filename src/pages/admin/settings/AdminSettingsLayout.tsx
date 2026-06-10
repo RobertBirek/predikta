@@ -16,6 +16,7 @@ const SETTINGS_SECTIONS: Record<string, { label: string; group: string }> = {
   '/admin/settings/widgetlab': { label: 'WidgetLab', group: 'Integracje' },
   '/admin/settings/widgetlab/library': { label: 'Biblioteka UI', group: 'Integracje' },
   '/admin/settings/analytics': { label: 'Analityka', group: 'Integracje' },
+  '/admin/settings/surveys': { label: 'Ankiety', group: 'Komunikacja' },
   '/admin/settings/payments': { label: 'Płatności', group: 'Integracje' },
   '/admin/settings/api': { label: 'API', group: 'Integracje' },
   '/admin/settings/ai': { label: 'AI', group: 'Konfiguracja' },

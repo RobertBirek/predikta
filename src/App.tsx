@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { BrandingProvider } from "@/contexts/BrandingContext";
+import { SeoProvider } from "@/features/seo/SeoProvider";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import SetupGuard from "@/components/SetupGuard";
 import ErrorBoundary from "@/components/ErrorBoundary";
@@ -15,6 +16,7 @@ import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 // Layouts
 import UserLayout from "@/layouts/UserLayout";
 import AdminLayout from "@/layouts/AdminLayout";
+import PublicLayout from "@/layouts/PublicLayout";
 
 const queryClient = new QueryClient();
 
@@ -35,6 +37,7 @@ const NotificationsPage = lazy(() => import("@/pages/NotificationsPage"));
 const AboutPage = lazy(() => import("@/pages/AboutPage"));
 const UserLogsPage = lazy(() => import("@/pages/UserLogsPage"));
 const SupportPage = lazy(() => import("@/pages/SupportPage"));
+const SurveysPage = lazy(() => import("@/pages/SurveysPage"));
 const AdminDashboardPage = lazy(() => import("@/pages/admin/AdminDashboardPage"));
 const AdminUsersPage = lazy(() => import("@/pages/admin/AdminUsersPage"));
 const AdminUserDetailsPage = lazy(() => import("@/pages/admin/AdminUserDetailsPage"));
@@ -67,14 +70,53 @@ const SubscriptionsSettingsPage = lazy(() => import("@/pages/admin/settings/Subs
 const SupportSettingsPage = lazy(() => import("@/pages/admin/settings/SupportSettingsPage"));
 const EmailOutboxPage = lazy(() => import("@/pages/admin/settings/EmailOutboxPage"));
 const AdsSettingsPage = lazy(() => import("@/pages/admin/settings/AdsSettingsPage"));
+const SurveysSettingsPage = lazy(() => import("@/pages/admin/settings/SurveysSettingsPage"));
 const AiSettingsPage = lazy(() => import("@/pages/admin/settings/ai/AiSettingsPage"));
 const AiProviderFormPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderFormPage"));
 const AiProviderDetailsPage = lazy(() => import("@/pages/admin/settings/ai/AiProviderDetailsPage"));
+const LandingPage = lazy(() => import("@/pages/LandingPage"));
+const FeaturesPage = lazy(() => import("@/pages/FeaturesPage"));
+const PricingPage = lazy(() => import("@/pages/PricingPage"));
+const ContactPage = lazy(() => import("@/pages/ContactPage"));
+const BlogListPage = lazy(() => import("@/pages/BlogListPage"));
+const BlogPostPage = lazy(() => import("@/pages/BlogPostPage"));
+const LandingBuilderPage = lazy(() => import("@/pages/admin/LandingBuilderPage"));
+const PromptGeneratorPage = lazy(() => import("@/pages/admin/tools/PromptGeneratorPage"));
+const UserReviewsPage = lazy(() => import("@/pages/UserReviewsPage"));
+const AdminReviewsPage = lazy(() => import("@/pages/admin/AdminReviewsPage"));
+const BlogAdminListPage = lazy(() => import("@/pages/admin/BlogListPage"));
+const BlogFormPage = lazy(() => import("@/pages/admin/BlogFormPage"));
+const BlogCategoriesPage = lazy(() => import("@/pages/admin/BlogCategoriesPage"));
+const PreviewPage = lazy(() => import("@/pages/PreviewPage"));
+const SeoSettingsPage = lazy(() => import("@/pages/admin/settings/SeoSettingsPage"));
+const MenuPage = lazy(() => import("@/pages/admin/MenuPage"));
+const NewsletterAdminPage = lazy(() => import("@/pages/admin/NewsletterPage"));
+const ContactSubmissionsPage = lazy(() => import("@/pages/admin/ContactSubmissionsPage"));
+const CookieConsentSettingsPage = lazy(() => import("@/pages/admin/settings/CookieConsentSettingsPage"));
+const SectionTemplatesPage = lazy(() => import("@/pages/admin/SectionTemplatesPage"));
+const ExportImportPage = lazy(() => import("@/pages/admin/ExportImportPage"));
+const RedirectsPage = lazy(() => import("@/pages/admin/RedirectsPage"));
+const ErrorPagesPage = lazy(() => import("@/pages/admin/ErrorPagesPage"));
+const AnnouncementBarPage = lazy(() => import("@/pages/admin/AnnouncementBarPage"));
+const CustomFormsPage = lazy(() => import("@/pages/admin/CustomFormsPage"));
+const SectionAnalyticsPage = lazy(() => import("@/pages/admin/SectionAnalyticsPage"));
+const SocialPreviewPage = lazy(() => import("@/pages/admin/tools/SocialPreviewPage"));
+const AutomationsPage = lazy(() => import("@/pages/admin/AutomationsPage"));
+const LiveChatSettingsPage = lazy(() => import("@/pages/admin/LiveChatSettingsPage"));
+const SitemapPage = lazy(() => import("@/pages/SitemapPage"));
+const NewsletterConfirmPage = lazy(() => import("@/pages/NewsletterConfirmPage"));
+const ReusableBlocksPage = lazy(() => import("@/pages/admin/ReusableBlocksPage"));
+const AiSeoAnalysisPage = lazy(() => import("@/pages/admin/tools/AiSeoAnalysisPage"));
+const PageStatisticsPage = lazy(() => import("@/pages/admin/PageStatisticsPage"));
+const ContentCalendarPage = lazy(() => import("@/pages/admin/ContentCalendarPage"));
+const AutoReplySettingsPage = lazy(() => import("@/pages/admin/settings/AutoReplySettingsPage"));
+const SectionAnimationsPage = lazy(() => import("@/pages/admin/settings/SectionAnimationsPage"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
-    <BrandingProvider>
+      <BrandingProvider>
+      <SeoProvider>
       <ThemeProvider>
       <AuthProvider>
         <TooltipProvider>
@@ -86,7 +128,20 @@ const App = () => (
                 <Suspense fallback={<LoadingState title="Ładowanie widoku" />}>
                   <Routes>
                     {/* Public routes */}
-                    <Route path="/" element={<Navigate to="/login" replace />} />
+                    <Route element={<PublicLayout />}>
+                      <Route index element={<LandingPage />} />
+                      <Route path="funkcje" element={<FeaturesPage />} />
+                      <Route path="cennik" element={<PricingPage />} />
+                      <Route path="kontakt" element={<ContactPage />} />
+                      <Route path="blog" element={<BlogListPage />} />
+                      <Route path="blog/:slug" element={<BlogPostPage />} />
+                    </Route>
+                    <Route path="/sitemap.xml" element={<SitemapPage />} />
+                    <Route path="/newsletter/confirm/:token" element={<NewsletterConfirmPage />} />
+
+                    <Route path="/podglad/:page" element={<PreviewPage />} />
+
+                    {/* Auth routes */}
                     <Route path="/login" element={<LoginPage />} />
                     <Route path="/register" element={<RegisterPage />} />
                     <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -110,6 +165,8 @@ const App = () => (
                       <Route path="/about" element={<AboutPage />} />
                       <Route path="/logs" element={<UserLogsPage />} />
                       <Route path="/support" element={<SupportPage />} />
+                      <Route path="/surveys" element={<SurveysPage />} />
+                      <Route path="/opinie" element={<UserReviewsPage />} />
                     </Route>
 
                     {/* Admin area */}
@@ -122,6 +179,29 @@ const App = () => (
                       <Route path="/admin/roles" element={<AdminRolesPage />} />
                       <Route path="/admin/modules" element={<AdminModulesPage />} />
                       <Route path="/admin/audit-log" element={<AdminAuditLogPage />} />
+                      <Route path="/admin/landing" element={<LandingBuilderPage />} />
+                      <Route path="/admin/blog" element={<BlogAdminListPage />} />
+                      <Route path="/admin/blog/categories" element={<BlogCategoriesPage />} />
+                      <Route path="/admin/blog/:id" element={<BlogFormPage />} />
+                      <Route path="/admin/menu" element={<MenuPage />} />
+                      <Route path="/admin/newsletter" element={<NewsletterAdminPage />} />
+                      <Route path="/admin/contact-submissions" element={<ContactSubmissionsPage />} />
+                      <Route path="/admin/reviews" element={<AdminReviewsPage />} />
+                      <Route path="/admin/section-templates" element={<SectionTemplatesPage />} />
+                      <Route path="/admin/export-import" element={<ExportImportPage />} />
+                      <Route path="/admin/redirects" element={<RedirectsPage />} />
+                      <Route path="/admin/error-pages" element={<ErrorPagesPage />} />
+                      <Route path="/admin/announcement-bar" element={<AnnouncementBarPage />} />
+                      <Route path="/admin/custom-forms" element={<CustomFormsPage />} />
+                      <Route path="/admin/section-analytics" element={<SectionAnalyticsPage />} />
+                      <Route path="/admin/tools/social-preview" element={<SocialPreviewPage />} />
+                      <Route path="/admin/tools/prompt-generator" element={<PromptGeneratorPage />} />
+                      <Route path="/admin/automations" element={<AutomationsPage />} />
+                      <Route path="/admin/live-chat" element={<LiveChatSettingsPage />} />
+                      <Route path="/admin/reusable-blocks" element={<ReusableBlocksPage />} />
+                      <Route path="/admin/tools/ai-seo" element={<AiSeoAnalysisPage />} />
+                      <Route path="/admin/page-statistics" element={<PageStatisticsPage />} />
+                      <Route path="/admin/content-calendar" element={<ContentCalendarPage />} />
                       <Route path="/admin/settings" element={<AdminSettingsLayout />}>
                         <Route index element={<Navigate to="/admin/settings/company" replace />} />
                         <Route path="company" element={<CompanySettingsPage />} />
@@ -133,10 +213,12 @@ const App = () => (
                         <Route path="email-templates" element={<EmailTemplatesPage />} />
                         <Route path="legal" element={<LegalDocumentsSettingsPage />} />
                         <Route path="maintenance" element={<MaintenanceSettingsPage />} />
+                        <Route path="cookies" element={<CookieConsentSettingsPage />} />
                         <Route path="webhooks" element={<WebhooksSettingsPage />} />
                         <Route path="database" element={<DatabaseSettingsPage />} />
                         <Route path="widgetlab" element={<WidgetLabSettingsPage />} />
                         <Route path="widgetlab/library" element={<WidgetLabLibraryPage />} />
+                        <Route path="seo" element={<SeoSettingsPage />} />
                         <Route path="analytics" element={<AnalyticsSettingsPage />} />
                         <Route path="payments" element={<PaymentsSettingsPage />} />
                         <Route path="api" element={<ApiKeysSettingsPage />} />
@@ -148,6 +230,9 @@ const App = () => (
                         <Route path="subscriptions" element={<SubscriptionsSettingsPage />} />
                         <Route path="support" element={<SupportSettingsPage />} />
                         <Route path="ads" element={<AdsSettingsPage />} />
+                        <Route path="surveys" element={<SurveysSettingsPage />} />
+                        <Route path="auto-reply" element={<AutoReplySettingsPage />} />
+                        <Route path="section-animations" element={<SectionAnimationsPage />} />
                         <Route path="ai" element={<AiSettingsPage />} />
                         <Route path="ai/providers" element={<Navigate to="/admin/settings/ai" replace />} />
                         <Route path="ai/providers/new" element={<AiProviderFormPage />} />
@@ -165,6 +250,7 @@ const App = () => (
         </TooltipProvider>
       </AuthProvider>
       </ThemeProvider>
+      </SeoProvider>
     </BrandingProvider>
   </QueryClientProvider>
 );

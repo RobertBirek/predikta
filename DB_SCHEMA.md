@@ -431,6 +431,105 @@ Subskrypcje z providerów płatności. Kluczowe pola: `user_id`, `provider_id`, 
 
 RLS: użytkownik widzi własne rekordy; admin z `payments.read` widzi wszystkie.
 
+### surveys
+Główna tabela ankiet. Admin tworzy ankietę, określa pytania, publikuje (is_active). Użytkownicy wypełniają — jedna odpowiedź na użytkownika na ankietę.
+
+- id uuid pk default gen_random_uuid()
+- title text not null (CHECK NOT BLANK)
+- description text not null default ''
+- is_active boolean not null default false
+- starts_at timestamptz nullable (kiedy ankieta staje się widoczna)
+- ends_at timestamptz nullable (kiedy ankieta przestaje być widoczna; CHECK ends_at > starts_at)
+- created_by uuid nullable (FK do auth.users, SET NULL przy usunięciu admina)
+- created_at, updated_at timestamptz
+
+Indeksy: idx_surveys_active(is_active, starts_at, ends_at), idx_surveys_created_by(created_by).
+
+Trigger: trg_surveys_updated_at (BEFORE UPDATE) — aktualizuje updated_at.
+Trigger audit: trg_audit_survey_change (AFTER INSERT/UPDATE/DELETE) — loguje survey.created/updated/deleted do audit_logs.
+
+RLS:
+- `surveys_read`: SELECT dla authenticated gdy is_active=true w przedziale czasowym LUB user ma surveys.read/surveys.manage
+- `surveys_manage`: ALL dla authenticated z surveys.manage
+
+### survey_questions
+Pytania w ramach ankiety. Sortowane po sort_order.
+
+- id uuid pk
+- survey_id uuid not null (FK do surveys, CASCADE)
+- question_text text not null
+- question_type survey_question_type not null default 'text' (ENUM: text, single_choice, multiple_choice, rating)
+- options jsonb default '[]' — lista opcji dla pytań choice
+- sort_order integer not null default 0
+- required boolean not null default true
+- created_at timestamptz
+
+Constraint: dla single_choice/multiple_choice, options musi mieć co najmniej 1 element.
+
+RLS:
+- `survey_questions_read`: SELECT gdy survey jest aktywny LUB user ma surveys.read
+- `survey_questions_manage`: ALL dla authenticated z surveys.manage
+
+### survey_responses
+Jedna odpowiedź na użytkownika na ankietę.
+
+- id uuid pk
+- survey_id uuid not null (FK, CASCADE)
+- user_id uuid not null (FK, CASCADE)
+- submitted_at timestamptz not null default now()
+- UNIQUE(survey_id, user_id) — gwarancja jednej odpowiedzi
+
+RLS:
+- `survey_responses_read_own`: SELECT gdy user_id = auth.uid() LUB user ma surveys.read/surveys.manage
+- `survey_responses_insert_own`: INSERT gdy user_id = auth.uid() AND survey is_active AND nie ma jeszcze odpowiedzi
+
+### survey_answers
+Poszczególne odpowiedzi na pytania w ramach response.
+
+- id uuid pk
+- response_id uuid not null (FK do survey_responses, CASCADE)
+- question_id uuid not null (FK do survey_questions, CASCADE)
+- answer_text text — dla pytań typu text
+- answer_options jsonb — dla single_choice (tablica z 1 elementem) i multiple_choice (tablica)
+- rating_value integer CHECK 1-5 — dla pytań typu rating
+- created_at timestamptz
+- UNIQUE(response_id, question_id)
+
+RLS:
+- `survey_answers_read`: SELECT gdy response należy do usera LUB user ma surveys.read/surveys.manage
+- `survey_answers_insert_own`: INSERT gdy response należy do usera
+
+### Enum: survey_question_type
+- text — odpowiedź tekstowa (textarea)
+- single_choice — wybór jednej opcji (radio)
+- multiple_choice — wybór wielu opcji (checkboxy)
+- rating — ocena w skali 1-5 (gwiazdki)
+
+### Funkcje RPC
+- `list_surveys_with_stats(_limit integer DEFAULT 200)` — lista ankiet z liczbą pytań i odpowiedzi (dla admina)
+- `get_survey_results(_survey_id uuid)` — wyniki ankiety: statystyki odpowiedzi, średnia ocen, rozkład (dla admina)
+- `export_survey_csv(_survey_id uuid) -> text` — eksport odpowiedzi do CSV (dla admina)
+- `get_user_survey_response(_survey_id uuid)` — odpowiedzi użytkownika na konkretną ankietę
+- `submit_survey(_survey_id uuid, _answers jsonb) -> uuid` — atomowe złożenie ankiety z walidacją
+
+### Uprawnienia (kategoria 'Ankiety')
+- `surveys.read` — Odczyt ankiet: podgląd wszystkich ankiet i odpowiedzi
+- `surveys.manage` — Zarządzanie ankietami: tworzenie, edycja, publikacja, usuwanie, przegląd odpowiedzi
+
+Przypisane do: admin, super_admin
+
+### Moduły systemowe
+- `surveys_admin` (admin, route_path: /admin/settings/surveys) — panel zarządzania ankietami
+- `surveys` (user, route_path: /surveys) — strona użytkownika do wypełniania ankiet
+
+### Edge Function
+- `survey-notify` — wysyłka e-mail do wszystkich aktywnych użytkowników o nowej ankiecie. Wywoływana przez panel admina (surveys.manage) po utworzeniu/aktywacji ankiety. Best-effort.
+
+### Szablony e-mail
+- `survey_new` — zmienne: {{title}}, {{description}}
+
+---
+
 ### payment_events
 Audit techniczny webhooków płatniczych. Kluczowe pola: `provider_key`, `external_event_id`, `event_type`, `status`, `payload`, `error_message`, `processed_at`.
 

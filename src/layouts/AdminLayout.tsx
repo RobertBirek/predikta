@@ -1,5 +1,6 @@
 import { Outlet, useNavigate } from 'react-router-dom';
 import GlobalSearch from '@/components/GlobalSearch';
+import QuickActionsToolbar from '@/components/QuickActionsToolbar';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/hooks/useProfile';
 import ThemeSwitcher from '@/components/ThemeSwitcher';
@@ -81,6 +82,7 @@ export default function AdminLayout() {
             <Outlet />
           </main>
           <GlobalSearch />
+          <QuickActionsToolbar />
         </div>
       </div>
     </SidebarProvider>

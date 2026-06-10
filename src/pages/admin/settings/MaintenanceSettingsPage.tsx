@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { notify } from '@/features/shared/helpers/messages';
 import { Construction, Loader2, AlertTriangle, ShieldAlert } from 'lucide-react';
@@ -18,12 +19,18 @@ export default function MaintenanceSettingsPage() {
   const { maintenance, loading, setMaintenanceMode } = useMaintenanceMode();
   const [enabled, setEnabled] = useState(false);
   const [message, setMessage] = useState('');
+  const [pageHeadline, setPageHeadline] = useState('Wkrótce wracamy');
+  const [pageDescription, setPageDescription] = useState('Strona jest w trakcie prac technicznych. Przepraszamy za niedogodności.');
   const [saving, setSaving] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   useEffect(() => {
     setEnabled(maintenance.enabled);
     setMessage(maintenance.message || '');
+    if ((maintenance as any).page_content) {
+      setPageHeadline((maintenance as any).page_content.headline || 'Wkrótce wracamy');
+      setPageDescription((maintenance as any).page_content.description || '');
+    }
   }, [maintenance]);
 
   const handleSave = () => {
@@ -36,7 +43,8 @@ export default function MaintenanceSettingsPage() {
 
   const executeSave = async () => {
     setSaving(true);
-    const { error } = await setMaintenanceMode(enabled, message);
+    const pageContent = { headline: pageHeadline, description: pageDescription, show_countdown: false, target_date: '' };
+    const { error } = await setMaintenanceMode(enabled, message, pageContent);
     if (error) {
       notify.error('Nie udało się zapisać ustawień');
     } else {
@@ -95,15 +103,25 @@ export default function MaintenanceSettingsPage() {
             </div>
           )}
 
-          <SettingsField id="maintenance-msg" label="Komunikat dla użytkowników (opcjonalny)">
+          <SettingsField id="maintenance-msg" label="Dodatkowy komunikat (opcjonalny)">
             <Textarea
               id="maintenance-msg"
               placeholder="Trwają prace konserwacyjne. Prosimy spróbować ponownie później."
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              rows={3}
+              rows={2}
             />
           </SettingsField>
+          {enabled && (
+            <>
+              <SettingsField id="page-headline" label="Nagłówek strony konserwacji">
+                <Input value={pageHeadline} onChange={(e) => setPageHeadline(e.target.value)} />
+              </SettingsField>
+              <SettingsField id="page-desc" label="Opis strony konserwacji">
+                <Textarea value={pageDescription} onChange={(e) => setPageDescription(e.target.value)} rows={3} />
+              </SettingsField>
+            </>
+          )}
 
           <div className="rounded-lg border border-amber-300/40 bg-amber-50/40 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
             <div className="flex items-start gap-2">
