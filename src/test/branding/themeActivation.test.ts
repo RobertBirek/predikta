@@ -4,11 +4,16 @@ import { render, waitFor } from "@testing-library/react";
 
 import { BrandingProvider, hexToHSL } from "@/contexts/BrandingContext";
 
+const mockUseAuth = vi.fn();
 const mockFrom = vi.fn();
 const mockChannel = {
   on: vi.fn(() => mockChannel),
   subscribe: vi.fn(() => mockChannel),
 };
+
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => mockUseAuth(),
+}));
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
@@ -49,6 +54,7 @@ function renderBrandingProvider() {
 describe("Branding theme activation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUseAuth.mockReturnValue({ session: null, loading: false });
     document.documentElement.removeAttribute("style");
     document.documentElement.classList.remove("dark");
   });
@@ -118,6 +124,29 @@ describe("Branding theme activation", () => {
     await waitFor(() => {
       expect(document.documentElement.style.getPropertyValue("--primary")).toBe(hexToHSL("#ff00ff"));
       expect(document.documentElement.style.getPropertyValue("--background")).toBe(hexToHSL("#111111"));
+    });
+  });
+
+  it("T-20: nie otwiera subskrypcji realtime bez sesji", async () => {
+    setBrandingResponses({ app_name: "Core Admin" });
+
+    renderBrandingProvider();
+
+    await waitFor(() => {
+      expect(mockFrom).toHaveBeenCalled();
+    });
+
+    expect(mockChannel.subscribe).not.toHaveBeenCalled();
+  });
+
+  it("T-20: otwiera subskrypcji realtime po zalogowaniu", async () => {
+    mockUseAuth.mockReturnValue({ session: { access_token: "token" }, loading: false });
+    setBrandingResponses({ app_name: "Core Admin" });
+
+    renderBrandingProvider();
+
+    await waitFor(() => {
+      expect(mockChannel.subscribe).toHaveBeenCalled();
     });
   });
 });

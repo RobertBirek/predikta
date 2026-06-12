@@ -17,6 +17,38 @@ require_cmd() {
 require_cmd docker
 require_cmd sort
 
+sync_service_role_vault_secret() {
+  if [ -z "${SERVICE_ROLE_KEY:-}" ]; then
+    printf 'Brak SERVICE_ROLE_KEY w %s - pomijam sync do Vault.\n' "${ENV_FILE}" >&2
+    return
+  fi
+
+  "${COMPOSE_CMD[@]}" exec -T db psql -U postgres -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1 -v service_role_key="${SERVICE_ROLE_KEY}" <<'SQL'
+SELECT set_config('app.service_role_key', :'service_role_key', false);
+
+DO $$
+DECLARE
+  _existing_id uuid;
+  _service_role_key text := current_setting('app.service_role_key');
+BEGIN
+  SELECT id INTO _existing_id
+  FROM vault.secrets
+  WHERE name = 'service_role_key'
+  LIMIT 1;
+
+  IF _existing_id IS NOT NULL THEN
+    PERFORM vault.update_secret(_existing_id, _service_role_key);
+  ELSE
+    PERFORM vault.create_secret(
+      _service_role_key,
+      'service_role_key',
+      'Supabase service role JWT for internal cron jobs'
+    );
+  END IF;
+END $$;
+SQL
+}
+
 if [ ! -f "${ENV_FILE}" ]; then
   printf 'Brak %s\n' "${ENV_FILE}" >&2
   exit 1
@@ -49,5 +81,7 @@ for migration_file in "${migration_files[@]}"; do
   "${COMPOSE_CMD[@]}" exec -T db psql -U postgres -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1 < "${migration_file}"
   "${COMPOSE_CMD[@]}" exec -T db psql -U postgres -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1 -c "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ('${version}') ON CONFLICT DO NOTHING;"
 done
+
+sync_service_role_vault_secret
 
 printf 'Migracje zakończone pomyślnie.\n'

@@ -1,5 +1,6 @@
 import { FC, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
 
 export type BrandingData = {
   appName: string;
@@ -186,6 +187,7 @@ function applyBrandingColors(data: Record<string, unknown>, isDark: boolean) {
 }
 
 export const BrandingProvider: FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { session, loading: authLoading } = useAuth();
   const [branding, setBranding] = useState<BrandingData>(defaultBranding);
   const latestRow = useRef<Record<string, unknown> | null>(null);
 
@@ -261,6 +263,12 @@ export const BrandingProvider: FC<{ children: React.ReactNode }> = ({ children }
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 
+    if (authLoading || !session) {
+      return () => {
+        observer.disconnect();
+      };
+    }
+
     const channel = supabase
       .channel('branding-settings-live')
       .on(
@@ -280,7 +288,7 @@ export const BrandingProvider: FC<{ children: React.ReactNode }> = ({ children }
       observer.disconnect();
       void supabase.removeChannel(channel);
     };
-  }, [fetchBranding]);
+  }, [authLoading, fetchBranding, session]);
 
   const value = useMemo<BrandingContextValue>(
     () => ({ ...branding, refetch: fetchBranding }),

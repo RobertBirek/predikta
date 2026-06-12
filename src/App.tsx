@@ -115,10 +115,10 @@ const NotFound = lazy(() => import("@/pages/NotFound"));
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
+    <AuthProvider>
       <BrandingProvider>
-      <SeoProvider>
-      <ThemeProvider>
-      <AuthProvider>
+        <SeoProvider>
+          <ThemeProvider>
         <TooltipProvider>
           <Toaster />
           <Sonner />
@@ -248,10 +248,10 @@ const App = () => (
             </SetupGuard>
           </BrowserRouter>
         </TooltipProvider>
-      </AuthProvider>
-      </ThemeProvider>
-      </SeoProvider>
-    </BrandingProvider>
+          </ThemeProvider>
+        </SeoProvider>
+      </BrandingProvider>
+    </AuthProvider>
   </QueryClientProvider>
 );
 
