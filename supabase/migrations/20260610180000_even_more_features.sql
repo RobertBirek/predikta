@@ -12,7 +12,9 @@ create table if not exists landing_ab_tests (
 );
 
 alter table landing_ab_tests enable row level security;
+drop policy if exists "ab_tests_select" on landing_ab_tests;
 create policy "ab_tests_select" on landing_ab_tests for select using (true);
+drop policy if exists "ab_tests_all_admin" on landing_ab_tests;
 create policy "ab_tests_all_admin" on landing_ab_tests for all using (true) with check (true);
 
 -- === 2. Przekierowania 301 ===
@@ -26,7 +28,9 @@ create table if not exists redirect_rules (
 );
 
 alter table redirect_rules enable row level security;
+drop policy if exists "redirect_rules_select" on redirect_rules;
 create policy "redirect_rules_select" on redirect_rules for select using (true);
+drop policy if exists "redirect_rules_all_admin" on redirect_rules;
 create policy "redirect_rules_all_admin" on redirect_rules for all using (true) with check (true);
 
 -- === 3. Wersjonowanie sekcji ===
@@ -40,7 +44,9 @@ create table if not exists section_versions (
 );
 
 alter table section_versions enable row level security;
+drop policy if exists "section_versions_select" on section_versions;
 create policy "section_versions_select" on section_versions for select using (true);
+drop policy if exists "section_versions_all_admin" on section_versions;
 create policy "section_versions_all_admin" on section_versions for all using (true) with check (true);
 
 -- === 4. Strony błędów ===
@@ -63,7 +69,9 @@ insert into error_pages (error_code, headline, description) values
 on conflict (error_code) do nothing;
 
 alter table error_pages enable row level security;
+drop policy if exists "error_pages_select" on error_pages;
 create policy "error_pages_select" on error_pages for select using (true);
+drop policy if exists "error_pages_all_admin" on error_pages;
 create policy "error_pages_all_admin" on error_pages for all using (true) with check (true);
 
 -- === 5. Pasek ogłoszeń ===
@@ -82,7 +90,9 @@ create table if not exists announcement_bar (
 insert into announcement_bar (id, enabled) values (true, false) on conflict (id) do nothing;
 
 alter table announcement_bar enable row level security;
+drop policy if exists "announcement_bar_select" on announcement_bar;
 create policy "announcement_bar_select" on announcement_bar for select using (true);
+drop policy if exists "announcement_bar_all_admin" on announcement_bar;
 create policy "announcement_bar_all_admin" on announcement_bar for all using (true) with check (true);
 
 -- === 6. Formularze niestandardowe ===
@@ -101,7 +111,9 @@ create table if not exists custom_forms (
 );
 
 alter table custom_forms enable row level security;
+drop policy if exists "custom_forms_select" on custom_forms;
 create policy "custom_forms_select" on custom_forms for select using (true);
+drop policy if exists "custom_forms_all_admin" on custom_forms;
 create policy "custom_forms_all_admin" on custom_forms for all using (true) with check (true);
 
 create table if not exists custom_form_submissions (
@@ -112,7 +124,9 @@ create table if not exists custom_form_submissions (
 );
 
 alter table custom_form_submissions enable row level security;
+drop policy if exists "custom_form_submissions_select" on custom_form_submissions;
 create policy "custom_form_submissions_select" on custom_form_submissions for select using (true);
+drop policy if exists "custom_form_submissions_all_admin" on custom_form_submissions;
 create policy "custom_form_submissions_all_admin" on custom_form_submissions for all using (true) with check (true);
 
 -- === 7. Favicon / manifest ===
@@ -130,8 +144,11 @@ create table if not exists section_analytics (
 );
 
 alter table section_analytics enable row level security;
+drop policy if exists "section_analytics_select" on section_analytics;
 create policy "section_analytics_select" on section_analytics for select using (true);
+drop policy if exists "section_analytics_insert" on section_analytics;
 create policy "section_analytics_insert" on section_analytics for insert with check (true);
 
 -- === 9. Tryb konserwacji ===
-alter table maintenance_settings add column if not exists page_content jsonb default '{"headline": "Wkrótce wracamy", "description": "Strona jest w trakcie prac technicznych. Przepraszamy za niedogodności.", "show_countdown": false, "target_date": ""}';
+-- page_content jest przechowywane w JSON `app_settings.value` pod kluczem
+-- `maintenance_mode`, więc nie wymaga osobnej migracji schematu.

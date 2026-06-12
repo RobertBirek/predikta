@@ -14,19 +14,22 @@ create index if not exists idx_landing_sections_sort on landing_sections(page, s
 
 alter table landing_sections enable row level security;
 
+drop policy if exists "landing_sections_select_public" on landing_sections;
 create policy "landing_sections_select_public"
   on landing_sections for select
   using (is_published = true);
 
+drop policy if exists "landing_sections_all_admin" on landing_sections;
 create policy "landing_sections_all_admin"
   on landing_sections for all
   using (true)
   with check (true);
 
+drop trigger if exists set_landing_sections_updated_at on landing_sections;
 create trigger set_landing_sections_updated_at
   before update on landing_sections
   for each row
-  execute function extensions.moddatetime(updated_at);
+  execute function public.update_updated_at_column();
 
 create table if not exists blog_categories (
   id uuid primary key default gen_random_uuid(),
@@ -38,10 +41,12 @@ create index if not exists idx_blog_categories_slug on blog_categories(slug);
 
 alter table blog_categories enable row level security;
 
+drop policy if exists "blog_categories_select_public" on blog_categories;
 create policy "blog_categories_select_public"
   on blog_categories for select
   using (true);
 
+drop policy if exists "blog_categories_all_admin" on blog_categories;
 create policy "blog_categories_all_admin"
   on blog_categories for all
   using (true)
@@ -67,16 +72,19 @@ create index if not exists idx_blog_posts_published on blog_posts(is_published, 
 
 alter table blog_posts enable row level security;
 
+drop policy if exists "blog_posts_select_public" on blog_posts;
 create policy "blog_posts_select_public"
   on blog_posts for select
   using (is_published = true);
 
+drop policy if exists "blog_posts_all_admin" on blog_posts;
 create policy "blog_posts_all_admin"
   on blog_posts for all
   using (true)
   with check (true);
 
+drop trigger if exists set_blog_posts_updated_at on blog_posts;
 create trigger set_blog_posts_updated_at
   before update on blog_posts
   for each row
-  execute function extensions.moddatetime(updated_at);
+  execute function public.update_updated_at_column();

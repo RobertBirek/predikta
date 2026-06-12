@@ -257,7 +257,7 @@ BEGIN
         count(*)::bigint AS total_answers,
         string_agg(a.answer_text, E'\n---\n' ORDER BY r.submitted_at) FILTER (WHERE a.question_type = 'text') AS text_answers,
         jsonb_object_agg(coalesce(opt.key::text, 'unknown'), opt.cnt) FILTER (WHERE a.question_type IN ('single_choice', 'multiple_choice')) AS choice_counts,
-        avg(a.rating_value)::numeric(3,2) FILTER (WHERE a.question_type = 'rating') AS rating_avg
+        (avg(a.rating_value) FILTER (WHERE a.question_type = 'rating'))::numeric(3,2) AS rating_avg
       FROM (
         SELECT
           sa.question_id,

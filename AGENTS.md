@@ -1,33 +1,33 @@
 # AGENTS.md
 
+## Scope
+- Work in `/opt/admincore/app`. The parent `/opt/admincore` is deploy/archive context, not the app repo.
+- This stack is fully self-hosted: Vite SPA + in-process Node API + self-hosted Supabase in `deploy/`. Do not assume Supabase Cloud behavior.
+- Trust executable sources over prose: `package.json`, `vite.config.ts`, `deploy/scripts/*`, `.github/workflows/ci.yml`.
+
 ## Repo Map
-- Work in `/opt/admincore/app`.
-- `deploy/` is the source of truth for the Docker Compose stack and ops scripts.
-- `src/` is the Vite/React app, `server/` is the in-process bootstrap/backup/migration API, and `supabase/migrations/` is the SQL migration source of truth.
-- The project is fully self-hosted (Docker Compose + self-hosted Supabase); do not assume Supabase Cloud or Lovable Cloud behavior.
-- For auth, bootstrap, backups, migrations, and settings, start with `README.md`, `DEPLOYMENT.md`, `SECURITY.md`, `DB_SCHEMA.md`, `API.md`, and `docs/ops/*`; if they conflict with scripts or CI, trust the executable sources.
+- `src/` is the frontend SPA. `src/main.tsx` calls `/api/bootstrap/status` before rendering and swaps the Supabase client to runtime bootstrap config when available.
+- `server/` is the Node API mounted into Vite dev via `server/api/router.ts`; `/api/*` is not mocked in dev.
+- `deploy/` is the source of truth for Compose, env templates, and operational scripts.
+- `supabase/migrations/` is the SQL schema source of truth; `deploy/scripts/apply-migrations.sh` applies files in sorted filename order and records them in `supabase_migrations.schema_migrations`.
 
 ## Commands
-- Use `npm ci --legacy-peer-deps` for a clean install; that matches CI.
-- `npm run dev` starts Vite with `node --env-file=.env`; the dev server also mounts `server/api/router.ts` as `/api/*`.
-- `npm run dev:stack` starts the compose stack from `deploy/`.
+- Install like CI: `npm ci --legacy-peer-deps`.
+- Dev app: `npm run dev`.
+- Local stack: `npm run dev:stack` or `docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build`.
+- Fresh stack setup requires `cp deploy/.env.example deploy/.env` and `./deploy/scripts/generate-secrets.sh` first.
 - After the stack is up, run `deploy/scripts/apply-migrations.sh`, then `deploy/scripts/smoke-test.sh`.
-- Main verification: `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build`.
-- E2E smoke: `npm run test:e2e:smoke`; `playwright.config.ts` defaults `E2E_BASE_URL` to `https://admincore.birek.online`.
-- Focused runs: `npm run test -- <file-or-pattern>` and `npm run lint -- <file-or-pattern>`.
+- Main verification order matches CI: `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build`.
+- Focused checks: `npm run test -- src/...file.test.ts` and `npm run lint -- src/...`; E2E smoke is `npm run test:e2e:smoke`.
 
-## Runtime Gotchas
-- Fresh stack setup needs `cp deploy/.env.example deploy/.env` and `./deploy/scripts/generate-secrets.sh` before `docker compose --env-file .env up -d --build`.
-- `VITE_SUPABASE_URL` must be browser-reachable; the deploy stack is built around `*.localhost` hostnames, not plain `localhost`, for bootstrap/backup/migration flows.
-- Local backup/restore from `npm run dev` needs `BACKUP_PG_DSN`; the compose stack publishes Postgres on `127.0.0.1:15433` by default.
-- `src/main.tsx` fetches `/api/bootstrap/status` on startup and configures the Supabase client from runtime connection data when available, then falls back to env config.
-- Keep `SUPABASE_SERVICE_ROLE_KEY` server-only; never expose it to frontend or Vite build code.
-
-## Testing
-- Vitest runs in `jsdom` with `src/test/setup.ts`; tests live under `src/**/*.{test,spec}.{ts,tsx}`.
-- `deploy/scripts/apply-migrations.sh` applies SQL files from `supabase/migrations/` in filename order and records applied versions in `supabase_migrations.schema_migrations`.
-- `deploy/scripts/smoke-test.sh` checks the frontend, `/api/bootstrap/status`, and Supabase auth/rest health.
+## Wiring Gotchas
+- `VITE_SUPABASE_URL` must be browser-reachable. The local deploy flow expects `*.localhost` hostnames, not plain `localhost`, so the browser and Dockerized API can reach the same services.
+- Local backup/restore from `npm run dev` needs `BACKUP_PG_DSN`; the Compose stack exposes Postgres on `127.0.0.1:15433` by default.
+- `playwright.config.ts` defaults `E2E_BASE_URL` to `https://admincore.birek.online`; override it explicitly for local E2E.
+- `src/features/routing/route-config.ts` is the source of truth for route labels, breadcrumbs, icons, permissions, and module keys.
+- Plugin modules are gated in two places: runtime state in `system_modules` and build-time CSV env `VITE_DISABLED_MODULES` in `src/config/modules.ts`. New plugins need all three pieces: migration row, `moduleKey` route wiring, and `PLUGIN_MODULE_KEYS` entry.
 
 ## Safety
-- Do not weaken protections around the last `super_admin`, disabled auth providers, audit logging, or destructive backup/restore flows.
-- Avoid broad UI/layout/routing changes unless the task explicitly asks for them; many routes and settings screens are treated as stable surfaces.
+- Keep `SUPABASE_SERVICE_ROLE_KEY` and other secrets server-only. Do not surface them through Vite envs or client code.
+- Preserve security invariants called out in `SECURITY.md`: last `super_admin`, at least one login method, admin access during maintenance mode, and backend validation for critical actions.
+- Audit writes are trusted-path only. Prefer existing backend/DB audit flows; do not add direct client inserts into `audit_logs`.
