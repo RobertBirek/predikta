@@ -14,6 +14,9 @@ alter table cookie_consent_settings enable row level security;
 create policy "cookie_consent_select" on cookie_consent_settings for select using (true);
 create policy "cookie_consent_all_admin" on cookie_consent_settings for all using (true) with check (true);
 
+insert into cookie_consent_settings (id) values (true)
+on conflict (id) do nothing;
+
 -- Section publish_at
 alter table landing_sections
   add column if not exists publish_at timestamptz default null;

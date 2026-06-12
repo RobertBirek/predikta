@@ -122,6 +122,9 @@ create policy "analytics_settings_all_admin"
   using (true)
   with check (true);
 
+insert into analytics_settings (id) values (true)
+on conflict (id) do nothing;
+
 -- Newsletter section content
 alter table landing_sections
   add column if not exists custom_css text default null;
