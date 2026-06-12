@@ -4,7 +4,7 @@
 Zapewnić spójny, skalowalny i przewidywalny UX dla Core Admin Panel.
 
 ## Zasada nadrzędna
-Jeśli projekt został już ułożony w Lovable, obecny wygląd, układ, routing i flow są chronione. Zmiany należy wprowadzać lokalnie i komponentowo, bez nieuzgodnionej przebudowy.
+Jeśli projekt ma już ustalony wygląd, układ, routing i flow — są one chronione. Zmiany należy wprowadzać lokalnie i komponentowo, bez nieuzgodnionej przebudowy.
 
 ## Charakter interfejsu
 - profesjonalny
@@ -13,7 +13,7 @@ Jeśli projekt został już ułożony w Lovable, obecny wygląd, układ, routing
 - enterprise-light
 - polskojęzyczny
 
-## Co kontroluje Lovable
+## Zakres odpowiedzialności UI/UX
 - layout
 - routing
 - nawigację
@@ -22,7 +22,7 @@ Jeśli projekt został już ułożony w Lovable, obecny wygląd, układ, routing
 - wizualny standard komponentów
 - ogólną kompozycję dashboardów i settings
 
-## Czego nie zmienia Codex bez zgody
+## Czego nie zmieniamy bez zgody
 - sidebar
 - breadcrumbs
 - page layout

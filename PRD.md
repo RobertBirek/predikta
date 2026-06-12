@@ -109,27 +109,12 @@ Dostęp tylko do własnej strefy użytkownika.
 - admin potrafi zarządzać użytkownikami bez ingerencji w kod,
 - UI jest spójne i rozwijalne.
 
-## Kontrakt Lovable / Codex
+## Zakres odpowiedzialności developerskiej
 
-### Lovable
-- produkt
-- UI
-- ekrany
-- układ
-- nawigacja
-- design system
-- flow
+- produkt, UI, ekrany, układ, nawigacja, design system, flow
+- implementacja logiki, integracje, walidacje, bezpieczeństwo, testy, backend contracts
 
-### Codex
-- implementacja logiki
-- integracje
-- walidacje
-- bezpieczeństwo
-- testy
-- backend contracts
-
-### Ograniczenie
-Codex nie zmienia UX, układu, routingu i design systemu bez wyraźnej zgody.
+Wszystkie warstwy są realizowane w ramach jednego procesu developerskiego.
 
 ## Ryzyka produktowe
 - zbyt szeroki MVP,
@@ -158,7 +143,7 @@ Dodać operacyjne zarządzanie połączeniem z Supabase, backupami, restore i mi
 
 ### Status infrastruktury
 - Self-hosted Supabase: ✅ done
-- Lovable Supabase Cloud: nie używany
+- Supabase Cloud: nie używany
 - Dalszy rozwój jest neutralny wobec przyszłych instancji — dokumentacja nie może zawierać założeń specyficznych dla jednej instancji, poza przykładami oznaczonymi jako przykład.
 
 ### Reguły biznesowe

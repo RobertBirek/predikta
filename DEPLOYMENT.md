@@ -16,7 +16,7 @@ do `/opt/admincore/frontend/dist`, `deploy.sh`) jest **deprecated** i opisany wy
 
 ## Środowisko produkcyjne
 Projekt działa w trybie **fully self-hosted na VPS** z wykorzystaniem Docker Compose.
-Nie ma zależności od Lovable Cloud, Supabase Cloud, Netlify ani Vercel.
+Nie ma zależności od Supabase Cloud, Netlify ani Vercel.
 
 Środowiska:
 - local (dev)

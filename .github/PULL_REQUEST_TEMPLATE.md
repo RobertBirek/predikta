@@ -22,7 +22,7 @@
 
 ## Checklist
 
-### Dla zmian w kodzie (Codex)
+### Dla zmian w kodzie
 - [ ] Backend waliduje logikę krytyczną
 - [ ] Sprawdzone uprawnienia (permissions / RLS)
 - [ ] Krytyczne akcje są audytowane (audit log)
@@ -32,11 +32,10 @@
 - [ ] `npm run lint` przechodzi
 - [ ] `npm run test` przechodzi
 
-### Dla zmian w UI (Lovable)
+### Dla zmian w UI
 - [ ] Zmiana jest spójna z istniejącym UI
 - [ ] Nie zmienia niejawnie flow krytycznych obszarów
 - [ ] Nie wprowadza chaosu w design systemie
-- [ ] Gotowe do bezpiecznej implementacji przez Codex
 
 ## Testy
 <!-- Opisz jak zostały przetestowane zmiany -->
@@ -65,7 +64,5 @@
 **Autor:** @mention
 
 <!-- 
-Upewnij się że PR spełnia Definition of Done dla swojego obszaru:
-- Codex: AGENTS.md → Definition of Done dla zmiany od Codex
-- Lovable: AGENTS.md → Definition of Done dla zmiany od Lovable
+Upewnij się że PR spełnia Definition of Done.
 -->

@@ -8,7 +8,7 @@
 - **DB_SCHEMA.md** opisuje faktyczny stan self-hosted Supabase po zastosowanych migracjach — to jest źródło prawdy dla aktualnego stanu bazy.
 - **DOMAIN_MODEL.md** opisuje model docelowy i backlog — propozycje przyszłych zmian wymagające osobnych migracji i zatwierdzenia.
 - W przypadku rozbieżności między plikami: DB_SCHEMA.md = stan obecny, DOMAIN_MODEL.md = propozycja przyszła.
-- Lovable projektuje UI pod faktyczny stan z DB_SCHEMA.md. Zmiany schematu wymagają osobnego zadania technicznego dla Codex.
+- UI projektuje się na podstawie faktycznego stanu z DB_SCHEMA.md. Zmiany schematu wymagają osobnego zadania technicznego.
 
 ## Założenia globalne
 - `profiles.user_id = auth.users.id` (`profiles.id` jest technicznym PK rekordu profilu)
@@ -17,9 +17,9 @@
 - sekrety nie wracają do klienta — SMTP password, webhook secrets i AI provider keys są w `vault.secrets`; payment provider secrets są wyłącznie w env/runtime; API keys są hashowane w DB
 - settings krytyczne wymagają audit log (obecnie inline w handlerach UI, brak triggerów aktywnych w `public`)
 
-## Podział odpowiedzialności
-- model domeny i znaczenie encji: uzgodnione produktowo przez Lovable + PRD
-- techniczna implementacja tabel, indeksów, RLS i migracji: Codex
+## Zarządzanie schematem
+- model domeny i znaczenie encji: źródłem jest PRD oraz uzgodnienia produktowe
+- techniczna implementacja tabel, indeksów, RLS i migracji: osobne zadania developerskie
 
 ## Enumy faktyczne
 

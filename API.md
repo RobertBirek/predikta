@@ -10,15 +10,14 @@ Operacje `bootstrap`, `backups`, `migrations`, `payments` i `api-keys` są reali
 
 - Frontend nie wykonuje operacji wymagających `service_role_key`.
 - UI korzysta z odpowiedzi już przetworzonych przez backend — bez surowych sekretów, kluczy ani poświadczeń.
-- Lovable nie tworzy alternatywnych endpointów — projektuje UI pod istniejące kontrakty z tego pliku.
-- Jeśli wymagany endpoint nie istnieje, Lovable opisuje wymagany kontrakt jako propozycję (TODO dla Codex).
+- Nie tworzymy alternatywnych endpointów — UI projektujemy pod istniejące kontrakty z tego pliku.
+- Jeśli wymagany endpoint nie istnieje, opisujemy wymagany kontrakt jako propozycję do implementacji.
 
 ## Zasada ogólna
 Operacje uprzywilejowane nie mogą być wykonywane wyłącznie z klienta. Dla działań krytycznych używamy Edge Functions, RPC lub innych bezpiecznych operacji backendowych.
 
-## Podział ról
-- Lovable definiuje produktowy sens ekranów i akcji.
-- Codex definiuje i implementuje kontrakty techniczne, walidacje, permission checks i audit.
+## Odpowiedzialność
+- Wszystkie warstwy — produktową, UI, backendową i bezpieczeństwa — realizuje jeden zespół developerski.
 
 ## Standard dla każdej operacji
 Każda operacja powinna określać:

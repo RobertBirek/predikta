@@ -11,7 +11,7 @@ Każda krytyczna akcja musi być:
 - zgodna z RLS,
 - audytowana.
 
-## Egzekucja bezpieczeństwa (Claude Code / Codex)
+## Egzekucja bezpieczeństwa
 
 - egzekwuje realne reguły bezpieczeństwa,
 - wdraża backend checks i triggery DB,

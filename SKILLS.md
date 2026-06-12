@@ -8,7 +8,7 @@ Zdefiniować praktycznie potrzebne kompetencje i obszary wykonawcze dla projektu
 
 [Rekomendacja] Dlatego dobór skills powinien wspierać nie tylko dostarczenie MVP, ale też utrzymywalność, bezpieczeństwo i rozbudowę projektu.
 
-## Dobór skills dla Codex
+## Dobór skills
 
 ### 1. React + TypeScript
 Status: krytyczny dla MVP
