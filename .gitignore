@@ -32,3 +32,4 @@ deploy/compose.override.yaml
 *.sln
 *.sw?
 .runtime/
+.opencode/
