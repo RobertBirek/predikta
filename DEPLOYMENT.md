@@ -158,10 +158,11 @@ Ustawiane przez Compose w usłudze `admincore-api`:
 API_PORT=8787
 BOOTSTRAP_CONFIG_ENCRYPTION_KEY=<min. 32 znaki>   # AES dla runtime config
 BOOTSTRAP_CONFIG_PATH=/app/runtime-config/bootstrap-config.enc.json
-BACKUP_PG_DSN=postgresql://postgres:<POSTGRES_PASSWORD_URI>@db:5432/postgres
+BACKUP_PG_DSN=postgresql://postgres:<POSTGRES_PASSWORD_URI>@db:5432/postgres?sslmode=require
 POSTGRES_PASSWORD_URI=<url-encoded-POSTGRES_PASSWORD>
 BOOTSTRAP_SETUP_TOKEN=<losowy-token-pierwszego-setupu>
 BOOTSTRAP_ALLOW_LOCAL_SUPABASE_URLS=false
+BACKUP_ENCRYPTION_KEY=<min. 32 znaki>              # AES dla archiwów backupu w spoczynku
 ```
 
 Uwaga: gdy haslo zawiera znaki specjalne (`/`, `+`, `=`), do DSN uzywaj
@@ -186,7 +187,8 @@ pochodzą z `deploy/.env`. `admincore-api` łączy się z Supabase przez runtime
 - `cp .env.example .env` (lub `./scripts/init-instance.sh`),
 - uzupełnić hosty/URL-e (`APP_BASE_URL`, `VITE_SUPABASE_URL`, `ADDITIONAL_REDIRECT_URLS`),
 - `./scripts/generate-secrets.sh` — wygenerowanie JWT_SECRET, ANON_KEY, SERVICE_ROLE_KEY,
-  POSTGRES_PASSWORD, POSTGRES_PASSWORD_URI, BOOTSTRAP_CONFIG_ENCRYPTION_KEY i pozostałych sekretów.
+  POSTGRES_PASSWORD, POSTGRES_PASSWORD_URI, BOOTSTRAP_CONFIG_ENCRYPTION_KEY, BACKUP_ENCRYPTION_KEY,
+  certu SSL Postgresa i pozostałych sekretów.
 
 ### 2. Start stacka
 - `docker compose --env-file .env up -d --build`,

@@ -16,6 +16,7 @@ require_cmd docker
 require_cmd tar
 require_cmd mktemp
 require_cmd cp
+require_cmd openssl
 
 ARCHIVE_PATH="${1:-}"
 CONFIRM_FLAG="${2:-}"
@@ -34,6 +35,8 @@ set -a
 . "${ENV_FILE}"
 set +a
 
+BACKUP_ENCRYPTION_KEY="${BACKUP_ENCRYPTION_KEY:-${BACKUP_SIGNING_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}}"
+
 DATA_ROOT_PATH="${DEPLOY_DIR}/${DATA_ROOT#./}"
 COMPOSE_CMD=(docker compose --env-file "${ENV_FILE}" -f "${DEPLOY_DIR}/compose.yaml")
 TMP_DIR="$(mktemp -d)"
@@ -43,7 +46,26 @@ cleanup() {
 }
 trap cleanup EXIT
 
-tar -xzf "${ARCHIVE_PATH}" -C "${TMP_DIR}"
+is_encrypted_archive() {
+  local magic
+  magic="$(dd if="${ARCHIVE_PATH}" bs=8 count=1 2>/dev/null)"
+  [ "${magic}" = "Salted__" ]
+}
+
+ARCHIVE_TO_EXTRACT="${ARCHIVE_PATH}"
+if is_encrypted_archive; then
+  if [ -z "${BACKUP_ENCRYPTION_KEY}" ]; then
+    printf 'Archiwum jest zaszyfrowane, ale brak BACKUP_ENCRYPTION_KEY/BACKUP_SIGNING_KEY.\n' >&2
+    exit 1
+  fi
+  ARCHIVE_TO_EXTRACT="${TMP_DIR}/backup.tar.gz"
+  BACKUP_ENCRYPTION_KEY="${BACKUP_ENCRYPTION_KEY}" openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+    -pass env:BACKUP_ENCRYPTION_KEY \
+    -in "${ARCHIVE_PATH}" \
+    -out "${ARCHIVE_TO_EXTRACT}"
+fi
+
+tar -xzf "${ARCHIVE_TO_EXTRACT}" -C "${TMP_DIR}"
 RESTORE_DIR="$(find "${TMP_DIR}" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
 
 for required_file in manifest.json roles.sql schema.sql data.sql; do

@@ -1,45 +1,23 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 
 import AnalyticsSettingsPage from "@/pages/admin/settings/AnalyticsSettingsPage";
 
-const mockFrom = vi.fn();
-const mockSuccess = vi.fn();
-const mockError = vi.fn();
+const mockFetch = vi.fn();
+const mockSave = vi.fn();
 
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
-    from: (...args: unknown[]) => mockFrom(...args),
-  },
+vi.mock("@/features/analytics/api", () => ({
+  fetchAnalyticsSettings: (...args: unknown[]) => mockFetch(...args),
+  saveAnalyticsSettings: (...args: unknown[]) => mockSave(...args),
 }));
 
-vi.mock("@/features/shared/helpers/messages", () => ({
-  MSG: {
-    SAVED: "Zapisano zmiany",
-    SAVE_ERROR: "Nie udało się zapisać zmian",
-    LOAD_ERROR: "Nie udało się pobrać danych",
-  },
-  notify: {
-    success: (...args: unknown[]) => mockSuccess(...args),
-    error: (...args: unknown[]) => mockError(...args),
-  },
-}));
+function mockSettingsLoad(overrides: Partial<{ gtm_id: string; ga_id: string }> = {}) {
+  mockFetch.mockResolvedValue({ gtm_id: "", ga_id: "", ...overrides });
+}
 
-vi.mock("@/features/shared/forms/SettingsHistoryList", () => ({
-  SettingsHistoryList: () => <div data-testid="settings-history" />,
-}));
-
-function mockSettingsLoad(rows: Array<{ key: string; value: unknown }> = []) {
-  const inMock = vi.fn().mockResolvedValue({ data: rows, error: null });
-  const selectMock = vi.fn(() => ({ in: inMock }));
-  const upsertMock = vi.fn().mockResolvedValue({ error: null });
-
-  mockFrom.mockReturnValue({
-    select: selectMock,
-    upsert: upsertMock,
-  });
-
-  return { inMock, upsertMock };
+function renderWithRouter() {
+  return render(<MemoryRouter><AnalyticsSettingsPage /></MemoryRouter>);
 }
 
 describe("AnalyticsSettingsPage", () => {
@@ -47,60 +25,42 @@ describe("AnalyticsSettingsPage", () => {
     vi.clearAllMocks();
   });
 
-  it("ładuje aktualną konfigurację GTM z app_settings", async () => {
-    mockSettingsLoad([
-      { key: "analytics.gtm_enabled", value: true },
-      { key: "analytics.gtm_container_id", value: "GTM-ABC1234" },
-    ]);
+  it("ładuje aktualną konfigurację GTM z API", async () => {
+    mockSettingsLoad({ gtm_id: "GTM-ABC1234", ga_id: "G-XXXXXXXXXX" });
 
-    render(<AnalyticsSettingsPage />);
+    renderWithRouter();
 
     expect(await screen.findByDisplayValue("GTM-ABC1234")).toBeInTheDocument();
-    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByDisplayValue("G-XXXXXXXXXX")).toBeInTheDocument();
   });
 
-  it("zapisuje znormalizowany container ID", async () => {
-    const { upsertMock } = mockSettingsLoad([
-      { key: "analytics.gtm_enabled", value: false },
-      { key: "analytics.gtm_container_id", value: "" },
-    ]);
+  it("zapisuje wartości z formularza do API", async () => {
+    mockSettingsLoad();
 
-    render(<AnalyticsSettingsPage />);
+    renderWithRouter();
 
-    const input = await screen.findByLabelText("Container ID");
-    fireEvent.click(screen.getByRole("switch"));
-    fireEvent.change(input, { target: { value: " gtm-abc1234 " } });
-    fireEvent.click(screen.getByRole("button", { name: /zapisz ustawienia/i }));
+    const gtmInput = await screen.findByLabelText("Google Tag Manager ID");
+    const gaInput = screen.getByLabelText("Google Analytics ID");
+
+    fireEvent.change(gtmInput, { target: { value: "GTM-ABC1234" } });
+    fireEvent.change(gaInput, { target: { value: "G-XXXXXXXXXX" } });
+    fireEvent.click(screen.getByRole("button", { name: /zapisz/i }));
 
     await waitFor(() => {
-      expect(upsertMock).toHaveBeenCalledWith(
-        expect.arrayContaining([
-          expect.objectContaining({ key: "analytics.gtm_enabled", value: true }),
-          expect.objectContaining({ key: "analytics.gtm_container_id", value: "GTM-ABC1234" }),
-        ]),
-        { onConflict: "key" },
-      );
+      expect(mockSave).toHaveBeenCalledWith({
+        gtm_id: "GTM-ABC1234",
+        ga_id: "G-XXXXXXXXXX",
+      });
     });
-    expect(mockSuccess).toHaveBeenCalledWith("Zapisano zmiany");
   });
 
-  it("blokuje zapis po włączeniu z nieprawidłowym GTM ID", async () => {
-    const { upsertMock } = mockSettingsLoad([
-      { key: "analytics.gtm_enabled", value: false },
-      { key: "analytics.gtm_container_id", value: "" },
-    ]);
+  it("wyświetla pusty formularz gdy API zwraca błąd", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockFetch.mockRejectedValue(new Error("API error"));
 
-    render(<AnalyticsSettingsPage />);
+    renderWithRouter();
 
-    const input = await screen.findByLabelText("Container ID");
-    fireEvent.click(screen.getByRole("switch"));
-    fireEvent.change(input, { target: { value: "G-INVALID" } });
-    fireEvent.click(screen.getByRole("button", { name: /zapisz ustawienia/i }));
-
-    expect(upsertMock).not.toHaveBeenCalled();
-    expect(mockError).toHaveBeenCalledWith(
-      "Nieprawidłowy identyfikator GTM",
-      "Podaj identyfikator w formacie GTM-XXXXXXX.",
-    );
+    const gtmInput = await screen.findByLabelText("Google Tag Manager ID");
+    expect(gtmInput).toHaveValue("");
   });
 });

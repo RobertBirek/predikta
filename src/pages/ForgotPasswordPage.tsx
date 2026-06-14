@@ -19,6 +19,7 @@ type ForgotForm = z.infer<typeof forgotSchema>;
 export default function ForgotPasswordPage() {
   const [sent, setSent] = useState(false);
   const [sentEmail, setSentEmail] = useState('');
+  const { horizontalLogo, squareLogo, appName } = useBrandingLogo();
 
   const form = useForm<ForgotForm>({ resolver: zodResolver(forgotSchema), defaultValues: { email: '' } });
 
@@ -49,8 +50,6 @@ export default function ForgotPasswordPage() {
       </div>
     );
   }
-
-  const { horizontalLogo, squareLogo, appName } = useBrandingLogo();
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">

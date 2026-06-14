@@ -16,10 +16,13 @@ require_cmd docker
 require_cmd date
 require_cmd tar
 require_cmd mkdir
+require_cmd openssl
 
 set -a
 . "${ENV_FILE}"
 set +a
+
+BACKUP_ENCRYPTION_KEY="${BACKUP_ENCRYPTION_KEY:-${BACKUP_SIGNING_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}}"
 
 DATA_ROOT_PATH="${DEPLOY_DIR}/${DATA_ROOT#./}"
 BACKUP_ROOT="${DATA_ROOT_PATH}/backups/ops"
@@ -63,4 +66,19 @@ cat > "${WORK_DIR}/manifest.json" <<EOF
 EOF
 
 tar -czf "${ARCHIVE_PATH}" -C "${BACKUP_ROOT}" "$(basename "${WORK_DIR}")"
+
+if [ -n "${BACKUP_ENCRYPTION_KEY}" ]; then
+  ENCRYPTED_ARCHIVE_PATH="${ARCHIVE_PATH}.enc"
+  cleanup_encryption_artifacts() {
+    rm -f "${ARCHIVE_PATH}" "${ENCRYPTED_ARCHIVE_PATH}"
+  }
+  trap cleanup_encryption_artifacts ERR
+  BACKUP_ENCRYPTION_KEY="${BACKUP_ENCRYPTION_KEY}" openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+    -pass env:BACKUP_ENCRYPTION_KEY \
+    -in "${ARCHIVE_PATH}" \
+    -out "${ENCRYPTED_ARCHIVE_PATH}"
+  mv "${ENCRYPTED_ARCHIVE_PATH}" "${ARCHIVE_PATH}"
+  trap - ERR
+fi
+
 printf 'Backup utworzony: %s\n' "${ARCHIVE_PATH}"

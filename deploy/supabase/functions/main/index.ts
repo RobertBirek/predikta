@@ -3,6 +3,12 @@ import * as jose from 'https://deno.land/x/jose@v4.14.4/index.ts'
 const JWT_SECRET = Deno.env.get('JWT_SECRET')
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')
 const VERIFY_JWT = Deno.env.get('VERIFY_JWT') === 'true'
+const WORKER_CONCURRENCY_LIMIT = (() => {
+  const raw = Number(Deno.env.get('FUNCTION_WORKER_CONCURRENCY_LIMIT') ?? '8')
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 8
+})()
+
+let activeWorkers = 0
 
 let SUPABASE_JWT_KEYS: ReturnType<typeof jose.createRemoteJWKSet> | null = null
 if (SUPABASE_URL) {
@@ -116,8 +122,18 @@ Deno.serve(async (req: Request) => {
     console.warn(`No env key whitelist defined for function: ${funcName}`)
   }
   const envVars = allowedKeys.map((key) => [key, allEnv[key] ?? ""] as [string, string])
+  let acquiredWorkerSlot = false
 
   try {
+    if (activeWorkers >= WORKER_CONCURRENCY_LIMIT) {
+      return new Response(JSON.stringify({ msg: 'Function worker concurrency limit exceeded' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    activeWorkers += 1
+    acquiredWorkerSlot = true
     const worker = await EdgeRuntime.userWorkers.create({
       servicePath,
       memoryLimitMb: 150,
@@ -132,5 +148,9 @@ Deno.serve(async (req: Request) => {
       status: 500,
       headers: { 'Content-Type': 'application/json' },
     })
+  } finally {
+    if (acquiredWorkerSlot && activeWorkers > 0) {
+      activeWorkers -= 1
+    }
   }
 })

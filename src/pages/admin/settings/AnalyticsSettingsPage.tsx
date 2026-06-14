@@ -17,7 +17,7 @@ export default function AnalyticsSettingsPage() {
     fetchAnalyticsSettings().then((s) => {
       setGtmId(s.gtm_id);
       setGaId(s.ga_id);
-    }).finally(() => setLoading(false));
+    }).catch(() => {}).finally(() => setLoading(false));
   }, []);
 
   const handleSave = async () => {

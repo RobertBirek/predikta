@@ -51,8 +51,9 @@ services:
       BOOTSTRAP_ALLOW_LOCAL_SUPABASE_URLS: ${BOOTSTRAP_ALLOW_LOCAL_SUPABASE_URLS:-false}
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
       BACKUP_STORAGE_ROOT: /app/backups
-      BACKUP_PG_DSN: postgresql://postgres:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
+      BACKUP_PG_DSN: postgresql://postgres:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}?sslmode=require
       BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:-}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
       SUPABASE_INTERNAL_URL: http://kong:8000
       GIT_COMMIT_SHA: ${ADMINCORE_GIT_SHA:-local}
       APP_BASE_URL: ${APP_BASE_URL}
@@ -138,7 +139,7 @@ services:
       GOTRUE_API_PORT: 9999
       API_EXTERNAL_URL: ${VITE_SUPABASE_URL}
       GOTRUE_DB_DRIVER: postgres
-      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}?sslmode=require
       GOTRUE_SITE_URL: ${APP_BASE_URL}
       GOTRUE_URI_ALLOW_LIST: ${ADDITIONAL_REDIRECT_URLS}
       GOTRUE_DISABLE_SIGNUP: ${DISABLE_SIGNUP:-false}
@@ -179,7 +180,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}?sslmode=require
       PGRST_DB_SCHEMAS: ${PGRST_DB_SCHEMAS:-public,storage,graphql_public}
       PGRST_DB_MAX_ROWS: ${PGRST_DB_MAX_ROWS:-1000}
       PGRST_DB_EXTRA_SEARCH_PATH: ${PGRST_DB_EXTRA_SEARCH_PATH:-public}
@@ -212,6 +213,7 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       DB_NAME: ${POSTGRES_DB:-postgres}
       DB_AFTER_CONNECT_QUERY: SET search_path TO _realtime
+      DB_SSL: "true"
       DB_ENC_KEY: ${REALTIME_ENC_KEY:-supabaserealtime}
       API_JWT_SECRET: ${JWT_SECRET}
       SECRET_KEY_BASE: ${SECRET_KEY_BASE}
@@ -247,7 +249,7 @@ services:
       SERVICE_KEY: ${SERVICE_ROLE_KEY}
       POSTGREST_URL: http://rest:3000
       AUTH_JWT_SECRET: ${JWT_SECRET}
-      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}
+      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}?sslmode=require
       STORAGE_PUBLIC_URL: ${VITE_SUPABASE_URL}
       REQUEST_ALLOW_X_FORWARDED_PATH: "true"
       FILE_SIZE_LIMIT: ${FILE_SIZE_LIMIT:-52428800}
@@ -294,6 +296,7 @@ services:
       SUPABASE_ANON_KEY: ${ANON_KEY}
       SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
       VERIFY_JWT: ${FUNCTIONS_VERIFY_JWT:-true}
+      FUNCTION_WORKER_CONCURRENCY_LIMIT: ${FUNCTION_WORKER_CONCURRENCY_LIMIT:-8}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       WIDGETLAB_ADMINCORE_ASSETS_URL: ${WIDGETLAB_ADMINCORE_ASSETS_URL:-}
@@ -335,6 +338,12 @@ services:
       - config_file=/etc/postgresql/postgresql.conf
       - -c
       - log_min_messages=warning
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/var/lib/postgresql/data/server.crt
+      - -c
+      - ssl_key_file=/var/lib/postgresql/data/server.key
     ports:
       - ${POSTGRES_BIND_IP:-127.0.0.1}:${POSTGRES_HOST_PORT:-15433}:${POSTGRES_PORT:-5432}
     networks:
@@ -355,6 +364,7 @@ services:
       PG_META_DB_USER: supabase_admin
       PG_META_DB_PASSWORD: ${POSTGRES_PASSWORD}
       CRYPTO_KEY: ${PG_META_CRYPTO_KEY}
+      PG_META_DB_SSL_MODE: require
     ports:
       - ${META_BIND_IP:-127.0.0.1}:${META_PORT:-8081}:8080
     networks:
@@ -384,7 +394,7 @@ services:
       LOGFLARE_PRIVATE_ACCESS_TOKEN: ${LOGFLARE_PRIVATE_ACCESS_TOKEN}
       LOGFLARE_SINGLE_TENANT: true
       LOGFLARE_SUPABASE_MODE: true
-      POSTGRES_BACKEND_URL: postgresql://supabase_admin:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/_supabase
+      POSTGRES_BACKEND_URL: postgresql://supabase_admin:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/_supabase?sslmode=require
       POSTGRES_BACKEND_SCHEMA: _analytics
       LOGFLARE_FEATURE_FLAG_OVERRIDE: multibackend=true
     networks:

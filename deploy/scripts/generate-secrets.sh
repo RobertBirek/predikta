@@ -103,6 +103,7 @@ replace_placeholder '__GENERATE_SERVICE_ROLE_KEY__' "${SERVICE_ROLE_KEY_VALUE}"
 replace_placeholder '__GENERATE_POSTGRES_PASSWORD__' "${POSTGRES_PASSWORD_VALUE}"
 replace_placeholder '__GENERATE_POSTGRES_PASSWORD_URI__' "${POSTGRES_PASSWORD_URI_VALUE}"
 replace_placeholder '__GENERATE_BOOTSTRAP_CONFIG_ENCRYPTION_KEY__' "$(generate_base64 32)"
+replace_placeholder '__GENERATE_BACKUP_ENCRYPTION_KEY__' "$(generate_base64 32)"
 replace_placeholder '__GENERATE_BOOTSTRAP_SETUP_TOKEN__' "$(generate_hex 24)"
 replace_placeholder '__GENERATE_BACKUP_SIGNING_KEY__' "$(generate_base64 32)"
 replace_placeholder '__GENERATE_PG_META_CRYPTO_KEY__' "$(generate_base64 32)"
@@ -111,10 +112,9 @@ replace_placeholder '__GENERATE_LOGFLARE_PUBLIC_ACCESS_TOKEN__' "$(generate_hex 
 replace_placeholder '__GENERATE_LOGFLARE_PRIVATE_ACCESS_TOKEN__' "$(generate_hex 24)"
 replace_placeholder '__GENERATE_DASHBOARD_PASSWORD__' "$(generate_base64 24)"
 
-if echo "$content" | grep -q '__GENERATE_REALTIME_ENC_KEY__'; then
+if grep -q '__GENERATE_REALTIME_ENC_KEY__' "${ENV_FILE}"; then
   echo "[generate-secrets] generating realtime encryption key ..."
-  REALTIME_ENC_KEY=$(openssl rand -base64 32)
-  sed -i "s/__GENERATE_REALTIME_ENC_KEY__/${REALTIME_ENC_KEY}/g" "$ENV_FILE"
+  replace_placeholder '__GENERATE_REALTIME_ENC_KEY__' "$(generate_base64 32)"
 fi
 
 printf 'Sekrety zostały wygenerowane w %s\n' "${ENV_FILE}"
@@ -138,4 +138,21 @@ if [ ! -f "${PGSODIUM_KEY_FILE}" ]; then
   printf 'Wygenerowano klucz Vault/pgsodium: %s\n' "${PGSODIUM_KEY_FILE}"
 else
   printf 'Klucz Vault/pgsodium już istnieje: %s\n' "${PGSODIUM_KEY_FILE}"
+fi
+
+PG_SSL_DIR="${PGSODIUM_DIR%/pgsodium}/postgres"
+PG_SSL_CERT_FILE="${PG_SSL_DIR}/server.crt"
+PG_SSL_KEY_FILE="${PG_SSL_DIR}/server.key"
+if [ ! -f "${PG_SSL_CERT_FILE}" ] || [ ! -f "${PG_SSL_KEY_FILE}" ]; then
+  mkdir -p "${PG_SSL_DIR}"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+    -subj "/CN=admincore-postgres" \
+    -keyout "${PG_SSL_KEY_FILE}" \
+    -out "${PG_SSL_CERT_FILE}" >/dev/null 2>&1
+  chmod 600 "${PG_SSL_KEY_FILE}"
+  chmod 644 "${PG_SSL_CERT_FILE}"
+  chown 105:0 "${PG_SSL_KEY_FILE}" "${PG_SSL_CERT_FILE}" 2>/dev/null || true
+  printf 'Wygenerowano cert SSL Postgresa: %s\n' "${PG_SSL_CERT_FILE}"
+else
+  printf 'Cert SSL Postgresa już istnieje: %s\n' "${PG_SSL_CERT_FILE}"
 fi

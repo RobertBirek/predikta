@@ -32,6 +32,7 @@ export default function RegisterPage() {
   const [sentEmail, setSentEmail] = useState('');
   const [requiredDocuments, setRequiredDocuments] = useState<LegalDocument[]>([]);
   const [legalLoading, setLegalLoading] = useState(true);
+  const { horizontalLogo, squareLogo, appName } = useBrandingLogo();
 
   const form = useForm<RegisterForm>({
     resolver: zodResolver(registerSchema),
@@ -108,8 +109,6 @@ export default function RegisterPage() {
       </div>
     );
   }
-
-  const { horizontalLogo, squareLogo, appName } = useBrandingLogo();
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">

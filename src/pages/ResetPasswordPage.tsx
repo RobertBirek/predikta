@@ -19,6 +19,7 @@ type ResetForm = z.infer<typeof passwordWithConfirm>;
 export default function ResetPasswordPage() {
   const navigate = useNavigate();
   const [ready, setReady] = useState(false);
+  const { horizontalLogo, squareLogo, appName } = useBrandingLogo();
 
   const form = useForm<ResetForm>({
     resolver: zodResolver(passwordWithConfirm),
@@ -56,8 +57,6 @@ export default function ResetPasswordPage() {
       </div>
     );
   }
-
-  const { horizontalLogo, squareLogo, appName } = useBrandingLogo();
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
