@@ -141,8 +141,8 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
           serviceClient: auth.serviceClient,
           actorUserId: auth.userId,
         })
-        .catch(() => {
-          // runMigrationPipeline handles persisted failure state in DB.
+        .catch((err) => {
+          console.error("migration pipeline execution failed:", err);
         });
 
       writeJson(req, res, 202, { queued: true, job_id: jobId });

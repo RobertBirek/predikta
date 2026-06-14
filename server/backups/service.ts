@@ -1356,8 +1356,8 @@ export class BackupsService {
     }
 
     const execution = this.executeRestore(input)
-      .catch(() => {
-        // errors handled in executeRestore
+      .catch((error) => {
+        console.error("backup cleanup failed (non-fatal):", error);
       })
       .finally(() => {
         this.runningJobs.delete(input.jobId);
@@ -1429,8 +1429,8 @@ export class BackupsService {
           finished_at: nowIso(),
           result_json: { logs, error: message },
         });
-      } catch {
-        // ignored
+      } catch (error) {
+        console.error("restore job status update failed:", error);
       }
 
       try {
@@ -1442,8 +1442,8 @@ export class BackupsService {
           entityId: input.jobId,
           details: { backup_id: input.backupId, status: "failed", error: message },
         });
-      } catch {
-        // ignored
+      } catch (error) {
+        console.error("restore audit log failed (non-fatal):", error);
       }
     } finally {
       await safeRm(workDir);
