@@ -111,6 +111,12 @@ replace_placeholder '__GENERATE_LOGFLARE_PUBLIC_ACCESS_TOKEN__' "$(generate_hex 
 replace_placeholder '__GENERATE_LOGFLARE_PRIVATE_ACCESS_TOKEN__' "$(generate_hex 24)"
 replace_placeholder '__GENERATE_DASHBOARD_PASSWORD__' "$(generate_base64 24)"
 
+if echo "$content" | grep -q '__GENERATE_REALTIME_ENC_KEY__'; then
+  echo "[generate-secrets] generating realtime encryption key ..."
+  REALTIME_ENC_KEY=$(openssl rand -base64 32)
+  sed -i "s/__GENERATE_REALTIME_ENC_KEY__/${REALTIME_ENC_KEY}/g" "$ENV_FILE"
+fi
+
 printf 'Sekrety zostały wygenerowane w %s\n' "${ENV_FILE}"
 
 # Vault/pgsodium root key — persisted on the host and bind-mounted into db (see

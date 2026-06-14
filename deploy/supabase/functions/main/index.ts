@@ -93,9 +93,29 @@ Deno.serve(async (req: Request) => {
     })
   }
 
+  const FUNCTION_ENV_KEYS: Record<string, string[]> = {
+    "admin-users": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "SMTP_SECURE", "VAULT_ENC_KEY", "ENVIRONMENT"],
+    "ai-providers": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_AI_API_KEY", "AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT", "VAULT_ENC_KEY", "ENVIRONMENT"],
+    "ai-runtime": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "VAULT_ENC_KEY", "ENVIRONMENT"],
+    "branding-themes": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "ENVIRONMENT"],
+    "db-management": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "VAULT_ENC_KEY", "ENVIRONMENT"],
+    "dispatch-webhook": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "WEBHOOK_HMAC_SECRET", "ENVIRONMENT"],
+    "module-notify": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "SMTP_SECURE", "ENVIRONMENT"],
+    "process-email-outbox": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "SMTP_SECURE", "ENVIRONMENT"],
+    "support-notify": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "SMTP_SECURE", "ENVIRONMENT"],
+    "survey-notify": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "SMTP_SECURE", "ENVIRONMENT"],
+    "test-smtp": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "ENVIRONMENT"],
+    "widgetlab-assets": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "WIDGETLAB_API_URL", "WIDGETLAB_ADMINCORE_TOKEN", "ENVIRONMENT"],
+  }
+
   const servicePath = `/home/deno/functions/${serviceName}`
-  const envVarsObj = Deno.env.toObject()
-  const envVars = Object.keys(envVarsObj).map((key) => [key, envVarsObj[key]])
+  const allEnv = Deno.env.toObject()
+  const funcName = url.pathname.split("/").filter(Boolean).join("-") || "unknown"
+  const allowedKeys = FUNCTION_ENV_KEYS[funcName] ?? []
+  if (allowedKeys.length === 0) {
+    console.warn(`No env key whitelist defined for function: ${funcName}`)
+  }
+  const envVars = allowedKeys.map((key) => [key, allEnv[key] ?? ""] as [string, string])
 
   try {
     const worker = await EdgeRuntime.userWorkers.create({
