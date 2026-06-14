@@ -239,3 +239,30 @@ Status: done
 - [x] P1 | Rozszerzono AppPermission (7 typów ai.*), APP_ROUTES, AdminSettingsLayout, App.tsx
 - [x] P1 | 10 testów w `src/test/security/aiProviders.test.ts`
 - [x] P1 | Zaktualizowano DB_SCHEMA.md, API.md, SECURITY.md, PLAN.md, TASKS.md, CHANGELOG.md, README.md
+
+---
+
+## Backlog zmian schematu (z DB_SCHEMA.md)
+
+Stan: zaplanowane, nieprzypisane do epik.
+
+- [ ] `migration_jobs` — dedykowana tabela dla pipeline'u migracji
+- [ ] `connection_profiles_meta` — metadane profili polaczen
+- [ ] `profiles.locale` — pole jezyku uzytkownika
+- [ ] `profiles.last_login_at` — ostatnie logowanie
+- [ ] `profiles.address_line_1`, `address_line_2` — pola adresowe
+- [ ] `notifications.read_at` — znacznik przeczytania notyfikacji
+- [ ] `email_templates.slug` — unikalny identyfikator szablonu
+- [ ] `payment_providers.is_active` — flag aktywnosci dostawcy
+- [ ] `webhooks.is_active` — flag aktywnosci webhooka
+- [ ] `system_modules.assigned_by`, `assigned_at` — sledzenie przypisan
+- [ ] Migracja enum: `user_status` z `active/inactive` na pelny zestaw
+- [ ] `audit_logs.ip_address` -> typ `inet`
+- [ ] `user_roles.assigned_by`, `assigned_at` — kolumny audytu
+- [ ] `rate_limits` — tabela limitow
+- [ ] `user_activity_log` — dziennik aktywnosci
+- [ ] `sessions` — aktywne sesje
+- [ ] `password_reset_tokens` — tokeny resetu
+- [ ] `email_verification_log` — log weryfikacji
+- [ ] `feature_request_votes` — glosy na funkcje
+- [ ] `widget_templates` — szablony widgetow

@@ -239,6 +239,17 @@ Gdzie używany:
 - email_templates,
 - test connection.
 
+### 16. Billing i subskrypcje
+Status: krytyczny dla MVP
+
+Po co:
+- Stripe + BuyMeACoffee webhooki, platnosci, uprawnienia (zaimplementowane w 0.1.0-alpha).
+
+Gdzie używany:
+- payment_providers,
+- subscription plans,
+- billing webhooks.
+
 ## Skills na później
 
 ### Multi-tenant architecture
@@ -261,12 +272,6 @@ Status: po MVP
 Po co:
 - pełniejsza diagnostyka produkcyjna,
 - alerty na awarie webhooków i auth.
-
-### Billing / subscription design
-Status: po MVP
-
-Po co:
-- rozliczenia przyszłych produktów.
 
 ### Enterprise SSO
 Status: po MVP

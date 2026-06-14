@@ -328,7 +328,7 @@ Hasło SMTP NIE jest kolumną w tej tabeli — przechowywane jest w `vault.secre
 
 RLS: read + manage tylko super_admin.
 
-> ⚠️ Brak `password_secret_ref`, `reply_to_email`, `updated_by`. Funkcja runtime do odczytu hasła (`get_smtp_password_for_runtime`) była planowana w C-08, ale **nie jest obecnie zarejestrowana w bazie** — Edge Function `test-smtp` musi sięgać do vault inną ścieżką.
+> ⚠️ Brak `password_secret_ref`, `reply_to_email`, `updated_by`. Uwaga: `get_smtp_password_for_runtime()` jest zarejestrowana — patrz sekcja "Funkcje pomocnicze".
 
 ### email_templates
 - id uuid pk

@@ -69,6 +69,10 @@ Dostęp tylko do własnej strefy użytkownika.
 - registration settings
 - maintenance mode
 - webhooks
+- AI Providers (OpenAI, Anthropic, Google, Azure, lokalne)
+- Surveys
+- Webhooks (HMAC-signed dispatch)
+- WidgetLab integracja
 
 ## Poza MVP
 - multi-tenant / workspaces
@@ -80,9 +84,9 @@ Dostęp tylko do własnej strefy użytkownika.
 
 ## Nie robimy teraz
 - pełnego multi-tenant
-- pełnego billing
+- ~~pełnego billing~~ (zrealizowane w 0.1.0-alpha: Stripe, BuyMeACoffee, plany, uprawnienia)
 - support impersonation
-- publicznego API dla klientów zewnętrznych
+- ~~publicznego API dla klientów zewnętrznych~~ (zrealizowane: api_keys, /api/api-keys/verify)
 - enterprise IAM
 
 ## Statusy użytkownika

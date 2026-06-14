@@ -92,7 +92,7 @@
 - **Code splitting**: `manualChunks` w `vite.config.ts` — bundle rozbity z 1 chunka 1.46 MB na 6 chunków: `vendor-react` (178 kB), `vendor-ui` (176 kB), `vendor-charts` (408 kB), `vendor-query` (32 kB), app code (692 kB); vendor chunks cache'owane niezależnie od deployów
 
 ### Known gaps po Phase 4
-- `@vitejs/plugin-react-swc` v3 nie wspiera Vite 8 — warning o deprecated `esbuild` opcji pozostaje; migracja na `@vitejs/plugin-react-oxc` wstrzymana (brak stabilnego release dla Vite 8)
+- ~~`@vitejs/plugin-react-swc`~~ (nie dotyczy — uzywamy `@vitejs/plugin-react`)
 - Browserslist update niemożliwy w tym środowisku (`bun` wymagany przez `update-browserslist-db`)
 
 ### Added (Phase 3 hardening — 2026-04-19)
