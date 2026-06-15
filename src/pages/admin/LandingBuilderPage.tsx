@@ -42,6 +42,14 @@ import { saveVersion } from '@/features/section-versions/api';
 import { notify, confirmDeleteText } from '@/features/shared/helpers/messages';
 import type { SectionPage, LandingSectionRow, ReusableBlock } from '@/features/landing/types';
 
+type TemplateRow = {
+  id: string;
+  name: string;
+  description?: string;
+  section_type: string;
+  content: Record<string, unknown>;
+};
+
 const PAGES: { value: SectionPage; label: string }[] = [
   { value: 'home', label: 'Strona główna' },
   { value: 'features', label: 'Funkcje' },
@@ -135,6 +143,13 @@ export default function LandingBuilderPage() {
     await createMutation.mutateAsync({ page: activePage, section_type: block.section_type, sort_order: nextOrder, content: block.content as Record<string, unknown> });
     setAddDialogOpen(false);
     notify.success('Blok dodany jako sekcja');
+  }, [activePage, sections, createMutation]);
+
+  const handleSelectTemplate = useCallback(async (tpl: TemplateRow) => {
+    const nextOrder = (sections ?? []).length;
+    await createMutation.mutateAsync({ page: activePage, section_type: tpl.section_type, sort_order: nextOrder, content: tpl.content });
+    setAddDialogOpen(false);
+    notify.success('Szablon dodany jako sekcja');
   }, [activePage, sections, createMutation]);
 
   const handleApplyTemplate = useCallback(async (content: Record<string, unknown>) => {
@@ -234,7 +249,7 @@ export default function LandingBuilderPage() {
 
       <SectionEditorSheet section={editingSection} open={editorOpen} onOpenChange={(open) => { setEditorOpen(open); if (!open) setEditingSection(null); }} onSave={handleSave} />
       <CustomComponentSheet section={customSection} open={customOpen} onOpenChange={(open) => { setCustomOpen(open); if (!open) setCustomSection(null); }} onSave={handleSave} />
-      <AddSectionDialog open={addDialogOpen} onOpenChange={setAddDialogOpen} onSelect={handleAddSection} onSelectBlock={handleAddBlock} />
+      <AddSectionDialog open={addDialogOpen} onOpenChange={setAddDialogOpen} onSelect={handleAddSection} onSelectBlock={handleAddBlock} onSelectTemplate={handleSelectTemplate} />
       <PromptGeneratorSheet open={promptSheetOpen} onOpenChange={setPromptSheetOpen} />
       <ApplyTemplateDialog open={!!templateSectionId} onOpenChange={(open) => { if (!open) setTemplateSectionId(null); }} sectionType={templateSectionType} onApply={handleApplyTemplate} />
       <VersionHistoryDialog sectionId={versionSectionId} open={!!versionSectionId} onOpenChange={(open) => { if (!open) setVersionSectionId(null); }} onRestore={handleRestoreVersion} />

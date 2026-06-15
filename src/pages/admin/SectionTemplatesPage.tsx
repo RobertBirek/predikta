@@ -7,7 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card } from '@/components/ui/card';
-import { Plus, Trash2, FileDown } from 'lucide-react';
+import { Plus, Trash2, FileDown, Boxes } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { sectionRegistry } from '@/features/landing/registry';
 import { notify } from '@/features/shared/helpers/messages';
@@ -98,7 +98,14 @@ export default function SectionTemplatesPage() {
           <Card key={t.id} className="p-4 flex items-center justify-between">
             <div>
               <p className="text-sm font-medium">{t.name}</p>
-              <p className="text-xs text-muted-foreground">{t.description || (sectionRegistry.find((s) => s.type === t.section_type)?.label ?? t.section_type)}</p>
+              <p className="text-xs text-muted-foreground">
+                {t.description || (sectionRegistry.find((s) => s.type === t.section_type)?.label ?? t.section_type)}
+                {t.source_widgetlab_asset_id && (
+                  <span className="inline-flex items-center gap-1 ml-2 text-[10px] text-muted-foreground/60">
+                    <Boxes className="h-3 w-3" /> WidgetLab
+                  </span>
+                )}
+              </p>
             </div>
             <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => handleDelete(t.id)}>
               <Trash2 className="h-4 w-4" />

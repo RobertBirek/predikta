@@ -12,7 +12,7 @@ import {
 
 const jsonResponse = sharedJsonResponse;
 
-const assetTypeSchema = z.enum(["widget", "theme", "font", "icon"]);
+const assetTypeSchema = z.enum(["widget", "theme", "font", "icon", "section", "page"]);
 const requestSchema = z.object({
   action: z.enum(["healthcheck", "catalog", "import_asset", "list_imported_assets"]),
 }).passthrough();
@@ -277,6 +277,41 @@ serve(async (req) => {
       });
     } catch {
       // Audit is best-effort.
+    }
+
+    if (input.asset_type === "section") {
+      try {
+        const sectionPayload = asset as Record<string, unknown>;
+        const mapping = sectionPayload?.admincore_mapping as Record<string, unknown> | undefined;
+        await adminClient.from("landing_section_templates").upsert({
+          name: mapping?.template_name ?? sectionPayload?.name ?? rowPayload.source_slug,
+          description: typeof sectionPayload?.description === "string" ? sectionPayload.description : "",
+          section_type: typeof sectionPayload?.section_type === "string" ? sectionPayload.section_type : "hero",
+          content: sectionPayload?.content && typeof sectionPayload.content === "object" ? sectionPayload.content : {},
+          source_widgetlab_asset_id: sectionPayload?.id ?? rowPayload.source_id,
+          source_widgetlab_slug: rowPayload.source_slug,
+        }, { onConflict: "source_widgetlab_asset_id" });
+      } catch {
+        // Best-effort template materialization.
+      }
+    }
+
+    if (input.asset_type === "page") {
+      try {
+        const pagePayload = asset as Record<string, unknown>;
+        const pageMeta = pagePayload?.page_meta as Record<string, unknown> | undefined;
+        await adminClient.from("landing_page_templates").upsert({
+          name: pageMeta?.template_name ?? pagePayload?.name ?? rowPayload.source_slug,
+          slug: String(pageMeta?.slug ?? rowPayload.source_slug),
+          description: typeof pagePayload?.description === "string" ? pagePayload.description : "",
+          sections: Array.isArray(pagePayload?.sections) ? pagePayload.sections : [],
+          metadata: pageMeta ?? {},
+          source_widgetlab_asset_id: pagePayload?.id ?? rowPayload.source_id,
+          source_widgetlab_slug: rowPayload.source_slug,
+        }, { onConflict: "source_widgetlab_asset_id" });
+      } catch {
+        // Best-effort template materialization.
+      }
     }
 
     return jsonResponse({ asset: data, exported: asset });

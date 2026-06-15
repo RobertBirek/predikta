@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { WidgetLabTheme } from "./widgetlabThemeMapper";
 
-export type WidgetLabAssetType = "widget" | "theme" | "font" | "icon";
+export type WidgetLabAssetType = "widget" | "theme" | "font" | "icon" | "section" | "page";
 
 export interface WidgetLabCatalogItem {
   id: string;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Boxes, ClipboardCopy, Code2, FileJson, Loader2, Palette, Search, Star } from "lucide-react";
+import { Boxes, ClipboardCopy, Code2, FileJson, FileText, Loader2, Palette, RefreshCw, Search, Star } from "lucide-react";
 import { notify } from "@/features/shared/helpers/messages";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -9,16 +9,21 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { supabase } from "@/integrations/supabase/client";
 import {
   exportedAssetToTheme,
+  importWidgetLabAsset,
   listImportedWidgetLabAssets,
+  listWidgetLabAssets,
   type ImportedWidgetLabAsset,
   type WidgetLabAssetType,
   type WidgetLabExportedAsset,
 } from "@/lib/widgetlabAssetsApi";
-import { setDefaultBrandingTheme } from "@/lib/brandingThemesApi";
+import { listBrandingThemes, setDefaultBrandingTheme } from "@/lib/brandingThemesApi";
 import { importWidgetLabTheme } from "@/lib/widgetlabThemeApi";
 import { defaultTargetMode } from "@/lib/widgetlabThemeMapper";
+import SectionPreview from "@/features/widgetlab/components/SectionPreview";
 
 const PAGE_SIZE = 24;
 
@@ -30,8 +35,20 @@ export default function WidgetLabLibraryPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [applyingThemeId, setApplyingThemeId] = useState<string | null>(null);
+  const [applyingPageId, setApplyingPageId] = useState<string | null>(null);
+  const [applyPageTarget, setApplyPageTarget] = useState("home");
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<ImportedWidgetLabAsset | null>(null);
+  const [updatableIds, setUpdatableIds] = useState<Set<string>>(new Set());
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [activeThemeName, setActiveThemeName] = useState<string | null>(null);
+
+  useEffect(() => {
+    listBrandingThemes().then((themes) => {
+      const active = themes.find((t) => t.is_default);
+      if (active) setActiveThemeName(active.name);
+    }).catch(() => {});
+  }, []);
 
   async function load(pageToLoad = page) {
     setLoading(true);
@@ -46,6 +63,7 @@ export default function WidgetLabLibraryPage() {
       setItems(result.items);
       setTotal(result.total);
       setPage(Math.floor(result.offset / result.limit));
+      setUpdatableIds(new Set());
     } catch (e) {
       const message = (e as Error).message;
       setError(message);
@@ -106,6 +124,66 @@ export default function WidgetLabLibraryPage() {
     }
   }
 
+  async function handleApplyPage() {
+    if (!selected || selected.source_type !== "page") return;
+    setApplyingPageId(selected.id);
+    try {
+      const sections = selected.payload_json?.sections;
+      if (!Array.isArray(sections) || sections.length === 0) {
+        notify.error("Strona nie zawiera sekcji");
+        return;
+      }
+      const rows = sections.map((s: Record<string, unknown>, i: number) => ({
+        page: applyPageTarget,
+        section_type: String(s.section_type ?? "hero"),
+        sort_order: i,
+        content: (s.content && typeof s.content === "object") ? s.content : {},
+      }));
+      const { error } = await supabase.from("landing_sections").insert(rows);
+      if (error) throw error;
+      notify.success(`Strona zastosowana — dodano ${rows.length} sekcji do strony "${applyPageTarget}"`);
+      setSelected(null);
+    } catch (e) {
+      notify.error("Nie udało się zastosować strony", { description: (e as Error).message });
+    } finally {
+      setApplyingPageId(null);
+    }
+  }
+
+  async function handleReimport(item: ImportedWidgetLabAsset) {
+    try {
+      await importWidgetLabAsset({ asset_type: item.source_type, source_id: item.source_id });
+      setUpdatableIds((prev) => { const next = new Set(prev); next.delete(item.id); return next; });
+      notify.success(`Zaktualizowano "${item.name}"`);
+      void load(page);
+    } catch (e) {
+      notify.error("Nie udało się zaktualizować", { description: (e as Error).message });
+    }
+  }
+
+  async function checkUpdates() {
+    setCheckingUpdates(true);
+    try {
+      const catalogItems = await listWidgetLabAssets({ asset_type: assetType === "all" ? undefined : assetType as WidgetLabAssetType });
+      const localBySource = new Map(items.map((i) => [`${i.source_type}:${i.source_id}`, i]));
+      const updated = new Set<string>();
+      for (const cat of catalogItems) {
+        const key = `${cat.type}:${cat.id}`;
+        const local = localBySource.get(key);
+        if (local && cat.updated_at && local.source_updated_at && cat.updated_at > local.source_updated_at) {
+          updated.add(local.id);
+        }
+      }
+      setUpdatableIds(updated);
+      if (updated.size === 0) notify.success("Wszystkie assety są aktualne");
+      else notify.success(`${updated.size} asset(ów) ma dostępną aktualizację`);
+    } catch (e) {
+      notify.error("Nie udało się sprawdzić aktualizacji", { description: (e as Error).message });
+    } finally {
+      setCheckingUpdates(false);
+    }
+  }
+
   const widgetCode = selected?.source_type === "widget"
     ? stringFromPayload(selected.payload_json, "component_code")
     : "";
@@ -127,8 +205,18 @@ export default function WidgetLabLibraryPage() {
               <CardDescription>
                 Lokalne snapshoty zaimportowanych widgetów, motywów, fontów i ikon. Kod traktuj jako wzorzec do kopiowania,
                 nie jako runtime plugin.
+                {activeThemeName && (
+                  <span className="block mt-1 text-xs">
+                    <Palette className="inline h-3 w-3 mr-1" />
+                    Aktywny theme: <span className="font-medium">{activeThemeName}</span>
+                  </span>
+                )}
               </CardDescription>
             </div>
+            <Button type="button" variant="outline" onClick={checkUpdates} disabled={checkingUpdates || items.length === 0}>
+              {checkingUpdates ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+              Sprawdź aktualizacje
+            </Button>
             <Button type="button" variant="outline" onClick={() => load(page)} disabled={loading}>
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Odśwież
@@ -150,7 +238,7 @@ export default function WidgetLabLibraryPage() {
               />
             </div>
             <div className="flex flex-wrap gap-2">
-              {(["all", "widget", "theme", "font", "icon"] as const).map((type) => (
+              {(["all", "widget", "theme", "font", "icon", "section", "page"] as const).map((type) => (
                 <Button
                   key={type}
                   type="button"
@@ -203,7 +291,13 @@ export default function WidgetLabLibraryPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">{assetTypeLabel(item.source_type)}</Badge>
                     {item.status && <Badge variant="secondary">{item.status}</Badge>}
+                    {activeThemeName && item.source_type === "theme" && item.name === activeThemeName && (
+                      <Badge variant="default" className="bg-green-600 text-white text-[10px]">aktywny</Badge>
+                    )}
                     {item.category && <span className="text-xs text-muted-foreground">{item.category}</span>}
+                    {updatableIds.has(item.id) && (
+                      <Badge variant="default" className="bg-amber-500 hover:bg-amber-600 text-white text-[10px]">aktualizacja</Badge>
+                    )}
                   </div>
                   <div className="mt-3 space-y-1">
                     <div className="font-medium">{item.name}</div>
@@ -297,9 +391,70 @@ export default function WidgetLabLibraryPage() {
                     Zastosuj jako domyślny
                   </Button>
                 )}
+                {updatableIds.has(selected.id) && (
+                  <Button type="button" variant="default" size="sm" onClick={() => handleReimport(selected)}>
+                    <RefreshCw className="mr-2 h-4 w-4" />
+                    Aktualizuj
+                  </Button>
+                )}
+                {selected.source_type === "page" && (
+                  <>
+                    <Select value={applyPageTarget} onValueChange={setApplyPageTarget}>
+                      <SelectTrigger className="w-32 h-9 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="home">Strona główna</SelectItem>
+                        <SelectItem value="features">Funkcje</SelectItem>
+                        <SelectItem value="pricing">Cennik</SelectItem>
+                        <SelectItem value="contact">Kontakt</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Button type="button" variant="default" size="sm" onClick={handleApplyPage} disabled={applyingPageId === selected.id}>
+                      {applyingPageId === selected.id ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <FileText className="mr-2 h-4 w-4" />
+                      )}
+                      Zastosuj stronę
+                    </Button>
+                  </>
+                )}
               </div>
 
-              {selected.source_type === "theme" && selectedThemeColors.length > 0 && (
+                {selected.source_type === "section" && (
+                  <div className="rounded-md border p-3">
+                    <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+                      <Code2 className="h-4 w-4 text-muted-foreground" />
+                      Szczegóły sekcji
+                    </div>
+                    <div className="space-y-1 text-sm">
+                      <div>section_type: {stringFromPayload(selected.payload_json, "section_type") || "hero"}</div>
+                      <div>slug: {selected.source_slug}</div>
+                    </div>
+                  </div>
+                )}
+                {selected.source_type === "section" && selected.payload_json && (
+                  <SectionPreview payload={selected.payload_json as Record<string, unknown>} />
+                )}
+                {selected.source_type === "page" && (
+                  <div className="rounded-md border p-3">
+                    <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+                      <FileText className="h-4 w-4 text-muted-foreground" />
+                      Szczegóły strony
+                    </div>
+                    <div className="space-y-1 text-sm">
+                      <div>slug: {selected.source_slug}</div>
+                      <div>
+                        Liczba sekcji: {(() => {
+                          const s = selected.payload_json?.sections;
+                          return Array.isArray(s) ? s.length : 0;
+                        })()}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {selected.source_type === "theme" && selectedThemeColors.length > 0 && (
                 <div className="rounded-md border p-3">
                   <div className="mb-2 flex items-center gap-2 text-sm font-medium">
                     <Palette className="h-4 w-4 text-muted-foreground" />
@@ -362,7 +517,9 @@ function assetTypeLabel(type: WidgetLabAssetType | "all") {
   if (type === "widget") return "Widget";
   if (type === "theme") return "Motyw";
   if (type === "font") return "Font";
-  return "Ikona";
+  if (type === "icon") return "Ikona";
+  if (type === "page") return "Strona";
+  return "Sekcja";
 }
 
 function importedThemeToExportedAsset(item: ImportedWidgetLabAsset): WidgetLabExportedAsset {
