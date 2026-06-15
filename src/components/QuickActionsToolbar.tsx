@@ -1,17 +1,35 @@
-import { WandSparkles, Plus, ExternalLink, FileText, BarChart3, Globe } from 'lucide-react';
+import { useMemo } from 'react';
+import { ExternalLink, FileText, BarChart3, Globe } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { useUserRole } from '@/hooks/useUserRole';
+import { usePermissions } from '@/hooks/usePermissions';
+import { useSystemModules } from '@/hooks/useSystemModules';
+import { getVisibleAdminRoutes } from '@/features/routing/navigation-visibility';
 
-const QUICK_LINKS = [
-  { path: '/admin/landing', label: 'Builder strony', icon: Globe },
-  { path: '/admin/blog', label: 'Blog', icon: FileText },
-  { path: '/admin/section-analytics', label: 'Analityka sekcji', icon: BarChart3 },
-];
+const QUICK_LINK_PATHS = ['/admin/landing', '/admin/blog', '/admin/section-analytics'];
 
 export default function QuickActionsToolbar() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { roles, isAdmin, isSuperAdmin } = useUserRole();
+  const { permissions, rolePermissions } = usePermissions();
+  const { moduleState } = useSystemModules();
+
+  const visibleLinks = useMemo(() => {
+    const visiblePaths = new Set(
+      getVisibleAdminRoutes({
+        isAdmin,
+        isSuperAdmin,
+        permissions,
+        rolePermissions,
+        roles,
+        moduleState,
+      }).map((r) => r.path),
+    );
+    return QUICK_LINK_PATHS.filter((p) => visiblePaths.has(p));
+  }, [isAdmin, isSuperAdmin, permissions, rolePermissions, roles, moduleState]);
 
   const isOnWww = location.pathname.startsWith('/admin/landing') ||
     location.pathname.startsWith('/admin/blog') ||
@@ -32,21 +50,34 @@ export default function QuickActionsToolbar() {
   return (
     <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2">
       <TooltipProvider>
-        {QUICK_LINKS.map((link) => (
-          <Tooltip key={link.path}>
-            <TooltipTrigger asChild>
-              <Button
-                size="icon"
-                className="h-10 w-10 rounded-full shadow-lg"
-                variant={location.pathname === link.path ? 'default' : 'secondary'}
-                onClick={() => navigate(link.path)}
-              >
-                <link.icon className="h-5 w-5" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="left">{link.label}</TooltipContent>
-          </Tooltip>
-        ))}
+        {visibleLinks.map((path) => {
+          const icons: Record<string, typeof Globe> = {
+            '/admin/landing': Globe,
+            '/admin/blog': FileText,
+            '/admin/section-analytics': BarChart3,
+          };
+          const labels: Record<string, string> = {
+            '/admin/landing': 'Builder strony',
+            '/admin/blog': 'Blog',
+            '/admin/section-analytics': 'Analityka sekcji',
+          };
+          const Icon = icons[path] || ExternalLink;
+          return (
+            <Tooltip key={path}>
+              <TooltipTrigger asChild>
+                <Button
+                  size="icon"
+                  className="h-10 w-10 rounded-full shadow-lg"
+                  variant={location.pathname === path ? 'default' : 'secondary'}
+                  onClick={() => navigate(path)}
+                >
+                  <Icon className="h-5 w-5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="left">{labels[path] || path}</TooltipContent>
+            </Tooltip>
+          );
+        })}
       </TooltipProvider>
     </div>
   );

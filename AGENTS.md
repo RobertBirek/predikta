@@ -14,11 +14,19 @@
 ## Commands
 - Install like CI: `npm ci --legacy-peer-deps`.
 - Dev app: `npm run dev`.
+- Public preview dev: `DEV_PUBLIC_HOST=test.admincore.birek.online DEV_PORT=8090 npm run dev` (nasłuchuje na `172.22.0.1:8090`, dostępny tylko przez npmplus).
 - Local stack: `npm run dev:stack` or `docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build`.
 - Fresh stack setup requires `cp deploy/.env.example deploy/.env` and `./deploy/scripts/generate-secrets.sh` first.
 - After the stack is up, run `deploy/scripts/apply-migrations.sh`, then `deploy/scripts/smoke-test.sh`.
 - Main verification order matches CI: `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build`.
 - Focused checks: `npm run test -- src/...file.test.ts` and `npm run lint -- src/...`; E2E smoke is `npm run test:e2e:smoke`.
+
+## Test / Preview Instance
+- Publiczny preview: `https://test.admincore.birek.online`
+- Uruchamianie: `DEV_PUBLIC_HOST=test.admincore.birek.online DEV_PORT=8090 npm run dev` w katalogu `app/`
+- Server binduje się do `172.22.0.1:8090` (gateway sieci Docker `proxy`)
+- Nginx Proxy Manager host 35 proxy_pass → `172.22.0.1:8090`
+- Logi: `.runtime/dev-server.log`
 
 ## Wiring Gotchas
 - `VITE_SUPABASE_URL` must be browser-reachable. The local deploy flow expects `*.localhost` hostnames, not plain `localhost`, so the browser and Dockerized API can reach the same services.

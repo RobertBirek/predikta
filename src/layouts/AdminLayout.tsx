@@ -17,11 +17,12 @@ import {
   SidebarTrigger,
 } from '@/components/ui/sidebar';
 import AdminSidebar from '@/components/admin/AdminSidebar';
-import { User, LogOut, LayoutDashboard } from 'lucide-react';
-import NotificationBell from '@/components/NotificationBell';
-import AnnouncementBanner from '@/components/AnnouncementBanner';
 import { useThemeSync } from '@/hooks/useThemeSync';
 import { getTransformedStorageUrlFromPublicUrl } from '@/lib/storageImageUrl';
+import NotificationBell from '@/components/NotificationBell';
+import AnnouncementBanner from '@/components/AnnouncementBanner';
+import { Button } from '@/components/ui/button';
+import { User, LogOut, LayoutDashboard, Search } from 'lucide-react';
 
 export default function AdminLayout() {
   const { user, signOut } = useAuth();
@@ -39,13 +40,33 @@ export default function AdminLayout() {
     quality: 85,
   });
 
+  const openSearch = () => {
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { metaKey: true, key: 'k', bubbles: true }),
+    );
+  };
+
   return (
     <SidebarProvider>
       <div className="min-h-screen flex w-full">
         <AdminSidebar />
         <div className="flex-1 flex flex-col">
           <header className="sticky top-0 z-50 h-14 border-b bg-background/95 backdrop-blur flex items-center justify-between px-4">
-            <SidebarTrigger />
+            <div className="flex items-center gap-2">
+              <SidebarTrigger />
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={openSearch}
+                className="hidden md:inline-flex items-center gap-2 text-muted-foreground h-8 rounded-md border border-input bg-background px-3 text-xs font-normal shadow-sm hover:bg-accent hover:text-accent-foreground"
+              >
+                <Search className="h-3.5 w-3.5" />
+                <span>Szukaj...</span>
+                <kbd className="pointer-events-none ml-auto inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
+                  <span className="text-[9px]">⌘</span>K
+                </kbd>
+              </Button>
+            </div>
             <div className="flex items-center gap-2">
               <NotificationBell />
               <ThemeSwitcher />

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useUserRole } from '@/hooks/useUserRole';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useSystemModules } from '@/hooks/useSystemModules';
 import {
   CommandDialog,
   CommandEmpty,
@@ -10,13 +11,14 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command';
-import { APP_ROUTES } from '@/features/routing/route-config';
+import { getSearchableRoutes } from '@/features/routing/navigation-visibility';
 
 export default function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const { roles, isAdmin, isSuperAdmin } = useUserRole();
   const { permissions, rolePermissions, loading: permissionsLoading } = usePermissions();
+  const { moduleState } = useSystemModules();
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -34,31 +36,50 @@ export default function GlobalSearch() {
     navigate(href);
   }, [navigate]);
 
-  const permissionIdByCode = new Map(permissions.map((permission) => [permission.code, permission.id]));
-  const canAccessRoute = (route: (typeof APP_ROUTES)[number]) => {
-    if (route.requiresAdmin && !isAdmin) return false;
-    if (isSuperAdmin || permissionsLoading) return true;
-    if (!route.requiredPermissions?.length) return true;
-    return route.requiredPermissions.every((code) => {
-      const permissionId = permissionIdByCode.get(code);
-      return !!permissionId && rolePermissions.some((rp) => (roles as string[]).includes(rp.role) && rp.permission_id === permissionId);
-    });
+  if (permissionsLoading) return null;
+
+  const searchableRoutes = getSearchableRoutes({
+    isAdmin,
+    isSuperAdmin,
+    permissions,
+    rolePermissions,
+    roles,
+    moduleState,
+  });
+
+  const adminRoutes = searchableRoutes.filter((r) => r.section === 'admin');
+  const userRoutes = searchableRoutes.filter((r) => r.section === 'user');
+
+  const renderIcon = (Icon: React.ComponentType<{ className?: string }> | undefined) => {
+    if (!Icon) return null;
+    return <Icon className="mr-2 h-4 w-4" />;
   };
-  const searchableRoutes = APP_ROUTES.filter((route) => route.searchable && canAccessRoute(route));
 
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>
       <CommandInput placeholder="Szukaj stron i akcji... (Ctrl+K)" />
       <CommandList>
         <CommandEmpty>Brak wyników</CommandEmpty>
-        <CommandGroup heading="Nawigacja">
-          {searchableRoutes.map((route) => (
-            <CommandItem key={route.path} onSelect={() => handleSelect(route.path)}>
-              {route.icon && <route.icon className="mr-2 h-4 w-4" />}
-              {route.section === 'admin' ? `Admin — ${route.label}` : route.label}
-            </CommandItem>
-          ))}
-        </CommandGroup>
+        {userRoutes.length > 0 && (
+          <CommandGroup heading="Strefa użytkownika">
+            {userRoutes.map((route) => (
+              <CommandItem key={route.path} onSelect={() => handleSelect(route.path)}>
+                {renderIcon(route.icon)}
+                {route.label}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {adminRoutes.length > 0 && (
+          <CommandGroup heading="Administracja">
+            {adminRoutes.map((route) => (
+              <CommandItem key={route.path} onSelect={() => handleSelect(route.path)}>
+                {renderIcon(route.icon)}
+                Admin — {route.label}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
       </CommandList>
     </CommandDialog>
   );

@@ -3,8 +3,10 @@ import { NavLink } from '@/components/NavLink';
 import { SidebarAppFooter } from '@/components/SidebarAppFooter';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { useUserRole } from '@/hooks/useUserRole';
-import { APP_ROUTES } from '@/features/routing/route-config';
+import { getSidebarVisibleUserRoutes } from '@/features/routing/navigation-visibility';
 import { useSystemModules } from '@/hooks/useSystemModules';
+import { usePermissions } from '@/hooks/usePermissions';
+import { useMobileNavClose } from '@/hooks/useMobileNavClose';
 import {
   Sidebar,
   SidebarContent,
@@ -19,23 +21,39 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { Shield } from 'lucide-react';
+import { PermissionGate } from '@/features/shared/auth/PermissionGate';
 
 export default function UserSidebar() {
   const { squareLogo, appName } = useBrandingLogo();
   const { state } = useSidebar();
-  const { isAdmin } = useUserRole();
+  const { roles, isAdmin, isSuperAdmin } = useUserRole();
   const { moduleState } = useSystemModules();
+  const { permissions, rolePermissions, loading: permissionsLoading } = usePermissions();
   const location = useLocation();
   const collapsed = state === 'collapsed';
+  useMobileNavClose();
 
-  const groupedRoutes = APP_ROUTES
-    .filter((route) => route.section === 'user')
-    .filter((route) => (route.moduleKey ? moduleState[route.moduleKey] !== false : true))
-    .reduce<Record<string, typeof APP_ROUTES>>((acc, route) => {
+  const ctx = {
+    isAdmin,
+    isSuperAdmin,
+    permissions,
+    rolePermissions,
+    roles,
+    moduleState,
+  };
+
+  const userRoutes = getSidebarVisibleUserRoutes(ctx);
+
+  const groupedRoutes = userRoutes.reduce<Record<string, typeof userRoutes>>(
+    (acc, route) => {
       const group = route.navGroup ?? 'Inne';
       acc[group] = [...(acc[group] ?? []), route];
       return acc;
-    }, {});
+    },
+    {},
+  );
+
+  if (permissionsLoading) return null;
 
   return (
     <Sidebar collapsible="icon">
@@ -59,10 +77,23 @@ export default function UserSidebar() {
               <SidebarMenu>
                 {routes.map((route) => (
                   <SidebarMenuItem key={route.path}>
-                    <SidebarMenuButton asChild isActive={location.pathname === route.path}>
-                      <NavLink to={route.path} end className="hover:bg-muted/50" activeClassName="bg-muted text-primary font-medium">
-                        {route.icon && <route.icon className="mr-2 h-4 w-4" />}
-                        {!collapsed && <span>{route.label}</span>}
+                    <SidebarMenuButton
+                      asChild
+                      isActive={
+                        route.path === '/dashboard'
+                          ? location.pathname === '/dashboard'
+                          : location.pathname.startsWith(route.path)
+                      }
+                      tooltip={collapsed ? route.label : undefined}
+                    >
+                      <NavLink
+                        to={route.path}
+                        end={route.path === '/dashboard'}
+                        className="hover:bg-sidebar-accent/50 border-l-2 border-transparent pl-3"
+                        activeClassName="bg-sidebar-accent text-sidebar-accent-foreground font-medium border-l-sidebar-foreground"
+                      >
+                        {route.icon ? <route.icon className="mr-2 h-4 w-4 flex-shrink-0" /> : null}
+                        {!collapsed && <span className="truncate">{route.label}</span>}
                       </NavLink>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -72,15 +103,23 @@ export default function UserSidebar() {
           </SidebarGroup>
         ))}
 
-        {isAdmin && (
+        <PermissionGate requireAdmin>
           <SidebarGroup>
             <SidebarGroupLabel>Administracja</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 <SidebarMenuItem>
-                  <SidebarMenuButton asChild isActive={location.pathname.startsWith('/admin')}>
-                    <NavLink to="/admin" className="hover:bg-muted/50" activeClassName="bg-muted text-primary font-medium">
-                      <Shield className="mr-2 h-4 w-4" />
+                  <SidebarMenuButton
+                    asChild
+                    isActive={location.pathname.startsWith('/admin')}
+                    tooltip={collapsed ? 'Strefa Admina' : undefined}
+                  >
+                    <NavLink
+                      to="/admin"
+                      className="hover:bg-sidebar-accent/50 border-l-2 border-transparent pl-3"
+                      activeClassName="bg-sidebar-accent text-sidebar-accent-foreground font-medium border-l-sidebar-foreground"
+                    >
+                      <Shield className="mr-2 h-4 w-4 flex-shrink-0" />
                       {!collapsed && <span>Strefa Admina</span>}
                     </NavLink>
                   </SidebarMenuButton>
@@ -88,7 +127,7 @@ export default function UserSidebar() {
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
-        )}
+        </PermissionGate>
       </SidebarContent>
       <SidebarFooter className="p-0">
         <SidebarAppFooter collapsed={collapsed} />
