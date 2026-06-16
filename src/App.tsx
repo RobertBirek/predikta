@@ -110,7 +110,6 @@ const AiSeoAnalysisPage = lazy(() => import("@/pages/admin/tools/AiSeoAnalysisPa
 const PageStatisticsPage = lazy(() => import("@/pages/admin/PageStatisticsPage"));
 const ContentCalendarPage = lazy(() => import("@/pages/admin/ContentCalendarPage"));
 const AutoReplySettingsPage = lazy(() => import("@/pages/admin/settings/AutoReplySettingsPage"));
-const SectionAnimationsPage = lazy(() => import("@/pages/admin/settings/SectionAnimationsPage"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 
 const App = () => (
@@ -232,7 +231,6 @@ const App = () => (
                         <Route path="ads" element={<AdsSettingsPage />} />
                         <Route path="surveys" element={<SurveysSettingsPage />} />
                         <Route path="auto-reply" element={<AutoReplySettingsPage />} />
-                        <Route path="section-animations" element={<SectionAnimationsPage />} />
                         <Route path="ai" element={<AiSettingsPage />} />
                         <Route path="ai/providers" element={<Navigate to="/admin/settings/ai" replace />} />
                         <Route path="ai/providers/new" element={<AiProviderFormPage />} />

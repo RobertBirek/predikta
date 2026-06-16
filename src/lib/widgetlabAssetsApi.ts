@@ -163,6 +163,22 @@ export async function listImportedWidgetLabAssets(input: {
   };
 }
 
+export function importedSectionToExportedAsset(item: ImportedWidgetLabAsset): WidgetLabExportedAsset {
+  return {
+    id: item.source_id,
+    type: "section",
+    slug: item.source_slug,
+    name: item.name,
+    description: item.description,
+    status: item.status,
+    category: item.category,
+    tags: item.tags,
+    updated_at: item.source_updated_at,
+    metadata: item.metadata_json,
+    payload: item.payload_json,
+  };
+}
+
 export function exportedAssetToTheme(exported: WidgetLabExportedAsset): WidgetLabTheme | null {
   if (exported.type !== "theme" || !exported.payload || typeof exported.payload !== "object") return null;
   const payload = exported.payload as Record<string, unknown>;

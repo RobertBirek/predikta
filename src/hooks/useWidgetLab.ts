@@ -31,6 +31,8 @@ export function useWidgetLab() {
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [importingAssetKey, setImportingAssetKey] = useState<string | null>(null);
+  const [selectedCatalogIds, setSelectedCatalogIds] = useState<Set<string>>(new Set());
+  const [batchImporting, setBatchImporting] = useState(false);
   const [rawJson, setRawJson] = useState("");
   const [parsed, setParsed] = useState<WidgetLabTheme | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
@@ -104,6 +106,40 @@ export function useWidgetLab() {
       setImportingAssetKey(null);
     }
   }
+
+  async function handleBatchImport() {
+    const selected = catalog.filter((item) => selectedCatalogIds.has(`${item.type}:${item.id}`));
+    if (selected.length === 0) return;
+    setBatchImporting(true);
+    let success = 0;
+    let fail = 0;
+    await Promise.allSettled(
+      selected.map(async (item) => {
+        try {
+          const result = await importWidgetLabAsset({ asset_type: item.type, source_id: item.id });
+          if (item.type === "theme") {
+            const theme = exportedAssetToTheme(result.exported);
+            if (theme) {
+              await importWidgetLabTheme(theme, defaultTargetMode(theme));
+            }
+          }
+          success++;
+        } catch {
+          fail++;
+        }
+      }),
+    );
+    setSelectedCatalogIds(new Set());
+    setBatchImporting(false);
+    if (fail === 0) {
+      notify.success(`Zaimportowano ${success} asset(ów)`);
+    } else {
+      notify.success(`Zaimportowano ${success} asset(ów), ${fail} błędów`);
+    }
+    await loadCatalog(catalogPage);
+  }
+
+  function toggleCatalogSelection(key: string) {
 
   const preview: MapResult | null = useMemo(() => {
     if (!parsed) return null;
@@ -223,6 +259,10 @@ export function useWidgetLab() {
     handleSearchCatalog,
     goToCatalogPage,
     handleCatalogImport,
+    selectedCatalogIds,
+    batchImporting,
+    handleBatchImport,
+    toggleCatalogSelection,
     handleParse,
     handleFile,
     handleImport,

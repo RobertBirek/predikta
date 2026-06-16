@@ -1,4 +1,4 @@
-import { Download, Loader2, RefreshCw, Search, AlertCircle } from "lucide-react";
+import { Download, Loader2, RefreshCw, Search, AlertCircle, CheckSquare, Square, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -25,6 +25,10 @@ interface CatalogSectionProps {
   onGoToPage: (page: number) => void;
   onRefresh: () => void;
   onImport: (item: WidgetLabCatalogItem) => void;
+  selectedCatalogIds: Set<string>;
+  batchImporting: boolean;
+  onToggleSelection: (key: string) => void;
+  onBatchImport: () => void;
 }
 
 export function CatalogSection(props: CatalogSectionProps) {
@@ -40,12 +44,16 @@ export function CatalogSection(props: CatalogSectionProps) {
     catalogPageCount,
     catalogFrom,
     catalogTo,
+    selectedCatalogIds,
+    batchImporting,
     onCatalogTypeChange,
     onCatalogSearchChange,
     onSearch,
     onGoToPage,
     onRefresh,
     onImport,
+    onToggleSelection,
+    onBatchImport,
   } = props;
 
   return (
@@ -55,7 +63,7 @@ export function CatalogSection(props: CatalogSectionProps) {
           <div>
             <CardTitle className="text-base">Katalog assetów UI</CardTitle>
             <CardDescription>
-              Przeglądaj widgety, motywy, fonty i ikony z WidgetLab. Import zapisuje lokalny snapshot;
+              Przeglądaj widgety, motywy, fonty, ikony, sekcje i strony z WidgetLab. Import zapisuje lokalny snapshot;
               motywy dodatkowo trafiają do brandingu AdminCore.
             </CardDescription>
           </div>
@@ -84,7 +92,7 @@ export function CatalogSection(props: CatalogSectionProps) {
             />
           </div>
           <div className="flex flex-wrap gap-2">
-            {(["all", "widget", "theme", "font", "icon"] as const).map((type) => (
+            {(["all", "widget", "theme", "font", "icon", "section", "page"] as const).map((type) => (
               <Button
                 key={type}
                 type="button"
@@ -132,6 +140,25 @@ export function CatalogSection(props: CatalogSectionProps) {
           </div>
         </div>
 
+        {selectedCatalogIds.size > 0 && (
+          <div className="flex items-center gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2">
+            <span className="text-sm font-medium">Wybrano {selectedCatalogIds.size} asset(ów)</span>
+            <Button
+              type="button"
+              size="sm"
+              onClick={onBatchImport}
+              disabled={batchImporting}
+            >
+              {batchImporting ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Truck className="mr-2 h-4 w-4" />
+              )}
+              Importuj zaznaczone
+            </Button>
+          </div>
+        )}
+
         {catalogError && (
           <Alert variant="destructive">
             <AlertCircle className="h-4 w-4" />
@@ -154,7 +181,19 @@ export function CatalogSection(props: CatalogSectionProps) {
               const key = `${item.type}:${item.id}`;
               return (
                 <div key={key} className="flex flex-col gap-3 rounded-md border p-4 lg:flex-row lg:items-center lg:justify-between">
-                  <div className="min-w-0 space-y-2">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => onToggleSelection(key)}
+                      className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
+                    >
+                      {selectedCatalogIds.has(key) ? (
+                        <CheckSquare className="h-5 w-5 text-primary" />
+                      ) : (
+                        <Square className="h-5 w-5" />
+                      )}
+                    </button>
+                    <div className="space-y-2 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="outline">{assetTypeLabel(item.type)}</Badge>
                       {item.imported && (
@@ -184,6 +223,8 @@ export function CatalogSection(props: CatalogSectionProps) {
                         ))}
                       </div>
                     )}
+                  </div>
+                    </div>
                   </div>
                   <Button
                     type="button"

@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { supabase } from "@/integrations/supabase/client";
 import {
   exportedAssetToTheme,
+  importedSectionToExportedAsset,
   importWidgetLabAsset,
   listImportedWidgetLabAssets,
   listWidgetLabAssets,
@@ -23,6 +24,7 @@ import {
 import { listBrandingThemes, setDefaultBrandingTheme } from "@/lib/brandingThemesApi";
 import { importWidgetLabTheme } from "@/lib/widgetlabThemeApi";
 import { defaultTargetMode } from "@/lib/widgetlabThemeMapper";
+import { mapWidgetLabSectionToTemplate } from "@/lib/widgetlabSectionTemplateMapper";
 import SectionPreview from "@/features/widgetlab/components/SectionPreview";
 
 const PAGE_SIZE = 24;
@@ -36,6 +38,7 @@ export default function WidgetLabLibraryPage() {
   const [loading, setLoading] = useState(false);
   const [applyingThemeId, setApplyingThemeId] = useState<string | null>(null);
   const [applyingPageId, setApplyingPageId] = useState<string | null>(null);
+  const [applyingSectionId, setApplyingSectionId] = useState<string | null>(null);
   const [applyPageTarget, setApplyPageTarget] = useState("home");
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<ImportedWidgetLabAsset | null>(null);
@@ -147,6 +150,26 @@ export default function WidgetLabLibraryPage() {
       notify.error("Nie udało się zastosować strony", { description: (e as Error).message });
     } finally {
       setApplyingPageId(null);
+    }
+  }
+
+  async function handleApplySection() {
+    if (!selected || selected.source_type !== "section") return;
+    setApplyingSectionId(selected.id);
+    try {
+      const exported = importedSectionToExportedAsset(selected);
+      const template = mapWidgetLabSectionToTemplate(exported);
+      const { error } = await supabase.from("landing_section_templates").upsert(template, {
+        onConflict: "source_widgetlab_asset_id",
+        ignoreDuplicates: false,
+      });
+      if (error) throw error;
+      notify.success(`Sekcja "${template.name}" zastosowana jako szablon`);
+      setSelected(null);
+    } catch (e) {
+      notify.error("Nie udało się zastosować sekcji", { description: (e as Error).message });
+    } finally {
+      setApplyingSectionId(null);
     }
   }
 
@@ -419,6 +442,16 @@ export default function WidgetLabLibraryPage() {
                       Zastosuj stronę
                     </Button>
                   </>
+                )}
+                {selected.source_type === "section" && (
+                  <Button type="button" variant="default" size="sm" onClick={handleApplySection} disabled={applyingSectionId === selected.id}>
+                    {applyingSectionId === selected.id ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <FileText className="mr-2 h-4 w-4" />
+                    )}
+                    Zastosuj sekcję
+                  </Button>
                 )}
               </div>
 

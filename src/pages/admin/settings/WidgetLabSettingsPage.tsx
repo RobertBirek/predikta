@@ -16,8 +16,10 @@ export default function WidgetLabSettingsPage() {
     isPaired, catalogPageCount, catalogFrom, catalogTo,
     preview, lightEntries, darkEntries,
     typo, spacing, overrides, hasTypography, hasSpacing, hasOverrides,
+    selectedCatalogIds, batchImporting,
     setCatalogType, setCatalogSearch, setTarget, setConfirmOpen,
     loadCatalog, handleSearchCatalog, goToCatalogPage, handleCatalogImport,
+    handleBatchImport, toggleCatalogSelection,
     handleParse, handleFile, handleImport,
   } = useWidgetLab();
 
@@ -65,6 +67,10 @@ export default function WidgetLabSettingsPage() {
         onGoToPage={goToCatalogPage}
         onRefresh={() => loadCatalog(catalogPage)}
         onImport={handleCatalogImport}
+        selectedCatalogIds={selectedCatalogIds}
+        batchImporting={batchImporting}
+        onToggleSelection={toggleCatalogSelection}
+        onBatchImport={handleBatchImport}
       />
 
       <ImportSection
