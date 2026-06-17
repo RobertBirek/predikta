@@ -11,6 +11,7 @@ import NewsletterSection from './sections/NewsletterSection';
 import CountdownSection from './sections/CountdownSection';
 import ReviewsSection from './sections/ReviewsSection';
 import AdSection from './sections/AdSection';
+import SocialLinksSection from './sections/SocialLinksSection';
 
 export const sectionRegistry: SectionType[] = [
   {
@@ -181,6 +182,15 @@ export const sectionRegistry: SectionType[] = [
       email: { type: 'text', label: 'Email' },
       phone: { type: 'text', label: 'Telefon' },
       address: { type: 'textarea', label: 'Adres' },
+    },
+  },
+  {
+    type: 'social_links',
+    label: 'Media społecznościowe',
+    component: SocialLinksSection,
+    schema: {
+      headline: { type: 'text', label: 'Nagłówek' },
+      description: { type: 'textarea', label: 'Opis' },
     },
   },
 ];
