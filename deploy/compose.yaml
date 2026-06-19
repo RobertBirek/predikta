@@ -13,6 +13,10 @@ services:
         VITE_APP_VERSION: ${VITE_APP_VERSION:-0.1.2-alpha}
         VITE_DISABLED_MODULES: ${VITE_DISABLED_MODULES:-}
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
     depends_on:
       admincore-api:
         condition: service_healthy
@@ -34,6 +38,11 @@ services:
       context: ..
       dockerfile: Dockerfile.api
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    user: "node:node"
     depends_on:
       db:
         condition: service_healthy

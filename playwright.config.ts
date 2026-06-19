@@ -1,6 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const baseURL = process.env.E2E_BASE_URL ?? 'https://admincore.birek.online';
+const baseURL = process.env.E2E_BASE_URL;
+if (!baseURL) {
+  throw new Error('E2E_BASE_URL environment variable is required. Set it to the target base URL (e.g. https://admincore.birek.online)');
+}
 
 export default defineConfig({
   testDir: './e2e',
