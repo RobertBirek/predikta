@@ -152,4 +152,16 @@ describe('P0 security scenarios', () => {
     expect(webhooks[0]).not.toHaveProperty('secret');
     expect(webhook).not.toHaveProperty('secret');
   });
+
+  it('T-10: audit_logs.ip_address ma typ inet w migracji kontraktowej', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20260619210000_audit_logs_ip_address_inet.sql',
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+
+    expect(sql).toContain('ALTER TABLE public.audit_logs');
+    expect(sql).toContain('ALTER COLUMN ip_address TYPE inet');
+    expect(sql).toContain("USING NULLIF(ip_address, '')::inet");
+  });
 });

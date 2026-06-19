@@ -147,7 +147,7 @@ RLS: self-view + admin-manage.
 - entity_type text
 - entity_id text
 - details jsonb default '{}'
-- ip_address text (nie `inet`)
+- ip_address inet
 - created_at timestamptz default now() not null
 
 RLS:
@@ -159,7 +159,7 @@ RLS:
   - funkcję `public.log_audit_event_as(_actor_id, ...)` dla zaufanych ścieżek `service_role`,
   - triggery DB: `audit_webhook_change`, `log_settings_change`, `audit_table_change`, `audit_role_permission_change`, `audit_system_module_change`, `audit_widgetlab_theme_import`.
 
-> ⚠️ Brak pól `target_user_id`, `user_agent`, `severity`. Pole `ip_address` nadal `text`, docelowo `inet`.
+> ⚠️ Brak pól `target_user_id`, `user_agent`, `severity`.
 
 ### notifications
 - id uuid pk
