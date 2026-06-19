@@ -135,8 +135,8 @@ ON CONFLICT (key) DO UPDATE SET
   description = EXCLUDED.description,
   updated_at = now();
 
-INSERT INTO public.groups (name, description)
+INSERT INTO public.groups (name, slug, description)
 VALUES
-  ('Support L1', 'Zespół wsparcia pierwszej linii (demo)'),
-  ('Finance Ops', 'Zespół operacji finansowych (demo)')
+  ('Support L1', 'support-l1', 'Zespół wsparcia pierwszej linii (demo)'),
+  ('Finance Ops', 'finance-ops', 'Zespół operacji finansowych (demo)')
 ON CONFLICT DO NOTHING;

@@ -19,8 +19,9 @@ import { DataTable } from '@/features/shared/table/DataTable';
 import { FormActions } from '@/features/shared/forms/FormActions';
 import { requiredString, optionalString } from '@/features/shared/forms/schemas';
 import { notify, MSG, LABELS } from '@/features/shared/helpers/messages';
+import { slugify } from '@/lib/slugify';
 
-type Group = { id: string; name: string; description: string | null; created_at: string; member_count: number };
+type Group = { id: string; slug: string; name: string; description: string | null; created_at: string; member_count: number };
 type GroupMember = { user_id: string; first_name: string; last_name: string; email: string; avatar_url: string | null };
 
 const groupSchema = z.object({
@@ -136,11 +137,12 @@ export default function AdminGroupsPage() {
 
   const handleSave = async (values: GroupForm) => {
     try {
+      const payload = { name: values.name.trim(), slug: slugify(values.name), description: values.description };
       if (editGroup) {
-        await supabase.from('groups').update({ name: values.name, description: values.description }).eq('id', editGroup.id);
+        await supabase.from('groups').update(payload).eq('id', editGroup.id);
         notify.success(MSG.SAVED, 'Grupa zaktualizowana');
       } else {
-        await supabase.from('groups').insert({ name: values.name, description: values.description });
+        await supabase.from('groups').insert(payload);
         notify.success(MSG.CREATED, 'Grupa utworzona');
       }
       setEditOpen(false);
@@ -175,11 +177,12 @@ export default function AdminGroupsPage() {
           <DataTable
             rows={groups}
             searchPlaceholder="Szukaj grup..."
-            searchableText={(g) => `${g.name} ${g.description ?? ''}`}
+            searchableText={(g) => `${g.name} ${g.slug} ${g.description ?? ''}`}
             emptyTitle="Brak grup"
             emptyDescription="Nie znaleziono żadnych grup użytkowników."
             columns={[
               { id: 'name', header: 'Nazwa', sortable: true, accessor: (g) => g.name.toLowerCase(), className: 'font-medium', cell: (g) => g.name },
+              { id: 'slug', header: 'Slug', sortable: true, accessor: (g) => g.slug.toLowerCase(), className: 'text-xs text-muted-foreground', cell: (g) => <code className="text-xs text-muted-foreground">{g.slug}</code> },
               { id: 'description', header: 'Opis', sortable: true, accessor: (g) => (g.description || '').toLowerCase(), className: 'text-muted-foreground', cell: (g) => g.description || '—' },
               {
                 id: 'member_count', header: 'Członkowie', sortable: true, accessor: (g) => g.member_count,
