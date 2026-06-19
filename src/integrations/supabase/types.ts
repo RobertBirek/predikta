@@ -1286,6 +1286,7 @@ export type Database = {
           first_name: string | null
           id: string
           last_name: string | null
+          last_login_at: string | null
           onboarding_completed: boolean
           phone: string | null
           postal_code: string | null
@@ -1310,6 +1311,7 @@ export type Database = {
           first_name?: string | null
           id?: string
           last_name?: string | null
+          last_login_at?: string | null
           onboarding_completed?: boolean
           phone?: string | null
           postal_code?: string | null
@@ -1334,6 +1336,7 @@ export type Database = {
           first_name?: string | null
           id?: string
           last_name?: string | null
+          last_login_at?: string | null
           onboarding_completed?: boolean
           phone?: string | null
           postal_code?: string | null
@@ -1998,6 +2001,7 @@ export type Database = {
         Returns: boolean
       }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
+      mark_profile_last_login: { Args: never; Returns: void }
       log_audit_event: {
         Args: {
           _action: string

@@ -249,7 +249,7 @@ Stan: zaplanowane, nieprzypisane do epik.
 - [ ] `migration_jobs` — dedykowana tabela dla pipeline'u migracji
 - [ ] `connection_profiles_meta` — metadane profili polaczen
 - [ ] `profiles.locale` — pole jezyku uzytkownika
-- [ ] `profiles.last_login_at` — ostatnie logowanie
+- [x] `profiles.last_login_at` — ostatnie logowanie
 - [ ] `profiles.address_line_1`, `address_line_2` — pola adresowe
 - [ ] `notifications.read_at` — znacznik przeczytania notyfikacji
 - [x] `email_templates.slug` — unikalny identyfikator szablonu

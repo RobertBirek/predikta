@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useRef } from 'r
 import { Session, User } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { logAuditEvent } from '@/lib/auditLog';
+import { markProfileLastLogin } from '@/lib/profileLastLogin';
 
 type AuthContextType = {
   session: Session | null;
@@ -22,15 +23,18 @@ export const useAuth = () => useContext(AuthContext);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
-  const loggedLoginRef = useRef(false);
+  const loggedLoginTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       setSession(session);
       setLoading(false);
 
-      if (event === 'SIGNED_IN' && session?.user && !loggedLoginRef.current) {
-        loggedLoginRef.current = true;
+      if (event === 'SIGNED_IN' && session?.user && session.access_token !== loggedLoginTokenRef.current) {
+        loggedLoginTokenRef.current = session.access_token;
+        void markProfileLastLogin().catch(() => {
+          // Login timestamp failure must not block auth state flow.
+        });
         setTimeout(async () => {
           try {
             await logAuditEvent({
@@ -45,7 +49,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }, 0);
       }
       if (event === 'SIGNED_OUT') {
-        loggedLoginRef.current = false;
+        loggedLoginTokenRef.current = null;
       }
     });
 

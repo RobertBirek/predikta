@@ -164,4 +164,18 @@ describe('P0 security scenarios', () => {
     expect(sql).toContain('ALTER COLUMN ip_address TYPE inet');
     expect(sql).toContain("USING NULLIF(ip_address, '')::inet");
   });
+
+  it('T-11: profiles.last_login_at ma backendowy RPC i blokadę bezpośredniego update', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20260619211000_add_profiles_last_login_at.sql',
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.mark_profile_last_login()');
+    expect(sql).toContain("set_config('app.profile_last_login_update', 'on', true)");
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.prevent_direct_profile_last_login_mutation()');
+    expect(sql).toContain('trg_prevent_direct_profile_last_login_mutation');
+    expect(sql).toContain('Zmiana last_login_at wymaga zaufanej ścieżki backendowej');
+  });
 });

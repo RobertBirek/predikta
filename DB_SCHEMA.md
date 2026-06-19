@@ -78,6 +78,7 @@ Każda zmiana statusu:
 - theme_preference text default 'system'
 - account_status text default 'active'
 - onboarding_completed boolean default false not null
+- last_login_at timestamptz
 - deleted_at timestamptz
 - created_at timestamptz default now() not null
 - updated_at timestamptz default now() not null
@@ -87,7 +88,7 @@ RLS:
 - `Users can update own profile`: UPDATE z analogicznym warunkiem
 - `System can insert profiles`: INSERT gdzie `auth.uid() = user_id`
 
-> ⚠️ Rozbieżność z `DOMAIN_MODEL.md`: brak pól `address_line_1/2`, `locale`, `last_login_at`. Nazwa `theme_preference` zamiast `preferred_theme`. `account_status` jako `text` zamiast enum. Zamiast pojedynczego `address`/`city`/... mamy też dodatkowy zestaw `billing_*`.
+> ⚠️ Rozbieżność z `DOMAIN_MODEL.md`: brak pól `address_line_1/2`, `locale`. Nazwa `theme_preference` zamiast `preferred_theme`. `account_status` jako `text` zamiast enum. Zamiast pojedynczego `address`/`city`/... mamy też dodatkowy zestaw `billing_*`.
 
 ### user_roles
 - id uuid pk
@@ -695,7 +696,7 @@ Tabele zaprojektowane, ale **jeszcze nie zaimplementowane w DB**:
 - `workspaces`, `workspace_memberships`
 
 ### Brakujące pola w istniejących tabelach
-- `profiles`: `address_line_1/2`, `locale`, `last_login_at`; rename `theme_preference → preferred_theme`; enum `account_status`
+- `profiles`: `address_line_1/2`, `locale`; rename `theme_preference → preferred_theme`; enum `account_status`
 - `audit_logs`: `target_user_id`, `user_agent`, `severity`; rename `user_id → actor_user_id`, `details → details_json`; typ `inet` dla IP
 - `groups`: `slug`, `is_active`, `created_by`
 - `user_groups`: `assigned_by`, `assigned_at`

@@ -23,6 +23,7 @@ export type Profile = {
   theme_preference: 'light' | 'dark' | 'system';
   account_status: 'active' | 'inactive' | 'suspended';
   onboarding_completed: boolean;
+  last_login_at: string | null;
 };
 
 export function useProfile() {
@@ -49,11 +50,11 @@ export function useProfile() {
     fetchProfile();
   }, [fetchProfile]);
 
-  const updateProfile = async (updates: Partial<Profile>) => {
+  const updateProfile = async (updates: Partial<Omit<Profile, 'id' | 'user_id' | 'last_login_at'>>) => {
     if (!user) return;
     const { error } = await supabase
       .from('profiles')
-      .update(updates)
+      .update(updates as never)
       .eq('user_id', user.id);
     if (!error) await fetchProfile();
     return { error };
