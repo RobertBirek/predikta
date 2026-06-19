@@ -55,7 +55,9 @@ export default function ExportImportPage() {
       const data: ExportData = JSON.parse(json);
 
       if (data.landing_sections?.length) {
-        await supabase.from('landing_sections').upsert(data.landing_sections);
+        await supabase.from('landing_sections').upsert(
+          data.landing_sections.map(({ component_code, password_hash, ...section }) => section),
+        );
       }
       if (data.landing_menu?.length) {
         await supabase.from('landing_menu').upsert(data.landing_menu);

@@ -41,17 +41,12 @@ function SectionRendererInner({ sections }: { sections: LandingSectionRow[] }) {
   const { data: user } = supabase.auth.getSession() as any;
   const userId = user?.user?.id ?? null;
   const [adInterval, setAdInterval] = useState(0);
-  const [passwordSections, setPasswordSections] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     supabase.from('ad_settings' as never).select('landing_injection_interval').limit(1).maybeSingle().then((res: any) => {
       if (res.data?.landing_injection_interval) setAdInterval(res.data.landing_injection_interval);
     });
   }, []);
-
-  const handlePasswordUnlock = (sectionId: string) => {
-    setPasswordSections((prev) => new Set(prev).add(sectionId));
-  };
 
   const filtered = useMemo(() => {
     return sections.filter((s) => {
@@ -79,18 +74,16 @@ function SectionRendererInner({ sections }: { sections: LandingSectionRow[] }) {
         if ('_isAd' in item) {
           return <AdSection key={`ad-${idx}`} content={{}} />;
         }
-        return <SectionRendererItem key={item.id} section={item} onPasswordUnlock={handlePasswordUnlock} isPasswordUnlocked={passwordSections.has(item.id)} />;
+        return <SectionRendererItem key={item.id} section={item} />;
       })}
     </>
   );
 }
 
-function SectionRendererItem({ section, onPasswordUnlock, isPasswordUnlocked }: { section: LandingSectionRow; onPasswordUnlock: (id: string) => void; isPasswordUnlocked: boolean }) {
+function SectionRendererItem({ section }: { section: LandingSectionRow }) {
   const ref = useRef<HTMLDivElement>(null);
   const tracked = useRef(false);
   const sectionData = useMemo(() => pickAbVariant(section), [section]);
-  const [password, setPassword] = useState('');
-  const [wrongPassword, setWrongPassword] = useState(false);
 
   useEffect(() => {
     if (tracked.current) return;
@@ -111,43 +104,6 @@ function SectionRendererItem({ section, onPasswordUnlock, isPasswordUnlocked }: 
     sectionData.custom_css ? `section-${section.id}` : '',
     animationClass,
   ].filter(Boolean).join(' ');
-
-  if (section.password_hash && !isPasswordUnlocked) {
-    return (
-      <div ref={ref} className={classes}>
-        {sectionData.custom_css && <style>{sectionData.custom_css}</style>}
-        <div className="py-24 flex items-center justify-center bg-muted/20">
-          <div className="text-center space-y-4 max-w-sm mx-auto px-4">
-            <h3 className="text-xl font-semibold">Ta sekcja jest chroniona</h3>
-            <p className="text-sm text-muted-foreground">Wprowadź hasło aby wyświetlić zawartość.</p>
-            <div className="flex gap-2 justify-center">
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="border rounded px-3 py-2 text-sm"
-                placeholder="Hasło"
-              />
-              <button
-                onClick={() => {
-                  if (password === section.password_hash) {
-                    onPasswordUnlock(section.id);
-                  } else {
-                    setWrongPassword(true);
-                    setTimeout(() => setWrongPassword(false), 2000);
-                  }
-                }}
-                className="bg-primary text-primary-foreground px-4 py-2 rounded text-sm"
-              >
-                Odblokuj
-              </button>
-            </div>
-            {wrongPassword && <p className="text-xs text-destructive">Nieprawidłowe hasło</p>}
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div
