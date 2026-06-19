@@ -25,7 +25,7 @@ type SectionEditorSheetProps = {
   section: LandingSectionRow | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSave: (id: string, updates: Partial<Pick<LandingSectionRow, 'content' | 'is_published' | 'custom_css' | 'publish_at' | 'auth_visibility' | 'translations' | 'animation' | 'animation_delay' | 'password_hash'>>) => Promise<void>;
+  onSave: (id: string, updates: Partial<Pick<LandingSectionRow, 'content' | 'is_published' | 'custom_css' | 'publish_at' | 'auth_visibility' | 'translations' | 'animation' | 'animation_delay'>>) => Promise<void>;
 };
 
 export default function SectionEditorSheet({
@@ -47,7 +47,6 @@ export default function SectionEditorSheet({
   const [translateLang, setTranslateLang] = useState('en');
   const [animation, setAnimation] = useState('');
   const [animationDelay, setAnimationDelay] = useState(0);
-  const [passwordHash, setPasswordHash] = useState('');
   const [aiGenerating, setAiGenerating] = useState(false);
   const [savingBlock, setSavingBlock] = useState(false);
 
@@ -63,7 +62,6 @@ export default function SectionEditorSheet({
       setTranslations((section as any).translations ?? {});
       setAnimation((section as any).animation ?? '');
       setAnimationDelay((section as any).animation_delay ?? 0);
-      setPasswordHash((section as any).password_hash ?? '');
     }
   }, [section]);
 
@@ -79,7 +77,6 @@ export default function SectionEditorSheet({
         content, is_published: isPublished, custom_css: customCss || null,
         publish_at: publishAt || null, auth_visibility: authVisibility,
         translations, animation: animation || null, animation_delay: animationDelay,
-        password_hash: passwordHash || null,
       });
       onOpenChange(false);
     } finally {
@@ -347,17 +344,6 @@ export default function SectionEditorSheet({
                 />
               </div>
             )}
-          </div>
-
-          <div className="space-y-2">
-            <Label className="text-sm">Hasło dostępu (opcjonalnie)</Label>
-            <Input
-              type="password"
-              value={passwordHash}
-              onChange={(e) => setPasswordHash(e.target.value)}
-              placeholder="Pozostaw puste by nie chronić"
-              className="text-sm"
-            />
           </div>
 
           <div className="flex items-center gap-2 pt-2">

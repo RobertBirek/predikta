@@ -132,9 +132,21 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
 
   if (requireAdmin && !isAdmin) return <Navigate to="/dashboard" replace />;
 
-  // Całkowite wyłączenie pluginu: zablokuj bezpośredni dostęp do trasy wyłączonego modułu.
   const routeMeta = getRouteMeta(location.pathname);
-  if (routeMeta?.moduleKey && moduleState[routeMeta.moduleKey] === false) {
+  let moduleKeyForGating = routeMeta?.moduleKey;
+  if (routeMeta && !moduleKeyForGating) {
+    const segments = location.pathname.split('/');
+    while (segments.length > 1) {
+      segments.pop();
+      const parentPath = segments.join('/') || '/';
+      const parentMeta = getRouteMeta(parentPath);
+      if (parentMeta?.moduleKey) {
+        moduleKeyForGating = parentMeta.moduleKey;
+        break;
+      }
+    }
+  }
+  if (moduleKeyForGating && moduleState[moduleKeyForGating] === false) {
     return <Navigate to={requireAdmin ? '/admin' : '/dashboard'} replace />;
   }
 

@@ -17,6 +17,10 @@ require_cmd date
 require_cmd tar
 require_cmd mkdir
 require_cmd openssl
+require_cmd sha256sum
+require_cmd sort
+require_cmd find
+require_cmd xxd
 
 set -a
 . "${ENV_FILE}"
@@ -65,6 +69,25 @@ cat > "${WORK_DIR}/manifest.json" <<EOF
 }
 EOF
 
+tar -czf "${ARCHIVE_PATH}" -C "${BACKUP_ROOT}" "$(basename "${WORK_DIR}")"
+
+BACKUP_SIGNING_KEY="${BACKUP_SIGNING_KEY:-${BACKUP_ENCRYPTION_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}}"
+(
+  cd "${WORK_DIR}"
+  find . -type f ! -name checksums.json ! -name signature.json -exec sha256sum {} \; | sort -k2 > checksums.json
+)
+printf 'Sumy kontrolne SHA-256 wygenerowane.\n'
+
+if [ -n "${BACKUP_SIGNING_KEY}" ]; then
+  SIGNING_KEY_FILE="$(mktemp)"
+  printf '%s' "${BACKUP_SIGNING_KEY}" > "${SIGNING_KEY_FILE}"
+  chmod 600 "${SIGNING_KEY_FILE}"
+  openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(xxd -p -c 256 "${SIGNING_KEY_FILE}" | tr -d '\n')" -binary "${WORK_DIR}/checksums.json" | xxd -p -c 256 | tr -d '\n' > "${WORK_DIR}/signature.json"
+  rm -f "${SIGNING_KEY_FILE}"
+  printf 'Podpisano archiwum backupu (HMAC-SHA256).\n'
+fi
+
+rm -f "${ARCHIVE_PATH}"
 tar -czf "${ARCHIVE_PATH}" -C "${BACKUP_ROOT}" "$(basename "${WORK_DIR}")"
 
 if [ -n "${BACKUP_ENCRYPTION_KEY}" ]; then

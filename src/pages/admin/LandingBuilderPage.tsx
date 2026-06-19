@@ -33,7 +33,6 @@ import SectionCard from '@/features/landing/components/SectionCard';
 import SectionEditorSheet from '@/features/landing/components/SectionEditorSheet';
 import AddSectionDialog from '@/features/landing/components/AddSectionDialog';
 import PromptGeneratorSheet from '@/features/landing/components/PromptGeneratorSheet';
-import CustomComponentSheet from '@/features/landing/components/CustomComponentSheet';
 import ApplyTemplateDialog from '@/features/landing/components/ApplyTemplateDialog';
 import ABTestSheet from '@/features/ab-testing/components/ABTestSheet';
 import VersionHistoryDialog from '@/features/section-versions/components/VersionHistoryDialog';
@@ -67,9 +66,7 @@ export default function LandingBuilderPage() {
   const cloneMutation = useCloneSection(activePage);
 
   const [editingSection, setEditingSection] = useState<LandingSectionRow | null>(null);
-  const [customSection, setCustomSection] = useState<LandingSectionRow | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
-  const [customOpen, setCustomOpen] = useState(false);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [promptSheetOpen, setPromptSheetOpen] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -101,12 +98,7 @@ export default function LandingBuilderPage() {
     setEditorOpen(true);
   }, []);
 
-  const handleCustomComponent = useCallback((section: LandingSectionRow) => {
-    setCustomSection(section);
-    setCustomOpen(true);
-  }, []);
-
-  const handleSave = useCallback(async (id: string, updates: Partial<Pick<LandingSectionRow, 'content' | 'is_published' | 'custom_css' | 'publish_at' | 'translations' | 'animation' | 'animation_delay' | 'password_hash'>>) => {
+  const handleSave = useCallback(async (id: string, updates: Partial<Pick<LandingSectionRow, 'content' | 'is_published' | 'custom_css' | 'publish_at' | 'translations' | 'animation' | 'animation_delay'>>) => {
     await saveMutation.mutateAsync({ id, updates });
     const section = (sections ?? []).find((s) => s.id === id);
     if (section && updates.content) {
@@ -217,7 +209,6 @@ export default function LandingBuilderPage() {
                         onEdit={() => handleEdit(section)}
                         onDelete={() => setDeleteConfirmId(section.id)}
                         onTogglePublish={() => handleTogglePublish(section)}
-                        onCustomComponent={() => handleCustomComponent(section)}
                         onClone={() => handleClone(section.id)}
                         onApplyTemplate={() => { setTemplateSectionId(section.id); setTemplateSectionType(section.section_type); }}
                         onVersionHistory={() => setVersionSectionId(section.id)}
@@ -248,7 +239,6 @@ export default function LandingBuilderPage() {
       </Tabs>
 
       <SectionEditorSheet section={editingSection} open={editorOpen} onOpenChange={(open) => { setEditorOpen(open); if (!open) setEditingSection(null); }} onSave={handleSave} />
-      <CustomComponentSheet section={customSection} open={customOpen} onOpenChange={(open) => { setCustomOpen(open); if (!open) setCustomSection(null); }} onSave={handleSave} />
       <AddSectionDialog open={addDialogOpen} onOpenChange={setAddDialogOpen} onSelect={handleAddSection} onSelectBlock={handleAddBlock} onSelectTemplate={handleSelectTemplate} />
       <PromptGeneratorSheet open={promptSheetOpen} onOpenChange={setPromptSheetOpen} />
       <ApplyTemplateDialog open={!!templateSectionId} onOpenChange={(open) => { if (!open) setTemplateSectionId(null); }} sectionType={templateSectionType} onApply={handleApplyTemplate} />

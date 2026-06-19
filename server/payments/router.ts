@@ -154,6 +154,14 @@ async function getMappingBundle(serviceClient: SupabaseClient, mappingId: string
 }
 
 function appBaseUrl(req: IncomingMessage): string {
+  if (process.env.NODE_ENV === "production") {
+    const configured = process.env.APP_BASE_URL?.trim();
+    if (!configured) {
+      throw new ApiError(503, "app_base_url_missing", "APP_BASE_URL jest wymagany w production.");
+    }
+    return configured.replace(/\/+$/, "");
+  }
+
   if (process.env.APP_BASE_URL?.trim()) {
     return process.env.APP_BASE_URL.trim().replace(/\/+$/, "");
   }
@@ -236,7 +244,9 @@ function verifyStripeSignature(rawBody: Buffer, signatureHeader: string | undefi
 
 function verifyBuyMeACoffeeSignature(rawBody: Buffer, req: IncomingMessage): void {
   const secret = process.env.BUYMEACOFFEE_WEBHOOK_SECRET?.trim();
-  const allowUnsignedDev = process.env.BUYMEACOFFEE_ALLOW_UNSIGNED_WEBHOOKS === "true";
+  const allowUnsignedDev =
+    process.env.BUYMEACOFFEE_ALLOW_UNSIGNED_WEBHOOKS === "true" &&
+    process.env.NODE_ENV !== "production";
   if (!secret) {
     if (allowUnsignedDev) return;
     throw new ApiError(503, "bmc_signature_secret_missing", "Brak konfiguracji sekretu webhooka Buy Me a Coffee.");

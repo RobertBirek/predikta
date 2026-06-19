@@ -17,6 +17,10 @@ require_cmd tar
 require_cmd mktemp
 require_cmd cp
 require_cmd openssl
+require_cmd sha256sum
+require_cmd find
+require_cmd xxd
+require_cmd tr
 
 ARCHIVE_PATH="${1:-}"
 CONFIRM_FLAG="${2:-}"
@@ -67,6 +71,55 @@ fi
 
 tar -xzf "${ARCHIVE_TO_EXTRACT}" -C "${TMP_DIR}"
 RESTORE_DIR="$(find "${TMP_DIR}" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+
+BACKUP_SIGNING_KEY="${BACKUP_SIGNING_KEY:-${BACKUP_ENCRYPTION_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}}"
+
+if [ -f "${RESTORE_DIR}/signature.json" ]; then
+  if [ -z "${BACKUP_SIGNING_KEY}" ]; then
+    printf 'Archiwum zawiera podpis, ale brak klucza BACKUP_SIGNING_KEY/BACKUP_ENCRYPTION_KEY.\n' >&2
+    if [ "${BACKUP_ALLOW_UNSIGNED_RESTORE:-}" != "true" ]; then
+      exit 1
+    fi
+    printf 'Kontynuuję mimo braku klucza weryfikacyjnego (BACKUP_ALLOW_UNSIGNED_RESTORE=true).\n'
+  else
+    SIGNING_KEY_FILE="$(mktemp)"
+    printf '%s' "${BACKUP_SIGNING_KEY}" > "${SIGNING_KEY_FILE}"
+    chmod 600 "${SIGNING_KEY_FILE}"
+    EXPECTED_SIGN="$(openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(xxd -p -c 256 "${SIGNING_KEY_FILE}" | tr -d '\n')" -binary "${RESTORE_DIR}/checksums.json" | xxd -p -c 256 | tr -d '\n')"
+    rm -f "${SIGNING_KEY_FILE}"
+    ACTUAL_SIGN="$(tr -d '\n' < "${RESTORE_DIR}/signature.json")"
+    if [ "${EXPECTED_SIGN}" != "${ACTUAL_SIGN}" ]; then
+      printf 'Weryfikacja podpisu archiwum NIE POWIODŁA SIĘ. Podpis nie jest zgodny.\n' >&2
+      if [ "${BACKUP_ALLOW_UNSIGNED_RESTORE:-}" != "true" ]; then
+        exit 1
+      fi
+      printf 'Kontynuuję mimo błędnego podpisu (BACKUP_ALLOW_UNSIGNED_RESTORE=true).\n'
+    else
+      printf 'Podpis archiwum zweryfikowany poprawnie.\n'
+    fi
+  fi
+elif [ "${BACKUP_ALLOW_UNSIGNED_RESTORE:-}" != "true" ]; then
+  printf 'Archiwum nie zawiera podpisu (signature.json). Odrzucono restore.\n' >&2
+  printf 'Ustaw BACKUP_ALLOW_UNSIGNED_RESTORE=true w .env, aby wymusic restore bez podpisu.\n' >&2
+  exit 1
+fi
+
+CHKSUM_OK=0
+if [ -f "${RESTORE_DIR}/checksums.json" ]; then
+  if (cd "${RESTORE_DIR}" && sha256sum -c checksums.json); then
+    CHKSUM_OK=1
+  else
+    RC=$?
+    printf 'Weryfikacja sum kontrolnych (checksums.json) NIE POWIODŁA SIĘ (exit code %d).\n' "${RC}" >&2
+    if [ "${BACKUP_ALLOW_UNSIGNED_RESTORE:-}" != "true" ]; then
+      exit 1
+    fi
+    printf 'Kontynuuję mimo błędów sum kontrolnych (BACKUP_ALLOW_UNSIGNED_RESTORE=true).\n'
+  fi
+  if [ "${CHKSUM_OK}" -eq 1 ]; then
+    printf 'Sumy kontrolne SHA-256 zweryfikowane poprawnie.\n'
+  fi
+fi
 
 for required_file in manifest.json roles.sql schema.sql data.sql; do
   if [ ! -f "${RESTORE_DIR}/${required_file}" ]; then

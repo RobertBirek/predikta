@@ -272,6 +272,7 @@ export async function dispatchToWebhook(input: {
         headers,
         body,
         signal: controller.signal,
+        redirect: "error",
       });
 
       responseStatus = response.status;

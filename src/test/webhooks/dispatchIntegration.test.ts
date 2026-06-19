@@ -239,6 +239,23 @@ describe("dispatch-webhook integration (T-20)", () => {
       }),
     ).rejects.toThrow(/vault_read_failed/);
   });
+
+  it("passes redirect: 'error' to fetch to block SSRF via redirects", async () => {
+    const { client } = createMockAdminClient();
+    fetchMock.mockResolvedValue(new Response("ok", { status: 200 }));
+
+    await dispatchToWebhook({
+      supabaseAdmin: client,
+      webhook: makeWebhook(),
+      event: "user.created",
+      payload: {},
+      functionStartedAt: Date.now(),
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
+    expect(init?.redirect).toBe("error");
+  });
 });
 
 describe("dispatch-webhook helpers (T-20)", () => {
