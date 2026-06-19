@@ -236,7 +236,9 @@ function verifyStripeSignature(rawBody: Buffer, signatureHeader: string | undefi
 
 function verifyBuyMeACoffeeSignature(rawBody: Buffer, req: IncomingMessage): void {
   const secret = process.env.BUYMEACOFFEE_WEBHOOK_SECRET?.trim();
-  const allowUnsignedDev = process.env.BUYMEACOFFEE_ALLOW_UNSIGNED_WEBHOOKS === "true";
+  const allowUnsignedDev =
+    process.env.BUYMEACOFFEE_ALLOW_UNSIGNED_WEBHOOKS === "true" &&
+    process.env.NODE_ENV !== "production";
   if (!secret) {
     if (allowUnsignedDev) return;
     throw new ApiError(503, "bmc_signature_secret_missing", "Brak konfiguracji sekretu webhooka Buy Me a Coffee.");

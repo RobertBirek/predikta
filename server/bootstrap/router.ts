@@ -35,7 +35,10 @@ function checkSetupRateLimit(ip: string, maxRequests = 10, windowMs = 60_000): b
 
 function hasValidSetupToken(req: IncomingMessage): boolean {
   const expected = process.env.BOOTSTRAP_SETUP_TOKEN?.trim();
-  if (!expected) return true;
+  if (!expected) {
+    if (process.env.NODE_ENV === "production") return false;
+    return true;
+  }
 
   const suppliedHeader = req.headers["x-admincore-setup-token"];
   const supplied = (Array.isArray(suppliedHeader) ? suppliedHeader[0] : suppliedHeader)?.trim() ?? "";
