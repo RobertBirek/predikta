@@ -93,6 +93,8 @@ RLS:
 - id uuid pk
 - user_id uuid not null
 - role app_role not null default 'user'
+- assigned_by uuid
+- assigned_at timestamptz not null
 - created_at timestamptz default now() not null
 
 RLS:

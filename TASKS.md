@@ -258,7 +258,7 @@ Stan: zaplanowane, nieprzypisane do epik.
 - [x] `system_modules.assigned_by`, `assigned_at` — sledzenie przypisan
 - [ ] Migracja enum: `user_status` z `active/inactive` na pelny zestaw
 - [ ] `audit_logs.ip_address` -> typ `inet`
-- [ ] `user_roles.assigned_by`, `assigned_at` — kolumny audytu
+- [x] `user_roles.assigned_by`, `assigned_at` — kolumny audytu
 - [ ] `rate_limits` — tabela limitow
 - [ ] `user_activity_log` — dziennik aktywnosci
 - [ ] `sessions` — aktywne sesje

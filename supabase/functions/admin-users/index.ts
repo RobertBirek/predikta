@@ -10,6 +10,7 @@ import {
   type EffectiveStatus,
   type ProfileStatus,
 } from "./guards.ts";
+import { buildUserRoleAssignmentRow } from "./roleAssignments.ts";
 
 // ===== Zod schemas =====
 const APP_ROLES = ["super_admin", "admin", "user"] as const;
@@ -545,9 +546,14 @@ serve(async (req) => {
 
         if (role && role !== "user") {
           guardSuperAdminAssignment(role);
+          const assignedAt = new Date().toISOString();
           const { error: roleAssignError } = await adminClient.from("user_roles").insert({
-            user_id: newUser.user.id,
-            role,
+            ...buildUserRoleAssignmentRow({
+              userId: newUser.user.id,
+              role,
+              actorUserId: caller.id,
+              assignedAt,
+            }),
           });
 
           if (roleAssignError) {
@@ -678,6 +684,7 @@ serve(async (req) => {
           throw new AppError("critical_safety_rule_blocked", "Nie mozesz odebrac sobie dostepu administracyjnego", 409);
         }
 
+        const assignedAt = new Date().toISOString();
         const { data: previousRolesData } = await adminClient
           .from("user_roles")
           .select("role")
@@ -689,7 +696,14 @@ serve(async (req) => {
           throw new AppError("internal_error", "Nie udalo sie usunac poprzednich rol", 500);
         }
 
-        const { error: roleError } = await adminClient.from("user_roles").insert({ user_id, role });
+        const { error: roleError } = await adminClient.from("user_roles").insert(
+          buildUserRoleAssignmentRow({
+            userId: user_id,
+            role,
+            actorUserId: caller.id,
+            assignedAt,
+          }),
+        );
         if (roleError) {
           throw new AppError("validation_error", "Nie udalo sie zapisac nowej roli", 400);
         }
@@ -756,6 +770,7 @@ serve(async (req) => {
                 throw new AppError("critical_safety_rule_blocked", "Nie mozesz odebrac sobie dostepu administracyjnego", 409);
               }
               await ensureRoleChangeSuperAdminSafe(user_id, role);
+              const assignedAt = new Date().toISOString();
 
               const { data: previousRolesData } = await adminClient
                 .from("user_roles")
@@ -770,7 +785,14 @@ serve(async (req) => {
               if (removeRolesError) {
                 throw new AppError("internal_error", "Nie udalo sie usunac starych rol", 500);
               }
-              const { error: roleError } = await adminClient.from("user_roles").insert({ user_id, role });
+              const { error: roleError } = await adminClient.from("user_roles").insert(
+                buildUserRoleAssignmentRow({
+                  userId: user_id,
+                  role,
+                  actorUserId: caller.id,
+                  assignedAt,
+                }),
+              );
               if (roleError) {
                 throw new AppError("validation_error", "Nie udalo sie zapisac nowej roli", 400);
               }

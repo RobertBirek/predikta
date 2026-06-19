@@ -85,6 +85,13 @@ Model domenowy, model danych i reguły biznesowe dla **Core Admin Panel** (MVP s
 MVP: enum `app_role` + tabela `user_roles`.
 Przyszłość: osobna tabela `roles` (`id`, `code`, `is_system`, `scope`).
 
+### 2a) user_roles
+**Cel:** przypisanie roli do użytkownika.
+
+**Pola:** `id`, `user_id`, `role app_role`, `assigned_by`, `assigned_at`, `created_at`.
+
+**Unikalność:** `(user_id, role)`.
+
 ### 3) permissions
 **Cel:** granularne uprawnienia.
 

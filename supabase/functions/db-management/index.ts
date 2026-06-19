@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { corsHeaders, corsPreflight, jsonResponse } from "../_shared/cors.ts";
 import { createCallerClient, createServiceClient, type AdminClient } from "../_shared/supabaseAdmin.ts";
+import { buildUserRoleAssignmentRow } from "../admin-users/roleAssignments.ts";
 
 // `corsHeaders` is re-exported here in case any external utility expects it,
 // but new code should prefer `jsonResponse` / `corsPreflight` from _shared/cors.ts.
@@ -503,7 +504,11 @@ Deno.serve(async (req) => {
         .limit(1);
       if (!existingRole || existingRole.length === 0) {
         await supabase.from("user_roles").upsert(
-          { user_id: user.id, role: "super_admin" },
+          buildUserRoleAssignmentRow({
+            userId: user.id,
+            role: "super_admin",
+            actorUserId: user.id,
+          }),
           { onConflict: "user_id,role" },
         );
         logs.push("Przypisano role super_admin.");
