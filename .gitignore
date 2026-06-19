@@ -33,3 +33,4 @@ deploy/compose.override.yaml
 *.sw?
 .runtime/
 .opencode/
+.worktrees/
