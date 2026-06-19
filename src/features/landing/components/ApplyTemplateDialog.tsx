@@ -19,8 +19,10 @@ type ApplyTemplateDialogProps = {
   onApply: (content: Record<string, unknown>) => void;
 };
 
+type TemplateRow = Record<string, unknown>;
+
 export default function ApplyTemplateDialog({ open, onOpenChange, sectionType, onApply }: ApplyTemplateDialogProps) {
-  const [templates, setTemplates] = useState<any[]>([]);
+  const [templates, setTemplates] = useState<TemplateRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {

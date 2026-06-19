@@ -7,7 +7,6 @@ import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -21,7 +20,6 @@ import { Form, FormField, FormItem, FormLabel, FormControl, FormDescription, For
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 import { StatusBadge } from '@/features/shared/ui/StatusBadge';
 import { EmptyState } from '@/features/shared/ui/states/EmptyState';
-import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { DataTable } from '@/features/shared/table/DataTable';
 import { FormActions } from '@/features/shared/forms/FormActions';
 import { requiredString, urlSchema } from '@/features/shared/forms/schemas';
@@ -182,8 +180,8 @@ export default function WebhooksSettingsPage() {
           is_active: freshWebhook.is_active,
         });
       }
-    } catch (error: any) {
-      notify.error('Nie udało się pobrać szczegółów webhooka', error?.message);
+    } catch (error: unknown) {
+      notify.error('Nie udało się pobrać szczegółów webhooka', error instanceof Error ? error.message : String(error));
     }
 
     setDialogOpen(true);
@@ -194,7 +192,7 @@ export default function WebhooksSettingsPage() {
       const updatePayload: Record<string, unknown> = {
         name: values.name,
         url: values.url,
-        events: values.events as any,
+        events: values.events,
         is_active: values.is_active,
       };
       if (values.secret?.trim()) {

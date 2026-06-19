@@ -22,8 +22,8 @@ function AdBannerInline({ code }: { code: string }) {
 
   useEffect(() => {
     Promise.all([
-      supabase.from('ad_settings' as never).select('is_enabled, adsense_client, hide_for_entitlement').limit(1).maybeSingle() as any,
-      supabase.from('ad_placements' as never).select('is_enabled, mode, adsense_slot, custom_html').eq('code', code).maybeSingle() as any,
+      supabase.from('ad_settings' as never).select('is_enabled, adsense_client, hide_for_entitlement').limit(1).maybeSingle() as unknown as { data: Record<string, unknown> | null },
+      supabase.from('ad_placements' as never).select('is_enabled, mode, adsense_slot, custom_html').eq('code', code).maybeSingle() as unknown as { data: Record<string, unknown> | null },
     ]).then(([sRes, pRes]) => {
       const s = sRes.data;
       const p = pRes.data;

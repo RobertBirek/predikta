@@ -45,7 +45,7 @@ function statusLabel(status: string) {
   return labels[status] ?? status;
 }
 
-function CheckoutButton({ mapping, provider, plan }: { mapping: PaymentMapping; provider: PaymentProvider; plan: PaymentPlan }) {
+function CheckoutButton({ mapping, provider, plan: _plan }: { mapping: PaymentMapping; provider: PaymentProvider; plan: PaymentPlan }) {
   const [loading, setLoading] = useState(false);
 
   async function startCheckout() {

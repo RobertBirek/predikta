@@ -12,7 +12,7 @@ import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { notify, MSG, LABELS } from '@/features/shared/helpers/messages';
 import { useHasPermission } from '@/hooks/useHasPermission';
 
-type AdSettings = { id: string; is_enabled: boolean; adsense_client: string; hide_for_entitlement: string };
+type AdSettings = { id: string; is_enabled: boolean; adsense_client: string; hide_for_entitlement: string; landing_injection_interval?: number };
 type AdPlacement = { id: string; code: string; name: string; is_enabled: boolean; mode: 'adsense' | 'custom'; adsense_slot: string; custom_html: string };
 
 export default function AdsSettingsPage() {
@@ -180,9 +180,9 @@ export default function AdsSettingsPage() {
                 <Label>Wstawiaj reklamę co N sekcji</Label>
                 <Input
                   type="number" min={0} max={20}
-                  value={(settings as any).landing_injection_interval ?? 0}
+                  value={settings.landing_injection_interval ?? 0}
                   disabled={!canManage}
-                  onChange={(e) => setSettings({ ...settings, landing_injection_interval: parseInt(e.target.value) || 0 } as any)}
+                   onChange={(e) => setSettings({ ...settings, landing_injection_interval: parseInt(e.target.value) || 0 })}
                 />
                 <p className="text-xs text-muted-foreground">0 = wyłączone. Wartość 3 = reklama pojawi się co 3 sekcje.</p>
               </div>

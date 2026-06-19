@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 describe('P0 security scenarios', () => {
-  it('T-01: user nie mo¿e czytaæ profilu innego u¿ytkownika', () => {
+  it('T-01: user nie moï¿½e czytaï¿½ profilu innego uï¿½ytkownika', () => {
     const currentUserId = 'user-a';
     const foreignProfile = { user_id: 'user-b', first_name: 'Jan' };
 
@@ -28,7 +28,7 @@ describe('P0 security scenarios', () => {
     expect(result).toBeNull();
   });
 
-  it('T-02: user nie mo¿e czytaæ notyfikacji innego u¿ytkownika', () => {
+  it('T-02: user nie moï¿½e czytaï¿½ notyfikacji innego uï¿½ytkownika', () => {
     const currentUserId = 'user-a';
     const notifications = [
       { id: 'n-1', user_id: 'user-a', title: 'Own' },
@@ -41,7 +41,7 @@ describe('P0 security scenarios', () => {
     expect(result[0].id).toBe('n-1');
   });
 
-  it('T-03: admin bez permission nie mo¿e wykonaæ krytycznej akcji (kontrakt has_permission)', () => {
+  it('T-03: admin bez permission nie moï¿½e wykonaï¿½ krytycznej akcji (kontrakt has_permission)', () => {
     const sqlPath = path.resolve(
       process.cwd(),
       'supabase/migrations/20260407053342_d116f398-172a-4876-bbf5-24b669c77c19.sql',
@@ -53,19 +53,19 @@ describe('P0 security scenarios', () => {
     expect(sql).toContain('p.code = _permission');
   });
 
-  it('T-04: suspended user nie mo¿e siê zalogowaæ', () => {
+  it('T-04: suspended user nie moï¿½e siï¿½ zalogowaï¿½', () => {
     const profile = { account_status: 'suspended', deleted_at: null };
 
     expect(isProfileAllowedToLogin(profile)).toBe(false);
   });
 
-  it('T-05: deleted user nie mo¿e siê zalogowaæ', () => {
+  it('T-05: deleted user nie moï¿½e siï¿½ zalogowaï¿½', () => {
     const profile = { account_status: 'active', deleted_at: '2026-04-19T08:00:00.000Z' };
 
     expect(isProfileAllowedToLogin(profile)).toBe(false);
   });
 
-  it('T-06: nie mo¿na wy³¹czyæ wszystkich metod logowania', () => {
+  it('T-06: nie moï¿½na wyï¿½ï¿½czyï¿½ wszystkich metod logowania', () => {
     const providers = [{ id: 'email', is_enabled: true }];
 
     const validation = validateProviderToggleSafety(providers, 'email', false);
@@ -74,7 +74,7 @@ describe('P0 security scenarios', () => {
     expect(validation.code).toBe('critical_safety_rule_blocked');
   });
 
-  it('T-07: nie mo¿na usun¹æ ostatniego super_admina (kontrakt triggera)', () => {
+  it('T-07: nie moï¿½na usunï¿½ï¿½ ostatniego super_admina (kontrakt triggera)', () => {
     const sqlPath = path.resolve(
       process.cwd(),
       'supabase/migrations/20260411120000_security_hardening.sql',
@@ -91,8 +91,8 @@ describe('P0 security scenarios', () => {
     expect(shouldShowMaintenanceScreen(true, false)).toBe(true);
   });
 
-  it('T-09: sekrety SMTP i webhook nie wracaj¹ do klienta', async () => {
-    vi.spyOn(supabase, 'from').mockImplementation((table: any) => {
+  it('T-09: sekrety SMTP i webhook nie wracajï¿½ do klienta', async () => {
+    vi.spyOn(supabase, 'from').mockImplementation((table: string) => {
       if (table === 'smtp_settings_safe') {
         return {
           select: () => ({
@@ -115,7 +115,7 @@ describe('P0 security scenarios', () => {
               }),
             }),
           }),
-        } as any;
+        } as unknown as ReturnType<typeof supabase.from>;
       }
 
       if (table === 'webhooks') {
@@ -135,7 +135,7 @@ describe('P0 security scenarios', () => {
             order: async () => ({ data: [row], error: null }),
             eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }),
           }),
-        } as any;
+        } as unknown as ReturnType<typeof supabase.from>;
       }
 
       throw new Error(`Unexpected table: ${table}`);

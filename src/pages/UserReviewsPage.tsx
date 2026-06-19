@@ -7,7 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchUserReview, submitReview } from '@/features/reviews/api';
+import { fetchUserReview, submitReview, type ReviewRow } from '@/features/reviews/api';
 import { notify } from '@/features/shared/helpers/messages';
 
 const RATINGS = [
@@ -20,7 +20,7 @@ const RATINGS = [
 
 export default function UserReviewsPage() {
   const { user } = useAuth();
-  const [existing, setExisting] = useState<any>(null);
+  const [existing, setExisting] = useState<Partial<ReviewRow> | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [rating, setRating] = useState(5);

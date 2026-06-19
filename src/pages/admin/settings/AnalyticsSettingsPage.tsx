@@ -11,7 +11,7 @@ export default function AnalyticsSettingsPage() {
   const [gtmId, setGtmId] = useState('');
   const [gaId, setGaId] = useState('');
   const [saving, setSaving] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [_loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetchAnalyticsSettings().then((s) => {

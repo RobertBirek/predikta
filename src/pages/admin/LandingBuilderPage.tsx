@@ -153,12 +153,12 @@ export default function LandingBuilderPage() {
 
   const handleRestoreVersion = useCallback(async (content: Record<string, unknown>, customCss: string) => {
     if (!versionSectionId) return;
-    await saveMutation.mutateAsync({ id: versionSectionId, updates: { content: content as any, custom_css: customCss } });
+    await saveMutation.mutateAsync({ id: versionSectionId, updates: { content, custom_css: customCss } });
     notify.success('Wersja przywrócona');
     setVersionSectionId(null);
   }, [versionSectionId, saveMutation]);
 
-  const handleSaveVersion = useCallback(async (section: LandingSectionRow) => {
+  const _handleSaveVersion = useCallback(async (section: LandingSectionRow) => {
     await saveVersion(section.id, section.content, section.custom_css || '');
     notify.success('Wersja zapisana');
   }, []);

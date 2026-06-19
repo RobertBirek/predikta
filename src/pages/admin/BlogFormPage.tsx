@@ -3,7 +3,6 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { SettingsField } from '@/features/shared/forms/SettingsField';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
@@ -16,10 +15,9 @@ import {
 } from '@/components/ui/select';
 import { FormActions } from '@/features/shared/forms/FormActions';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
-import { useBlogPost, useCreateBlogPost, useUpdateBlogPost, useBlogCategories } from '@/features/landing/hooks/useBlog';
+import { useBlogCategories } from '@/features/landing/hooks/useBlog';
 import { fetchBlogPost } from '@/features/landing/apiBlog';
 import { notify } from '@/features/shared/helpers/messages';
-import type { BlogPostRow } from '@/features/landing/types';
 
 export default function BlogFormPage() {
   const { id } = useParams<{ id: string }>();

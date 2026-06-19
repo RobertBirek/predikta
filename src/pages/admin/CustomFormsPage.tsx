@@ -5,11 +5,10 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Card } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Plus, Trash2, GripVertical, Eye } from 'lucide-react';
-import { fetchForms, createForm, saveForm, deleteForm, fetchFormSubmissions, type CustomForm, type CustomFormField } from '@/features/custom-forms/api';
+import { Plus, Trash2, GripVertical } from 'lucide-react';
+import { fetchForms, createForm, saveForm, deleteForm as _deleteForm, fetchFormSubmissions, type CustomForm, type CustomFormField, type FormSubmission } from '@/features/custom-forms/api';
 import { notify } from '@/features/shared/helpers/messages';
 
 const FIELD_TYPES: { value: CustomFormField['type']; label: string }[] = [
@@ -41,7 +40,7 @@ function FormEditor({ form, onSave }: { form: CustomForm; onSave: () => void }) 
   const handleSave = async () => {
     setSaving(true);
     try {
-      await saveForm(form.id, { ...form, fields } as any);
+      await saveForm(form.id, { ...form, fields });
       notify.success('Formularz zapisany');
       onSave();
     } finally {
@@ -101,7 +100,7 @@ function FormEditor({ form, onSave }: { form: CustomForm; onSave: () => void }) 
 }
 
 function SubmissionsTab({ formId }: { formId: string }) {
-  const [submissions, setSubmissions] = useState<any[]>([]);
+  const [submissions, setSubmissions] = useState<FormSubmission[]>([]);
   useEffect(() => { fetchFormSubmissions(formId).then(setSubmissions); }, [formId]);
 
   return (

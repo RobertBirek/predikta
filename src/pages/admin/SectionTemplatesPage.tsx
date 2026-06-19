@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
-import { SettingsField } from '@/features/shared/forms/SettingsField';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card } from '@/components/ui/card';
@@ -13,7 +11,7 @@ import { sectionRegistry } from '@/features/landing/registry';
 import { notify } from '@/features/shared/helpers/messages';
 
 export default function SectionTemplatesPage() {
-  const [templates, setTemplates] = useState<any[]>([]);
+  const [templates, setTemplates] = useState<{ id: string; name: string; description: string | null; section_type: string; content: Record<string, unknown>; source_widgetlab_asset_id: string | null }[]>([]);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newType, setNewType] = useState('hero');

@@ -321,16 +321,18 @@ async function grantEntitlement(input: {
   });
 }
 
-async function processStripeEvent(serviceClient: SupabaseClient, event: Record<string, any>) {
+async function processStripeEvent(serviceClient: SupabaseClient, event: Record<string, unknown>) {
   const provider = await getProvider(serviceClient, "stripe");
-  const object = event.data?.object ?? {};
+  const object = ((event.data as Record<string, unknown>)?.object ?? {}) as Record<string, unknown>;
 
   if (event.type === "checkout.session.completed") {
-    const metadata = object.metadata ?? {};
+    const metadata = (object.metadata ?? {}) as Record<string, unknown>;
     const userId = String(metadata.user_id ?? object.client_reference_id ?? "");
     const mappingId = String(metadata.mapping_id ?? "");
     const planId = String(metadata.plan_id ?? "");
     if (!userId || !mappingId || !planId) return;
+
+    const customerDetails = (object.customer_details ?? {}) as Record<string, unknown>;
 
     const { data: transaction } = await serviceClient
       .from("payment_transactions")
@@ -342,7 +344,7 @@ async function processStripeEvent(serviceClient: SupabaseClient, event: Record<s
         amount: centsToAmount(object.amount_total),
         currency: String(object.currency ?? "USD").toUpperCase(),
         status: object.payment_status === "paid" ? "succeeded" : "pending",
-        payer_email: object.customer_details?.email ?? object.customer_email ?? null,
+        payer_email: customerDetails.email ?? object.customer_email ?? null,
         raw_payload: object,
         occurred_at: new Date((Number(event.created) || Date.now() / 1000) * 1000).toISOString(),
       }, { onConflict: "provider_id,external_transaction_id" })
@@ -389,14 +391,15 @@ function firstNumber(...values: unknown[]): number | null {
   return null;
 }
 
-async function processBuyMeACoffeeEvent(serviceClient: SupabaseClient, payload: Record<string, any>, eventId: string) {
+async function processBuyMeACoffeeEvent(serviceClient: SupabaseClient, payload: Record<string, unknown>, eventId: string) {
   const provider = await getProvider(serviceClient, "buymeacoffee");
-  const amount = firstNumber(payload.amount, payload.amount_cents ? Number(payload.amount_cents) / 100 : null, payload.data?.amount) ?? 0;
-  const currency = firstString(payload.currency, payload.data?.currency) ?? "USD";
-  const email = firstString(payload.supporter_email, payload.payer_email, payload.email, payload.data?.supporter_email, payload.data?.email);
-  const externalLevel = firstString(payload.support_level_id, payload.membership_level_id, payload.data?.support_level_id, payload.data?.membership_level_id);
+  const data = payload.data as Record<string, unknown> | undefined;
+  const amount = firstNumber(payload.amount, payload.amount_cents ? Number(payload.amount_cents) / 100 : null, data?.amount) ?? 0;
+  const currency = firstString(payload.currency, data?.currency) ?? "USD";
+  const email = firstString(payload.supporter_email, payload.payer_email, payload.email, data?.supporter_email, data?.email);
+  const externalLevel = firstString(payload.support_level_id, payload.membership_level_id, data?.support_level_id, data?.membership_level_id);
 
-  const userId = firstString(payload.user_id, payload.data?.user_id);
+  const userId = firstString(payload.user_id, data?.user_id);
 
   let mapping: PaymentMapping | null = null;
   let mappingQuery = serviceClient
@@ -484,7 +487,7 @@ export async function handlePaymentsApiRequest(req: IncomingMessage, res: Server
     if (req.method === "POST" && path === "/api/payments/webhooks/stripe") {
       const rawBody = await readLimitedRawBody(req);
       verifyStripeSignature(rawBody, String(req.headers["stripe-signature"] ?? ""));
-      const event = JSON.parse(rawBody.toString("utf8")) as Record<string, any>;
+      const event = JSON.parse(rawBody.toString("utf8")) as Record<string, unknown>;
       const { serviceClient } = await requireWebhookContext();
       const eventRow = await recordEventOnce(serviceClient, "stripe", String(event.id), String(event.type), event);
       if (!eventRow.duplicate) {
@@ -501,8 +504,8 @@ export async function handlePaymentsApiRequest(req: IncomingMessage, res: Server
     if (req.method === "POST" && path === "/api/payments/webhooks/buymeacoffee") {
       const rawBody = await readLimitedRawBody(req);
       verifyBuyMeACoffeeSignature(rawBody, req);
-      const payload = JSON.parse(rawBody.toString("utf8")) as Record<string, any>;
-      const eventId = firstString(payload.id, payload.event_id, payload.data?.id) ?? `bmc_${Date.now()}`;
+      const payload = JSON.parse(rawBody.toString("utf8")) as Record<string, unknown>;
+      const eventId = firstString(payload.id, payload.event_id, (payload.data as Record<string, unknown>)?.id) ?? `bmc_${Date.now()}`;
       const eventType = firstString(payload.type, payload.event, payload.event_type) ?? "support.created";
       const { serviceClient } = await requireWebhookContext();
       const eventRow = await recordEventOnce(serviceClient, "buymeacoffee", eventId, eventType, payload);

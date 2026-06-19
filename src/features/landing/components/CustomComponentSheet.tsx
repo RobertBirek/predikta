@@ -8,7 +8,6 @@ import {
 } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Label } from '@/components/ui/label';
 import { SettingsField } from '@/features/shared/forms/SettingsField';
 import { FormActions } from '@/features/shared/forms/FormActions';
 import { Upload, Trash2, Eye, EyeOff } from 'lucide-react';

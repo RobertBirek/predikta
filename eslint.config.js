@@ -29,12 +29,12 @@ export default tseslint.config(
     rules: {
       ...reactHooks.configs.recommended.rules,
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
-      "@typescript-eslint/no-unused-vars": "off",
+      "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
 
       // Złagodzone reguły dla istniejącego kodu legacy.
       // TODO(#admincore-audit): Przywrócić no-unused-vars, no-explicit-any, prefer-const, no-empty do warn/error.
       // Planowane w Fazie 2 refaktoryzacji (po podziale dużych komponentów >400 linii).
-      "@typescript-eslint/no-explicit-any": "off",
+      "@typescript-eslint/no-explicit-any": "warn",
       "@typescript-eslint/no-empty-object-type": "off",
       "@typescript-eslint/no-require-imports": "off",
       "no-empty": "off",

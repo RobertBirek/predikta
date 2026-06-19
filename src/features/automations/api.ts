@@ -20,14 +20,14 @@ export type AutomationLog = {
   created_at: string;
 };
 
-const EVENTS = [
+const _EVENTS = [
   'contact_submission',
   'newsletter_subscribe',
   'blog_published',
   'review_submitted',
   'form_submitted',
 ] as const;
-export type AutomationEvent = typeof EVENTS[number];
+export type AutomationEvent = typeof _EVENTS[number];
 export const AUTOMATION_EVENTS: { value: AutomationEvent; label: string }[] = [
   { value: 'contact_submission', label: 'Nowe zgłoszenie kontaktowe' },
   { value: 'newsletter_subscribe', label: 'Nowy subskrybent newslettera' },

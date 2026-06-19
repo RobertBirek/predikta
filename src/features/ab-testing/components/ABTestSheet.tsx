@@ -7,14 +7,22 @@ import {
   SheetDescription,
 } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Card } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
-import { Plus, Trash2, BarChart3 } from 'lucide-react';
+import { Plus, BarChart3 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { notify } from '@/features/shared/helpers/messages';
 import type { LandingSectionRow } from '@/features/landing/types';
+
+type ABTestRow = {
+  id: string;
+  name: string;
+  is_active: boolean;
+  variants: Record<string, unknown>[];
+  weights: number[];
+  impressions: number;
+  clicks: number;
+};
 
 type ABTestSheetProps = {
   section: LandingSectionRow | null;
@@ -23,7 +31,7 @@ type ABTestSheetProps = {
 };
 
 export default function ABTestSheet({ section, open, onOpenChange }: ABTestSheetProps) {
-  const [tests, setTests] = useState<any[]>([]);
+  const [tests, setTests] = useState<ABTestRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -67,7 +75,7 @@ export default function ABTestSheet({ section, open, onOpenChange }: ABTestSheet
                 <Switch checked={test.is_active} onCheckedChange={(v) => toggleTest(test.id, v)} />
               </div>
               <div className="space-y-2">
-                {(test.variants ?? []).map((v: any, idx: number) => (
+                {(test.variants ?? []).map((v, idx: number) => (
                   <div key={idx} className="flex items-center gap-2 text-xs text-muted-foreground border rounded px-2 py-1">
                     <span className="font-medium">{v._label || `Wariant ${idx + 1}`}</span>
                     <span className="ml-auto">Waga: {test.weights?.[idx] ?? 0}%</span>

@@ -14,7 +14,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Plus, Trash2, Pencil, Megaphone } from 'lucide-react';
-import { Form, FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
+import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
 import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
 import { StatusBadge } from '@/features/shared/ui/StatusBadge';
 import { DataTable } from '@/features/shared/table/DataTable';

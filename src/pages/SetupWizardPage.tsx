@@ -22,7 +22,7 @@ export default function SetupWizardPage() {
     backupFile, setBackupFile, loadingBackups, availableBackups, selectedBackup, setSelectedBackup,
     adminEmail, setAdminEmail, adminPassword, setAdminPassword, companyName, setCompanyName,
     executing, logs, progress, initError, setInitError, setProgress, setLogs,
-    envDetected, envChecking, envCheckResult, envUrl, envAnonKey, cloudManaged,
+    envDetected, envChecking, envCheckResult, envUrl, envAnonKey, cloudManaged: _cloudManaged,
     handleDetectedConnection, testConnection, executeSetup, handleBackupFileChange,
     canProceed, getEffectiveStep, visibleSteps, lastStepBeforeInit, isOnInitStep,
   } = useSetupWizard();

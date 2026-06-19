@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader2, Plus, UserPlus, MoreHorizontal, Shield, Trash2, Power, KeyRound, FolderOpen, RotateCcw, Eye, Download } from 'lucide-react';
+import { Plus, UserPlus, MoreHorizontal, Shield, Trash2, Power, KeyRound, FolderOpen, RotateCcw, Eye, Download } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { supabase } from '@/integrations/supabase/client';
 import { exportUsersToCsv } from '@/lib/csvExport';
@@ -98,7 +98,7 @@ export default function AdminUsersPage() {
 
     setActionLoading(true);
     try {
-      const { success_count, failure_count, successful_ids } = await adminUsersApi.bulkUserOperation({
+      const { success_count, failure_count, successful_ids: _successful_ids } = await adminUsersApi.bulkUserOperation({
         operation,
         user_ids: userIds,
         ...operationParams,

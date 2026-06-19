@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
 import { SettingsSection } from '@/features/shared/forms/SettingsSection';
-import { SettingsField } from '@/features/shared/forms/SettingsField';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -14,7 +12,7 @@ import { notify } from '@/features/shared/helpers/messages';
 
 export default function MenuPage() {
   const [items, setItems] = useState<MenuItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [_loading, setLoading] = useState(true);
   const [newLabel, setNewLabel] = useState('');
   const [newHref, setNewHref] = useState('');
   const [newExternal, setNewExternal] = useState(false);

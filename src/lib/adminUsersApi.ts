@@ -50,7 +50,7 @@ async function extractFunctionErrorPayload(error: unknown): Promise<{ code?: str
   return null;
 }
 
-async function callAdminUsers(action: string, params: Record<string, any> = {}) {
+async function callAdminUsers(action: string, params: Record<string, unknown> = {}) {
   const { data, error } = await supabase.functions.invoke('admin-users', {
     body: { action, ...params },
   });

@@ -9,6 +9,24 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: [
+        "src/**/*.test.*",
+        "src/**/*.spec.*",
+        "src/test/**",
+        "src/components/ui/**",
+        "src/**/*.d.ts",
+      ],
+      reporter: ["text", "html", "lcov"],
+      thresholds: {
+        branches: 8,
+        functions: 5,
+        lines: 8,
+        statements: 8,
+      },
+    },
   },
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },

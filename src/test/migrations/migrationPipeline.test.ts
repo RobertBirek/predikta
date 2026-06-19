@@ -161,9 +161,9 @@ describe("Migration pipeline service", () => {
     });
 
     vi.spyOn(service, "getJob").mockResolvedValue({
-      job: serviceClient.getCurrentJob() as any,
-    });
-    (service as any).getProfileById = vi.fn().mockResolvedValue({
+      job: serviceClient.getCurrentJob(),
+    } as Awaited<ReturnType<typeof service.getJob>>);
+    (service as unknown as Record<string, unknown>).getProfileById = vi.fn().mockResolvedValue({
       id: "target-1",
       label: "Target Profile",
       kind: "supabase",
@@ -181,7 +181,6 @@ describe("Migration pipeline service", () => {
       { success: true, api_ok: true, db_ok: true, schema_version: "2026.04.19", issues: [] },
       { success: false, api_ok: false, db_ok: false, schema_version: null, issues: ["api_probe_failed:503"] },
     ]);
-
     const result = await service.cutoverJob({
       serviceClient,
       actorUserId: "user-1",
@@ -225,9 +224,9 @@ describe("Migration pipeline service", () => {
     });
 
     vi.spyOn(service, "getJob").mockResolvedValue({
-      job: serviceClient.getCurrentJob() as any,
-    });
-    (service as any).getProfileById = vi.fn().mockResolvedValue({
+      job: serviceClient.getCurrentJob(),
+    } as Awaited<ReturnType<typeof service.getJob>>);
+    (service as unknown as Record<string, unknown>).getProfileById = vi.fn().mockResolvedValue({
       id: "target-1",
       label: "Target Profile",
       kind: "supabase",
@@ -245,7 +244,6 @@ describe("Migration pipeline service", () => {
       { success: true, api_ok: true, db_ok: true, schema_version: "2026.04.19", issues: [] },
       { success: true, api_ok: true, db_ok: true, schema_version: "2026.04.19", issues: [] },
     ]);
-
     const result = await service.cutoverJob({
       serviceClient,
       actorUserId: "user-1",
@@ -287,8 +285,8 @@ describe("Migration pipeline service", () => {
     };
     const serviceClient = createServiceClientStub(initialJob);
 
-    vi.spyOn(service, "getJob").mockResolvedValue({ job: initialJob as any });
-    (service as any).resolvePipelineSupabaseEndpoint = vi.fn()
+    vi.spyOn(service, "getJob").mockResolvedValue({ job: initialJob } as Awaited<ReturnType<typeof service.getJob>>);
+    (service as unknown as Record<string, unknown>).resolvePipelineSupabaseEndpoint = vi.fn()
       .mockResolvedValueOnce({
         profile_ref: "current",
         kind: "supabase",

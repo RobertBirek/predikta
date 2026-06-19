@@ -25,7 +25,7 @@ import { AlertTriangle, Database, HardDrive, RotateCcw } from "lucide-react";
 import { notify } from '@/features/shared/helpers/messages';
 
 import { DatabaseBackupsTab } from "./database/DatabaseBackupsTab";
-import { DatabaseOverviewTab } from "./database/DatabaseOverviewTab";
+import { DatabaseOverviewTab, type DbConfig } from "./database/DatabaseOverviewTab";
 import { DatabaseRestoreTab } from "./database/DatabaseRestoreTab";
 
 type RestoreSource = { type: "file"; file: File } | { type: "backup"; id: string };
@@ -62,7 +62,7 @@ function preflightFailureMessage(preflight: BackupPreflightResult): string {
 
 export default function DatabaseSettingsPage() {
   const { isSuperAdmin, loading: rolesLoading } = useUserRole();
-  const [config, setConfig] = useState<any>(null);
+  const [config, setConfig] = useState<DbConfig | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [backups, setBackups] = useState<BackupListItem[]>([]);

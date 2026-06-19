@@ -88,11 +88,11 @@ export function ColorField({ label, field, defaultVal, branding, onUpdate }: {
       <Label className="text-xs">{label}</Label>
       <div className="flex gap-2 items-center">
         <ColorPicker
-          value={(branding as any)?.[field] || defaultVal}
+          value={branding[field] || defaultVal}
           onChange={(color) => onUpdate(field, color)}
         />
         <Input
-          value={(branding as any)?.[field] || ""}
+          value={branding[field] || ""}
           onChange={(e) => onUpdate(field, e.target.value)}
           className="flex-1 h-9 text-xs"
           placeholder={defaultVal}

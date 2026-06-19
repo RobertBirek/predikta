@@ -19,7 +19,7 @@ type SectionRendererProps = {
 };
 
 function pickAbVariant(section: LandingSectionRow): LandingSectionRow {
-  const tests = (window as any).__abTests?.[section.id];
+  const tests = (window as { __abTests?: Record<string, LandingSectionRow[]> }).__abTests?.[section.id];
   if (!tests || !tests.length) return section;
   return tests[0];
 }
@@ -38,12 +38,12 @@ export default function SectionRenderer({ sections }: SectionRendererProps) {
 }
 
 function SectionRendererInner({ sections }: { sections: LandingSectionRow[] }) {
-  const { data: user } = supabase.auth.getSession() as any;
+  const { data: user } = supabase.auth.getSession() as unknown as { data: { user?: { id: string } } };
   const userId = user?.user?.id ?? null;
   const [adInterval, setAdInterval] = useState(0);
 
   useEffect(() => {
-    supabase.from('ad_settings' as never).select('landing_injection_interval').limit(1).maybeSingle().then((res: any) => {
+    supabase.from('ad_settings' as never).select('landing_injection_interval').limit(1).maybeSingle().then((res: { data: { landing_injection_interval: number } | null }) => {
       if (res.data?.landing_injection_interval) setAdInterval(res.data.landing_injection_interval);
     });
   }, []);
@@ -63,7 +63,7 @@ function SectionRendererInner({ sections }: { sections: LandingSectionRow[] }) {
     filtered.forEach((s, idx) => {
       result.push(s);
       if ((idx + 1) % adInterval === 0 && idx < filtered.length - 1) {
-        result.push({ _isAd: true } as any);
+        result.push({ _isAd: true } as LandingSectionRow | { _isAd: true });
       }
     });
     return result;

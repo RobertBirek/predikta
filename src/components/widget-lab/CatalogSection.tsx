@@ -224,7 +224,6 @@ export function CatalogSection(props: CatalogSectionProps) {
                       </div>
                     )}
                   </div>
-                    </div>
                   </div>
                   <Button
                     type="button"

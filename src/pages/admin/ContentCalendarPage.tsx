@@ -24,14 +24,14 @@ export default function ContentCalendarPage() {
       supabase.from('blog_posts').select('id, title, published_at, is_published').gte('published_at', new Date().toISOString().slice(0, 10)),
       supabase.from('landing_sections').select('id, section_type, publish_at, is_published').not('publish_at', 'is', null).gte('publish_at', new Date().toISOString().slice(0, 10)),
     ]).then(([blogRes, sectionRes]) => {
-      const blog: CalendarItem[] = (blogRes.data || []).map((b: any) => ({
+      const blog: CalendarItem[] = ((blogRes.data as { id: string; title: string; published_at: string; is_published: boolean }[]) || []).map((b) => ({
         id: b.id,
         type: 'blog' as const,
         title: b.title,
         publishAt: b.published_at,
         status: b.is_published ? 'Opublikowany' : 'Szkic',
       }));
-      const section: CalendarItem[] = (sectionRes.data || []).map((s: any) => ({
+      const section: CalendarItem[] = ((sectionRes.data as { id: string; section_type: string; publish_at: string; is_published: boolean }[]) || []).map((s) => ({
         id: s.id,
         type: 'section' as const,
         title: `Sekcja: ${s.section_type}`,

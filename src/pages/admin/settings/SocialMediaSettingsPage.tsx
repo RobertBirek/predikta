@@ -86,8 +86,8 @@ export default function SocialMediaSettingsPage() {
         .upsert({ platforms: obj }, { onConflict: 'id' });
       if (error) throw error;
       notify.success(MSG.SAVED);
-    } catch (e: any) {
-      notify.error(MSG.SAVE_ERROR, e.message);
+    } catch (e: unknown) {
+      notify.error(MSG.SAVE_ERROR, e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
     }

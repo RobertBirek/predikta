@@ -4,12 +4,12 @@ import { DataTable } from '@/features/shared/table/DataTable';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { fetchAllReviews, toggleReviewPublished, deleteReview } from '@/features/reviews/api';
+import { fetchAllReviews, toggleReviewPublished, deleteReview, type ReviewRow } from '@/features/reviews/api';
 import { notify } from '@/features/shared/helpers/messages';
 import { Check, X, Trash2 } from 'lucide-react';
 
 export default function AdminReviewsPage() {
-  const [reviews, setReviews] = useState<any[]>([]);
+  const [reviews, setReviews] = useState<ReviewRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   const load = () => {

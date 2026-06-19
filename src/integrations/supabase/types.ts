@@ -9,6 +9,14 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      // Compatibility fallback until the generated types are refreshed from the live DB.
+      [key: string]: {
+        Row: Record<string, unknown>
+        Insert: Record<string, unknown>
+        Update: Record<string, unknown>
+        Relationships: unknown[]
+      }
+
       ai_model_pricing: {
         Row: {
           created_at: string

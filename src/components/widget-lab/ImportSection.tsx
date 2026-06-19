@@ -54,7 +54,6 @@ export function ImportSection(props: ImportSectionProps) {
     hasOverrides,
     onFile,
     onParse,
-    onImport,
     onTargetChange,
     onConfirmOpenChange,
   } = props;

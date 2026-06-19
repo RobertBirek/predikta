@@ -8,11 +8,11 @@ import { Download, Upload, Loader2 } from 'lucide-react';
 import { notify } from '@/features/shared/helpers/messages';
 
 type ExportData = {
-  landing_sections: any[];
-  landing_menu: any[];
-  seo_settings: any[];
-  analytics_settings: any;
-  cookie_consent_settings: any;
+  landing_sections: Record<string, unknown>[];
+  landing_menu: Record<string, unknown>[];
+  seo_settings: Record<string, unknown>[];
+  analytics_settings: Record<string, unknown>;
+  cookie_consent_settings: Record<string, unknown>;
 };
 
 export default function ExportImportPage() {
@@ -56,7 +56,7 @@ export default function ExportImportPage() {
 
       if (data.landing_sections?.length) {
         await supabase.from('landing_sections').upsert(
-          data.landing_sections.map(({ component_code, password_hash, ...section }) => section),
+          data.landing_sections.map(({ component_code: _component_code, password_hash: _password_hash, ...section }) => section),
         );
       }
       if (data.landing_menu?.length) {

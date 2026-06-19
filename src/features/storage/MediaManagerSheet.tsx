@@ -6,8 +6,6 @@ import {
   SheetTitle,
   SheetDescription,
 } from '@/components/ui/sheet';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { supabase } from '@/integrations/supabase/client';
 import { Copy, Upload, Loader2, Check } from 'lucide-react';
 import { notify } from '@/features/shared/helpers/messages';
@@ -49,7 +47,7 @@ export default function MediaManagerSheet({ open, onOpenChange, onSelect }: Medi
       if (error) throw error;
       notify.success('Plik przesłany');
       load();
-    } catch (err) {
+    } catch {
       notify.error('Błąd przesyłania');
     } finally {
       setUploading(false);

@@ -14,7 +14,7 @@ import { Switch } from '@/components/ui/switch';
 import { FormActions } from '@/features/shared/forms/FormActions';
 import DynamicField from './DynamicField';
 import MediaManagerSheet from '@/features/storage/MediaManagerSheet';
-import { Image, Smartphone, Tablet, Monitor, Sparkles, Save, Languages } from 'lucide-react';
+import { Smartphone, Tablet, Monitor, Sparkles, Save, Languages } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { getSectionType } from '../registry';
 import { notify } from '@/features/shared/helpers/messages';
@@ -56,12 +56,12 @@ export default function SectionEditorSheet({
     if (section) {
       setContent(section.content ?? {});
       setIsPublished(section.is_published);
-      setCustomCss((section as any).custom_css ?? '');
-      setPublishAt((section as any).publish_at?.slice(0, 16) ?? '');
-      setAuthVisibility((section as any).auth_visibility ?? 'all');
-      setTranslations((section as any).translations ?? {});
-      setAnimation((section as any).animation ?? '');
-      setAnimationDelay((section as any).animation_delay ?? 0);
+      setCustomCss(section.custom_css ?? '');
+      setPublishAt(section.publish_at?.slice(0, 16) ?? '');
+      setAuthVisibility(section.auth_visibility ?? 'all');
+      setTranslations(section.translations ?? {});
+      setAnimation(section.animation ?? '');
+      setAnimationDelay(section.animation_delay ?? 0);
     }
   }, [section]);
 

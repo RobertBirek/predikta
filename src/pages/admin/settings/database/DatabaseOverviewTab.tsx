@@ -5,8 +5,15 @@ import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
 import { Cloud, Server, Database, CheckCircle2, Download, RefreshCw, Loader2, Activity } from "lucide-react";
 import { useState } from "react";
 
+export type DbConfig = {
+  db_type: string;
+  is_initialized: boolean;
+  supabase_url: string | null;
+  initialized_at: string | null;
+};
+
 type DatabaseOverviewTabProps = {
-  config: any;
+  config: DbConfig | null;
   onExport: () => Promise<void>;
   exporting: boolean;
   canManageBackups?: boolean;

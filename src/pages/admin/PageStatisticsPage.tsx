@@ -4,6 +4,7 @@ import { Card } from '@/components/ui/card';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
 import { supabase } from '@/integrations/supabase/client';
 import { Eye, MousePointerClick, Users } from 'lucide-react';
+import type { PageAnalytics } from '@/features/landing/types';
 
 export default function PageStatisticsPage() {
   const [stats, setStats] = useState<{ page: string; views: number; clicks: number; sessions: number }[]>([]);
@@ -13,7 +14,7 @@ export default function PageStatisticsPage() {
     supabase.from('page_analytics').select('page, event_type, session_id').then(({ data }) => {
       if (!data) { setLoading(false); return; }
       const map = new Map<string, { views: number; clicks: number; sessions: Set<string> }>();
-      for (const row of data as any[]) {
+      for (const row of data as PageAnalytics[]) {
         if (!map.has(row.page)) map.set(row.page, { views: 0, clicks: 0, sessions: new Set() });
         const entry = map.get(row.page)!;
         if (row.event_type === 'view') entry.views++;

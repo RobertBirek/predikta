@@ -152,7 +152,7 @@ export function useBrandingSettings() {
   const executeSave = async () => {
     if (!branding) return;
     setSaving(true);
-    const { id, custom_css, ...rest } = branding;
+    const { id, custom_css: _custom_css, ...rest } = branding;
     const { error } = await supabase
       .from("branding_settings")
       .update(rest)
@@ -175,7 +175,7 @@ export function useBrandingSettings() {
       if (!b) return b;
       const updated = { ...b };
       Object.entries(colorData).forEach(([key, value]) => {
-        (updated as any)[key] = value;
+        (updated as Record<string, string | null>)[key] = value;
       });
       updated.border_radius = borderRadius;
       updated.box_shadow = boxShadow;
@@ -253,7 +253,7 @@ export function useBrandingSettings() {
     if (muted) applyColorVariable("--muted", muted);
 
     for (let i = 1; i <= 5; i++) {
-      const chartColor = isDark ? (branding as any)[`dark_chart_${i}_color`] : (branding as any)[`chart_${i}_color`];
+      const chartColor = isDark ? (branding as Record<string, string | null>)[`dark_chart_${i}_color`] : (branding as Record<string, string | null>)[`chart_${i}_color`];
       if (chartColor) applyColorVariable(`--chart-${i}`, chartColor);
     }
 

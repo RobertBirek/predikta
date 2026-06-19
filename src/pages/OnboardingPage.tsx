@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/hooks/useProfile';
 import { supabase } from '@/integrations/supabase/client';
@@ -12,15 +12,13 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Progress } from '@/components/ui/progress';
 import AvatarCropDialog from '@/components/AvatarCropDialog';
 import { notify } from '@/features/shared/helpers/messages';
-import { Loader2, User, Camera, CheckCircle2, ArrowRight, ArrowLeft } from 'lucide-react';
+import { Loader2, Camera, CheckCircle2, ArrowRight, ArrowLeft } from 'lucide-react';
 
 const STEPS = ['Dane osobowe', 'Awatar', 'Gotowe'];
 
 export default function OnboardingPage() {
   const { user } = useAuth();
   const { profile, updateProfile, refetch } = useProfile();
-  const navigate = useNavigate();
-
   const [step, setStep] = useState(0);
   const [form, setForm] = useState({
     first_name: profile?.first_name || '',
@@ -61,7 +59,7 @@ export default function OnboardingPage() {
     }
     const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(filePath);
     const url = `${publicUrl}?t=${Date.now()}`;
-    await updateProfile({ avatar_url: url } as any);
+    await updateProfile({ avatar_url: url });
     setAvatarUrl(url);
     setCropImageSrc(null);
     setUploading(false);
@@ -73,7 +71,7 @@ export default function OnboardingPage() {
     const result = await updateProfile({
       ...form,
       onboarding_completed: true,
-    } as any);
+    });
     if (result?.error) {
       notify.error('Błąd zapisu');
       setSaving(false);
@@ -153,7 +151,7 @@ export default function OnboardingPage() {
             {step < STEPS.length - 1 ? (
               <Button onClick={() => {
                 if (step === 0) {
-                  updateProfile(form as any);
+                  updateProfile(form);
                 }
                 setStep(s => s + 1);
               }}>

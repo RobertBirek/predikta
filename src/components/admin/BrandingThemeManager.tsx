@@ -238,7 +238,7 @@ export default function BrandingThemeManager({ branding, onLoadTheme }: Props) {
     const payload = {
       name: themeName.trim(),
       description: themeDesc.trim(),
-      tokens_json: colorData as any,
+      tokens_json: colorData,
       border_radius: branding?.border_radius || '0.5rem',
       box_shadow: branding?.box_shadow || 'none',
     };

@@ -17,7 +17,7 @@ type AuditLog = {
   action: string;
   entity_type: string | null;
   entity_id: string | null;
-  details: Record<string, any>;
+  details: Record<string, unknown>;
   ip_address: string | null;
   created_at: string;
 };
@@ -41,7 +41,7 @@ const ACTION_LABELS: Record<string, string> = {
   'profile.updated': 'Aktualizacja profilu',
 };
 
-const ACTION_COLORS: Record<string, string> = {
+const ACTION_COLORS: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
   'user.login': 'default',
   'user.created': 'default',
   'user.activated': 'default',
@@ -69,7 +69,7 @@ export default function AdminAuditLogPage() {
       if (!error && data) {
         setLogs(data as AuditLog[]);
 
-        const userIds = [...new Set(data.map((l: any) => l.user_id))];
+        const userIds = [...new Set(data.map((l: AuditLog) => l.user_id))];
         if (userIds.length > 0) {
           const { data: profiles } = await supabase
             .from('profiles')
@@ -78,7 +78,7 @@ export default function AdminAuditLogPage() {
 
           const map: Record<string, UserInfo> = {};
           if (profiles) {
-            profiles.forEach((p: any) => {
+            profiles.forEach((p: { user_id: string; first_name: string | null; last_name: string | null }) => {
               map[p.user_id] = {
                 id: p.user_id,
                 email: '',
@@ -111,7 +111,7 @@ export default function AdminAuditLogPage() {
 
   const getActionBadge = (action: string) => {
     const label = ACTION_LABELS[action] || action;
-    const variant = (ACTION_COLORS[action] || 'secondary') as any;
+    const variant = ACTION_COLORS[action] || 'secondary';
     return <Badge variant={variant}>{label}</Badge>;
   };
 
@@ -122,7 +122,7 @@ export default function AdminAuditLogPage() {
     return name || <span className="text-muted-foreground text-xs font-mono">{userId.slice(0, 8)}…</span>;
   };
 
-  const formatDetails = (details: Record<string, any>) => {
+  const formatDetails = (details: Record<string, unknown>) => {
     if (!details || Object.keys(details).length === 0) return '—';
     return Object.entries(details)
       .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`)

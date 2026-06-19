@@ -3,7 +3,7 @@ import { Outlet, Link, useSearchParams, useLocation } from 'react-router-dom';
 import { useBranding } from '@/contexts/BrandingContext';
 import { Button } from '@/components/ui/button';
 import { useThemeSync } from '@/hooks/useThemeSync';
-import { fetchMenuItems, type MenuItem } from '@/features/menu/api';
+import { type MenuItem } from '@/features/menu/api';
 import { fetchAnalyticsSettings } from '@/features/analytics/api';
 import { Input } from '@/components/ui/input';
 import { subscribeToNewsletter } from '@/features/newsletter/api';
@@ -91,8 +91,8 @@ export default function PublicLayout() {
   useThemeSync();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const [navbarItems, setNavbarItems] = useState<MenuItem[]>([]);
-  const [footerItems, setFooterItems] = useState<MenuItem[]>([]);
+  const [navbarItems, _setNavbarItems] = useState<MenuItem[]>([]);
+  const [footerItems, _setFooterItems] = useState<MenuItem[]>([]);
   const currentLang = searchParams.get('lang') || 'pl';
 
   useEffect(() => {

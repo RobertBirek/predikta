@@ -9,7 +9,7 @@ import { notify } from '@/features/shared/helpers/messages';
 import { Eye } from 'lucide-react';
 
 export default function ContactSubmissionsPage() {
-  const [subs, setSubs] = useState<any[]>([]);
+  const [subs, setSubs] = useState<Awaited<ReturnType<typeof fetchSubmissions>>>([]);
   const [loading, setLoading] = useState(true);
 
   const load = () => {

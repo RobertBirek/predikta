@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { notify } from '@/features/shared/helpers/messages';
-import { Monitor, Smartphone, Globe, Bell, BellOff, Mail, Shield, LogOut, Unlink, Download, Loader2 } from 'lucide-react';
+import { Monitor, Smartphone, Globe, Bell, BellOff, Mail, Shield, LogOut, Download, Loader2 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { pl } from 'date-fns/locale';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
@@ -27,8 +27,8 @@ const DEFAULT_PREFS: NotificationPrefs = {
 };
 
 export default function SettingsPage() {
-  const { user, signOut } = useAuth();
-  const { profile, updateProfile } = useProfile();
+  const { user } = useAuth();
+  useProfile();
 
   // Notification preferences (stored in app_settings per user)
   const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>(DEFAULT_PREFS);
@@ -58,8 +58,8 @@ export default function SettingsPage() {
         exported_at: new Date().toISOString(),
         user: { id: user.id, email: user.email, created_at: user.created_at },
         profile: profileRes.data,
-        roles: rolesRes.data?.map((r: any) => r.role) || [],
-        groups: groupsRes.data?.map((g: any) => ({ id: g.group_id, name: (g.groups as any)?.name })) || [],
+        roles: rolesRes.data?.map((r: { role: string }) => r.role) || [],
+        groups: groupsRes.data?.map((g: { group_id: string; groups: { name: string } | null }) => ({ id: g.group_id, name: g.groups?.name })) || [],
         audit_logs: logsRes.data || [],
         notifications: notifsRes.data || [],
       };
@@ -72,8 +72,8 @@ export default function SettingsPage() {
       a.click();
       URL.revokeObjectURL(url);
       notify.success('Dane pobrane');
-    } catch (e: any) {
-      notify.error('Błąd eksportu danych', e.message);
+    } catch (e: unknown) {
+      notify.error('Błąd eksportu danych', e instanceof Error ? e.message : String(e));
     }
     setExportingData(false);
   };
@@ -111,7 +111,7 @@ export default function SettingsPage() {
           provider: id.provider,
           identity_id: id.identity_id,
           created_at: id.created_at || '',
-          last_sign_in_at: (id as any).last_sign_in_at,
+          last_sign_in_at: id.last_sign_in_at,
         }))
       );
     }
@@ -126,7 +126,7 @@ export default function SettingsPage() {
     const key = `notif_prefs_${user.id}`;
     const { error } = await supabase
       .from('app_settings')
-      .upsert({ key, value: prefs as any, description: 'User notification preferences' }, { onConflict: 'key' });
+      .upsert({ key, value: prefs, description: 'User notification preferences' }, { onConflict: 'key' });
     if (error) {
       notify.error('Nie udało się zapisać preferencji');
     } else {

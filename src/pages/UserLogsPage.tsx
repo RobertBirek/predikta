@@ -21,7 +21,7 @@ type AuditLog = {
   action: string;
   entity_type: string | null;
   entity_id: string | null;
-  details: Record<string, any> | null;
+  details: Record<string, unknown> | null;
   created_at: string;
   ip_address: string | null;
 };

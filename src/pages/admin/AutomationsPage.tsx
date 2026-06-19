@@ -5,8 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Switch } from '@/components/ui/switch';
-import { Plus, Trash2, Loader2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { fetchAutomations, createAutomation, deleteAutomation, fetchLogs, AUTOMATION_EVENTS, type WebhookAutomation, type AutomationLog } from '@/features/automations/api';
 import { notify } from '@/features/shared/helpers/messages';
 

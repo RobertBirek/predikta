@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { Info, Link2, Server, Sparkles, Users, GitBranch, Shield, Globe, Flag, Layers } from 'lucide-react';
+import { Info, Link2, Server, Users, GitBranch, Shield, Globe, Flag, Layers } from 'lucide-react';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION ?? '1.2.0';

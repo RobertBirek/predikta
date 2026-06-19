@@ -96,7 +96,7 @@ export async function listPaymentPlans(includeInactive = false): Promise<Payment
     .order("sort_order", { ascending: true })
     .order("name", { ascending: true }) as never;
   if (!includeInactive) {
-    query = (query as any).eq("is_active", true);
+    query = (query as never).eq("is_active", true) as never;
   }
   const { data, error } = await query as unknown as { data: PaymentPlan[] | null; error: { message: string } | null };
   if (error) throw new Error(error.message);

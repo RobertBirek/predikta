@@ -140,6 +140,16 @@ export function useWidgetLab() {
   }
 
   function toggleCatalogSelection(key: string) {
+    setSelectedCatalogIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
 
   const preview: MapResult | null = useMemo(() => {
     if (!parsed) return null;

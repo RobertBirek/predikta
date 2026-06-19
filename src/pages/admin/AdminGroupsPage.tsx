@@ -147,7 +147,7 @@ export default function AdminGroupsPage() {
       setEditGroup(null);
       form.reset({ name: '', description: '' });
       fetchGroups();
-    } catch (e: any) { notify.error(MSG.SAVE_ERROR, e.message); }
+    } catch (e: unknown) { notify.error(MSG.SAVE_ERROR, e instanceof Error ? e.message : 'Unknown error'); }
   };
 
   const handleDelete = async (id: string) => {

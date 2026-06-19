@@ -15,7 +15,6 @@ import { SettingsSection } from '@/features/shared/forms/SettingsSection';
 import { FormActions } from '@/features/shared/forms/FormActions';
 import { requiredString, optionalString } from '@/features/shared/forms/schemas';
 import { DataTable } from '@/features/shared/table/DataTable';
-import { StatusBadge } from '@/features/shared/ui/StatusBadge';
 import { notify, MSG } from '@/features/shared/helpers/messages';
 
 type EmailTemplate = {

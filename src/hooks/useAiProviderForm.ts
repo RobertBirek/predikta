@@ -16,12 +16,7 @@ import {
   CURRENCY_OPTIONS,
   PROVIDER_TYPE_HELP,
 } from '@/features/ai-providers/constants';
-import type {
-  AiProvider,
-  AiProviderType,
-  BudgetOverflowMode,
-  SyncSchedule,
-} from '@/features/ai-providers/types';
+import type { AiProvider } from '@/features/ai-providers/types';
 import { EMPTY_FORM, FIELD_TAB, providerToForm } from '@/features/ai-providers/formTypes';
 import type { FormState } from '@/features/ai-providers/formTypes';
 

@@ -61,7 +61,7 @@ export default function CompanySettingsPage() {
         await supabase.from('app_settings').upsert({ key, value: JSON.stringify(value ?? ''), description: `Ustawienie firmy: ${key}` }, { onConflict: 'key' });
       }
       notify.success(MSG.SAVED);
-    } catch (e: any) { notify.error(MSG.SAVE_ERROR, e.message); }
+    } catch (e: unknown) { notify.error(MSG.SAVE_ERROR, e instanceof Error ? e.message : String(e)); }
   };
 
   if (loading) return <LoadingState title="Ładowanie danych firmy" />;

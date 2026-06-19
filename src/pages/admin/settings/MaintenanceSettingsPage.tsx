@@ -27,9 +27,10 @@ export default function MaintenanceSettingsPage() {
   useEffect(() => {
     setEnabled(maintenance.enabled);
     setMessage(maintenance.message || '');
-    if ((maintenance as any).page_content) {
-      setPageHeadline((maintenance as any).page_content.headline || 'Wkrótce wracamy');
-      setPageDescription((maintenance as any).page_content.description || '');
+    const mc = (maintenance as { page_content?: { headline?: string; description?: string } }).page_content;
+    if (mc) {
+      setPageHeadline(mc.headline || 'Wkrótce wracamy');
+      setPageDescription(mc.description || '');
     }
   }, [maintenance]);
 

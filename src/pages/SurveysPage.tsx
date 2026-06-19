@@ -5,7 +5,6 @@ import { PageHeader } from '@/features/shared/ui/PageHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -242,7 +241,7 @@ export default function SurveysPage() {
     return <LoadingState title="Ładowanie ankiet…" />;
   }
 
-  const availableSurveys = surveys.filter((s) => !completedIds.has(s.id));
+  const _availableSurveys = surveys.filter((s) => !completedIds.has(s.id));
 
   return (
     <div className="space-y-6">

@@ -25,7 +25,7 @@ export default function AiSeoAnalysisPage() {
   const handleLoadPageContent = async () => {
     const { data } = await supabase.from('landing_sections').select('content').eq('page', selectedPage).eq('is_published', true);
     if (data) {
-      const text = data.map((s: any) => JSON.stringify(s.content)).join('\n\n');
+      const text = (data ?? []).map((s: Record<string, unknown>) => JSON.stringify(s.content)).join('\n\n');
       setContent(text);
     }
   };

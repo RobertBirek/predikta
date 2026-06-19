@@ -427,7 +427,7 @@ Deno.serve(async (req) => {
                 reason: alreadyInitialized ? "already_initialized" : "super_admin_exists",
               },
             });
-          } catch (_) {
+          } catch {
             // best-effort audit
           }
           return jsonResponse({ error: "Brak uprawnien" }, 403);

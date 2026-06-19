@@ -1,11 +1,11 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/hooks/useProfile';
 import { useUserRole } from '@/hooks/useUserRole';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { User, Shield, Calendar, LogIn, FolderOpen, Bell, UserCog, Settings, Info, BellRing, ClipboardList, LogOut, CreditCard } from 'lucide-react';
+import { User, Shield, Calendar, LogIn, FolderOpen, Bell, UserCog, Settings, BellRing, ClipboardList, LogOut, CreditCard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
@@ -43,7 +43,7 @@ export default function DashboardPage() {
         .from('user_groups')
         .select('group_id, groups(name)')
         .eq('user_id', user.id);
-      if (data) setGroups(data.map((g: any) => (g.groups as any)?.name).filter(Boolean));
+      if (data) setGroups(data.map((g: { group_id: string; groups: { name: string } | null }) => g.groups?.name).filter((n): n is string => !!n));
     };
     const fetchNotifications = async () => {
       const { data } = await supabase
