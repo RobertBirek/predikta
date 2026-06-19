@@ -333,6 +333,7 @@ RLS: read + manage tylko super_admin.
 ### email_templates
 - id uuid pk
 - code text not null
+- slug text not null unique
 - name text not null
 - subject text default '' not null
 - html_body text default '' not null

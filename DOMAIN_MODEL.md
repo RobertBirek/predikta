@@ -192,7 +192,7 @@ Przyszłość: osobna tabela `roles` (`id`, `code`, `is_system`, `scope`).
 ### 15) email_templates
 **Cel:** szablony email systemowych.
 
-**Pola:** `code unique`, `name`, `subject`, `html_body`, `is_active`, `updated_by`, `updated_at`.
+**Pola:** `code unique`, `slug unique`, `name`, `subject`, `html_body`, `is_active`, `updated_by`, `updated_at`.
 
 **System codes MVP:** `welcome_email`, `password_reset`, `account_invite`, `account_suspended`, `maintenance_notice`.
 

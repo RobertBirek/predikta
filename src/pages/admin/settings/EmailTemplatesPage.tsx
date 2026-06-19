@@ -20,6 +20,7 @@ import { notify, MSG } from '@/features/shared/helpers/messages';
 type EmailTemplate = {
   id: string;
   code: string;
+  slug: string;
   name: string;
   subject: string;
   html_body: string;
@@ -76,13 +77,13 @@ export default function EmailTemplatesPage() {
       html_body: values.html_body,
       plain_text_body: values.plain_text_body,
       is_active: values.is_active,
-    }).eq('id', editTemplate.id);
+    } as never).eq('id', editTemplate.id);
     if (error) notify.error(MSG.SAVE_ERROR, error.message);
     else { notify.success(MSG.SAVED); setEditOpen(false); fetchTemplates(); }
   };
 
   const toggleActive = async (t: EmailTemplate) => {
-    const { error } = await supabase.from('email_templates').update({ is_active: !t.is_active }).eq('id', t.id);
+    const { error } = await supabase.from('email_templates').update({ is_active: !t.is_active } as never).eq('id', t.id);
     if (error) notify.error(MSG.ACTION_ERROR, error.message);
     else fetchTemplates();
   };
@@ -94,11 +95,12 @@ export default function EmailTemplatesPage() {
           rows={templates}
           loading={loading}
           searchPlaceholder="Szukaj szablonu..."
-          searchableText={(t) => `${t.code} ${t.name} ${t.subject}`}
+          searchableText={(t) => `${t.code} ${t.slug} ${t.name} ${t.subject}`}
           emptyTitle="Brak szablonów"
           emptyDescription="Nie skonfigurowano jeszcze żadnych szablonów email."
           columns={[
             { id: 'code', header: 'Kod', sortable: true, accessor: (t) => t.code, cell: (t) => <Badge variant="secondary">{t.code}</Badge> },
+            { id: 'slug', header: 'Slug', sortable: true, accessor: (t) => t.slug, cell: (t) => <Badge variant="outline">{t.slug}</Badge> },
             { id: 'name', header: 'Nazwa', sortable: true, accessor: (t) => t.name, className: 'font-medium', cell: (t) => t.name },
             { id: 'subject', header: 'Temat', className: 'text-muted-foreground text-sm', cell: (t) => t.subject },
             { id: 'status', header: 'Status', cell: (t) => <Switch checked={t.is_active} onCheckedChange={() => toggleActive(t)} /> },

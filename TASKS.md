@@ -252,7 +252,7 @@ Stan: zaplanowane, nieprzypisane do epik.
 - [ ] `profiles.last_login_at` — ostatnie logowanie
 - [ ] `profiles.address_line_1`, `address_line_2` — pola adresowe
 - [ ] `notifications.read_at` — znacznik przeczytania notyfikacji
-- [ ] `email_templates.slug` — unikalny identyfikator szablonu
+- [x] `email_templates.slug` — unikalny identyfikator szablonu
 - [ ] `payment_providers.is_active` — flag aktywnosci dostawcy
 - [ ] `webhooks.is_active` — flag aktywnosci webhooka
 - [ ] `system_modules.assigned_by`, `assigned_at` — sledzenie przypisan
