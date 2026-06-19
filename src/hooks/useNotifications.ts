@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { filterOwnNotificationsResult } from '@/lib/rlsReadGuards';
+import { buildNotificationReadUpdate } from '@/lib/notificationReadState';
 
 export interface Notification {
   id: string;
@@ -12,6 +13,7 @@ export interface Notification {
   is_read: boolean;
   link: string | null;
   created_at: string;
+  read_at: string | null;
 }
 
 export function useNotifications() {
@@ -67,24 +69,26 @@ export function useNotifications() {
   }, [user, fetchNotifications]);
 
   const markAsRead = useCallback(async (id: string) => {
+    const update = buildNotificationReadUpdate();
     await supabase
       .from('notifications')
-      .update({ is_read: true })
+      .update(update)
       .eq('id', id);
     setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
+      prev.map((n) => (n.id === id ? { ...n, is_read: true, read_at: update.read_at } : n))
     );
     setUnreadCount((prev) => Math.max(0, prev - 1));
   }, []);
 
   const markAllAsRead = useCallback(async () => {
     if (!user) return;
+    const update = buildNotificationReadUpdate();
     await supabase
       .from('notifications')
-      .update({ is_read: true })
+      .update(update)
       .eq('user_id', user.id)
       .eq('is_read', false);
-    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true, read_at: update.read_at })));
     setUnreadCount(0);
   }, [user]);
 

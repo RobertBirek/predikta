@@ -13,6 +13,7 @@ import type { Notification } from '@/hooks/useNotifications';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
 import { EmptyState } from '@/features/shared/ui/states/EmptyState';
 import { LoadingState } from '@/features/shared/ui/states/LoadingState';
+import { buildNotificationReadUpdate } from '@/lib/notificationReadState';
 
 const PAGE_SIZE = 10;
 
@@ -70,14 +71,16 @@ export default function NotificationsPage() {
   }, [typeFilter]);
 
   const markAsRead = async (id: string) => {
-    await supabase.from('notifications').update({ is_read: true }).eq('id', id);
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+    const update = buildNotificationReadUpdate();
+    await supabase.from('notifications').update(update).eq('id', id);
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true, read_at: update.read_at } : n)));
   };
 
   const markAllAsRead = async () => {
     if (!user) return;
-    await supabase.from('notifications').update({ is_read: true }).eq('user_id', user.id).eq('is_read', false);
-    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    const update = buildNotificationReadUpdate();
+    await supabase.from('notifications').update(update).eq('user_id', user.id).eq('is_read', false);
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true, read_at: update.read_at })));
   };
 
   const handleClick = (n: Notification) => {
