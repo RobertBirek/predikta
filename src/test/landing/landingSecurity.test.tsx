@@ -105,14 +105,27 @@ describe('landing security hardening', () => {
     expect((window as typeof window & { __landingCodeExecuted?: boolean }).__landingCodeExecuted).toBe(false);
   });
 
-  it('does not render client-side unlock UI for password-protected sections', () => {
+  it('renders an explicit fallback for custom-code sections without a built-in registry component', () => {
+    const section = buildSection({
+      section_type: 'custom_code',
+      component_code: 'window.__landingCodeExecuted = true; return React.createElement("div", null, "Injected section");',
+    });
+
+    render(renderSection(section)!);
+
+    expect(screen.getByText('Sekcja niedostępna')).toBeInTheDocument();
+    expect(screen.getByText('Ten typ sekcji nie jest wspierany w tym środowisku.')).toBeInTheDocument();
+    expect((window as typeof window & { __landingCodeExecuted?: boolean }).__landingCodeExecuted).toBe(false);
+  });
+
+  it('does not render password-protected sections publicly or show client-side unlock UI', () => {
     render(
       <SectionRenderer
         sections={[buildSection({ password_hash: 'server-only-secret' })]}
       />,
     );
 
-    expect(screen.getByText('Built-in headline')).toBeInTheDocument();
+    expect(screen.queryByText('Built-in headline')).not.toBeInTheDocument();
     expect(screen.queryByText('Ta sekcja jest chroniona')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Odblokuj' })).not.toBeInTheDocument();
   });

@@ -50,6 +50,7 @@ function SectionRendererInner({ sections }: { sections: LandingSectionRow[] }) {
 
   const filtered = useMemo(() => {
     return sections.filter((s) => {
+      if (s.password_hash) return false;
       if (s.auth_visibility === 'logged_in') return !!userId;
       if (s.auth_visibility === 'logged_out') return !userId;
       return true;
