@@ -1,6 +1,6 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, Edit, Trash2, Eye, EyeOff, Code, Copy, LayoutTemplate, Clock, BarChart3 } from 'lucide-react';
+import { GripVertical, Edit, Trash2, Eye, EyeOff, Copy, LayoutTemplate, Clock, BarChart3 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { getSectionLabel } from '../registry';
@@ -11,14 +11,13 @@ type SectionCardProps = {
   onEdit: () => void;
   onDelete: () => void;
   onTogglePublish: () => void;
-  onCustomComponent: () => void;
   onClone: () => void;
   onApplyTemplate?: () => void;
   onVersionHistory?: () => void;
   onABTest?: () => void;
 };
 
-export default function SectionCard({ section, onEdit, onDelete, onTogglePublish, onCustomComponent, onClone, onApplyTemplate, onVersionHistory, onABTest }: SectionCardProps) {
+export default function SectionCard({ section, onEdit, onDelete, onTogglePublish, onClone, onApplyTemplate, onVersionHistory, onABTest }: SectionCardProps) {
   const {
     attributes,
     listeners,
@@ -34,8 +33,6 @@ export default function SectionCard({ section, onEdit, onDelete, onTogglePublish
     opacity: isDragging ? 0.5 : 1,
   };
 
-  const hasCustomCode = !!section.component_code;
-
   return (
     <Card ref={setNodeRef} style={style} className={`flex items-center gap-3 p-3 ${isDragging ? 'shadow-lg' : ''}`}>
       <button type="button" className="cursor-grab text-muted-foreground hover:text-foreground touch-none" {...attributes} {...listeners}>
@@ -44,7 +41,6 @@ export default function SectionCard({ section, onEdit, onDelete, onTogglePublish
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium truncate">
           {getSectionLabel(section.section_type)}
-          {hasCustomCode && <span className="ml-2 text-xs text-primary">(własny kod)</span>}
         </p>
         <p className="text-xs text-muted-foreground">
           {section.section_type} · rząd {section.sort_order + 1}
@@ -66,9 +62,6 @@ export default function SectionCard({ section, onEdit, onDelete, onTogglePublish
             <LayoutTemplate className="h-4 w-4" />
           </Button>
         )}
-        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={onCustomComponent} title="Kod niestandardowy">
-          <Code className="h-4 w-4" />
-        </Button>
         <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={onTogglePublish} title={section.is_published ? 'Ukryj' : 'Opublikuj'}>
           {section.is_published ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
         </Button>

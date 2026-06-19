@@ -4,6 +4,21 @@ import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import type { LandingSectionRow } from '@/features/landing/types';
 
+vi.mock('@dnd-kit/sortable', () => ({
+  useSortable: () => ({
+    attributes: {},
+    listeners: {},
+    setNodeRef: () => {},
+    transform: null,
+    transition: null,
+    isDragging: false,
+  }),
+}));
+
+vi.mock('@dnd-kit/utilities', () => ({
+  CSS: { Transform: { toString: () => '' } },
+}));
+
 const { mockUpsert, mockFrom, notifySuccess, notifyError } = vi.hoisted(() => {
   const upsert = vi.fn(async () => ({ data: null, error: null }));
   const from = vi.fn((table: string) => {
@@ -52,6 +67,7 @@ vi.mock('@/features/shared/helpers/messages', () => ({
 
 import { renderSection } from '@/features/landing/utils/dynamicComponent';
 import SectionRenderer from '@/features/landing/components/SectionRenderer';
+import SectionCard from '@/features/landing/components/SectionCard';
 import ExportImportPage from '@/pages/admin/ExportImportPage';
 
 function buildSection(overrides: Partial<LandingSectionRow> = {}): LandingSectionRow {
@@ -128,6 +144,21 @@ describe('landing security hardening', () => {
     expect(screen.queryByText('Built-in headline')).not.toBeInTheDocument();
     expect(screen.queryByText('Ta sekcja jest chroniona')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Odblokuj' })).not.toBeInTheDocument();
+  });
+
+  it('does not expose custom-code button in section card', () => {
+    render(
+      <SectionCard
+        section={buildSection()}
+        onEdit={() => {}}
+        onDelete={() => {}}
+        onTogglePublish={() => {}}
+        onCustomComponent={() => {}}
+        onClone={() => {}}
+      />,
+    );
+
+    expect(screen.queryByTitle('Kod niestandardowy')).not.toBeInTheDocument();
   });
 
   it('strips component_code and password_hash from imported landing sections', async () => {
