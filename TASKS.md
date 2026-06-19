@@ -255,7 +255,7 @@ Stan: zaplanowane, nieprzypisane do epik.
 - [x] `email_templates.slug` — unikalny identyfikator szablonu
 - [ ] `payment_providers.is_active` — flag aktywnosci dostawcy
 - [ ] `webhooks.is_active` — flag aktywnosci webhooka
-- [ ] `system_modules.assigned_by`, `assigned_at` — sledzenie przypisan
+- [x] `system_modules.assigned_by`, `assigned_at` — sledzenie przypisan
 - [ ] Migracja enum: `user_status` z `active/inactive` na pelny zestaw
 - [ ] `audit_logs.ip_address` -> typ `inet`
 - [ ] `user_roles.assigned_by`, `assigned_at` — kolumny audytu

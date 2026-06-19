@@ -28,7 +28,13 @@ export default function AdminModulesPage() {
     }
 
     setPendingKey(key);
-    const { error } = await (supabase.from('system_modules' as never).update({ is_enabled: enabled } as never).eq('id', moduleId) as unknown as Promise<{ error: { message: string } | null }>);
+    const { data: authData } = await supabase.auth.getUser();
+    const updatePayload = {
+      is_enabled: enabled,
+      assigned_at: new Date().toISOString(),
+      ...(authData.user?.id ? { assigned_by: authData.user.id } : {}),
+    };
+    const { error } = await (supabase.from('system_modules' as never).update(updatePayload as never).eq('id', moduleId) as unknown as Promise<{ error: { message: string } | null }>);
     if (error) {
       notify.error('Nie udało się zaktualizować modułu', error.message);
     } else {

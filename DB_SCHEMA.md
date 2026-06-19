@@ -659,7 +659,7 @@ Widoki używają `security_invoker = true` (zgodnie z core regułą projektu).
 ## Seed data wymagane
 - `permissions` (per moduł)
 - `role_permissions` dla `super_admin`, `admin`, `user`
-- `system_modules` — katalog modułów aplikacji, w tym `payments`, `payments_admin`, `api_admin`
+- `system_modules` — katalog modułów aplikacji, w tym `payments`, `payments_admin`, `api_admin`; tracking aktywacji przez `assigned_by`, `assigned_at`
 - `auth_providers` — `email_password`, `google_oauth`, `mfa_totp`
 - `email_templates` — komplet domyślnych szablonów
 - `branding_settings` — pojedynczy rekord z domyślnymi tokenami

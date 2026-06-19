@@ -1530,6 +1530,8 @@ export type Database = {
       }
       system_modules: {
         Row: {
+          assigned_at: string | null
+          assigned_by: string | null
           created_at: string
           description: string | null
           id: string
@@ -1543,6 +1545,8 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          assigned_at?: string | null
+          assigned_by?: string | null
           created_at?: string
           description?: string | null
           id?: string
@@ -1556,6 +1560,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          assigned_at?: string | null
+          assigned_by?: string | null
           created_at?: string
           description?: string | null
           id?: string

@@ -224,7 +224,7 @@ Przyszłość: osobna tabela `roles` (`id`, `code`, `is_system`, `scope`).
 ### 19) system_modules
 **Cel:** sterowanie modułami panelu.
 
-**Pola:** `code PK`, `name`, `description`, `route`, `icon`, `is_enabled`, `required_permission`, `sort_order`, `created_at`, `updated_at`.
+**Pola:** `code PK`, `name`, `description`, `route`, `icon`, `is_enabled`, `assigned_by`, `assigned_at`, `required_permission`, `sort_order`, `created_at`, `updated_at`.
 
 ### 20) setting_history
 **Cel:** historia zmian ustawień.
