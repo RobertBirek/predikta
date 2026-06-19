@@ -7,6 +7,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { RuntimeConfigStore } from "../bootstrap/runtime-config-store";
 import type { RuntimeConfigStoreLike } from "../bootstrap/types";
 import { ApiError } from "../backups/errors";
+import { evaluateSupabaseUrlSafety } from "../bootstrap/url-safety";
 
 type ConnectionProfileKind = "supabase" | "postgres";
 
@@ -359,12 +360,25 @@ function resolveSupabaseEnv(input: {
     );
   }
 
+  if (process.env.MIGRATION_ALLOW_LOCAL_URLS !== "true") {
+    const safety = evaluateSupabaseUrlSafety(supabaseUrl);
+    if (!safety.allowed) {
+      throw new ApiError(
+        500,
+        "migration_supabase_url_unsafe",
+        `Niedozwolony URL Supabase (${safety.reason}).`,
+      );
+    }
+  }
+
+  const normalizedUrl = normalizeSupabaseUrl(supabaseUrl);
+
   // Health probe moze korzystac z anon key, ale w trybie migracji dopuszczamy fallback
   // do service role key, gdy anon key nie zostal przekazany.
   const effectiveAnonKey = anonKey ?? serviceRoleKey;
 
   return {
-    supabase_url: normalizeSupabaseUrl(supabaseUrl),
+    supabase_url: normalizedUrl,
     anon_key: effectiveAnonKey,
     service_role_key: serviceRoleKey,
     env_prefix: prefix,

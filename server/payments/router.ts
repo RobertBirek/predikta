@@ -154,6 +154,14 @@ async function getMappingBundle(serviceClient: SupabaseClient, mappingId: string
 }
 
 function appBaseUrl(req: IncomingMessage): string {
+  if (process.env.NODE_ENV === "production") {
+    const configured = process.env.APP_BASE_URL?.trim();
+    if (!configured) {
+      throw new ApiError(503, "app_base_url_missing", "APP_BASE_URL jest wymagany w production.");
+    }
+    return configured.replace(/\/+$/, "");
+  }
+
   if (process.env.APP_BASE_URL?.trim()) {
     return process.env.APP_BASE_URL.trim().replace(/\/+$/, "");
   }

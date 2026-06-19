@@ -5,7 +5,7 @@ import { applyCorsHeaders } from "../bootstrap/cors";
 import { requireAdminContext } from "./auth";
 import { ApiError, toApiError } from "./errors";
 import { BackupsService } from "./service";
-import { appendChunkWithinLimit, getBackupUploadMaxBytes } from "./uploadLimits";
+import { appendChunkWithinLimit, getBackupUploadHardLimitBytes, getBackupUploadMaxBytes } from "./uploadLimits";
 
 const backupsService = new BackupsService();
 
@@ -115,7 +115,8 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
         ? req.headers["x-backup-file-name"]
         : "uploaded-backup.tar.gz";
 
-      const archiveBuffer = await readRawBody(req, getBackupUploadMaxBytes());
+      const uploadLimit = Math.min(getBackupUploadMaxBytes(), getBackupUploadHardLimitBytes());
+      const archiveBuffer = await readRawBody(req, uploadLimit);
       if (archiveBuffer.length === 0) {
         writeJson(req, res, 400, { error: "Pusty payload uploadu backupu." });
         return true;
