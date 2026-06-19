@@ -12,6 +12,7 @@ import CountdownSection from './sections/CountdownSection';
 import ReviewsSection from './sections/ReviewsSection';
 import AdSection from './sections/AdSection';
 import SocialLinksSection from './sections/SocialLinksSection';
+import LoginFormSection from './sections/LoginFormSection';
 
 export const sectionRegistry: SectionType[] = [
   {
@@ -191,6 +192,17 @@ export const sectionRegistry: SectionType[] = [
     schema: {
       headline: { type: 'text', label: 'Nagłówek' },
       description: { type: 'textarea', label: 'Opis' },
+    },
+  },
+  {
+    type: 'login_form',
+    label: 'Formularz logowania',
+    component: LoginFormSection,
+    schema: {
+      headline: { type: 'text', label: 'Nagłówek' },
+      description: { type: 'textarea', label: 'Opis' },
+      buttonText: { type: 'text', label: 'Tekst przycisku' },
+      redirectPath: { type: 'text', label: 'Ścieżka po zalogowaniu' },
     },
   },
 ];
