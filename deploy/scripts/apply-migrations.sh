@@ -68,7 +68,10 @@ set -a
 . "${ENV_FILE}"
 set +a
 
-COMPOSE_CMD=(docker compose --env-file "${ENV_FILE}" -f "${DEPLOY_DIR}/compose.yaml" -f "${DEPLOY_DIR}/compose.override.yaml")
+COMPOSE_CMD=(docker compose --env-file "${ENV_FILE}" -f "${DEPLOY_DIR}/compose.yaml")
+if [ -f "${DEPLOY_DIR}/compose.override.yaml" ]; then
+  COMPOSE_CMD+=(-f "${DEPLOY_DIR}/compose.override.yaml")
+fi
 
 "${COMPOSE_CMD[@]}" exec -T db psql -U postgres -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1 <<'SQL'
 CREATE SCHEMA IF NOT EXISTS supabase_migrations;

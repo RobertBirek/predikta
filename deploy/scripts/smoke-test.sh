@@ -20,7 +20,10 @@ set -a
 . "${ENV_FILE}"
 set +a
 
-COMPOSE_CMD=(docker compose --env-file "${ENV_FILE}" -f "${DEPLOY_DIR}/compose.yaml" -f "${DEPLOY_DIR}/compose.override.yaml")
+COMPOSE_CMD=(docker compose --env-file "${ENV_FILE}" -f "${DEPLOY_DIR}/compose.yaml")
+if [ -f "${DEPLOY_DIR}/compose.override.yaml" ]; then
+  COMPOSE_CMD+=(-f "${DEPLOY_DIR}/compose.override.yaml")
+fi
 APP_URL="${APP_BASE_URL}"
 SUPABASE_URL="${VITE_SUPABASE_URL}"
 
@@ -74,7 +77,7 @@ import sys
 
 payload = json.loads(sys.argv[1])
 status = payload.get("status")
-if status not in {"ready", "needs_setup", "invalid_config", "incompatible_version"}:
+if status not in {"ready", "needs_setup"}:
     raise SystemExit(f"Nieoczekiwany status bootstrap: {status}")
 print(f"bootstrap.status={status}")
 PY

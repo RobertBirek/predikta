@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { access, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
@@ -24,7 +24,7 @@ const runProcess = (command, args, cwd = repoRoot) => new Promise((resolve, reje
 });
 
 const defaultReadTemplate = async () => readFile(defaultTemplatePath, 'utf8');
-const defaultWriteEnv = async (renderedEnv, outputEnvPath = defaultEnvPath) => writeFile(outputEnvPath, renderedEnv, 'utf8');
+const defaultWriteEnv = async (renderedEnv, outputEnvPath = defaultEnvPath) => writeFile(outputEnvPath, renderedEnv, { mode: 0o600, flag: 'w' });
 
 const defaultRunStage = async (stage, context) => {
   const { outputEnvPath = defaultEnvPath } = context;
@@ -40,7 +40,16 @@ const defaultRunStage = async (stage, context) => {
   }
 
   if (stage === 'compose-up') {
-    await runProcess('docker', ['compose', '--env-file', outputEnvPath, '-f', path.join(deployDir, 'compose.yaml'), '-f', path.join(deployDir, 'compose.override.yaml'), 'up', '-d', '--build']);
+    const composeArgs = ['compose', '--env-file', outputEnvPath, '-f', path.join(deployDir, 'compose.yaml')];
+    const overridePath = path.join(deployDir, 'compose.override.yaml');
+    try {
+      await access(overridePath);
+      composeArgs.push('-f', overridePath);
+    } catch {
+      // compose.override.yaml is optional
+    }
+    composeArgs.push('up', '-d', '--build');
+    await runProcess('docker', composeArgs);
     return;
   }
 
@@ -55,11 +64,43 @@ const defaultRunStage = async (stage, context) => {
   }
 };
 
+const defaultCheckPreflight = async ({ manifest }) => {
+  const envExists = await access(defaultEnvPath).then(() => true, () => false);
+  if (envExists) {
+    throw new Error(`Refusing to provision: ${defaultEnvPath} already exists. Remove it manually or use a fresh checkout.`);
+  }
+
+  const dataRootPath = path.join(repoRoot, path.posix.normalize(manifest.deploy.dataRoot.replaceAll('\\', '/')));
+  try {
+    const entries = await readdir(dataRootPath);
+    const nonEmpty = entries.filter(e => e !== '.gitkeep');
+    if (nonEmpty.length > 0) {
+      throw new Error(`Refusing to provision: ${dataRootPath} is not empty (${nonEmpty.join(', ')}). Use a fresh checkout or empty data root.`);
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('Refusing')) throw err;
+  }
+};
+
 const defaultCheckBootstrap = async ({ manifest }) => {
   const statusUrl = new URL('/api/bootstrap/status', manifest.app.baseUrl);
-  const response = await fetch(statusUrl);
-  const body = await response.json();
-  return body;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(statusUrl, { signal: controller.signal });
+    clearTimeout(timeout);
+    if (!response.ok) {
+      throw new Error(`bootstrap endpoint returned HTTP ${response.status}`);
+    }
+    const body = await response.json();
+    return body;
+  } catch (error) {
+    clearTimeout(timeout);
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new Error('bootstrap endpoint timed out after 15s');
+    }
+    throw error;
+  }
 };
 
 export const parseProvisionArgs = (argv) => {
@@ -94,11 +135,17 @@ export const createProvisionRunner = (deps = {}) => {
   const readTemplate = deps.readTemplate ?? defaultReadTemplate;
   const writeEnv = deps.writeEnv ?? defaultWriteEnv;
   const runStage = deps.runStage ?? defaultRunStage;
+  const checkPreflight = deps.checkPreflight ?? defaultCheckPreflight;
   const checkBootstrap = deps.checkBootstrap ?? defaultCheckBootstrap;
 
   return {
     async provision({ manifestPath, dryRun = false, skipSmoke = false }) {
       const manifest = await loadManifest(manifestPath);
+
+      if (!dryRun) {
+        await checkPreflight({ manifest, manifestPath });
+      }
+
       const templateText = await readTemplate({ manifestPath, manifest });
       const renderedEnv = renderInstanceEnv(templateText, manifest);
 
@@ -136,12 +183,17 @@ export const createProvisionRunner = (deps = {}) => {
 
       const bootstrap = await checkBootstrap({ manifest, renderedEnv, outputEnvPath: defaultEnvPath });
 
+      const bsStatus = bootstrap?.status;
+      if (!bsStatus || bsStatus === 'invalid_config' || bsStatus === 'incompatible_version') {
+        throw new Error(`provision stage bootstrap-check failed: bootstrap status is "${bsStatus}"`);
+      }
+
       if (!skipSmoke && !dryRun) {
         await executeStage('smoke-test', stageContext);
       }
 
       return {
-        status: 'completed',
+        status: bsStatus === 'needs_setup' ? 'needs_setup' : 'completed',
         manifestPath,
         manifest,
         bootstrap,

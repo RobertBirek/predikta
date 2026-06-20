@@ -24,4 +24,28 @@ describe('deploy script contract', () => {
 
     expect(script).toContain('compose.override.yaml');
   });
+
+  it('.env.template contains REALTIME_ENC_KEY with __GENERATE_ placeholder', () => {
+    const template = readRel('deploy/.env.template');
+
+    expect(template).toContain('REALTIME_ENC_KEY=__GENERATE_REALTIME_ENC_KEY__');
+  });
+
+  it('instance-env renders SMTP_PASS as empty (no placeholder leaks to runtime)', () => {
+    const script = readRel('deploy/scripts/lib/instance-env.mjs');
+
+    expect(script).toContain("SMTP_PASS=''");
+  });
+
+  it('apply-migrations.sh handles missing compose.override.yaml gracefully', () => {
+    const script = readRel('deploy/scripts/apply-migrations.sh');
+
+    expect(script).toMatch(/\[ -f .*compose\.override\.yaml/);
+  });
+
+  it('smoke-test.sh handles missing compose.override.yaml gracefully', () => {
+    const script = readRel('deploy/scripts/smoke-test.sh');
+
+    expect(script).toMatch(/\[ -f .*compose\.override\.yaml/);
+  });
 });

@@ -117,6 +117,7 @@ if grep -q '__GENERATE_REALTIME_ENC_KEY__' "${ENV_FILE}"; then
   replace_placeholder '__GENERATE_REALTIME_ENC_KEY__' "$(generate_base64 32)"
 fi
 
+chmod 600 "${ENV_FILE}"
 printf 'Sekrety zostały wygenerowane w %s\n' "${ENV_FILE}"
 
 # Vault/pgsodium root key — persisted on the host and bind-mounted into db (see
