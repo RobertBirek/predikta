@@ -16,6 +16,12 @@ export class RateLimitError extends Error {
 
 export type RateLimitClient = Pick<SupabaseClient, "rpc">;
 
+function isMissingRateLimitRpcError(error: unknown): boolean {
+  const rpcError = error as { code?: string; message?: string } | null | undefined;
+  return rpcError?.code === "PGRST202"
+    || (typeof rpcError?.message === "string" && rpcError.message.includes("Could not find the function public.claim_rate_limit"));
+}
+
 export async function claimRateLimit(
   client: RateLimitClient,
   input: {
@@ -33,6 +39,13 @@ export async function claimRateLimit(
   } as never);
 
   if (error) {
+    if (isMissingRateLimitRpcError(error)) {
+      return {
+        allowed: true,
+        retryAfterSeconds: 0,
+      };
+    }
+
     throw error;
   }
 
