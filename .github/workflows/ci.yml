@@ -132,3 +132,24 @@ jobs:
             test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  deploy:
+    runs-on: self-hosted
+    needs: verify
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    steps:
+      - name: Pull latest code
+        working-directory: /opt/admincore/app
+        run: git pull
+
+      - name: Rebuild and restart stack
+        working-directory: /opt/admincore/app/deploy
+        run: docker compose --env-file .env -f compose.yaml up -d --build
+
+      - name: Apply migrations
+        working-directory: /opt/admincore/app/deploy
+        run: ./scripts/apply-migrations.sh
+
+      - name: Smoke test
+        working-directory: /opt/admincore/app/deploy
+        run: ./scripts/smoke-test.sh
