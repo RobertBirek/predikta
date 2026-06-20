@@ -12,6 +12,7 @@ const STATUS_CONFIG: Record<StatusVariant, Record<string, { label: string; badge
     active: { label: 'Aktywny', badgeVariant: 'default' },
     inactive: { label: 'Nieaktywny', badgeVariant: 'secondary' },
     suspended: { label: 'Zawieszony', badgeVariant: 'destructive' },
+    invited: { label: 'Zaproszony', badgeVariant: 'outline' },
     deleted: { label: 'Usunięty', badgeVariant: 'destructive' },
   },
   webhook: {

@@ -148,7 +148,7 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent>
             <Badge variant={profile?.account_status === 'active' ? 'default' : 'destructive'}>
-              {profile?.account_status === 'active' ? 'Aktywne' : profile?.account_status === 'inactive' ? 'Nieaktywne' : 'Zawieszone'}
+              {profile?.account_status === 'active' ? 'Aktywne' : profile?.account_status === 'suspended' ? 'Zawieszone' : profile?.account_status === 'invited' ? 'Zaproszone' : 'Nieaktywne'}
             </Badge>
           </CardContent>
         </Card>

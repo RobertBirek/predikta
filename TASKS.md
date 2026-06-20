@@ -246,19 +246,6 @@ Status: done
 
 Stan: zaplanowane, nieprzypisane do epik.
 
-- [ ] `migration_jobs` — dedykowana tabela dla pipeline'u migracji
-- [ ] `connection_profiles_meta` — metadane profili polaczen
-- [ ] `profiles.locale` — pole jezyku uzytkownika
-- [x] `profiles.last_login_at` — ostatnie logowanie
-- [ ] `profiles.address_line_1`, `address_line_2` — pola adresowe
-- [ ] `notifications.read_at` — znacznik przeczytania notyfikacji
-- [x] `email_templates.slug` — unikalny identyfikator szablonu
-- [ ] `payment_providers.is_active` — flag aktywnosci dostawcy
-- [ ] `webhooks.is_active` — flag aktywnosci webhooka
-- [x] `system_modules.assigned_by`, `assigned_at` — sledzenie przypisan
-- [ ] Migracja enum: `user_status` z `active/inactive` na pelny zestaw
-- [ ] `audit_logs.ip_address` -> typ `inet`
-- [x] `user_roles.assigned_by`, `assigned_at` — kolumny audytu
 - [ ] `rate_limits` — tabela limitow
 - [ ] `user_activity_log` — dziennik aktywnosci
 - [ ] `sessions` — aktywne sesje
@@ -266,3 +253,22 @@ Stan: zaplanowane, nieprzypisane do epik.
 - [ ] `email_verification_log` — log weryfikacji
 - [ ] `feature_request_votes` — glosy na funkcje
 - [ ] `widget_templates` — szablony widgetow
+
+## Wyczyszczone po weryfikacji
+
+- [x] `migration_jobs` — już wdrożone
+- [x] `connection_profiles_meta` — już wdrożone
+- [x] `notifications.read_at` — już wdrożone
+- [x] `profiles.locale` — już wdrożone
+- [x] `profiles.last_login_at` — już wdrożone
+- [x] `profiles.address_line_1`, `address_line_2` — już wdrożone
+- [x] `profiles.account_status` — już wdrożone jako enum
+- [x] `groups.is_active`, `created_by` — już wdrożone
+- [x] `user_groups.assigned_by`, `assigned_at` — już wdrożone
+- [x] `rate_limits` — już wdrożone jako wspólna tabela limitera + RPC
+- [x] `system_modules.assigned_by`, `assigned_at` — już wdrożone
+- [x] `user_roles.assigned_by`, `assigned_at` — już wdrożone
+- [x] `audit_logs.ip_address` -> typ `inet` — już wdrożone
+- [x] `webhooks.is_active` — pole już istnieje; backlog usunięty
+- [x] `payment_providers.is_active` — nieaktualne; w DB jest `is_enabled`
+- [x] `email_templates.slug` — już wdrożone

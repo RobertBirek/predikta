@@ -1,4 +1,5 @@
 ﻿import type { IncomingMessage, ServerResponse } from "node:http";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { readLimitedJsonBody } from "../api/body";
 import { applyCorsHeaders } from "../bootstrap/cors";
@@ -6,8 +7,36 @@ import { requireAdminContext } from "./auth";
 import { ApiError, toApiError } from "./errors";
 import { BackupsService } from "./service";
 import { appendChunkWithinLimit, getBackupUploadHardLimitBytes, getBackupUploadMaxBytes } from "./uploadLimits";
+import { claimRateLimit } from "../lib/rateLimit";
+import { writeRateLimitExceededResponse } from "../lib/rateLimitResponse";
 
 const backupsService = new BackupsService();
+
+async function enforceBackupRateLimit(
+  req: IncomingMessage,
+  res: ServerResponse,
+  auth: { serviceClient: SupabaseClient; userId: string },
+  bucket: string,
+): Promise<boolean> {
+  const { allowed, retryAfterSeconds } = await claimRateLimit(auth.serviceClient, {
+    bucket,
+    key: `user:${auth.userId}`,
+    windowSeconds: 60,
+    maxRequests: 10,
+  });
+
+  if (!allowed) {
+    writeRateLimitExceededResponse(
+      req,
+      res,
+      retryAfterSeconds,
+      `Zbyt wiele operacji backupów. Spróbuj ponownie za ${retryAfterSeconds} s.`,
+    );
+    return false;
+  }
+
+  return true;
+}
 
 function writeJson(req: IncomingMessage, res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
@@ -65,6 +94,9 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
     const auth = await requireAdminContext(req);
 
     if (req.method === "POST" && path === "/api/backups/create") {
+      if (!(await enforceBackupRateLimit(req, res, auth, "backups.create"))) {
+        return true;
+      }
       const body = await readLimitedJsonBody(req);
       const result = await backupsService.createBackup(
         {
@@ -111,6 +143,9 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
     }
 
     if (req.method === "POST" && path === "/api/backups/uploads") {
+      if (!(await enforceBackupRateLimit(req, res, auth, "backups.upload"))) {
+        return true;
+      }
       const fileName = typeof req.headers["x-backup-file-name"] === "string"
         ? req.headers["x-backup-file-name"]
         : "uploaded-backup.tar.gz";
@@ -137,6 +172,9 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
 
     const uploadRestoreMatch = path.match(/^\/api\/backups\/uploads\/([^/]+)\/restore$/);
     if (req.method === "POST" && uploadRestoreMatch) {
+      if (!(await enforceBackupRateLimit(req, res, auth, "backups.restore_upload"))) {
+        return true;
+      }
       const body = await readLimitedJsonBody(req);
       const result = await backupsService.requestRestoreFromUpload(
         {
@@ -170,6 +208,9 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
       }
 
       if (req.method === "DELETE") {
+        if (!(await enforceBackupRateLimit(req, res, auth, "backups.delete"))) {
+          return true;
+        }
         await backupsService.deleteBackup(
           {
             backupId,
@@ -199,6 +240,9 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
 
     const setDefaultMatch = path.match(/^\/api\/backups\/([^/]+)\/set-default$/);
     if (req.method === "POST" && setDefaultMatch) {
+      if (!(await enforceBackupRateLimit(req, res, auth, "backups.set_default"))) {
+        return true;
+      }
       const result = await backupsService.setDefaultTemplate(
         {
           backupId: setDefaultMatch[1],
@@ -215,6 +259,9 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
 
     const restoreMatch = path.match(/^\/api\/backups\/([^/]+)\/restore$/);
     if (req.method === "POST" && restoreMatch) {
+      if (!(await enforceBackupRateLimit(req, res, auth, "backups.restore"))) {
+        return true;
+      }
       const body = await readLimitedJsonBody(req);
       const result = await backupsService.requestRestore(
         {

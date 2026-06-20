@@ -178,4 +178,74 @@ describe('P0 security scenarios', () => {
     expect(sql).toContain('trg_prevent_direct_profile_last_login_mutation');
     expect(sql).toContain('Zmiana last_login_at wymaga zaufanej ścieżki backendowej');
   });
+
+  it('T-12: profiles.locale ma domyślny język i pole not null', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20260619212000_add_profiles_locale.sql',
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+
+    expect(sql).toContain('ALTER TABLE public.profiles');
+    expect(sql).toContain('ADD COLUMN IF NOT EXISTS locale text NOT NULL DEFAULT \'pl\'');
+  });
+
+  it('T-13: profiles.address_line_1 i address_line_2 sa backfillowane z legacy address', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20260620200000_add_profiles_address_lines.sql',
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+
+    expect(sql).toContain('ALTER TABLE public.profiles');
+    expect(sql).toContain('ADD COLUMN IF NOT EXISTS address_line_1 text DEFAULT \'\'');
+    expect(sql).toContain('ADD COLUMN IF NOT EXISTS address_line_2 text DEFAULT \'\'');
+    expect(sql).toContain('SET address_line_1 = COALESCE(address, \'\')');
+  });
+
+  it('T-14: profiles.account_status jest enumem z invited i bez legacy check constraint', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20260620203000_add_profiles_account_status_enum.sql',
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+
+    expect(sql).toContain("CREATE TYPE public.profile_account_status AS ENUM ('active', 'inactive', 'suspended', 'invited')");
+    expect(sql).toContain('ALTER COLUMN account_status TYPE public.profile_account_status');
+    expect(sql).toContain("ALTER COLUMN account_status SET DEFAULT 'active'::public.profile_account_status");
+    expect(sql).toContain('DROP CONSTRAINT IF EXISTS profiles_account_status_check');
+  });
+
+  it('T-15: groups i user_groups dostaja metadata aktywnosci i przypisania', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20260620204000_add_groups_assignment_metadata.sql',
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+
+    expect(sql).toContain('ALTER TABLE public.groups');
+    expect(sql).toContain('ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true');
+    expect(sql).toContain('ADD COLUMN IF NOT EXISTS created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL');
+    expect(sql).toContain('ALTER TABLE public.user_groups');
+    expect(sql).toContain('ADD COLUMN IF NOT EXISTS assigned_by uuid REFERENCES auth.users(id) ON DELETE SET NULL');
+    expect(sql).toContain('ADD COLUMN IF NOT EXISTS assigned_at timestamptz');
+    expect(sql).toContain('UPDATE public.user_groups');
+    expect(sql).toContain('SET assigned_at = COALESCE(created_at, now())');
+  });
+
+  it('T-16: rate_limits ma tabele i RPC claim_rate_limit', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/20260620205000_add_rate_limits.sql',
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS public.rate_limits');
+    expect(sql).toContain('bucket text NOT NULL');
+    expect(sql).toContain('window_start timestamptz NOT NULL');
+    expect(sql).toContain('count integer NOT NULL DEFAULT 0');
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.claim_rate_limit');
+    expect(sql).toContain('max_requests');
+    expect(sql).toContain('window_seconds');
+  });
 });

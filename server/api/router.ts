@@ -5,6 +5,7 @@ import { toApiError } from "../backups/errors";
 import { handleBackupsApiRequest } from "../backups/router";
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { handleBootstrapApiRequest } from "../bootstrap/router";
+import { handleAuthApiRequest } from "../auth/router";
 import { handleHealthApiRequest } from "../health/router";
 import { handleMigrationsApiRequest } from "../migrations/router";
 import { handlePaymentsApiRequest } from "../payments/router";
@@ -16,6 +17,10 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
   }
 
   if (await handleBootstrapApiRequest(req, res)) {
+    return true;
+  }
+
+  if (await handleAuthApiRequest(req, res)) {
     return true;
   }
 

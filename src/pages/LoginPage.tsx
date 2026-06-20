@@ -18,6 +18,7 @@ import { getOAuthIcon } from '@/components/auth/OAuthIcons';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
 import { emailSchema, requiredString } from '@/features/shared/forms/schemas';
 import { notify } from '@/features/shared/helpers/messages';
+import { loginViaApi } from '@/lib/authApi';
 
 const loginSchema = z.object({ email: emailSchema, password: requiredString('Hasło') });
 type LoginForm = z.infer<typeof loginSchema>;
@@ -57,27 +58,27 @@ export default function LoginPage() {
   }, []);
 
   const handleLogin = async (values: LoginForm) => {
-    const { data, error } = await supabase.auth.signInWithPassword({ email: values.email, password: values.password });
-    if (error) {
-      notify.error('Błąd logowania', error.message);
-      return;
-    }
+    try {
+      const { user } = await loginViaApi({ email: values.email, password: values.password });
 
-    if (data.user) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('account_status, deleted_at')
-        .eq('user_id', data.user.id)
-        .single();
+      if (user) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('account_status, deleted_at')
+          .eq('user_id', user.id)
+          .single();
 
-      if (!isProfileAllowedToLogin(profile)) {
-        await supabase.auth.signOut();
-        notify.error('Konto nieaktywne', 'Twoje konto zostało dezaktywowane. Skontaktuj się z administratorem.');
-        return;
+        if (!isProfileAllowedToLogin(profile)) {
+          await supabase.auth.signOut();
+          notify.error('Konto nieaktywne', 'Twoje konto nie jest aktywne. Skontaktuj się z administratorem.');
+          return;
+        }
       }
-    }
 
-    navigate('/dashboard');
+      navigate('/dashboard');
+    } catch (error) {
+      notify.error('Błąd logowania', error instanceof Error ? error.message : 'Nie udało się zalogować.');
+    }
   };
 
   const handleOAuthLogin = async (meta: OAuthProviderMeta) => {

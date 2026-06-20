@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -18,6 +17,7 @@ import { emailSchema, strongPasswordSchema, requiredString } from '@/features/sh
 import { notify } from '@/features/shared/helpers/messages';
 import { acceptLegalDocuments, getPublishedLegalDocuments, legalDocumentPath, type LegalDocument } from '@/lib/legalDocumentsApi';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
+import { registerViaApi } from '@/lib/authApi';
 
 const registerSchema = z.object({
   firstName: requiredString('Imię'),
@@ -69,20 +69,19 @@ export default function RegisterPage() {
       accepted_at: new Date().toISOString(),
     }));
 
-    const { data, error } = await supabase.auth.signUp({
-      email: values.email,
-      password: values.password,
-      options: {
-        data: { first_name: values.firstName, last_name: values.lastName, accepted_legal_documents: acceptedLegalDocuments },
-        emailRedirectTo: window.location.origin,
-      },
-    });
-    if (error) {
-      notify.error('Błąd rejestracji', error.message);
-    } else {
-      if (data.user && data.session && requiredDocuments.length > 0) {
+    try {
+      const { user, session } = await registerViaApi({
+        firstName: values.firstName,
+        lastName: values.lastName,
+        email: values.email,
+        password: values.password,
+        origin: window.location.origin,
+        acceptedLegalDocuments,
+      });
+
+      if (user && session && requiredDocuments.length > 0) {
         try {
-          await acceptLegalDocuments(data.user.id, requiredDocuments);
+          await acceptLegalDocuments(user.id, requiredDocuments);
         } catch {
           // ProtectedRoute will require acceptance after first confirmed login if this best-effort write is not possible.
         }
@@ -90,6 +89,8 @@ export default function RegisterPage() {
       setSentEmail(values.email);
       setSent(true);
       notify.success('Sprawdź swoją skrzynkę email aby potwierdzić konto');
+    } catch (error) {
+      notify.error('Błąd rejestracji', error instanceof Error ? error.message : 'Nie udało się zarejestrować.');
     }
   };
 

@@ -1122,25 +1122,31 @@ export type Database = {
       }
       groups: {
         Row: {
+          created_by: string | null
           created_at: string
           description: string | null
           id: string
+          is_active: boolean
           name: string
           slug: string
           updated_at: string
         }
         Insert: {
+          created_by?: string | null
           created_at?: string
           description?: string | null
           id?: string
+          is_active?: boolean
           name: string
           slug?: string
           updated_at?: string
         }
         Update: {
+          created_by?: string | null
           created_at?: string
           description?: string | null
           id?: string
+          is_active?: boolean
           name?: string
           slug?: string
           updated_at?: string
@@ -1271,8 +1277,10 @@ export type Database = {
       }
       profiles: {
         Row: {
-          account_status: string | null
+          account_status: 'active' | 'inactive' | 'suspended' | 'invited' | null
           address: string | null
+          address_line_1: string | null
+          address_line_2: string | null
           avatar_url: string | null
           billing_address: string | null
           billing_city: string | null
@@ -1287,6 +1295,7 @@ export type Database = {
           id: string
           last_name: string | null
           last_login_at: string | null
+          locale: string
           onboarding_completed: boolean
           phone: string | null
           postal_code: string | null
@@ -1296,8 +1305,10 @@ export type Database = {
           user_id: string
         }
         Insert: {
-          account_status?: string | null
+          account_status?: 'active' | 'inactive' | 'suspended' | 'invited' | null
           address?: string | null
+          address_line_1?: string | null
+          address_line_2?: string | null
           avatar_url?: string | null
           billing_address?: string | null
           billing_city?: string | null
@@ -1312,6 +1323,7 @@ export type Database = {
           id?: string
           last_name?: string | null
           last_login_at?: string | null
+          locale?: string
           onboarding_completed?: boolean
           phone?: string | null
           postal_code?: string | null
@@ -1321,8 +1333,10 @@ export type Database = {
           user_id: string
         }
         Update: {
-          account_status?: string | null
+          account_status?: 'active' | 'inactive' | 'suspended' | 'invited' | null
           address?: string | null
+          address_line_1?: string | null
+          address_line_2?: string | null
           avatar_url?: string | null
           billing_address?: string | null
           billing_city?: string | null
@@ -1337,6 +1351,7 @@ export type Database = {
           id?: string
           last_name?: string | null
           last_login_at?: string | null
+          locale?: string
           onboarding_completed?: boolean
           phone?: string | null
           postal_code?: string | null
@@ -1581,18 +1596,24 @@ export type Database = {
       }
       user_groups: {
         Row: {
+          assigned_at: string
+          assigned_by: string | null
           created_at: string
           group_id: string
           id: string
           user_id: string
         }
         Insert: {
+          assigned_at?: string
+          assigned_by?: string | null
           created_at?: string
           group_id: string
           id?: string
           user_id: string
         }
         Update: {
+          assigned_at?: string
+          assigned_by?: string | null
           created_at?: string
           group_id?: string
           id?: string
@@ -1989,6 +2010,15 @@ export type Database = {
       get_setup_status: { Args: never; Returns: boolean }
       get_smtp_password_for_runtime: { Args: never; Returns: string }
       get_webhook_secret: { Args: { _secret_ref: string }; Returns: string }
+      claim_rate_limit: {
+        Args: {
+          _bucket: string
+          _key: string
+          _max_requests: number
+          _window_seconds: number
+        }
+        Returns: { allowed: boolean; retry_after_seconds: number }[]
+      }
       has_permission: {
         Args: { _permission: string; _user_id: string }
         Returns: boolean

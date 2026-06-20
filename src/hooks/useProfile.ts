@@ -11,6 +11,8 @@ export type Profile = {
   avatar_url: string;
   phone: string;
   address: string;
+  address_line_1: string;
+  address_line_2: string;
   city: string;
   postal_code: string;
   country: string;
@@ -21,7 +23,8 @@ export type Profile = {
   billing_postal_code: string;
   billing_country: string;
   theme_preference: 'light' | 'dark' | 'system';
-  account_status: 'active' | 'inactive' | 'suspended';
+  locale: 'pl' | 'en';
+  account_status: 'active' | 'inactive' | 'suspended' | 'invited';
   onboarding_completed: boolean;
   last_login_at: string | null;
 };

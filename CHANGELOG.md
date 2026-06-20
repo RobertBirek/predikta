@@ -117,7 +117,7 @@
 - weryfikacja E2E zapisu brandingu (`tokens_json`) i webhooków (`secret_ref`) na produkcji
 
 ### Known gaps po Phase 3
-- tabele `migration_jobs`, `connection_profiles_meta`, `backup_catalog`, `restore_jobs`, `app_releases`, `system_modules`, `feature_flags`, `workspaces`, `workspace_memberships` nadal nie istnieją w DB (backlog Etap 7C i post-MVP)
+- `maintenance_settings` nadal nie istnieje w DB; pozostałe tabele z dawnego backlogu DB Migration Manager / backup / workspaces zostały wdrożone albo przeniesione do zamkniętych pozycji w `TASKS.md`
 - `SettingsHistoryList` pokazuje pełny JSON `old_value`/`new_value` — brak diffa kluczy (backlog UX)
 - brak indeksu `(setting_domain, setting_key, changed_at desc)` na `setting_history` (backlog wydajnościowy)
 

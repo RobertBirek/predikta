@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CardContent, CardFooter, CardTitle } from '@/components/ui/card';
@@ -13,6 +12,7 @@ import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { emailSchema } from '@/features/shared/forms/schemas';
 import { notify, MSG } from '@/features/shared/helpers/messages';
 import AuthCardLayout from '@/components/auth/AuthCardLayout';
+import { forgotPasswordViaApi } from '@/lib/authApi';
 
 const forgotSchema = z.object({ email: emailSchema });
 type ForgotForm = z.infer<typeof forgotSchema>;
@@ -25,14 +25,15 @@ export default function ForgotPasswordPage() {
   const form = useForm<ForgotForm>({ resolver: zodResolver(forgotSchema), defaultValues: { email: '' } });
 
   const handleReset = async (values: ForgotForm) => {
-    const { error } = await supabase.auth.resetPasswordForEmail(values.email, {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
-    if (error) {
-      notify.error(MSG.ACTION_ERROR, error.message);
-    } else {
+    try {
+      await forgotPasswordViaApi({
+        email: values.email,
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
       setSentEmail(values.email);
       setSent(true);
+    } catch (error) {
+      notify.error(MSG.ACTION_ERROR, error instanceof Error ? error.message : 'Nie udało się wysłać linku resetującego.');
     }
   };
 

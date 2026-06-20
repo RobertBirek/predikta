@@ -10,6 +10,8 @@ import { serverSupabaseUrl } from "../bootstrap/supabase-url";
 import type { BootstrapRuntimeConfig } from "../bootstrap/types";
 import { ApiError, toApiError } from "../backups/errors";
 import { parseBearerToken } from "../backups/utils";
+import { claimRateLimit } from "../lib/rateLimit";
+import { writeRateLimitExceededResponse } from "../lib/rateLimitResponse";
 
 type ApiKeyScope = "read" | "write" | "admin";
 
@@ -114,6 +116,33 @@ async function hasApiKeysManage(serviceClient: SupabaseClient, userId: string): 
   return data === true;
 }
 
+async function enforceApiKeyMutationRateLimit(
+  req: IncomingMessage,
+  res: ServerResponse,
+  serviceClient: SupabaseClient,
+  userId: string,
+  bucket: string,
+): Promise<boolean> {
+  const { allowed, retryAfterSeconds } = await claimRateLimit(serviceClient, {
+    bucket,
+    key: `user:${userId}`,
+    windowSeconds: 60,
+    maxRequests: 20,
+  });
+
+  if (!allowed) {
+    writeRateLimitExceededResponse(
+      req,
+      res,
+      retryAfterSeconds,
+      `Zbyt wiele zmian kluczy API. Spróbuj ponownie za ${retryAfterSeconds} s.`,
+    );
+    return false;
+  }
+
+  return true;
+}
+
 async function requireApiKeyAccess(input: {
   serviceClient: SupabaseClient;
   actorUserId: string;
@@ -196,8 +225,11 @@ async function listApiKeys(req: IncomingMessage, res: ServerResponse): Promise<v
 
 async function createApiKey(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const auth = await requireUserContext(req);
-  const body = await readLimitedJsonBody(req);
   const canManage = await hasApiKeysManage(auth.serviceClient, auth.userId);
+  if (!(await enforceApiKeyMutationRateLimit(req, res, auth.serviceClient, auth.userId, "api.keys.create"))) {
+    return;
+  }
+  const body = await readLimitedJsonBody(req);
   const apiKey = generateApiKey();
   const ownerUserId = typeof body.owner_user_id === "string" && body.owner_user_id.trim()
     ? body.owner_user_id.trim()
@@ -232,6 +264,9 @@ async function createApiKey(req: IncomingMessage, res: ServerResponse): Promise<
 async function updateApiKey(req: IncomingMessage, res: ServerResponse, apiKeyId: string): Promise<void> {
   const auth = await requireUserContext(req);
   const { canManage } = await requireApiKeyAccess({ serviceClient: auth.serviceClient, actorUserId: auth.userId, apiKeyId });
+  if (!(await enforceApiKeyMutationRateLimit(req, res, auth.serviceClient, auth.userId, "api.keys.update"))) {
+    return;
+  }
   const body = await readLimitedJsonBody(req);
   const payload: Record<string, unknown> = {};
 
@@ -258,6 +293,9 @@ async function updateApiKey(req: IncomingMessage, res: ServerResponse, apiKeyId:
 async function rotateApiKey(req: IncomingMessage, res: ServerResponse, apiKeyId: string): Promise<void> {
   const auth = await requireUserContext(req);
   await requireApiKeyAccess({ serviceClient: auth.serviceClient, actorUserId: auth.userId, apiKeyId });
+  if (!(await enforceApiKeyMutationRateLimit(req, res, auth.serviceClient, auth.userId, "api.keys.rotate"))) {
+    return;
+  }
   const apiKey = generateApiKey();
   const { data, error } = await auth.serviceClient
     .from("api_keys")
@@ -279,6 +317,9 @@ async function rotateApiKey(req: IncomingMessage, res: ServerResponse, apiKeyId:
 async function revokeApiKey(req: IncomingMessage, res: ServerResponse, apiKeyId: string): Promise<void> {
   const auth = await requireUserContext(req);
   await requireApiKeyAccess({ serviceClient: auth.serviceClient, actorUserId: auth.userId, apiKeyId });
+  if (!(await enforceApiKeyMutationRateLimit(req, res, auth.serviceClient, auth.userId, "api.keys.revoke"))) {
+    return;
+  }
   const { data, error } = await auth.serviceClient
     .from("api_keys")
     .update({ revoked_at: new Date().toISOString(), is_active: false })

@@ -1,12 +1,41 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { readLimitedJsonBody } from "../api/body";
 import { toApiError } from "../backups/errors";
 import { applyCorsHeaders } from "../bootstrap/cors";
+import { claimRateLimit } from "../lib/rateLimit";
+import { writeRateLimitExceededResponse } from "../lib/rateLimitResponse";
 import { requireSuperAdminContext } from "./auth";
 import { MigrationsService } from "./service";
 
 const migrationsService = new MigrationsService();
+
+async function enforceMigrationRateLimit(
+  req: IncomingMessage,
+  res: ServerResponse,
+  auth: { serviceClient: SupabaseClient; userId: string },
+  bucket: string,
+): Promise<boolean> {
+  const { allowed, retryAfterSeconds } = await claimRateLimit(auth.serviceClient, {
+    bucket,
+    key: `user:${auth.userId}`,
+    windowSeconds: 60,
+    maxRequests: 5,
+  });
+
+  if (!allowed) {
+    writeRateLimitExceededResponse(
+      req,
+      res,
+      retryAfterSeconds,
+      `Zbyt wiele operacji migracji. Spróbuj ponownie za ${retryAfterSeconds} s.`,
+    );
+    return false;
+  }
+
+  return true;
+}
 
 function writeJson(req: IncomingMessage, res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
@@ -65,6 +94,9 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
     }
 
     if (req.method === "POST" && path === "/api/migrations/start") {
+      if (!(await enforceMigrationRateLimit(req, res, auth, "migrations.start"))) {
+        return true;
+      }
       const body = await readLimitedJsonBody(req);
       const result = await migrationsService.startMigration({
         payload: body,
@@ -110,6 +142,9 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
 
     const cutoverMatch = path.match(/^\/api\/migrations\/jobs\/([^/]+)\/cutover$/);
     if (req.method === "POST" && cutoverMatch) {
+      if (!(await enforceMigrationRateLimit(req, res, auth, "migrations.cutover"))) {
+        return true;
+      }
       const result = await migrationsService.cutoverJob({
         serviceClient: auth.serviceClient,
         actorUserId: auth.userId,
@@ -121,6 +156,9 @@ export async function handleMigrationsApiRequest(req: IncomingMessage, res: Serv
 
     const runMatch = path.match(/^\/api\/migrations\/jobs\/([^/]+)\/run$/);
     if (req.method === "POST" && runMatch) {
+      if (!(await enforceMigrationRateLimit(req, res, auth, "migrations.run"))) {
+        return true;
+      }
       const jobId = runMatch[1];
       const { job } = await migrationsService.getJob({
         serviceClient: auth.serviceClient,

@@ -51,4 +51,26 @@ describe('backend request hardening (Task 2)', () => {
     expect(paymentsSrc).toContain('x-forwarded-proto');
     expect(paymentsSrc).toContain('x-forwarded-host');
   });
+
+  it('P2-11: backups mutations use the shared DB rate limiter', () => {
+    const routerSrc = readFileSync(resolvePath('server/backups/router.ts'), 'utf8');
+    const rateLimitResponseSrc = readFileSync(resolvePath('server/lib/rateLimitResponse.ts'), 'utf8');
+
+    expect(routerSrc).toContain('claimRateLimit');
+    expect(routerSrc).toContain('writeRateLimitExceededResponse');
+    expect(routerSrc).toContain('backups.create');
+    expect(routerSrc).toContain('backups.restore');
+    expect(rateLimitResponseSrc).toContain('Retry-After');
+  });
+
+  it('P2-12: migration mutations use the shared DB rate limiter', () => {
+    const routerSrc = readFileSync(resolvePath('server/migrations/router.ts'), 'utf8');
+    const rateLimitResponseSrc = readFileSync(resolvePath('server/lib/rateLimitResponse.ts'), 'utf8');
+
+    expect(routerSrc).toContain('claimRateLimit');
+    expect(routerSrc).toContain('writeRateLimitExceededResponse');
+    expect(routerSrc).toContain('migrations.start');
+    expect(routerSrc).toContain('migrations.run');
+    expect(rateLimitResponseSrc).toContain('Retry-After');
+  });
 });

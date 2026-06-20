@@ -103,13 +103,19 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
   }
 
   if (profile && profile.account_status !== 'active') {
+    const accountStatusLabel = profile.account_status === 'suspended'
+      ? 'zawieszone'
+      : profile.account_status === 'invited'
+        ? 'zaproszone'
+        : 'nieaktywne';
+
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-4">
         <Card className="w-full max-w-lg">
           <CardContent className="pt-6 space-y-4">
             <div className="flex items-center gap-2 font-semibold"><ShieldAlert className="h-5 w-5 text-destructive" />Konto jest ograniczone</div>
             <p className="text-sm text-muted-foreground">
-              Twoje konto ma status <strong>{profile.account_status === 'suspended' ? 'zawieszone' : 'nieaktywne'}</strong>. Skontaktuj się z administratorem.
+              Twoje konto ma status <strong>{accountStatusLabel}</strong>. Skontaktuj się z administratorem.
             </p>
             <Button variant="outline" onClick={() => signOut()}>Wyloguj się</Button>
           </CardContent>

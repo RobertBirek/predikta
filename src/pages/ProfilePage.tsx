@@ -32,7 +32,7 @@ import ApiKeysPanel from '@/components/ApiKeysPanel';
 const optionalText = z.string().optional().or(z.literal(''));
 const profileSchema = z.object({
   first_name: optionalText, last_name: optionalText, phone: optionalText,
-  address: optionalText, city: optionalText, postal_code: optionalText, country: optionalText,
+  address_line_1: optionalText, address_line_2: optionalText, city: optionalText, postal_code: optionalText, country: optionalText,
   company_name: optionalText, tax_id: optionalText,
   billing_address: optionalText, billing_city: optionalText, billing_postal_code: optionalText, billing_country: optionalText,
 });
@@ -40,7 +40,7 @@ type ProfileForm = z.infer<typeof profileSchema>;
 type PasswordForm = z.infer<typeof passwordWithConfirm>;
 
 const EMPTY_PROFILE: ProfileForm = {
-  first_name: '', last_name: '', phone: '', address: '', city: '', postal_code: '', country: '',
+  first_name: '', last_name: '', phone: '', address_line_1: '', address_line_2: '', city: '', postal_code: '', country: '',
   company_name: '', tax_id: '', billing_address: '', billing_city: '', billing_postal_code: '', billing_country: '',
 };
 
@@ -62,7 +62,7 @@ export default function ProfilePage() {
     if (profile) {
       profileForm.reset({
         first_name: profile.first_name || '', last_name: profile.last_name || '', phone: profile.phone || '',
-        address: profile.address || '', city: profile.city || '', postal_code: profile.postal_code || '', country: profile.country || '',
+        address_line_1: profile.address_line_1 || '', address_line_2: profile.address_line_2 || '', city: profile.city || '', postal_code: profile.postal_code || '', country: profile.country || '',
         company_name: profile.company_name || '', tax_id: profile.tax_id || '',
         billing_address: profile.billing_address || '', billing_city: profile.billing_city || '',
         billing_postal_code: profile.billing_postal_code || '', billing_country: profile.billing_country || '',
@@ -90,6 +90,10 @@ export default function ProfilePage() {
   const handleThemeChange = async (value: string) => {
     setTheme(value as 'light' | 'dark' | 'system');
     await updateProfile({ theme_preference: value as 'light' | 'dark' | 'system' });
+  };
+
+  const handleLocaleChange = async (value: string) => {
+    await updateProfile({ locale: value as 'pl' | 'en' });
   };
 
   if (profileLoading) {
@@ -237,8 +241,11 @@ export default function ProfilePage() {
                   <FormField control={profileForm.control} name="phone" render={({ field }) => (
                     <FormItem><FormLabel>Telefon</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                   )} />
-                  <FormField control={profileForm.control} name="address" render={({ field }) => (
-                    <FormItem><FormLabel>Adres</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                  <FormField control={profileForm.control} name="address_line_1" render={({ field }) => (
+                    <FormItem><FormLabel>Adres, linia 1</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+                  )} />
+                  <FormField control={profileForm.control} name="address_line_2" render={({ field }) => (
+                    <FormItem><FormLabel>Adres, linia 2</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
                   )} />
                   <div className="grid grid-cols-3 gap-4">
                     <FormField control={profileForm.control} name="city" render={({ field }) => (
@@ -298,7 +305,7 @@ export default function ProfilePage() {
             <CardHeader><CardTitle>Status konta</CardTitle></CardHeader>
             <CardContent className="flex gap-4 items-center">
               <Badge variant={profile?.account_status === 'active' ? 'default' : 'destructive'}>
-                {profile?.account_status === 'active' ? 'Aktywne' : profile?.account_status === 'inactive' ? 'Nieaktywne' : 'Zawieszone'}
+                {profile?.account_status === 'active' ? 'Aktywne' : profile?.account_status === 'suspended' ? 'Zawieszone' : profile?.account_status === 'invited' ? 'Zaproszone' : 'Nieaktywne'}
               </Badge>
               <div className="flex gap-1 flex-wrap">
                 {roles.map((r) => <Badge key={r} variant="secondary">{r}</Badge>)}
@@ -379,6 +386,18 @@ export default function ProfilePage() {
                     <SelectItem value="light">Jasny</SelectItem>
                     <SelectItem value="dark">Ciemny</SelectItem>
                     <SelectItem value="system">Systemowy</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="mt-4 space-y-2">
+                <Label>Język interfejsu</Label>
+                <Select value={profile?.locale ?? 'pl'} onValueChange={handleLocaleChange}>
+                  <SelectTrigger className="w-48" aria-label="Język interfejsu">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="pl">Polski</SelectItem>
+                    <SelectItem value="en">English</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

@@ -10,6 +10,8 @@ import { requireSuperAdminContext } from "../migrations/auth";
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { serverSupabaseUrl } from "../bootstrap/supabase-url";
 import type { BootstrapRuntimeConfig } from "../bootstrap/types";
+import { claimRateLimit } from "../lib/rateLimit";
+import { writeRateLimitExceededResponse } from "../lib/rateLimitResponse";
 
 function writeJson(req: IncomingMessage, res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
@@ -56,6 +58,32 @@ function stringArray(value: unknown, field: string): string[] {
   return value.map((item) => item.trim());
 }
 
+async function enforceSecurityMutationRateLimit(
+  req: IncomingMessage,
+  res: ServerResponse,
+  auth: { serviceClient: SupabaseClient; userId: string },
+  bucket: string,
+): Promise<boolean> {
+  const { allowed, retryAfterSeconds } = await claimRateLimit(auth.serviceClient, {
+    bucket,
+    key: `user:${auth.userId}`,
+    windowSeconds: 60,
+    maxRequests: 30,
+  });
+
+  if (!allowed) {
+    writeRateLimitExceededResponse(
+      req,
+      res,
+      retryAfterSeconds,
+      `Zbyt wiele zmian ustawień bezpieczeństwa. Spróbuj ponownie za ${retryAfterSeconds} s.`,
+    );
+    return false;
+  }
+
+  return true;
+}
+
 export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const path = normalizePath(req);
   if (!path.startsWith("/api/security")) {
@@ -75,6 +103,9 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
       const webhookId = webhookMatch[1];
 
       if (req.method === "POST" && !webhookId) {
+        if (!(await enforceSecurityMutationRateLimit(req, res, auth, "security.webhooks.create"))) {
+          return true;
+        }
         const body = await readLimitedJsonBody(req);
         const { error } = await callerClient.from("webhooks").insert({
           name: requiredString(body.name, "name"),
@@ -95,6 +126,9 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
       }
 
       if (req.method === "PATCH") {
+        if (!(await enforceSecurityMutationRateLimit(req, res, auth, "security.webhooks.update"))) {
+          return true;
+        }
         const body = await readLimitedJsonBody(req);
         const payload: Record<string, unknown> = {};
         if ("name" in body) payload.name = requiredString(body.name, "name");
@@ -112,6 +146,9 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
       }
 
       if (req.method === "DELETE") {
+        if (!(await enforceSecurityMutationRateLimit(req, res, auth, "security.webhooks.delete"))) {
+          return true;
+        }
         const { error } = await callerClient.from("webhooks").delete().eq("id", webhookId);
         if (error) throw new ApiError(400, "webhook_delete_failed", error.message);
         writeJson(req, res, 200, { success: true });
@@ -123,6 +160,9 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
     if (req.method === "POST" && webhookToggleMatch) {
       const auth = await requireSuperAdminContext(req);
       const callerClient = createCallerClient(req, auth.runtimeConfig);
+      if (!(await enforceSecurityMutationRateLimit(req, res, auth, "security.webhooks.toggle"))) {
+        return true;
+      }
       const body = await readLimitedJsonBody(req);
       const { error } = await callerClient
         .from("webhooks")
@@ -137,6 +177,9 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
     if (req.method === "POST" && providerToggleMatch) {
       const auth = await requireSuperAdminContext(req);
       const callerClient = createCallerClient(req, auth.runtimeConfig);
+      if (!(await enforceSecurityMutationRateLimit(req, res, auth, "security.auth_providers.toggle"))) {
+        return true;
+      }
       const body = await readLimitedJsonBody(req);
       const { error } = await callerClient
         .from("auth_providers")
@@ -150,6 +193,9 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
     if (req.method === "POST" && path === "/api/security/mfa") {
       const auth = await requireSuperAdminContext(req);
       const callerClient = createCallerClient(req, auth.runtimeConfig);
+      if (!(await enforceSecurityMutationRateLimit(req, res, auth, "security.mfa.update"))) {
+        return true;
+      }
       const body = await readLimitedJsonBody(req);
       const key = requiredString(body.key, "key");
       if (!["mfa_enabled", "mfa_enforced_for_admins", "mfa_enforced_for_all"].includes(key)) {
@@ -167,6 +213,9 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
     if (req.method === "POST" && path === "/api/security/maintenance") {
       const auth = await requireAdminContext(req);
       const callerClient = createCallerClient(req, auth.runtimeConfig);
+      if (!(await enforceSecurityMutationRateLimit(req, res, auth, "security.maintenance.update"))) {
+        return true;
+      }
       const body = await readLimitedJsonBody(req);
       const value = {
         enabled: body.enabled === true,
@@ -184,6 +233,9 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
     if (req.method === "POST" && path === "/api/security/role-permissions/toggle") {
       const auth = await requireSuperAdminContext(req);
       const callerClient = createCallerClient(req, auth.runtimeConfig);
+      if (!(await enforceSecurityMutationRateLimit(req, res, auth, "security.role_permissions.toggle"))) {
+        return true;
+      }
       const body = await readLimitedJsonBody(req);
       const role = requiredString(body.role, "role");
       const permissionId = requiredString(body.permission_id, "permission_id");

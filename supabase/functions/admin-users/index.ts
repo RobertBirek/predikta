@@ -3,6 +3,7 @@ import { z } from "https://deno.land/x/zod@v3.23.8/mod.ts";
 import { corsPreflight, jsonResponse as sharedJsonResponse } from "../_shared/cors.ts";
 import { createCallerClient, createServiceClient } from "../_shared/supabaseAdmin.ts";
 import { getRequestIp } from "../_shared/auth.ts";
+import { claimRateLimit, rateLimitResponse, RateLimitError } from "../_shared/rateLimit.ts";
 import {
   isPrivilegedTargetMutationBlocked,
   isSelfAdminRoleDowngradeBlocked,
@@ -11,6 +12,7 @@ import {
   type ProfileStatus,
 } from "./guards.ts";
 import { buildUserRoleAssignmentRow } from "./roleAssignments.ts";
+import { buildUserGroupAssignmentRow } from "./groupAssignments.ts";
 
 // ===== Zod schemas =====
 const APP_ROLES = ["super_admin", "admin", "user"] as const;
@@ -121,6 +123,19 @@ const normalizeProfileStatus = (status: string | null): ProfileStatus => {
 
 const getEffectiveStatus = (profile: ProfileRow): EffectiveStatus =>
   profile.deleted_at ? "deleted" : normalizeProfileStatus(profile.account_status);
+
+async function enforceAdminUsersMutationRateLimit(adminClient: ReturnType<typeof createServiceClient>, userId: string, action: string) {
+  const { allowed, retryAfterSeconds } = await claimRateLimit(adminClient, {
+    bucket: `admin.users.${action}`,
+    key: `user:${userId}`,
+    windowSeconds: 60,
+    maxRequests: 30,
+  });
+
+  if (!allowed) {
+    throw new RateLimitError(retryAfterSeconds, `Zbyt wiele zmian użytkowników. Spróbuj ponownie za ${retryAfterSeconds} s.`);
+  }
+}
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -511,6 +526,10 @@ serve(async (req) => {
     const action = envelope.data.action as ActionName;
     const rawParams = (rawBody ?? {}) as Record<string, unknown>;
 
+    if (action !== "list_users") {
+      await enforceAdminUsersMutationRateLimit(adminClient, caller.id, action);
+    }
+
     const parseParams = <K extends ActionName>(name: K): ActionParams<K> => {
       const parsed = actionSchemas[name].safeParse(rawParams);
       if (!parsed.success) {
@@ -725,7 +744,13 @@ serve(async (req) => {
         }
 
         if (group_ids.length) {
-          const rows = group_ids.map((gid) => ({ user_id, group_id: gid }));
+          const assignedAt = new Date().toISOString();
+          const rows = group_ids.map((groupId: string) => buildUserGroupAssignmentRow({
+            userId: user_id,
+            groupId,
+            actorUserId: caller.id,
+            assignedAt,
+          }));
           const { error: groupError } = await adminClient.from("user_groups").insert(rows);
           if (groupError) {
             throw new AppError("validation_error", "Nie udalo sie przypisac grup", 400);
@@ -809,7 +834,13 @@ serve(async (req) => {
               }
 
               if (group_ids?.length) {
-                const rows = group_ids.map((gid) => ({ user_id, group_id: gid }));
+                const assignedAt = new Date().toISOString();
+                const rows = group_ids.map((groupId: string) => buildUserGroupAssignmentRow({
+                  userId: user_id,
+                  groupId,
+                  actorUserId: caller.id,
+                  assignedAt,
+                }));
                 const { error: groupError } = await adminClient.from("user_groups").insert(rows);
                 if (groupError) {
                   throw new AppError("validation_error", "Nie udalo sie przypisac grup", 400);
@@ -872,6 +903,9 @@ serve(async (req) => {
 
     return jsonResponse(result, 200);
   } catch (error: unknown) {
+    if (error instanceof RateLimitError) {
+      return rateLimitResponse(error.retryAfterSeconds, error.message);
+    }
     if (error instanceof AppError) {
       return jsonResponse(
         {

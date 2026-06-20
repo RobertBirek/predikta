@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Loader2, Plus, Pencil, Trash2, Users, X } from 'lucide-react';
+import { Loader2, Plus, Pencil, Power, Users, X } from 'lucide-react';
 import { createNotification } from '@/lib/notifications';
 import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
 import { PageHeader } from '@/features/shared/ui/PageHeader';
@@ -19,9 +19,10 @@ import { DataTable } from '@/features/shared/table/DataTable';
 import { FormActions } from '@/features/shared/forms/FormActions';
 import { requiredString, optionalString } from '@/features/shared/forms/schemas';
 import { notify, MSG, LABELS } from '@/features/shared/helpers/messages';
+import { StatusBadge } from '@/features/shared/ui/StatusBadge';
 import { slugify } from '@/lib/slugify';
 
-type Group = { id: string; slug: string; name: string; description: string | null; created_at: string; member_count: number };
+type Group = { id: string; slug: string; name: string; description: string | null; created_at: string; is_active: boolean; created_by: string | null; member_count: number };
 type GroupMember = { user_id: string; first_name: string; last_name: string; email: string; avatar_url: string | null };
 
 const groupSchema = z.object({
@@ -48,7 +49,6 @@ export default function AdminGroupsPage() {
   const [membersLoading, setMembersLoading] = useState(false);
   const [removingUserId, setRemovingUserId] = useState<string | null>(null);
   const [confirmRemoveUser, setConfirmRemoveUser] = useState<GroupMember | null>(null);
-  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState<Group | null>(null);
 
   const form = useForm<GroupForm>({
     resolver: zodResolver(groupSchema),
@@ -142,7 +142,12 @@ export default function AdminGroupsPage() {
         await supabase.from('groups').update(payload).eq('id', editGroup.id);
         notify.success(MSG.SAVED, 'Grupa zaktualizowana');
       } else {
-        await supabase.from('groups').insert(payload);
+        const { data: authData } = await supabase.auth.getUser();
+        await supabase.from('groups').insert({
+          ...payload,
+          is_active: true,
+          ...(authData.user?.id ? { created_by: authData.user.id } : {}),
+        });
         notify.success(MSG.CREATED, 'Grupa utworzona');
       }
       setEditOpen(false);
@@ -152,10 +157,14 @@ export default function AdminGroupsPage() {
     } catch (e: unknown) { notify.error(MSG.SAVE_ERROR, e instanceof Error ? e.message : 'Unknown error'); }
   };
 
-  const handleDelete = async (id: string) => {
-    const { error } = await supabase.from('groups').delete().eq('id', id);
+  const handleToggleActive = async (group: Group) => {
+    const nextIsActive = !group.is_active;
+    const { error } = await supabase.from('groups').update({ is_active: nextIsActive }).eq('id', group.id);
     if (error) notify.error(MSG.ACTION_ERROR, error.message);
-    else { notify.success(MSG.DELETED, 'Grupa usunięta'); fetchGroups(); }
+    else {
+      notify.success(MSG.UPDATED, nextIsActive ? 'Grupa aktywowana' : 'Grupa zdezaktywowana');
+      fetchGroups();
+    }
   };
 
   if (loading) return <LoadingState title="Ładowanie grup" />;
@@ -184,6 +193,7 @@ export default function AdminGroupsPage() {
               { id: 'name', header: 'Nazwa', sortable: true, accessor: (g) => g.name.toLowerCase(), className: 'font-medium', cell: (g) => g.name },
               { id: 'slug', header: 'Slug', sortable: true, accessor: (g) => g.slug.toLowerCase(), className: 'text-xs text-muted-foreground', cell: (g) => <code className="text-xs text-muted-foreground">{g.slug}</code> },
               { id: 'description', header: 'Opis', sortable: true, accessor: (g) => (g.description || '').toLowerCase(), className: 'text-muted-foreground', cell: (g) => g.description || '—' },
+              { id: 'status', header: 'Status', sortable: true, accessor: (g) => String(g.is_active), cell: (g) => <StatusBadge variant="active" status={g.is_active ? 'active' : 'inactive'} /> },
               {
                 id: 'member_count', header: 'Członkowie', sortable: true, accessor: (g) => g.member_count,
                 cell: (g) => (
@@ -200,8 +210,13 @@ export default function AdminGroupsPage() {
                 <Button variant="ghost" size="icon" onClick={() => openEdit(g)} aria-label="Edytuj grupę">
                   <Pencil className="h-4 w-4" />
                 </Button>
-                <Button variant="ghost" size="icon" onClick={() => setConfirmDeleteGroup(g)} aria-label="Usuń grupę">
-                  <Trash2 className="h-4 w-4 text-destructive" />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => handleToggleActive(g)}
+                  aria-label={g.is_active ? 'Dezaktywuj grupę' : 'Aktywuj grupę'}
+                >
+                  <Power className={g.is_active ? 'h-4 w-4 text-destructive' : 'h-4 w-4 text-emerald-600'} />
                 </Button>
               </div>
             )}
@@ -303,26 +318,6 @@ export default function AdminGroupsPage() {
         onConfirm={() => {
           if (confirmRemoveUser) handleRemoveMember(confirmRemoveUser.user_id);
           setConfirmRemoveUser(null);
-        }}
-      />
-
-      {/* Confirm delete group */}
-      <ConfirmDialog
-        open={!!confirmDeleteGroup}
-        onOpenChange={(open) => { if (!open) setConfirmDeleteGroup(null); }}
-        title="Usunąć grupę?"
-        description={
-          confirmDeleteGroup
-            ? `Czy na pewno chcesz usunąć grupę ${confirmDeleteGroup.name}?` +
-              ((confirmDeleteGroup.member_count ?? 0) > 0
-                ? ` Grupa ma ${confirmDeleteGroup.member_count} członków — zostaną od niej odłączeni.`
-                : '')
-            : ''
-        }
-        confirmLabel={LABELS.delete}
-        onConfirm={() => {
-          if (confirmDeleteGroup) handleDelete(confirmDeleteGroup.id);
-          setConfirmDeleteGroup(null);
         }}
       />
     </div>

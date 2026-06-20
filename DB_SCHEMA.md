@@ -28,8 +28,13 @@
 - admin
 - user
 
+### profile_account_status (enum w DB)
+- active
+- inactive
+- suspended
+- invited
+
 ### Pola tekstowe traktowane jako enum (docelowo do migracji na enum)
-- `profiles.account_status`: `active | inactive | suspended | invited | deleted`
 - `profiles.theme_preference`: `system | light | dark`
 - `notifications.type`: `info | success | warning | error`
 - `auth_providers.provider_type`: `email_password | oauth | mfa`
@@ -66,6 +71,8 @@ Każda zmiana statusu:
 - avatar_url text default ''
 - phone text default ''
 - address text default ''
+- address_line_1 text default ''
+- address_line_2 text default ''
 - city text default ''
 - postal_code text default ''
 - country text default ''
@@ -76,7 +83,8 @@ Każda zmiana statusu:
 - billing_postal_code text default ''
 - billing_country text default ''
 - theme_preference text default 'system'
-- account_status text default 'active'
+- locale text default 'pl'
+- account_status profile_account_status default 'active'
 - onboarding_completed boolean default false not null
 - last_login_at timestamptz
 - deleted_at timestamptz
@@ -88,7 +96,7 @@ RLS:
 - `Users can update own profile`: UPDATE z analogicznym warunkiem
 - `System can insert profiles`: INSERT gdzie `auth.uid() = user_id`
 
-> ⚠️ Rozbieżność z `DOMAIN_MODEL.md`: brak pól `address_line_1/2`, `locale`. Nazwa `theme_preference` zamiast `preferred_theme`. `account_status` jako `text` zamiast enum. Zamiast pojedynczego `address`/`city`/... mamy też dodatkowy zestaw `billing_*`.
+> ⚠️ Rozbieżność z `DOMAIN_MODEL.md`: nazwa `theme_preference` zamiast `preferred_theme`. Zamiast pojedynczego `address`/`city`/... mamy split `address_line_1/2` oraz dodatkowy zestaw `billing_*`.
 
 ### user_roles
 - id uuid pk
@@ -120,26 +128,38 @@ RLS: read dla adminów, manage dla super_admin.
 
 RLS: read dla adminów, manage dla super_admin.
 
+### rate_limits
+- id uuid pk
+- bucket text not null
+- key text not null
+- window_start timestamptz not null
+- count integer not null default 0
+- created_at timestamptz default now() not null
+- updated_at timestamptz default now() not null
+
+RLS: tylko backendowa funkcja `claim_rate_limit(...)`.
+
 ### groups
 - id uuid pk
+- slug text not null unique
 - name text not null
 - description text default ''
+- is_active boolean default true not null
+- created_by uuid
 - created_at timestamptz default now() not null
 - updated_at timestamptz default now() not null
 
 RLS: read authenticated, manage admin.
 
-> ⚠️ Brak pól `slug`, `is_active`, `created_by`.
-
 ### user_groups
 - id uuid pk
 - user_id uuid not null
 - group_id uuid not null
+- assigned_by uuid
+- assigned_at timestamptz not null default now()
 - created_at timestamptz default now() not null
 
 RLS: self-view + admin-manage.
-
-> ⚠️ Brak `assigned_by`, `assigned_at`.
 
 ### audit_logs
 - id uuid pk
@@ -679,33 +699,29 @@ Widoki używają `security_invoker = true` (zgodnie z core regułą projektu).
 Tabele zaprojektowane, ale **jeszcze nie zaimplementowane w DB**:
 
 ### Operacje DB
-- `app_releases` — rejestr wersji aplikacji + schematu + formatu backupu
-- `backup_catalog` — katalog backupów widocznych w UI
-- `restore_jobs` — śledzenie restore operacji
-- `migration_jobs` — śledzenie migracji DB (status `ready_for_cutover` z C-11)
-- `connection_profiles_meta` — metadane profili połączeń
+- `maintenance_settings` — dedykowana tabela na tryb konserwacji (obecnie trzymane w `app_settings` jako klucz)
 
 ### Rdzeń produktu
 - ~~`setting_history`~~ — **wdrożone** (tabela + triggery `log_settings_change` / `audit_table_change`).
 - ~~`webhook_events`~~ — **wdrożone** (UI ładuje aktywne kody przez `useQuery`).
 - ~~`system_modules`~~ — **wdrożone** (katalog modułów aplikacji, w tym moduły user/admin dla płatności i API).
-- `maintenance_settings` — dedykowana tabela na tryb konserwacji (obecnie trzymane w `app_settings` jako klucz)
-
-### Post-MVP
-- `feature_flags`
-- `workspaces`, `workspace_memberships`
 
 ### Brakujące pola w istniejących tabelach
-- `profiles`: `address_line_1/2`, `locale`; rename `theme_preference → preferred_theme`; enum `account_status`
-- `audit_logs`: `target_user_id`, `user_agent`, `severity`; rename `user_id → actor_user_id`, `details → details_json`; typ `inet` dla IP
-- `groups`: `slug`, `is_active`, `created_by`
+- `profiles`: rename `theme_preference → preferred_theme`
+- `audit_logs`: `target_user_id`, `user_agent`, `severity`; rename `user_id → actor_user_id`, `details → details_json`
+- `groups`: `is_active`, `created_by`
 - `user_groups`: `assigned_by`, `assigned_at`
-- `notifications`: `read_at`; enum `type`
+- `notifications`: enum `type`
 - `auth_providers`: `provider_code text pk` zamiast `id uuid pk`; `updated_by`
 - `smtp_settings`: `reply_to_email`, `password_secret_ref`, `updated_by`
 - `webhooks`: rename `url → target_url`, `events → subscribed_events_json`
 - `webhook_logs`: `request_headers_json`, `duration_ms`, FK do `webhook_events.code`
 - `setting_history`: indeks `(setting_domain, setting_key, changed_at desc)` dla szybkiego renderu sekcji „Historia zmian”
+
+### Wdrożone po weryfikacji
+- `profiles.locale` — już wdrożone (domyślny język profilu)
+- `profiles.account_status` — już wdrożone jako enum `profile_account_status`
+- `rate_limits` — już wdrożone jako wspólna tabela limitera + RPC `claim_rate_limit(...)`
 
 ### Brakujące funkcje DB
 - ~~`log_audit_event(...)`~~ — **wdrożone** (C-03; obecnie zawężone do self-service `authenticated`).

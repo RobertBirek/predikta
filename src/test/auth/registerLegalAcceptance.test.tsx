@@ -4,16 +4,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import RegisterPage from '@/pages/RegisterPage';
 
-const mockSignUp = vi.fn();
+const mockRegisterViaApi = vi.fn();
 const mockGetPublishedLegalDocuments = vi.fn();
 const mockAcceptLegalDocuments = vi.fn();
 
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
-    auth: {
-      signUp: (...args: unknown[]) => mockSignUp(...args),
-    },
-  },
+vi.mock('@/lib/authApi', () => ({
+  registerViaApi: (...args: unknown[]) => mockRegisterViaApi(...args),
 }));
 
 vi.mock('@/hooks/useBrandingLogo', () => ({
@@ -89,7 +85,7 @@ describe('RegisterPage legal acceptance', () => {
         show_on_frontpage: true,
       },
     ]);
-    mockSignUp.mockResolvedValue({ data: { user: null, session: null }, error: null });
+    mockRegisterViaApi.mockResolvedValue({ user: null, session: null });
   });
 
   it('blokuje rejestrację bez akceptacji dokumentów', async () => {
@@ -104,7 +100,7 @@ describe('RegisterPage legal acceptance', () => {
     await waitFor(() => {
       expect(screen.getByText('Akceptacja wymaganych dokumentów jest obowiązkowa')).toBeInTheDocument();
     });
-    expect(mockSignUp).not.toHaveBeenCalled();
+    expect(mockRegisterViaApi).not.toHaveBeenCalled();
   });
 
   it('wysyła rejestrację z zaakceptowanymi wersjami dokumentów', async () => {
@@ -121,20 +117,18 @@ describe('RegisterPage legal acceptance', () => {
     fireEvent.click(screen.getByRole('button', { name: /zarejestruj się/i }));
 
     await waitFor(() => {
-      expect(mockSignUp).toHaveBeenCalled();
+      expect(mockRegisterViaApi).toHaveBeenCalled();
     });
 
-    expect(mockSignUp.mock.calls[0][0]).toMatchObject({
+    expect(mockRegisterViaApi.mock.calls[0][0]).toMatchObject({
+      firstName: 'Jan',
+      lastName: 'Kowalski',
       email: 'jan@example.com',
-      options: {
-        data: {
-          accepted_legal_documents: [
-            { document_key: 'terms', version: '1.0.0' },
-            { document_key: 'security_policy', version: '1.0.0' },
-            { document_key: 'privacy_policy', version: '1.0.0' },
-          ],
-        },
-      },
+      acceptedLegalDocuments: [
+        { document_key: 'terms', version: '1.0.0' },
+        { document_key: 'security_policy', version: '1.0.0' },
+        { document_key: 'privacy_policy', version: '1.0.0' },
+      ],
     });
   });
 });

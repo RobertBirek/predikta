@@ -8,6 +8,7 @@ import { getOAuthProviderMeta, type OAuthProviderMeta } from '@/lib/oauthProvide
 import { getOAuthIcon } from '@/components/auth/OAuthIcons';
 import { Loader2 } from 'lucide-react';
 import { notify } from '@/features/shared/helpers/messages';
+import { loginViaApi } from '@/lib/authApi';
 
 type LoginFormContent = {
   headline?: string;
@@ -68,21 +69,16 @@ export default function LoginFormSection({
     setError('');
 
     try {
-      const { data, error: signInError } = await supabase.auth.signInWithPassword({
+      const { user } = await loginViaApi({
         email: email.trim(),
         password,
       });
 
-      if (signInError) {
-        setError(signInError.message);
-        return;
-      }
-
-      if (data.user) {
+      if (user) {
         const { data: profile } = await supabase
           .from('profiles')
           .select('account_status, deleted_at')
-          .eq('user_id', data.user.id)
+          .eq('user_id', user.id)
           .single();
 
         if (!isProfileAllowedToLogin(profile)) {
