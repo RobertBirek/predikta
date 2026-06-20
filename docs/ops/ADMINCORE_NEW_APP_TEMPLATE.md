@@ -6,99 +6,65 @@ Opisać, jak utworzyć nową aplikację na bazie AdminCore bez kopiowania przypa
 
 ## Zasada bazowa
 
-Nowa aplikacja startuje z wersjonowanego core i własnego zestawu danych, sekretów, domen i storage.
+Nowa aplikacja startuje z wersjonowanego core, manifestu instancji i własnego zestawu danych, sekretów, domen i storage.
 
-## Krok 1 - przygotuj checkout core
+## Zalecany flow v1
+
+### Krok 1 - przygotuj checkout core
 
 Pobierz repo lub release odpowiadający wybranej wersji AdminCore.
 
-## Krok 2 - utwórz instancję deploy
+### Krok 2 - utwórz manifest instancji
+
+Skopiuj `instances/example.instance.yaml` do `instances/<app-slug>.instance.yaml` i uzupełnij:
+
+- `app.slug`
+- `app.name`
+- `app.baseUrl`
+- `supabase.baseUrl`
+- `supabase.projectId`
+- `deploy.composeProjectName`
+- `deploy.dataRoot`
+
+### Krok 3 - uruchom factory
 
 ```bash
-cd deploy
-cp .env.template .env
-./scripts/generate-secrets.sh
-./scripts/init-instance.sh
+npm run instance:provision -- --manifest instances/<app-slug>.instance.yaml
 ```
 
-## Krok 3 - ustaw identyfikację aplikacji
+### Krok 4 - sprawdź wynik
 
-Uzupełnij w `.env`:
+Sprawdź, czy nowa instancja ma:
+- pełny admin,
+- pusty public/business,
+- osobny `DATA_ROOT`,
+- osobne sekrety,
+- poprawne URL-e i porty.
 
-- `COMPOSE_PROJECT_NAME`
-- `PROJECT_SLUG`
-- `APP_BASE_URL`
-- `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_PROJECT_ID`
+## Co factory tworzy
 
-## Krok 4 - ustaw domeny i porty
+- `deploy/.env`
+- katalogi danych
+- sekrety runtime
+- stack Docker Compose
+- migracje
+- bootstrap status
+- smoke validation
 
-- `APP_BASE_URL` - domena panelu
-- `VITE_SUPABASE_URL` - domena/publiczny endpoint gatewaya Supabase
-- `WEB_PORT`, `KONG_PORT`, opcjonalnie `STUDIO_PORT`, `META_PORT`
-
-## Krok 5 - ustaw storage i DB
-
-### Domyślnie
-
-- osobny katalog `DATA_ROOT`
-- osobna baza danych i osobny storage tej instancji
-
-### Dla izolacji nowej aplikacji
-
-upewnij się, że nie współdzielisz:
-
-- `volumes/postgres`
-- `volumes/storage`
-- `volumes/runtime-config`
-- `volumes/backups`
-
-## Krok 6 - ustaw SMTP i OAuth
-
-W `.env` ustaw:
-
-- `SMTP_*`
-- `GOTRUE_EXTERNAL_GOOGLE_ENABLED`
-- `GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID`
-- `GOTRUE_EXTERNAL_GOOGLE_SECRET`
-
-## Krok 7 - uruchom stack
-
-```bash
-docker compose --env-file .env up -d --build
-./scripts/apply-migrations.sh
-./scripts/smoke-test.sh
-```
-
-## Krok 8 - pierwszy bootstrap
-
-Po starcie przejdź do aplikacji i wykonaj setup wizard.
-
-Tryby inicjalizacji:
-
-- `seed_default`
-- `attach_existing`
-- `restore_backup`
-
-## Jak oddzielić nową aplikację od oryginalnego AdminCore
-
-### Musi być osobne
+## Co pozostaje osobne
 
 - `.env`
 - `COMPOSE_PROJECT_NAME`
-- katalog danych `DATA_ROOT`
-- backupi
+- `DATA_ROOT`
+- backupy
 - domeny
 - SMTP i OAuth sekrety
 
-### Nie wolno współdzielić produkcyjnych sekretów
+## Bezpieczeństwo
 
-- `JWT_SECRET`
-- `SERVICE_ROLE_KEY`
-- `POSTGRES_PASSWORD`
-- `BOOTSTRAP_CONFIG_ENCRYPTION_KEY`
-- hasła SMTP
-- sekrety OAuth
+- nie wolno współdzielić produkcyjnych sekretów,
+- `SUPABASE_SERVICE_ROLE_KEY` zostaje po stronie serwera,
+- factory nie tworzy repo GitHub ani nie importuje repo biznesowego.
 
 ## Checklist startowa
 

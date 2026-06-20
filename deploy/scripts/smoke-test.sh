@@ -20,7 +20,7 @@ set -a
 . "${ENV_FILE}"
 set +a
 
-COMPOSE_CMD=(docker compose --env-file "${ENV_FILE}" -f "${DEPLOY_DIR}/compose.yaml")
+COMPOSE_CMD=(docker compose --env-file "${ENV_FILE}" -f "${DEPLOY_DIR}/compose.yaml" -f "${DEPLOY_DIR}/compose.override.yaml")
 APP_URL="${APP_BASE_URL}"
 SUPABASE_URL="${VITE_SUPABASE_URL}"
 

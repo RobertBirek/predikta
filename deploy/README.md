@@ -10,6 +10,21 @@ cp .env.example .env
 docker compose --env-file .env up -d --build
 ```
 
+## Provisioning nowej instancji
+
+V1 używa manifestu instancji i factory uruchamianego z checkoutu repo:
+
+```bash
+npm run instance:provision -- --manifest instances/example.instance.yaml
+```
+
+Factory:
+- renderuje `deploy/.env` z manifestu,
+- generuje sekrety,
+- uruchamia compose z `compose.override.yaml`,
+- aplikuje migracje,
+- sprawdza bootstrap i smoke test.
+
 Domyślne URL-e lokalne:
 - aplikacja: `http://admincore.localhost:8080`
 - Supabase gateway: `http://supabase.localhost:8000`

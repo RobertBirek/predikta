@@ -195,6 +195,16 @@ Zarejestruj się przez UI — pierwszy zarejestrowany użytkownik automatycznie 
 - `npm run test` — testy
 - `npm run build` — build produkcyjny
 
+### 7. Factory nowej instancji
+
+Jeśli chcesz uruchomić nową aplikację na osobnym VPS, użyj manifestu instancji i factory:
+
+```bash
+npm run instance:provision -- --manifest instances/example.instance.yaml
+```
+
+Założenie v1: jeden checkout `admincore` tworzy jedną odseparowaną instancję aplikacji z pełnym adminem i pustym public/business.
+
 ## Zasady architektoniczne
 - RLS domyślnie aktywne,
 - operacje krytyczne przez backend,

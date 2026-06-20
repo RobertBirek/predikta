@@ -37,7 +37,17 @@ BEGIN
   LIMIT 1;
 
   IF _existing_id IS NOT NULL THEN
-    PERFORM vault.update_secret(_existing_id, _service_role_key);
+    BEGIN
+      PERFORM vault.update_secret(_existing_id, _service_role_key);
+    EXCEPTION
+      WHEN OTHERS THEN
+        DELETE FROM vault.secrets WHERE id = _existing_id;
+        PERFORM vault.create_secret(
+          _service_role_key,
+          'service_role_key',
+          'Supabase service role JWT for internal cron jobs'
+        );
+    END;
   ELSE
     PERFORM vault.create_secret(
       _service_role_key,
@@ -58,7 +68,7 @@ set -a
 . "${ENV_FILE}"
 set +a
 
-COMPOSE_CMD=(docker compose --env-file "${ENV_FILE}" -f "${DEPLOY_DIR}/compose.yaml")
+COMPOSE_CMD=(docker compose --env-file "${ENV_FILE}" -f "${DEPLOY_DIR}/compose.yaml" -f "${DEPLOY_DIR}/compose.override.yaml")
 
 "${COMPOSE_CMD[@]}" exec -T db psql -U postgres -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1 <<'SQL'
 CREATE SCHEMA IF NOT EXISTS supabase_migrations;
