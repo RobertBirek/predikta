@@ -25,6 +25,8 @@ Factory:
 - aplikuje migracje,
 - sprawdza bootstrap i smoke test.
 
+Pełny runbook: `docs/ops/ADMINCORE_INSTANCE_VPS_RUNBOOK.md`
+
 Domyślne URL-e lokalne:
 - aplikacja: `http://admincore.localhost:8080`
 - Supabase gateway: `http://supabase.localhost:8000`

@@ -205,6 +205,8 @@ npm run instance:provision -- --manifest instances/example.instance.yaml
 
 Założenie v1: jeden checkout `admincore` tworzy jedną odseparowaną instancję aplikacji z pełnym adminem i pustym public/business.
 
+Pełny runbook: `docs/ops/ADMINCORE_INSTANCE_VPS_RUNBOOK.md`
+
 ## Zasady architektoniczne
 - RLS domyślnie aktywne,
 - operacje krytyczne przez backend,
