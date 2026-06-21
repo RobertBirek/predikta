@@ -38,6 +38,7 @@ import {
   Search,
   AlertTriangle,
   Calendar,
+  Server,
 } from 'lucide-react';
 import {
   APP_EXTENSION_ROUTES,
@@ -216,6 +217,7 @@ export const CORE_APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/tools/prompt-generator', label: 'Generator promptów AI', icon: WandSparkles, section: 'admin', navArea: 'tools', navGroup: 'Generatory AI', navOrder: 10, searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Narzędzia', 'Generator promptów'] },
   { path: '/admin/tools/social-preview', label: 'Podgląd Social Media', icon: Search, section: 'admin', navArea: 'tools', navGroup: 'Podglądy', navOrder: 10, searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Narzędzia', 'Podgląd Social Media'] },
   { path: '/admin/tools/ai-seo', label: 'Analiza SEO z AI', icon: Bot, section: 'admin', navArea: 'tools', navGroup: 'Generatory AI', navOrder: 20, searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Narzędzia', 'Analiza SEO AI'] },
+  { path: '/admin/instances/new', label: 'Nowa instancja', icon: Server, section: 'admin', navArea: 'operations', navGroup: 'Instancje', navOrder: 50, searchable: true, requiresAdmin: true, breadcrumbs: ['Admin', 'Nowa instancja'] },
   { path: '/admin/automations', label: 'Automatyzacje webhook', icon: Webhook, section: 'admin', navArea: 'tools', navGroup: 'Automatyzacja', navOrder: 10, searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Automatyzacje'] },
   { path: '/admin/live-chat', label: 'Live Chat', icon: MessageSquare, section: 'admin', navArea: 'tools', navGroup: 'Komunikacja', navOrder: 10, searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Live Chat'] },
   { path: '/admin/settings/widgetlab/library', label: 'Biblioteka UI', icon: Boxes, section: 'admin', moduleKey: 'widgetlab_admin', navArea: 'tools', navGroup: 'UI', navOrder: 10, searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'WidgetLab', 'Biblioteka UI'] },

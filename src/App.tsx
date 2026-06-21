@@ -107,6 +107,7 @@ const LiveChatSettingsPage = lazy(() => import("@/pages/admin/LiveChatSettingsPa
 const SitemapPage = lazy(() => import("@/pages/SitemapPage"));
 const NewsletterConfirmPage = lazy(() => import("@/pages/NewsletterConfirmPage"));
 const ReusableBlocksPage = lazy(() => import("@/pages/admin/ReusableBlocksPage"));
+const NewInstancePage = lazy(() => import("@/pages/admin/NewInstancePage"));
 const AiSeoAnalysisPage = lazy(() => import("@/pages/admin/tools/AiSeoAnalysisPage"));
 const PageStatisticsPage = lazy(() => import("@/pages/admin/PageStatisticsPage"));
 const ContentCalendarPage = lazy(() => import("@/pages/admin/ContentCalendarPage"));
@@ -202,6 +203,7 @@ const App = () => (
                       <Route path="/admin/tools/ai-seo" element={<AiSeoAnalysisPage />} />
                       <Route path="/admin/page-statistics" element={<PageStatisticsPage />} />
                       <Route path="/admin/content-calendar" element={<ContentCalendarPage />} />
+                      <Route path="/admin/instances/new" element={<NewInstancePage />} />
                       <Route path="/admin/settings" element={<AdminSettingsLayout />}>
                         <Route index element={<Navigate to="/admin/settings/company" replace />} />
                         <Route path="company" element={<CompanySettingsPage />} />
