@@ -1,5 +1,13 @@
 import type { Permission, RolePermission } from '@/hooks/usePermissions';
-import { APP_ROUTES, type AdminNavArea, ADMIN_NAV_AREAS } from './route-config';
+import {
+  APP_SECTIONS,
+  APP_ROUTES,
+  type AppSection,
+  type AdminNavArea,
+  ADMIN_NAV_AREAS,
+  type UserNavArea,
+  USER_NAV_AREAS,
+} from './route-config';
 
 type VisibilityContext = {
   isAdmin: boolean;
@@ -57,8 +65,20 @@ function isRouteVisibleInSidebar(
 }
 
 function getVisibleAdminRoutes(ctx: VisibilityContext) {
+  return getVisibleRoutesForSection('admin', ctx);
+}
+
+function getVisibleBusinessRoutes(ctx: VisibilityContext) {
+  return getVisibleRoutesForSection('business', ctx);
+}
+
+function getVisibleRoutesForSection(
+  section: AppSection,
+  ctx: VisibilityContext,
+) {
   return APP_ROUTES.filter((route) => {
-    if (route.section !== 'admin') return false;
+    if (route.section !== section) return false;
+    if (route.requiresAdmin && !ctx.isAdmin) return false;
     if (!isRouteEnabledByModule(route, ctx.moduleState)) return false;
     if (!canAccessRoute(route, ctx)) return false;
     return true;
@@ -70,12 +90,7 @@ function getSidebarVisibleAdminRoutes(ctx: VisibilityContext) {
 }
 
 function getVisibleUserRoutes(ctx: VisibilityContext) {
-  return APP_ROUTES.filter((route) => {
-    if (route.section !== 'user') return false;
-    if (route.requiresAdmin && !ctx.isAdmin) return false;
-    if (!isRouteEnabledByModule(route, ctx.moduleState)) return false;
-    return true;
-  });
+  return getVisibleRoutesForSection('user', ctx);
 }
 
 function getSidebarVisibleUserRoutes(ctx: VisibilityContext) {
@@ -88,17 +103,56 @@ type AdminAreaWithRoutes = {
   routes: (typeof APP_ROUTES)[number][];
 };
 
-function getVisibleAdminAreas(ctx: VisibilityContext): AdminAreaWithRoutes[] {
-  const visible = getSidebarVisibleAdminRoutes(ctx);
-  return ADMIN_NAV_AREAS
+type UserAreaWithRoutes = {
+  key: UserNavArea;
+  label: string;
+  routes: (typeof APP_ROUTES)[number][];
+};
+
+function buildVisibleAreas<TAreaKey extends string>(
+  routes: (typeof APP_ROUTES)[number][],
+  areas: { key: TAreaKey; label: string }[],
+  getAreaKey: (route: (typeof APP_ROUTES)[number]) => TAreaKey | undefined,
+  getOrder: (route: (typeof APP_ROUTES)[number]) => number | undefined,
+) {
+  return areas
     .map((area) => ({
       key: area.key,
       label: area.label,
-      routes: visible
-        .filter((r) => r.navArea === area.key)
-        .sort((a, b) => (a.navOrder ?? 999) - (b.navOrder ?? 999)),
+      routes: routes
+        .filter((route) => getAreaKey(route) === area.key)
+        .sort((a, b) => (getOrder(a) ?? 999) - (getOrder(b) ?? 999)),
     }))
     .filter((area) => area.routes.length > 0);
+}
+
+function getVisibleUserAreas(ctx: VisibilityContext): UserAreaWithRoutes[] {
+  const visible = getSidebarVisibleUserRoutes(ctx);
+  return buildVisibleAreas(
+    visible,
+    USER_NAV_AREAS,
+    (route) => route.userNavArea,
+    (route) => route.userNavOrder,
+  );
+}
+
+function getRoutesForUserArea(
+  ctx: VisibilityContext,
+  areaKey: UserNavArea,
+) {
+  return getSidebarVisibleUserRoutes(ctx)
+    .filter((r) => r.userNavArea === areaKey)
+    .sort((a, b) => (a.userNavOrder ?? 999) - (b.userNavOrder ?? 999));
+}
+
+function getVisibleAdminAreas(ctx: VisibilityContext): AdminAreaWithRoutes[] {
+  const visible = getSidebarVisibleAdminRoutes(ctx);
+  return buildVisibleAreas(
+    visible,
+    ADMIN_NAV_AREAS,
+    (route) => route.navArea,
+    (route) => route.navOrder,
+  );
 }
 
 function getRoutesForArea(
@@ -111,22 +165,24 @@ function getRoutesForArea(
 }
 
 function getSearchableRoutes(ctx: VisibilityContext) {
-  return getVisibleAdminRoutes(ctx)
-    .concat(getVisibleUserRoutes(ctx))
+  return APP_SECTIONS.flatMap((section) => getVisibleRoutesForSection(section.key, ctx))
     .filter((r) => r.searchable !== false);
 }
 
-export type { VisibilityContext, AdminAreaWithRoutes };
+export type { VisibilityContext, AdminAreaWithRoutes, UserAreaWithRoutes };
 
 export {
   canAccessRoute,
   isRouteEnabledByModule,
   isRouteVisibleInSidebar,
   getVisibleAdminRoutes,
+  getVisibleBusinessRoutes,
   getSidebarVisibleAdminRoutes,
   getVisibleUserRoutes,
   getSidebarVisibleUserRoutes,
+  getVisibleUserAreas,
   getVisibleAdminAreas,
+  getRoutesForUserArea,
   getRoutesForArea,
   getSearchableRoutes,
 };

@@ -1,15 +1,24 @@
 import { describe, it, expect } from 'vitest';
-import { APP_ROUTES, ADMIN_NAV_AREAS } from '@/features/routing/route-config';
+import {
+  APP_ROUTES,
+  ADMIN_NAV_AREAS,
+  APP_SECTIONS,
+  USER_NAV_AREAS,
+  getAppSectionDefinition,
+} from '@/features/routing/route-config';
 import {
   canAccessRoute,
   isRouteEnabledByModule,
   isRouteVisibleInSidebar,
+  getVisibleBusinessRoutes,
   getVisibleAdminRoutes,
   getSidebarVisibleAdminRoutes,
   getVisibleUserRoutes,
+  getVisibleUserAreas,
   getSearchableRoutes,
   getVisibleAdminAreas,
   getRoutesForArea,
+  getRoutesForUserArea,
 } from '@/features/routing/navigation-visibility';
 import type { Permission, RolePermission } from '@/hooks/usePermissions';
 
@@ -129,6 +138,72 @@ describe('getVisibleUserRoutes', () => {
   });
 });
 
+describe('getVisibleBusinessRoutes', () => {
+  it('includes future business routes in visibility helpers and search', () => {
+    APP_ROUTES.push({
+      path: '/business/orders',
+      label: 'Zamówienia',
+      section: 'business',
+      moduleKey: 'orders_business',
+      searchable: true,
+    });
+
+    try {
+      const ctx = makeCtx({ moduleState: { orders_business: true } });
+      expect(getVisibleBusinessRoutes(ctx).map((route) => route.path)).toContain('/business/orders');
+      expect(getSearchableRoutes(ctx).map((route) => route.path)).toContain('/business/orders');
+    } finally {
+      APP_ROUTES.pop();
+    }
+  });
+});
+
+describe('getVisibleUserAreas', () => {
+  it('returns only non-empty user areas', () => {
+    const ctx = makeCtx({ isAdmin: false });
+    const areas = getVisibleUserAreas(ctx);
+    expect(areas.length).toBeGreaterThan(0);
+    expect(USER_NAV_AREAS.length).toBeGreaterThanOrEqual(areas.length);
+    expect(areas.every((a) => a.routes.length > 0)).toBe(true);
+  });
+
+  it('sorts routes by userNavOrder within each area', () => {
+    const ctx = makeCtx();
+    const areas = getVisibleUserAreas(ctx);
+    for (const area of areas) {
+      for (let i = 1; i < area.routes.length; i++) {
+        const prev = area.routes[i - 1].userNavOrder ?? 999;
+        const curr = area.routes[i].userNavOrder ?? 999;
+        expect(prev).toBeLessThanOrEqual(curr);
+      }
+    }
+  });
+
+  it('includes only user routes', () => {
+    const ctx = makeCtx({ isAdmin: true });
+    const areas = getVisibleUserAreas(ctx);
+    expect(areas.flatMap((area) => area.routes).every((route) => route.section === 'user')).toBe(true);
+  });
+});
+
+describe('getRoutesForUserArea', () => {
+  it('returns only routes matching the given user area', () => {
+    const ctx = makeCtx();
+    const routes = getRoutesForUserArea(ctx, 'overview');
+    expect(routes.every((r) => r.userNavArea === 'overview')).toBe(true);
+  });
+
+  it('sorts routes by userNavOrder', () => {
+    const ctx = makeCtx();
+    const routes = getRoutesForUserArea(ctx, 'overview');
+    for (let i = 1; i < routes.length; i++) {
+      const prev = routes[i - 1].userNavOrder ?? 999;
+      const curr = routes[i].userNavOrder ?? 999;
+      expect(prev).toBeLessThanOrEqual(curr);
+    }
+  });
+});
+
 describe('getSearchableRoutes', () => {
   it('includes admin and user routes', () => {
     const ctx = makeCtx({ isAdmin: true });
@@ -210,6 +285,14 @@ describe('getRoutesForArea', () => {
 });
 
 describe('APP_ROUTES integrity', () => {
+  it('defines app sections including a future business section contract', () => {
+    expect(APP_SECTIONS.map((section) => section.key)).toEqual(['user', 'business', 'admin']);
+    expect(getAppSectionDefinition('business')).toMatchObject({
+      key: 'business',
+      rootPath: '/business',
+    });
+  });
+
   it('no duplicate paths in admin section', () => {
     const adminRoutes = APP_ROUTES.filter((r) => r.section === 'admin');
     const paths = adminRoutes.map((r) => r.path);
@@ -236,6 +319,14 @@ describe('APP_ROUTES integrity', () => {
       (r) => r.section === 'admin' && r.sidebarVisible !== false,
     );
     const missing = sideRoutes.filter((r) => !r.navArea);
+    expect(missing).toHaveLength(0);
+  });
+
+  it('all user sidebar routes have userNavArea set', () => {
+    const sideRoutes = APP_ROUTES.filter(
+      (r) => r.section === 'user' && r.sidebarVisible !== false,
+    );
+    const missing = sideRoutes.filter((r) => !r.userNavArea);
     expect(missing).toHaveLength(0);
   });
 });

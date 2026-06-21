@@ -87,7 +87,40 @@ export type AppPermission =
   | 'surveys.read'
   | 'surveys.manage';
 
+export type AppSection = 'user' | 'business' | 'admin';
+
+export type AppSectionDefinition = {
+  key: AppSection;
+  label: string;
+  searchHeading: string;
+  rootPath: string;
+};
+
+export const APP_SECTIONS: AppSectionDefinition[] = [
+  { key: 'user', label: 'Strefa użytkownika', searchHeading: 'Strefa użytkownika', rootPath: '/dashboard' },
+  { key: 'business', label: 'Strefa biznesowa', searchHeading: 'Biznes', rootPath: '/business' },
+  { key: 'admin', label: 'Administracja', searchHeading: 'Administracja', rootPath: '/admin' },
+];
+
+export function getAppSectionDefinition(section: AppSection) {
+  return APP_SECTIONS.find((entry) => entry.key === section)!;
+}
+
 export type AdminNavArea = 'overview' | 'operations' | 'configuration' | 'content' | 'tools';
+
+export type UserNavArea = 'overview' | 'account' | 'settings';
+
+export type UserNavAreaDefinition = {
+  key: UserNavArea;
+  label: string;
+  shortLabel: string;
+};
+
+export const USER_NAV_AREAS: UserNavAreaDefinition[] = [
+  { key: 'overview', label: 'Przegląd', shortLabel: 'Start' },
+  { key: 'account', label: 'Konto użytkownika', shortLabel: 'Konto' },
+  { key: 'settings', label: 'Ustawienia użytkownika', shortLabel: 'Ustawienia' },
+];
 
 export const ADMIN_NAV_AREAS: { key: AdminNavArea; label: string }[] = [
   { key: 'overview', label: 'Przegląd' },
@@ -101,9 +134,11 @@ export type AppRouteMeta = {
   path: string;
   label: string;
   icon?: LucideIcon;
-  section: 'user' | 'admin';
+  section: AppSection;
   moduleKey?: string;
   navGroup?: string;
+  userNavArea?: UserNavArea;
+  userNavOrder?: number;
   navArea?: AdminNavArea;
   navOrder?: number;
   sidebarVisible?: boolean;
@@ -115,16 +150,16 @@ export type AppRouteMeta = {
 
 export const APP_ROUTES: AppRouteMeta[] = [
 
-  { path: '/dashboard', label: 'Panel', icon: LayoutDashboard, section: 'user', moduleKey: 'dashboard', navGroup: 'Menu główne', searchable: true },
-  { path: '/notifications', label: 'Powiadomienia', icon: Bell, section: 'user', navGroup: 'Menu główne', searchable: true },
-  { path: '/logs', label: 'Logi aktywności', icon: ClipboardList, section: 'user', navGroup: 'Menu główne', searchable: true },
-  { path: '/profile', label: 'Profil', icon: User, section: 'user', navGroup: 'Konto', searchable: true },
-  { path: '/settings', label: 'Ustawienia', icon: Settings, section: 'user', navGroup: 'Konto', searchable: true },
-  { path: '/payments', label: 'Płatności', icon: CreditCard, section: 'user', moduleKey: 'payments', navGroup: 'Konto', searchable: true },
-  { path: '/support', label: 'Pomoc', icon: LifeBuoy, section: 'user', moduleKey: 'support', navGroup: 'Konto', searchable: true },
-  { path: '/surveys', label: 'Ankiety', icon: ClipboardCheck, section: 'user', moduleKey: 'surveys', navGroup: 'Menu główne', searchable: true },
-  { path: '/opinie', label: 'Moja opinia', icon: MessageSquare, section: 'user', navGroup: 'Konto', searchable: true },
-  { path: '/about', label: 'O aplikacji', icon: Info, section: 'user', navGroup: 'Konto', searchable: true },
+  { path: '/dashboard', label: 'Panel', icon: LayoutDashboard, section: 'user', moduleKey: 'dashboard', navGroup: 'Start', userNavArea: 'overview', userNavOrder: 10, searchable: true },
+  { path: '/notifications', label: 'Powiadomienia', icon: Bell, section: 'user', navGroup: 'Na bieżąco', userNavArea: 'overview', userNavOrder: 20, searchable: true },
+  { path: '/logs', label: 'Logi aktywności', icon: ClipboardList, section: 'user', navGroup: 'Na bieżąco', userNavArea: 'overview', userNavOrder: 30, searchable: true },
+  { path: '/profile', label: 'Profil', icon: User, section: 'user', navGroup: 'Profil i dane', userNavArea: 'account', userNavOrder: 10, searchable: true },
+  { path: '/settings', label: 'Ustawienia', icon: Settings, section: 'user', navGroup: 'Personalizacja', userNavArea: 'settings', userNavOrder: 10, searchable: true },
+  { path: '/payments', label: 'Płatności', icon: CreditCard, section: 'user', moduleKey: 'payments', navGroup: 'Plan i rozliczenia', userNavArea: 'account', userNavOrder: 20, searchable: true },
+  { path: '/support', label: 'Pomoc', icon: LifeBuoy, section: 'user', moduleKey: 'support', navGroup: 'Kontakt i opinie', userNavArea: 'account', userNavOrder: 30, searchable: true },
+  { path: '/surveys', label: 'Ankiety', icon: ClipboardCheck, section: 'user', moduleKey: 'surveys', navGroup: 'Kontakt i opinie', userNavArea: 'account', userNavOrder: 40, searchable: true },
+  { path: '/opinie', label: 'Moja opinia', icon: MessageSquare, section: 'user', navGroup: 'Kontakt i opinie', userNavArea: 'account', userNavOrder: 50, searchable: true },
+  { path: '/about', label: 'O aplikacji', icon: Info, section: 'user', navGroup: 'O systemie', userNavArea: 'settings', userNavOrder: 20, searchable: true },
 
   { path: '/admin', label: 'Panel', icon: LayoutDashboard, section: 'admin', moduleKey: 'admin_dashboard', navArea: 'overview', navGroup: 'Menu główne', navOrder: 10, searchable: true, requiresAdmin: true, breadcrumbs: ['Admin'] },
   { path: '/admin/modules', label: 'Moduły systemowe', icon: Settings, section: 'admin', moduleKey: 'modules_admin', navArea: 'overview', navGroup: 'Menu główne', navOrder: 20, searchable: true, requiresAdmin: true, requiredPermissions: ['modules.read'], breadcrumbs: ['Admin', 'Moduły systemowe'] },

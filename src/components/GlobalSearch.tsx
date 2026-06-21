@@ -11,6 +11,7 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command';
+import { APP_SECTIONS, getAppSectionDefinition } from '@/features/routing/route-config';
 import { getSearchableRoutes } from '@/features/routing/navigation-visibility';
 
 export default function GlobalSearch() {
@@ -47,8 +48,10 @@ export default function GlobalSearch() {
     moduleState,
   });
 
-  const adminRoutes = searchableRoutes.filter((r) => r.section === 'admin');
-  const userRoutes = searchableRoutes.filter((r) => r.section === 'user');
+  const routesBySection = APP_SECTIONS.map((section) => ({
+    section,
+    routes: searchableRoutes.filter((route) => route.section === section.key),
+  })).filter((entry) => entry.routes.length > 0);
 
   const renderIcon = (Icon: React.ComponentType<{ className?: string }> | undefined) => {
     if (!Icon) return null;
@@ -60,26 +63,18 @@ export default function GlobalSearch() {
       <CommandInput placeholder="Szukaj stron i akcji... (Ctrl+K)" />
       <CommandList>
         <CommandEmpty>Brak wyników</CommandEmpty>
-        {userRoutes.length > 0 && (
-          <CommandGroup heading="Strefa użytkownika">
-            {userRoutes.map((route) => (
+        {routesBySection.map(({ section, routes }) => (
+          <CommandGroup key={section.key} heading={section.searchHeading}>
+            {routes.map((route) => (
               <CommandItem key={route.path} onSelect={() => handleSelect(route.path)}>
                 {renderIcon(route.icon)}
-                {route.label}
+                {section.key === 'user'
+                  ? route.label
+                  : `${getAppSectionDefinition(section.key).label} — ${route.label}`}
               </CommandItem>
             ))}
           </CommandGroup>
-        )}
-        {adminRoutes.length > 0 && (
-          <CommandGroup heading="Administracja">
-            {adminRoutes.map((route) => (
-              <CommandItem key={route.path} onSelect={() => handleSelect(route.path)}>
-                {renderIcon(route.icon)}
-                Admin — {route.label}
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
+        ))}
       </CommandList>
     </CommandDialog>
   );

@@ -7,16 +7,16 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
-import { getRouteMeta, APP_ROUTES } from '@/features/routing/route-config';
-
-const KNOWN_BREADCRUMB_ROOTS: Record<string, string> = {
-  admin: '/admin',
-  user: '/dashboard',
-};
+import {
+  getAppSectionDefinition,
+  getRouteMeta,
+  APP_ROUTES,
+  type AppSection,
+} from '@/features/routing/route-config';
 
 function getRouteMetaByBreadcrumbs(
   breadcrumbs: string[],
-  section: 'admin' | 'user',
+  section: AppSection,
 ) {
   return APP_ROUTES.find(
     (r) =>
@@ -39,9 +39,7 @@ export default function AppBreadcrumbs() {
     const isFirst = index === 0;
     let href: string | undefined;
     if (isFirst) {
-      href = routeMeta?.section === 'admin'
-        ? KNOWN_BREADCRUMB_ROOTS.admin
-        : KNOWN_BREADCRUMB_ROOTS.user;
+      href = routeMeta?.section ? getAppSectionDefinition(routeMeta.section).rootPath : '/';
     } else if (!isLast) {
       const prefix = crumbs.slice(0, index + 1);
       const route = getRouteMetaByBreadcrumbs(prefix, routeMeta?.section ?? 'admin');
