@@ -1,16 +1,13 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Bell,
   Boxes,
   Building2,
   ClipboardCheck,
-  ClipboardList,
   Construction,
   Database,
   CreditCard,
   FileText,
   FolderOpen,
-  Info,
   LayoutDashboard,
   KeyRound,
   Lock,
@@ -42,6 +39,11 @@ import {
   AlertTriangle,
   Calendar,
 } from 'lucide-react';
+import {
+  APP_EXTENSION_ROUTES,
+  APP_EXTENSION_SECTIONS,
+  APP_EXTENSION_USER_NAV_AREAS,
+} from './app-route-config';
 
 export type AppPermission =
   | 'users.read'
@@ -96,10 +98,13 @@ export type AppSectionDefinition = {
   rootPath: string;
 };
 
-export const APP_SECTIONS: AppSectionDefinition[] = [
-  { key: 'user', label: 'Strefa użytkownika', searchHeading: 'Strefa użytkownika', rootPath: '/dashboard' },
-  { key: 'business', label: 'Strefa biznesowa', searchHeading: 'Biznes', rootPath: '/business' },
+export const CORE_APP_SECTIONS: AppSectionDefinition[] = [
   { key: 'admin', label: 'Administracja', searchHeading: 'Administracja', rootPath: '/admin' },
+];
+
+export const APP_SECTIONS: AppSectionDefinition[] = [
+  ...APP_EXTENSION_SECTIONS,
+  ...CORE_APP_SECTIONS,
 ];
 
 export function getAppSectionDefinition(section: AppSection) {
@@ -116,11 +121,7 @@ export type UserNavAreaDefinition = {
   shortLabel: string;
 };
 
-export const USER_NAV_AREAS: UserNavAreaDefinition[] = [
-  { key: 'overview', label: 'Przegląd', shortLabel: 'Start' },
-  { key: 'account', label: 'Konto użytkownika', shortLabel: 'Konto' },
-  { key: 'settings', label: 'Ustawienia użytkownika', shortLabel: 'Ustawienia' },
-];
+export const USER_NAV_AREAS: UserNavAreaDefinition[] = APP_EXTENSION_USER_NAV_AREAS;
 
 export const ADMIN_NAV_AREAS: { key: AdminNavArea; label: string }[] = [
   { key: 'overview', label: 'Przegląd' },
@@ -148,19 +149,7 @@ export type AppRouteMeta = {
   requiredPermissions?: AppPermission[];
 };
 
-export const APP_ROUTES: AppRouteMeta[] = [
-
-  { path: '/dashboard', label: 'Panel', icon: LayoutDashboard, section: 'user', moduleKey: 'dashboard', navGroup: 'Start', userNavArea: 'overview', userNavOrder: 10, searchable: true },
-  { path: '/notifications', label: 'Powiadomienia', icon: Bell, section: 'user', navGroup: 'Na bieżąco', userNavArea: 'overview', userNavOrder: 20, searchable: true },
-  { path: '/logs', label: 'Logi aktywności', icon: ClipboardList, section: 'user', navGroup: 'Na bieżąco', userNavArea: 'overview', userNavOrder: 30, searchable: true },
-  { path: '/profile', label: 'Profil', icon: User, section: 'user', navGroup: 'Profil i dane', userNavArea: 'account', userNavOrder: 10, searchable: true },
-  { path: '/settings', label: 'Ustawienia', icon: Settings, section: 'user', navGroup: 'Personalizacja', userNavArea: 'settings', userNavOrder: 10, searchable: true },
-  { path: '/payments', label: 'Płatności', icon: CreditCard, section: 'user', moduleKey: 'payments', navGroup: 'Plan i rozliczenia', userNavArea: 'account', userNavOrder: 20, searchable: true },
-  { path: '/support', label: 'Pomoc', icon: LifeBuoy, section: 'user', moduleKey: 'support', navGroup: 'Kontakt i opinie', userNavArea: 'account', userNavOrder: 30, searchable: true },
-  { path: '/surveys', label: 'Ankiety', icon: ClipboardCheck, section: 'user', moduleKey: 'surveys', navGroup: 'Kontakt i opinie', userNavArea: 'account', userNavOrder: 40, searchable: true },
-  { path: '/opinie', label: 'Moja opinia', icon: MessageSquare, section: 'user', navGroup: 'Kontakt i opinie', userNavArea: 'account', userNavOrder: 50, searchable: true },
-  { path: '/about', label: 'O aplikacji', icon: Info, section: 'user', navGroup: 'O systemie', userNavArea: 'settings', userNavOrder: 20, searchable: true },
-
+export const CORE_APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin', label: 'Panel', icon: LayoutDashboard, section: 'admin', moduleKey: 'admin_dashboard', navArea: 'overview', navGroup: 'Menu główne', navOrder: 10, searchable: true, requiresAdmin: true, breadcrumbs: ['Admin'] },
   { path: '/admin/modules', label: 'Moduły systemowe', icon: Settings, section: 'admin', moduleKey: 'modules_admin', navArea: 'overview', navGroup: 'Menu główne', navOrder: 20, searchable: true, requiresAdmin: true, requiredPermissions: ['modules.read'], breadcrumbs: ['Admin', 'Moduły systemowe'] },
   { path: '/admin/profile', label: 'Profil admina', icon: User, section: 'admin', navArea: 'overview', navGroup: 'Konto', navOrder: 30, searchable: true, requiresAdmin: true, breadcrumbs: ['Admin', 'Profil admina'] },
@@ -230,6 +219,11 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { path: '/admin/automations', label: 'Automatyzacje webhook', icon: Webhook, section: 'admin', navArea: 'tools', navGroup: 'Automatyzacja', navOrder: 10, searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Automatyzacje'] },
   { path: '/admin/live-chat', label: 'Live Chat', icon: MessageSquare, section: 'admin', navArea: 'tools', navGroup: 'Komunikacja', navOrder: 10, searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Live Chat'] },
   { path: '/admin/settings/widgetlab/library', label: 'Biblioteka UI', icon: Boxes, section: 'admin', moduleKey: 'widgetlab_admin', navArea: 'tools', navGroup: 'UI', navOrder: 10, searchable: true, requiresAdmin: true, requiredPermissions: ['settings.read'], breadcrumbs: ['Admin', 'Ustawienia', 'WidgetLab', 'Biblioteka UI'] },
+];
+
+export const APP_ROUTES: AppRouteMeta[] = [
+  ...APP_EXTENSION_ROUTES,
+  ...CORE_APP_ROUTES,
 ];
 
 export const getRouteMeta = (path: string) =>

@@ -3,9 +3,16 @@ import {
   APP_ROUTES,
   ADMIN_NAV_AREAS,
   APP_SECTIONS,
+  CORE_APP_ROUTES,
+  CORE_APP_SECTIONS,
   USER_NAV_AREAS,
   getAppSectionDefinition,
 } from '@/features/routing/route-config';
+import {
+  APP_EXTENSION_ROUTES,
+  APP_EXTENSION_SECTIONS,
+  APP_EXTENSION_USER_NAV_AREAS,
+} from '@/features/routing/app-route-config';
 import {
   canAccessRoute,
   isRouteEnabledByModule,
@@ -285,6 +292,12 @@ describe('getRoutesForArea', () => {
 });
 
 describe('APP_ROUTES integrity', () => {
+  it('composes core and app extension definitions', () => {
+    expect(APP_SECTIONS).toEqual([...APP_EXTENSION_SECTIONS, ...CORE_APP_SECTIONS]);
+    expect(USER_NAV_AREAS).toEqual(APP_EXTENSION_USER_NAV_AREAS);
+    expect(APP_ROUTES).toEqual([...APP_EXTENSION_ROUTES, ...CORE_APP_ROUTES]);
+  });
+
   it('defines app sections including a future business section contract', () => {
     expect(APP_SECTIONS.map((section) => section.key)).toEqual(['user', 'business', 'admin']);
     expect(getAppSectionDefinition('business')).toMatchObject({

@@ -19,6 +19,10 @@ describe("surveys module contracts", () => {
     path.resolve(process.cwd(), "src/features/routing/route-config.ts"),
     "utf8",
   );
+  const appRouteConfig = readFileSync(
+    path.resolve(process.cwd(), "src/features/routing/app-route-config.ts"),
+    "utf8",
+  );
   const modulesConfig = readFileSync(
     path.resolve(process.cwd(), "src/config/modules.ts"),
     "utf8",
@@ -155,9 +159,9 @@ describe("surveys module contracts", () => {
       expect(routeConfig).toContain("'surveys.manage'");
     });
 
-    it("adds user route /surveys in route-config.ts", () => {
-      expect(routeConfig).toContain("path: '/surveys'");
-      expect(routeConfig).toContain("moduleKey: 'surveys'");
+    it("adds user route /surveys in app-route-config.ts", () => {
+      expect(appRouteConfig).toContain("path: '/surveys'");
+      expect(appRouteConfig).toContain("moduleKey: 'surveys'");
     });
 
     it("adds admin route /admin/settings/surveys in route-config.ts", () => {
@@ -187,5 +191,4 @@ describe("surveys module contracts", () => {
     });
   });
 });
-
 
