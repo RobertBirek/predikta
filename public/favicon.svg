@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <style>
+      @media (prefers-color-scheme: dark) {
+        :root { --bg: #1e1e2e; }
+      }
+    </style>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#g)"/>
+  <path d="M40 20H24c-2 0-4 2-4 4v16c0 2 2 4 4 4h16v-5H29V25h11v-5z" fill="#fff"/>
+</svg>
