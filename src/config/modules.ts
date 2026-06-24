@@ -14,24 +14,25 @@
 
 /** Kanoniczna lista kluczy modułów-pluginów (jedno źródło prawdy). */
 export const PLUGIN_MODULE_KEYS = [
-  'payments',
-  'payments_admin',
-  'api_admin',
-  'ai_admin',
-  'webhooks_admin',
-  'analytics_admin',
-  'widgetlab_admin',
-  'feature_flags_admin',
-  'announcements_admin',
-  'storage_admin',
-  'jobs_admin',
-  'compliance_admin',
-  'subscriptions_admin',
-  'support_admin',
-  'support',
-  'ads_admin',
-  'surveys_admin',
-  'surveys',
+  "payments",
+  "payments_admin",
+  "api_admin",
+  "ai_admin",
+  "webhooks_admin",
+  "analytics_admin",
+  "widgetlab_admin",
+  "feature_flags_admin",
+  "announcements_admin",
+  "storage_admin",
+  "jobs_admin",
+  "compliance_admin",
+  "subscriptions_admin",
+  "support_admin",
+  "support",
+  "ads_admin",
+  "surveys_admin",
+  "surveys",
+  "domain_draws",
 ] as const;
 
 export type PluginModuleKey = (typeof PLUGIN_MODULE_KEYS)[number];
@@ -40,8 +41,8 @@ const PLUGIN_KEY_SET = new Set<string>(PLUGIN_MODULE_KEYS);
 
 /** Klucze wyłączone na etapie buildu przez VITE_DISABLED_MODULES (CSV). */
 const buildDisabledModuleKeys = new Set<string>(
-  (import.meta.env.VITE_DISABLED_MODULES ?? '')
-    .split(',')
+  (import.meta.env.VITE_DISABLED_MODULES ?? "")
+    .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean),
 );

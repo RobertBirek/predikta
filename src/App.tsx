@@ -112,6 +112,13 @@ const AiSeoAnalysisPage = lazy(() => import("@/pages/admin/tools/AiSeoAnalysisPa
 const PageStatisticsPage = lazy(() => import("@/pages/admin/PageStatisticsPage"));
 const ContentCalendarPage = lazy(() => import("@/pages/admin/ContentCalendarPage"));
 const AutoReplySettingsPage = lazy(() => import("@/pages/admin/settings/AutoReplySettingsPage"));
+const DrawsDashboard = lazy(() => import("@/pages/draws/DrawsDashboardPage"));
+const DrawsHistory = lazy(() => import("@/pages/draws/DrawsHistoryPage"));
+const DrawsStatistics = lazy(() => import("@/pages/draws/DrawsStatisticsPage"));
+const DrawsGenerator = lazy(() => import("@/pages/draws/DrawsGeneratorPage"));
+const DrawsJournal = lazy(() => import("@/pages/draws/DrawsJournalPage"));
+const DrawsImport = lazy(() => import("@/pages/draws/DrawsImportPage"));
+const DrawsSync = lazy(() => import("@/pages/draws/DrawsSyncPage"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 
 const App = () => (
@@ -120,136 +127,163 @@ const App = () => (
       <BrandingProvider>
         <SeoProvider>
           <ThemeProvider>
-        <TooltipProvider>
-          <Toaster />
-          <Sonner />
-          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-            <SetupGuard>
-              <ErrorBoundary>
-                <Suspense fallback={<LoadingState title="Ładowanie widoku" />}>
-                  <Routes>
-                    {/* Public routes */}
-                    <Route element={<PublicLayout />}>
-                      <Route index element={<LandingPage />} />
-                      <Route path="funkcje" element={<FeaturesPage />} />
-                      <Route path="cennik" element={<PricingPage />} />
-                      <Route path="kontakt" element={<ContactPage />} />
-                      <Route path="blog" element={<BlogListPage />} />
-                      <Route path="blog/:slug" element={<BlogPostPage />} />
-                    </Route>
-                    <Route path="/sitemap.xml" element={<SitemapPage />} />
-                    <Route path="/newsletter/confirm/:token" element={<NewsletterConfirmPage />} />
+            <TooltipProvider>
+              <Toaster />
+              <Sonner />
+              <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+                <SetupGuard>
+                  <ErrorBoundary>
+                    <Suspense fallback={<LoadingState title="Ładowanie widoku" />}>
+                      <Routes>
+                        {/* Public routes */}
+                        <Route element={<PublicLayout />}>
+                          <Route index element={<LandingPage />} />
+                          <Route path="funkcje" element={<FeaturesPage />} />
+                          <Route path="cennik" element={<PricingPage />} />
+                          <Route path="kontakt" element={<ContactPage />} />
+                          <Route path="blog" element={<BlogListPage />} />
+                          <Route path="blog/:slug" element={<BlogPostPage />} />
+                        </Route>
+                        <Route path="/sitemap.xml" element={<SitemapPage />} />
+                        <Route path="/newsletter/confirm/:token" element={<NewsletterConfirmPage />} />
 
-                    <Route path="/podglad/:page" element={<PreviewPage />} />
+                        <Route path="/podglad/:page" element={<PreviewPage />} />
 
-                    {/* Auth routes */}
-                    <Route path="/login" element={<LoginPage />} />
-                    <Route path="/register" element={<RegisterPage />} />
-                    <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-                    <Route path="/reset-password" element={<ResetPasswordPage />} />
-                    <Route path="/terms" element={<LegalDocumentPage documentKey="terms" />} />
-                    <Route path="/security-policy" element={<LegalDocumentPage documentKey="security_policy" />} />
-                    <Route path="/privacy-policy" element={<LegalDocumentPage documentKey="privacy_policy" />} />
-                    <Route path="/setup" element={<SetupWizardPage />} />
+                        {/* Auth routes */}
+                        <Route path="/login" element={<LoginPage />} />
+                        <Route path="/register" element={<RegisterPage />} />
+                        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                        <Route path="/reset-password" element={<ResetPasswordPage />} />
+                        <Route path="/terms" element={<LegalDocumentPage documentKey="terms" />} />
+                        <Route path="/security-policy" element={<LegalDocumentPage documentKey="security_policy" />} />
+                        <Route path="/privacy-policy" element={<LegalDocumentPage documentKey="privacy_policy" />} />
+                        <Route path="/setup" element={<SetupWizardPage />} />
 
-                    {/* Onboarding */}
-                    <Route path="/onboarding" element={<ProtectedRoute><OnboardingPage /></ProtectedRoute>} />
-                    <Route path="/legal/accept" element={<LegalAcceptancePage />} />
+                        {/* Onboarding */}
+                        <Route
+                          path="/onboarding"
+                          element={
+                            <ProtectedRoute>
+                              <OnboardingPage />
+                            </ProtectedRoute>
+                          }
+                        />
+                        <Route path="/legal/accept" element={<LegalAcceptancePage />} />
 
-                    {/* User area */}
-                    <Route element={<ProtectedRoute><UserLayout /></ProtectedRoute>}>
-                      <Route path="/dashboard" element={<DashboardPage />} />
-                      <Route path="/profile" element={<ProfilePage />} />
-                      <Route path="/settings" element={<SettingsPage />} />
-                      <Route path="/payments" element={<PaymentsPage />} />
-                      <Route path="/notifications" element={<NotificationsPage />} />
-                      <Route path="/about" element={<AboutPage />} />
-                      <Route path="/logs" element={<UserLogsPage />} />
-                      <Route path="/support" element={<SupportPage />} />
-                      <Route path="/surveys" element={<SurveysPage />} />
-                      <Route path="/opinie" element={<UserReviewsPage />} />
-                    </Route>
+                        {/* User area */}
+                        <Route
+                          element={
+                            <ProtectedRoute>
+                              <UserLayout />
+                            </ProtectedRoute>
+                          }
+                        >
+                          <Route path="/dashboard" element={<DashboardPage />} />
+                          <Route path="/profile" element={<ProfilePage />} />
+                          <Route path="/settings" element={<SettingsPage />} />
+                          <Route path="/payments" element={<PaymentsPage />} />
+                          <Route path="/notifications" element={<NotificationsPage />} />
+                          <Route path="/about" element={<AboutPage />} />
+                          <Route path="/logs" element={<UserLogsPage />} />
+                          <Route path="/support" element={<SupportPage />} />
+                          <Route path="/surveys" element={<SurveysPage />} />
+                          <Route path="/opinie" element={<UserReviewsPage />} />
+                          {/* Business - draws domain */}
+                          <Route path="/business/draws" element={<DrawsDashboard />} />
+                          <Route path="/business/draws/history" element={<DrawsHistory />} />
+                          <Route path="/business/draws/statistics" element={<DrawsStatistics />} />
+                          <Route path="/business/draws/generator" element={<DrawsGenerator />} />
+                          <Route path="/business/draws/journal" element={<DrawsJournal />} />
+                          <Route path="/business/draws/import" element={<DrawsImport />} />
+                          <Route path="/business/draws/sync" element={<DrawsSync />} />
+                        </Route>
 
-                    {/* Admin area */}
-                    <Route element={<ProtectedRoute requireAdmin><AdminLayout /></ProtectedRoute>}>
-                      <Route path="/admin" element={<AdminDashboardPage />} />
-                      <Route path="/admin/profile" element={<ProfilePage />} />
-                      <Route path="/admin/users" element={<AdminUsersPage />} />
-                      <Route path="/admin/users/:userId" element={<AdminUserDetailsPage />} />
-                      <Route path="/admin/groups" element={<AdminGroupsPage />} />
-                      <Route path="/admin/roles" element={<AdminRolesPage />} />
-                      <Route path="/admin/modules" element={<AdminModulesPage />} />
-                      <Route path="/admin/audit-log" element={<AdminAuditLogPage />} />
-                      <Route path="/admin/landing" element={<LandingBuilderPage />} />
-                      <Route path="/admin/blog" element={<BlogAdminListPage />} />
-                      <Route path="/admin/blog/categories" element={<BlogCategoriesPage />} />
-                      <Route path="/admin/blog/:id" element={<BlogFormPage />} />
-                      <Route path="/admin/menu" element={<MenuPage />} />
-                      <Route path="/admin/newsletter" element={<NewsletterAdminPage />} />
-                      <Route path="/admin/contact-submissions" element={<ContactSubmissionsPage />} />
-                      <Route path="/admin/reviews" element={<AdminReviewsPage />} />
-                      <Route path="/admin/section-templates" element={<SectionTemplatesPage />} />
-                      <Route path="/admin/export-import" element={<ExportImportPage />} />
-                      <Route path="/admin/redirects" element={<RedirectsPage />} />
-                      <Route path="/admin/error-pages" element={<ErrorPagesPage />} />
-                      <Route path="/admin/announcement-bar" element={<AnnouncementBarPage />} />
-                      <Route path="/admin/custom-forms" element={<CustomFormsPage />} />
-                      <Route path="/admin/section-analytics" element={<SectionAnalyticsPage />} />
-                      <Route path="/admin/tools/social-preview" element={<SocialPreviewPage />} />
-                      <Route path="/admin/tools/prompt-generator" element={<PromptGeneratorPage />} />
-                      <Route path="/admin/automations" element={<AutomationsPage />} />
-                      <Route path="/admin/live-chat" element={<LiveChatSettingsPage />} />
-                      <Route path="/admin/reusable-blocks" element={<ReusableBlocksPage />} />
-                      <Route path="/admin/tools/ai-seo" element={<AiSeoAnalysisPage />} />
-                      <Route path="/admin/page-statistics" element={<PageStatisticsPage />} />
-                      <Route path="/admin/content-calendar" element={<ContentCalendarPage />} />
-                      <Route path="/admin/instances/new" element={<NewInstancePage />} />
-                      <Route path="/admin/settings" element={<AdminSettingsLayout />}>
-                        <Route index element={<Navigate to="/admin/settings/company" replace />} />
-                        <Route path="company" element={<CompanySettingsPage />} />
-                        <Route path="branding" element={<BrandingSettingsPage />} />
-                        <Route path="auth" element={<AuthSettingsPage />} />
-                        <Route path="registration" element={<RegistrationSettingsPage />} />
-                        <Route path="smtp" element={<SmtpSettingsPage />} />
-                        <Route path="email-outbox" element={<EmailOutboxPage />} />
-                        <Route path="email-templates" element={<EmailTemplatesPage />} />
-                        <Route path="legal" element={<LegalDocumentsSettingsPage />} />
-                        <Route path="maintenance" element={<MaintenanceSettingsPage />} />
-                        <Route path="cookies" element={<CookieConsentSettingsPage />} />
-                        <Route path="webhooks" element={<WebhooksSettingsPage />} />
-                        <Route path="database" element={<DatabaseSettingsPage />} />
-                        <Route path="widgetlab" element={<WidgetLabSettingsPage />} />
-                        <Route path="widgetlab/library" element={<WidgetLabLibraryPage />} />
-                        <Route path="seo" element={<SeoSettingsPage />} />
-                        <Route path="social-media" element={<SocialMediaSettingsPage />} />
-                        <Route path="analytics" element={<AnalyticsSettingsPage />} />
-                        <Route path="payments" element={<PaymentsSettingsPage />} />
-                        <Route path="api" element={<ApiKeysSettingsPage />} />
-                        <Route path="feature-flags" element={<FeatureFlagsSettingsPage />} />
-                        <Route path="announcements" element={<AnnouncementsSettingsPage />} />
-                        <Route path="storage" element={<StorageSettingsPage />} />
-                        <Route path="jobs" element={<JobsSettingsPage />} />
-                        <Route path="compliance" element={<ComplianceSettingsPage />} />
-                        <Route path="subscriptions" element={<SubscriptionsSettingsPage />} />
-                        <Route path="support" element={<SupportSettingsPage />} />
-                        <Route path="ads" element={<AdsSettingsPage />} />
-                        <Route path="surveys" element={<SurveysSettingsPage />} />
-                        <Route path="auto-reply" element={<AutoReplySettingsPage />} />
-                        <Route path="ai" element={<AiSettingsPage />} />
-                        <Route path="ai/providers" element={<Navigate to="/admin/settings/ai" replace />} />
-                        <Route path="ai/providers/new" element={<AiProviderFormPage />} />
-                        <Route path="ai/providers/:providerId" element={<AiProviderDetailsPage />} />
-                        <Route path="ai/providers/:providerId/edit" element={<AiProviderFormPage />} />
-                      </Route>
-                    </Route>
+                        {/* Admin area */}
+                        <Route
+                          element={
+                            <ProtectedRoute requireAdmin>
+                              <AdminLayout />
+                            </ProtectedRoute>
+                          }
+                        >
+                          <Route path="/admin" element={<AdminDashboardPage />} />
+                          <Route path="/admin/profile" element={<ProfilePage />} />
+                          <Route path="/admin/users" element={<AdminUsersPage />} />
+                          <Route path="/admin/users/:userId" element={<AdminUserDetailsPage />} />
+                          <Route path="/admin/groups" element={<AdminGroupsPage />} />
+                          <Route path="/admin/roles" element={<AdminRolesPage />} />
+                          <Route path="/admin/modules" element={<AdminModulesPage />} />
+                          <Route path="/admin/audit-log" element={<AdminAuditLogPage />} />
+                          <Route path="/admin/landing" element={<LandingBuilderPage />} />
+                          <Route path="/admin/blog" element={<BlogAdminListPage />} />
+                          <Route path="/admin/blog/categories" element={<BlogCategoriesPage />} />
+                          <Route path="/admin/blog/:id" element={<BlogFormPage />} />
+                          <Route path="/admin/menu" element={<MenuPage />} />
+                          <Route path="/admin/newsletter" element={<NewsletterAdminPage />} />
+                          <Route path="/admin/contact-submissions" element={<ContactSubmissionsPage />} />
+                          <Route path="/admin/reviews" element={<AdminReviewsPage />} />
+                          <Route path="/admin/section-templates" element={<SectionTemplatesPage />} />
+                          <Route path="/admin/export-import" element={<ExportImportPage />} />
+                          <Route path="/admin/redirects" element={<RedirectsPage />} />
+                          <Route path="/admin/error-pages" element={<ErrorPagesPage />} />
+                          <Route path="/admin/announcement-bar" element={<AnnouncementBarPage />} />
+                          <Route path="/admin/custom-forms" element={<CustomFormsPage />} />
+                          <Route path="/admin/section-analytics" element={<SectionAnalyticsPage />} />
+                          <Route path="/admin/tools/social-preview" element={<SocialPreviewPage />} />
+                          <Route path="/admin/tools/prompt-generator" element={<PromptGeneratorPage />} />
+                          <Route path="/admin/automations" element={<AutomationsPage />} />
+                          <Route path="/admin/live-chat" element={<LiveChatSettingsPage />} />
+                          <Route path="/admin/reusable-blocks" element={<ReusableBlocksPage />} />
+                          <Route path="/admin/tools/ai-seo" element={<AiSeoAnalysisPage />} />
+                          <Route path="/admin/page-statistics" element={<PageStatisticsPage />} />
+                          <Route path="/admin/content-calendar" element={<ContentCalendarPage />} />
+                          <Route path="/admin/instances/new" element={<NewInstancePage />} />
+                          <Route path="/admin/settings" element={<AdminSettingsLayout />}>
+                            <Route index element={<Navigate to="/admin/settings/company" replace />} />
+                            <Route path="company" element={<CompanySettingsPage />} />
+                            <Route path="branding" element={<BrandingSettingsPage />} />
+                            <Route path="auth" element={<AuthSettingsPage />} />
+                            <Route path="registration" element={<RegistrationSettingsPage />} />
+                            <Route path="smtp" element={<SmtpSettingsPage />} />
+                            <Route path="email-outbox" element={<EmailOutboxPage />} />
+                            <Route path="email-templates" element={<EmailTemplatesPage />} />
+                            <Route path="legal" element={<LegalDocumentsSettingsPage />} />
+                            <Route path="maintenance" element={<MaintenanceSettingsPage />} />
+                            <Route path="cookies" element={<CookieConsentSettingsPage />} />
+                            <Route path="webhooks" element={<WebhooksSettingsPage />} />
+                            <Route path="database" element={<DatabaseSettingsPage />} />
+                            <Route path="widgetlab" element={<WidgetLabSettingsPage />} />
+                            <Route path="widgetlab/library" element={<WidgetLabLibraryPage />} />
+                            <Route path="seo" element={<SeoSettingsPage />} />
+                            <Route path="social-media" element={<SocialMediaSettingsPage />} />
+                            <Route path="analytics" element={<AnalyticsSettingsPage />} />
+                            <Route path="payments" element={<PaymentsSettingsPage />} />
+                            <Route path="api" element={<ApiKeysSettingsPage />} />
+                            <Route path="feature-flags" element={<FeatureFlagsSettingsPage />} />
+                            <Route path="announcements" element={<AnnouncementsSettingsPage />} />
+                            <Route path="storage" element={<StorageSettingsPage />} />
+                            <Route path="jobs" element={<JobsSettingsPage />} />
+                            <Route path="compliance" element={<ComplianceSettingsPage />} />
+                            <Route path="subscriptions" element={<SubscriptionsSettingsPage />} />
+                            <Route path="support" element={<SupportSettingsPage />} />
+                            <Route path="ads" element={<AdsSettingsPage />} />
+                            <Route path="surveys" element={<SurveysSettingsPage />} />
+                            <Route path="auto-reply" element={<AutoReplySettingsPage />} />
+                            <Route path="ai" element={<AiSettingsPage />} />
+                            <Route path="ai/providers" element={<Navigate to="/admin/settings/ai" replace />} />
+                            <Route path="ai/providers/new" element={<AiProviderFormPage />} />
+                            <Route path="ai/providers/:providerId" element={<AiProviderDetailsPage />} />
+                            <Route path="ai/providers/:providerId/edit" element={<AiProviderFormPage />} />
+                          </Route>
+                        </Route>
 
-                    <Route path="*" element={<NotFound />} />
-                  </Routes>
-                </Suspense>
-              </ErrorBoundary>
-            </SetupGuard>
-          </BrowserRouter>
-        </TooltipProvider>
+                        <Route path="*" element={<NotFound />} />
+                      </Routes>
+                    </Suspense>
+                  </ErrorBoundary>
+                </SetupGuard>
+              </BrowserRouter>
+            </TooltipProvider>
           </ThemeProvider>
         </SeoProvider>
       </BrandingProvider>
