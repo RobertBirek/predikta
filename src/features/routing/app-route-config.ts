@@ -168,7 +168,6 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     navGroup: "Analiza losowań",
     sidebarVisible: false,
-    searchable: true,
   },
   {
     path: "/business/draws/statistics",
@@ -178,7 +177,6 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     navGroup: "Analiza losowań",
     sidebarVisible: false,
-    searchable: true,
   },
   {
     path: "/business/draws/generator",
@@ -188,7 +186,6 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     navGroup: "Analiza losowań",
     sidebarVisible: false,
-    searchable: true,
   },
   {
     path: "/business/draws/journal",
@@ -198,7 +195,6 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     navGroup: "Analiza losowań",
     sidebarVisible: false,
-    searchable: true,
   },
   {
     path: "/business/draws/import",
@@ -208,7 +204,6 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     navGroup: "Analiza losowań",
     sidebarVisible: false,
-    searchable: true,
   },
   {
     path: "/business/draws/sync",
@@ -218,6 +213,5 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     navGroup: "Analiza losowań",
     sidebarVisible: false,
-    searchable: true,
   },
 ];
