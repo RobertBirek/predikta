@@ -1,3 +1,5 @@
+<!-- Ten dokument opisuje AdminCore foundation używany przez Prediktę. Ścieżki i nazwy techniczne zachowują historyczną zgodność. -->
+
 # ADMINCORE_RELEASE_PROCESS.md
 
 ## Cel
@@ -80,7 +82,7 @@ Dla każdego releasu zapisuj co najmniej:
 
 1. Przywróć poprzednie tagi obrazów w `deploy/.env`.
 2. Uruchom `docker compose up -d`.
-3. Jeśli migracja była niekompatybilna wstecznie, zatrzymaj rollout i użyj osobno backup/restore zgodnie z [ADMINCORE_BACKUP_RESTORE_RUNBOOK.md](/opt/admincore/app/docs/ops/ADMINCORE_BACKUP_RESTORE_RUNBOOK.md).
+3. Jeśli migracja była niekompatybilna wstecznie, zatrzymaj rollout i użyj osobno backup/restore zgodnie z [ADMINCORE_BACKUP_RESTORE_RUNBOOK.md](ADMINCORE_BACKUP_RESTORE_RUNBOOK.md).
 
 ## GHCR vs prywatny registry
 

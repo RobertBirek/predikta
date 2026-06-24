@@ -1,3 +1,5 @@
+<!-- Ten dokument opisuje AdminCore foundation używany przez Prediktę. Ścieżki i nazwy techniczne zachowują historyczną zgodność. -->
+
 # AdminCore Audit Hardening Staging Smoke
 
 Cel: szybka walidacja, ze audyt dla operacji administracyjnych idzie przez backend/DB

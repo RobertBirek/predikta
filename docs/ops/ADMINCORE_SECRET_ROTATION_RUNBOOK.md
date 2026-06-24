@@ -1,3 +1,5 @@
+<!-- Ten dokument opisuje AdminCore foundation używany przez Prediktę. Ścieżki i nazwy techniczne zachowują historyczną zgodność. -->
+
 # ADMINCORE_SECRET_ROTATION_RUNBOOK.md
 
 ## Cel

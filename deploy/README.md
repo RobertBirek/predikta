@@ -1,6 +1,6 @@
-# Deploy AdminCore
+# Deploy Predikta
 
-Repo zawiera docelowy, wersjonowany template stacka Docker Compose dla AdminCore jako core.
+Repo zawiera docelowy, wersjonowany template stacka Docker Compose dla Predikty (foundation: AdminCore).
 
 ## Szybki start
 
@@ -19,6 +19,7 @@ npm run instance:provision -- --manifest instances/example.instance.yaml
 ```
 
 Factory:
+
 - renderuje `deploy/.env` z manifestu,
 - generuje sekrety,
 - uruchamia compose z `compose.override.yaml`,
@@ -28,6 +29,7 @@ Factory:
 Pełny runbook: `docs/ops/ADMINCORE_INSTANCE_VPS_RUNBOOK.md`
 
 Domyślne URL-e lokalne:
+
 - aplikacja: `http://admincore.localhost:8080`
 - Supabase gateway: `http://supabase.localhost:8000`
 - Studio: `http://127.0.0.1:3000` po włączeniu profilu `admin`
@@ -37,6 +39,7 @@ Uwaga: `VITE_SUPABASE_PUBLISHABLE_KEY` może być tym samym JWT co `ANON_KEY`, a
 `admincore-api` korzysta z `SUPABASE_INTERNAL_URL=http://kong:8000` do wewnętrznych wywołań Supabase REST/Auth. Publiczny `VITE_SUPABASE_URL` nadal musi być osiągalny z przeglądarki.
 
 Sekrety integracji płatności ustawiaj tylko w `.env`/runtime:
+
 - `STRIPE_SECRET_KEY`
 - `STRIPE_WEBHOOK_SECRET`
 - `BUYMEACOFFEE_WEBHOOK_SECRET`

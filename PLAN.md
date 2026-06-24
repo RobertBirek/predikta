@@ -1,15 +1,19 @@
 # PLAN.md
 
 ## Cel planu
-Dostarczyć stabilne MVP Core Admin Panel jako bazę dla kolejnych aplikacji.
+
+Dostarczyć stabilną platformę Predikta z pierwszym modułem domenowym `domains/draws`.
 
 ## Zasada planowania
+
 Najpierw stabilizujemy fundament, potem dokładamy moduły. Gdy pojawia się konflikt między szybkością a trwałością rdzenia, priorytet ma trwałość rdzenia.
 
 ---
 
 ## Etap 0 — Domena i zasady ✅
+
 Cel:
+
 - ustalić encje,
 - reguły biznesowe,
 - statusy,
@@ -17,7 +21,9 @@ Cel:
 - granice odpowiedzialności.
 
 ## Etap 1 — App Shell ✅
+
 Zakres:
+
 - layouty,
 - routing,
 - sidebar,
@@ -26,7 +32,9 @@ Zakres:
 - struktura widoków.
 
 ## Etap 2 — Auth i onboarding ✅
+
 Zakres:
+
 - login,
 - register,
 - reset,
@@ -35,7 +43,9 @@ Zakres:
 - redirects.
 
 ## Etap 3 — RBAC ✅
+
 Zakres:
+
 - roles,
 - permissions,
 - guards,
@@ -43,7 +53,9 @@ Zakres:
 - safety rules.
 
 ## Etap 4 — User self-service ✅
+
 Zakres:
+
 - profile,
 - settings,
 - notifications,
@@ -57,7 +69,9 @@ Zakres:
 ## Etap 7 — System Settings ✅
 
 ## Etap 7A — Runtime Bootstrap ✅
+
 Zakres:
+
 - bootstrap status endpoint,
 - setup wizard,
 - runtime config,
@@ -66,7 +80,9 @@ Zakres:
 - restore init.
 
 ## Etap 7B — Backup / Restore ✅
+
 Zakres:
+
 - backup manifest,
 - backup catalog,
 - create/list/delete/download/set_default,
@@ -74,7 +90,9 @@ Zakres:
 - compatibility checks.
 
 ## Etap 7C — DB Migration ✅
+
 Zakres:
+
 - profile połączeń, ✅
 - preflight, ✅
 - export source, ✅
@@ -90,7 +108,9 @@ Uwaga: projekt działa na self-hosted VPS (Supabase self-hosted + Docker). Migra
 ## Etap 9 — Webhooks ✅
 
 ## Etap 10 — Hardening ✅
+
 Zakres:
+
 - RLS, ✅
 - safety rules, ✅
 - self-lockout prevention, ✅
@@ -105,28 +125,34 @@ Zakres:
 - indeks `(setting_domain, setting_key, changed_at desc)` na `setting_history`. ✅
 
 ## Etap 11 — Starter readiness ✅
+
 Cel:
+
 - produkt nadaje się do ponownego użycia,
 - UI jest spójne,
 - backend jest bezpieczny,
 - dokumentacja jest kompletna.
 
 Zrealizowane:
+
 - TypeScript strict mode (`strict: true`) ✅
 - code splitting (6 chunków, vendor cache) ✅
 - rozszerzenie pokrycia testami (81 testów, Phase 3) ✅
 
 ## Status infrastruktury (2026-05-19)
+
 - Self-hosted Supabase: ✅ done
 - Supabase Cloud: nie używany
 - Starter readiness: ✅ done — dokumentacja ujednolicona pod kanon self-hosted VPS
 
 ## Etap 12 — AI Providers Foundation ✅
+
 Data: 2026-05-19
 
 Cel: techniczny fundament konfiguracji providerów AI (brak AI Assistanta, czatu ani routingu zapytań).
 
 Zrealizowane:
+
 - 7 tabel (ai_providers, ai_provider_models, ai_model_pricing, ai_provider_budgets, ai_provider_usage_snapshots, ai_provider_sync_jobs, fx_rates) ✅
 - RLS: SELECT wymaga permission, zapisy przez service_role ✅
 - 7 permisji kategorii `ai`, grant dla super_admin ✅

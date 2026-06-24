@@ -1,7 +1,8 @@
 # DEPLOYMENT.md
 
 ## Cel dokumentu
-Opisać sposób wdrożenia Core Admin Panel jako stabilnego fundamentu dla kolejnych aplikacji.
+
+Opisać sposób wdrożenia Predikty opartej o self-hosted AdminCore foundation.
 
 ## Aktualny stan dokumentu
 
@@ -11,14 +12,16 @@ Compose żyją zarówno usługi AdminCore (web, api, functions), jak i pełne se
 (db, kong, auth, rest, realtime, storage, functions).
 
 Stary model wdrożenia (osobne stacki `/docker/admincore-frontend` + `/docker/supabase`, build
-do `/opt/admincore/frontend/dist`, `deploy.sh`) jest **deprecated** i opisany wyłącznie w sekcji
+do katalogu dist, `deploy.sh`) jest **deprecated** i opisany wyłącznie w sekcji
 [Legacy (wygaszane)](#legacy-wygaszane) jako odniesienie dla bieżącej produkcji do czasu migracji.
 
 ## Środowisko produkcyjne
+
 Projekt działa w trybie **fully self-hosted na VPS** z wykorzystaniem Docker Compose.
 Nie ma zależności od Supabase Cloud, Netlify ani Vercel.
 
 Środowiska:
+
 - local (dev)
 - production (VPS, Docker)
 
@@ -47,20 +50,20 @@ Browser
 
 ## Usługi w stacku
 
-| Usługa | Obraz / build | Rola | Publiczny port |
-|--------|---------------|------|----------------|
-| `admincore-web` | `Dockerfile.web` (nginx) | Frontend React/Vite + proxy `/api/*` | `WEB_PORT` (8080) |
-| `admincore-api` | `Dockerfile.api` (Node) | bootstrap, backup/restore, migracje, runtime config | wewn. (przez web) |
-| `functions` | `Dockerfile.functions` (Deno) | Edge Functions | wewn. (przez kong) |
-| `kong` | `kong:3.9.x` | Gateway Supabase | `KONG_PORT` (8000) |
-| `auth` | `supabase/gotrue` | Auth (GoTrue) | wewn. |
-| `rest` | `postgrest` | REST API nad DB | wewn. |
-| `realtime` | `supabase/realtime` | Realtime | wewn. |
-| `storage` + `imgproxy` | `supabase/storage-api`, `imgproxy` | Storage + transformacje obrazów | wewn. |
-| `db` | `supabase/postgres` | PostgreSQL, źródło prawdy, RLS | wewn. |
-| `meta` *(profil admin)* | `supabase/postgres-meta` | Backend dla Studio | `META_PORT` (8081) |
-| `analytics` *(profil admin/observability)* | `supabase/logflare` | Logi/analityka | wewn. |
-| `studio` *(profil admin)* | `supabase/studio` | Panel Supabase | `STUDIO_PORT` (3000) |
+| Usługa                                     | Obraz / build                      | Rola                                                | Publiczny port       |
+| ------------------------------------------ | ---------------------------------- | --------------------------------------------------- | -------------------- |
+| `admincore-web`                            | `Dockerfile.web` (nginx)           | Frontend React/Vite + proxy `/api/*`                | `WEB_PORT` (8080)    |
+| `admincore-api`                            | `Dockerfile.api` (Node)            | bootstrap, backup/restore, migracje, runtime config | wewn. (przez web)    |
+| `functions`                                | `Dockerfile.functions` (Deno)      | Edge Functions                                      | wewn. (przez kong)   |
+| `kong`                                     | `kong:3.9.x`                       | Gateway Supabase                                    | `KONG_PORT` (8000)   |
+| `auth`                                     | `supabase/gotrue`                  | Auth (GoTrue)                                       | wewn.                |
+| `rest`                                     | `postgrest`                        | REST API nad DB                                     | wewn.                |
+| `realtime`                                 | `supabase/realtime`                | Realtime                                            | wewn.                |
+| `storage` + `imgproxy`                     | `supabase/storage-api`, `imgproxy` | Storage + transformacje obrazów                     | wewn.                |
+| `db`                                       | `supabase/postgres`                | PostgreSQL, źródło prawdy, RLS                      | wewn.                |
+| `meta` _(profil admin)_                    | `supabase/postgres-meta`           | Backend dla Studio                                  | `META_PORT` (8081)   |
+| `analytics` _(profil admin/observability)_ | `supabase/logflare`                | Logi/analityka                                      | wewn.                |
+| `studio` _(profil admin)_                  | `supabase/studio`                  | Panel Supabase                                      | `STUDIO_PORT` (3000) |
 
 Dane trzymane są w bind-mountach pod `DATA_ROOT` (domyślnie `deploy/volumes/`):
 `postgres/`, `storage/`, `runtime/`, `runtime-config/` (zaszyfrowany bootstrap config), `backups/`,
@@ -88,6 +91,7 @@ docker compose --env-file .env up -d --build
 > nieodszyfrowywalne — trzeba je wpisać ponownie. Nie usuwaj i nie nadpisuj tego pliku.
 
 Domyślne URL-e lokalne:
+
 - aplikacja: `http://admincore.localhost:8080`
 - Supabase gateway: `http://supabase.localhost:8000`
 - Studio (po włączeniu profilu `admin`): `http://127.0.0.1:3000`
@@ -143,6 +147,7 @@ przez reverse proxy. Tryb z bezpośrednim bindowaniem portów pozostaje w
 `deploy/.env.example` i `deploy/.env.template`). Plik `.env` nie jest commitowany.
 
 ### Build (frontend)
+
 Zmienne `VITE_*` trafiają do obrazu `admincore-web` jako build args (Compose podstawia je z `.env`):
 
 ```
@@ -152,6 +157,7 @@ VITE_SUPABASE_PROJECT_ID=<project-ref>
 ```
 
 ### Runtime (admincore-api)
+
 Ustawiane przez Compose w usłudze `admincore-api`:
 
 ```
@@ -184,6 +190,7 @@ pochodzą z `deploy/.env`. `admincore-api` łączy się z Supabase przez runtime
 ## Kolejność pierwszego wdrożenia
 
 ### 1. Przygotowanie i sekrety
+
 - `cp .env.example .env` (lub `./scripts/init-instance.sh`),
 - uzupełnić hosty/URL-e (`APP_BASE_URL`, `VITE_SUPABASE_URL`, `ADDITIONAL_REDIRECT_URLS`),
 - `./scripts/generate-secrets.sh` — wygenerowanie JWT_SECRET, ANON_KEY, SERVICE_ROLE_KEY,
@@ -191,25 +198,30 @@ pochodzą z `deploy/.env`. `admincore-api` łączy się z Supabase przez runtime
   certu SSL Postgresa i pozostałych sekretów.
 
 ### 2. Start stacka
+
 - `docker compose --env-file .env up -d --build`,
 - poczekać aż `db`, `kong`, `auth`, `storage` zgłoszą `healthy`.
 
 ### 3. Migracje i seedy
+
 - `./scripts/apply-migrations.sh` — wszystkie migracje z `supabase/migrations/`,
 - zweryfikować seed data (permissions, webhook_events, email_templates, system_modules,
   branding defaults).
 
 ### 4. Bootstrap administratora
+
 - otworzyć setup wizard (`/setup`) lub ręcznie wywołać `POST /api/bootstrap/initialize`
   z trybem `seed_default` i podać dane pierwszego super_admina.
 
 ### 5. Weryfikacja połączeń
+
 - `./scripts/smoke-test.sh`,
 - frontend łączy się z Supabase (anon key),
 - `/api/bootstrap/status` zwraca `ready`,
 - Edge Functions dostępne przez `kong`.
 
 ### 6. Smoke tests po wdrożeniu
+
 - login, register, onboarding, admin access,
 - users CRUD, role update, maintenance mode,
 - webhook test dispatch, SMTP test connection.
@@ -219,11 +231,13 @@ pochodzą z `deploy/.env`. `admincore-api` łączy się z Supabase przez runtime
 ## Konfiguracja Google OAuth (self-hosted)
 
 ### Wymagania wstępne
+
 Google OAuth wymaga rejestracji aplikacji w Google Cloud Console i skonfigurowania
 zmiennych środowiskowych usługi `auth` (GoTrue). Sekrety OAuth **NIE są przechowywane w bazie danych**
 — trafiają wyłącznie do env kontenera `auth` przez `deploy/.env`.
 
 ### Zmienne środowiskowe GoTrue
+
 Ustaw w `deploy/.env` (Compose przekazuje je do usługi `auth`):
 
 ```
@@ -235,12 +249,15 @@ ADDITIONAL_REDIRECT_URLS=https://<twoja-domena>/dashboard   # → GOTRUE_URI_ALL
 ```
 
 ### Callback URL do rejestracji w Google Cloud Console
+
 ```
 https://<VITE_SUPABASE_URL>/auth/v1/callback
 ```
+
 Wartość dostępna w **Panelu Admina → Ustawienia → Autoryzacja** przy dostawcy Google (przycisk kopiowania).
 
 ### Procedura konfiguracji krok po kroku
+
 1. Utwórz projekt w [Google Cloud Console](https://console.cloud.google.com/).
 2. Włącz **Google Identity** (dawniej Google+ API).
 3. W sekcji "Credentials" utwórz **OAuth 2.0 Client ID** (typ: _Web application_).
@@ -254,12 +271,13 @@ Wartość dostępna w **Panelu Admina → Ustawienia → Autoryzacja** przy dost
 8. Na stronie logowania pojawi się przycisk „Zaloguj przez Google" — przetestuj flow.
 
 ### Troubleshooting
-| Problem | Przyczyna | Rozwiązanie |
-|---|---|---|
-| Przycisk Google nie pojawia się | Dostawca wyłączony w panelu lub brak migracji | Sprawdź toggle w Autoryzacja; zastosuj migrację `20260519120000_*` |
-| `redirect_uri_mismatch` | Callback URL w Google Console nie pasuje | URI musi być dokładnie `https://<VITE_SUPABASE_URL>/auth/v1/callback` |
-| Komunikat błędu na stronie logowania | GoTrue zwrócił błąd OAuth (np. anulowanie) | Widoczny jako toast — szczegóły w parametrze `?error=` URL |
-| Profil nie tworzony po OAuth | Brak triggera `on_auth_user_created` | Sprawdź migrację `20260402114733_*` (trigger `handle_new_user`) |
+
+| Problem                              | Przyczyna                                     | Rozwiązanie                                                           |
+| ------------------------------------ | --------------------------------------------- | --------------------------------------------------------------------- |
+| Przycisk Google nie pojawia się      | Dostawca wyłączony w panelu lub brak migracji | Sprawdź toggle w Autoryzacja; zastosuj migrację `20260519120000_*`    |
+| `redirect_uri_mismatch`              | Callback URL w Google Console nie pasuje      | URI musi być dokładnie `https://<VITE_SUPABASE_URL>/auth/v1/callback` |
+| Komunikat błędu na stronie logowania | GoTrue zwrócił błąd OAuth (np. anulowanie)    | Widoczny jako toast — szczegóły w parametrze `?error=` URL            |
+| Profil nie tworzony po OAuth         | Brak triggera `on_auth_user_created`          | Sprawdź migrację `20260402114733_*` (trigger `handle_new_user`)       |
 
 ## Konfiguracja Google Tag Manager
 
@@ -305,25 +323,29 @@ mapować wsparcie po `level ID` albo minimalnej kwocie; jeśli webhook nie zawie
 ## Wymagania infrastrukturalne
 
 ### Runtime Control Plane
+
 - serwerowy runtime config (`BOOTSTRAP_CONFIG_ENCRYPTION_KEY`),
 - persistent volume na backupy (`DATA_ROOT/backups`),
 - endpointy operacyjne `/api/bootstrap/*`, `/api/backups/*`, `/api/migrations/*`.
 
 ### Persistent storage
+
 - katalog na backupy (`DATA_ROOT/backups`),
 - katalog tymczasowy na restore/migration jobs (`DATA_ROOT/runtime`),
 - rotacja i monitoring miejsca.
 
 ### Operacyjny rollout backup/restore
+
 Przed włączeniem funkcji backup/restore:
+
 - przetestować create backup,
 - przetestować restore do testowej bazy,
 - przetestować listę backupów w setup wizard,
 - przetestować zgodność app_version i db_schema_version.
 - używać wyłącznie backupów z profilem live restore `runtime_live_v1`.
-- wykonać checklistę z [docs/ops/ADMINCORE_BACKUP_RESTORE_RUNBOOK.md](/opt/admincore/app/docs/ops/ADMINCORE_BACKUP_RESTORE_RUNBOOK.md).
-- przy incydencie lub cyklicznie wykonać rotację wg [docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md](/opt/admincore/app/docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md).
-- po zmianach security/audytu wykonać smoke wg [docs/ops/ADMINCORE_AUDIT_HARDENING_STAGING_SMOKE.md](/opt/admincore/app/docs/ops/ADMINCORE_AUDIT_HARDENING_STAGING_SMOKE.md).
+- wykonać checklistę z [docs/ops/ADMINCORE_BACKUP_RESTORE_RUNBOOK.md](docs/ops/ADMINCORE_BACKUP_RESTORE_RUNBOOK.md).
+- przy incydencie lub cyklicznie wykonać rotację wg [docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md](docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md).
+- po zmianach security/audytu wykonać smoke wg [docs/ops/ADMINCORE_AUDIT_HARDENING_STAGING_SMOKE.md](docs/ops/ADMINCORE_AUDIT_HARDENING_STAGING_SMOKE.md).
 
 ---
 

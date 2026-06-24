@@ -1,3 +1,5 @@
+<!-- Ten dokument opisuje AdminCore foundation używany przez Prediktę. Ścieżki i nazwy techniczne zachowują historyczną zgodność. -->
+
 # ADMINCORE_BACKUP_RESTORE_RUNBOOK.md
 
 ## Cel
@@ -53,7 +55,7 @@ Powtarzalna procedura tworzenia, weryfikacji i odtwarzania backupów AdminCore p
 - przywracanie z backupu w details sheet nie uruchamia restore bez dodatkowego potwierdzenia
 - historia restore jobs jest pobierana przez `GET /api/backups/jobs?limit=10`
 - po zakończonym restore UI odświeża listę backupów i historię restore
-- dalsze rekomendacje są opisane w [ADMINCORE_DATABASE_SETTINGS_AUDIT.md](/opt/admincore/app/docs/ops/ADMINCORE_DATABASE_SETTINGS_AUDIT.md)
+- dalsze rekomendacje są opisane w [ADMINCORE_DATABASE_SETTINGS_AUDIT.md](ADMINCORE_DATABASE_SETTINGS_AUDIT.md)
 
 ## Procedura create backup
 
@@ -99,6 +101,6 @@ Powtarzalna procedura tworzenia, weryfikacji i odtwarzania backupów AdminCore p
 
 ## Powiązane dokumenty
 
-- [DEPLOYMENT.md](/opt/admincore/app/DEPLOYMENT.md)
-- [ADMINCORE_RELEASE_PROCESS.md](/opt/admincore/app/docs/ops/ADMINCORE_RELEASE_PROCESS.md)
-- [ADMINCORE_DOCKER_AUDIT.md](/opt/admincore/app/docs/ops/ADMINCORE_DOCKER_AUDIT.md)
+- [DEPLOYMENT.md](../DEPLOYMENT.md)
+- [ADMINCORE_RELEASE_PROCESS.md](ADMINCORE_RELEASE_PROCESS.md)
+- [ADMINCORE_DOCKER_AUDIT.md](ADMINCORE_DOCKER_AUDIT.md)
