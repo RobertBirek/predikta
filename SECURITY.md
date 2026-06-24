@@ -1,15 +1,20 @@
 # SECURITY.md
 
 ## Cel
-Zdefiniować minimalne, obowiązkowe standardy bezpieczeństwa dla Core Admin Panel.
+
+Zdefiniować minimalne, obowiązkowe standardy bezpieczeństwa dla Predikty.
 
 ## Zasada nadrzędna
+
 Każda krytyczna akcja musi być:
+
 - autoryzowana,
 - walidowana po backendzie,
 - zgodna z permissions,
 - zgodna z RLS,
 - audytowana.
+
+Reguły prawno-compliance dla Predikty są opisane w `LEGAL_COMPLIANCE.md` i są traktowane jako twarde wymagania produktowe oraz bezpieczeństwa.
 
 ## Egzekucja bezpieczeństwa
 
@@ -22,6 +27,7 @@ Każda krytyczna akcja musi być:
 - projektuje ostrzeżenia i confirm dialogi dla akcji krytycznych.
 
 ## Krytyczne reguły nieprzekraczalne
+
 - nie wolno utracić ostatniego super_admina — egzekwowane przez trigger DB `trg_prevent_last_super_admin_loss`,
 - nie wolno wyłączyć wszystkich bezpiecznych metod logowania — egzekwowane przez trigger DB `trg_prevent_last_auth_provider_disabled`,
 - maintenance mode nie może zablokować admina,
@@ -30,8 +36,8 @@ Każda krytyczna akcja musi być:
 - krytyczne operacje nie mogą polegać tylko na kliencie,
 - aktor niebędący `super_admin` nie może mutować konta `super_admin` (reset hasła, zmiana roli, zmiany statusu, grup) — egzekwowane przez edge function `admin-users`.
 
-
 ## Obszary krytyczne
+
 - auth providers
 - role i permissions
 - statusy użytkowników
@@ -44,6 +50,7 @@ Każda krytyczna akcja musi być:
 ## Wymagania minimalne
 
 ### Auth
+
 - email/password
 - Google OAuth
 - MFA/TOTP
@@ -51,17 +58,21 @@ Każda krytyczna akcja musi być:
 - blokada loginu dla suspended i deleted
 
 ### Access control
+
 - RLS włączone
 - backend permission checks
 - brak zaufania do samego UI
 
 ### Secrets
+
 - sekrety przechowywane po stronie backendowej
 - odczyt maskowany
 - brak pełnych wartości w audit logu i setting history
 
 ### Audit
+
 Obowiązkowo logować:
+
 - zmiany users
 - zmiany statusów
 - zmiany ról i permissions
@@ -75,58 +86,76 @@ Obowiązkowo logować:
 ## Model zagrożeń
 
 ### Błędna konfiguracja auth
+
 Ryzyko:
+
 - system bez ścieżki logowania
 
 Kontrole:
+
 - validation
 - safety rules
 - audit
 
 ### Nadużycie uprawnień
+
 Ryzyko:
+
 - UI ukrywa akcję, ale backend pozwala
 
 Kontrole:
+
 - backend checks
 - RLS
 - denied access tests
 
 ### Self-lockout
+
 Ryzyko:
+
 - admin traci własny dostęp
 - ginie ostatni super_admin
 
 Kontrole:
+
 - self-lockout prevention
 - last super_admin protection
 
 ### Wyciek sekretów
+
 Ryzyko:
+
 - SMTP password lub webhook secret wraca do klienta
 
 Kontrole:
+
 - masked reads
 - backend-only handling
 - safe history
 
 ### Niebezpieczny custom CSS
+
 Ryzyko:
+
 - ukrywanie ważnych elementów
 - psucie czytelności
 
 Kontrole:
+
 - ostrzeżenie
 - review
 - audit
 
 ### Webhook abuse / SSRF
+
 Ryzyko:
+
 - nadużycie test dispatch
 - przeciek endpointów
 - użycie webhooka do trafienia w wewnętrzne usługi Docker (SSRF)
 
 Kontrole:
+
 - permissions
 - timeout
 - retry limit
@@ -134,10 +163,13 @@ Kontrole:
 - `evaluateWebhookUrlSafety()` w `dispatchToWebhook` — odrzuca schematy inne niż `http(s)`, adresy loopback/prywatne/link-local IPv4+IPv6 (w tym `169.254.169.254`), hosty bez FQDN i `*.internal`/`*.local`; nieobchodzalne nawet przy bezpośrednim INSERT do tabeli
 
 ### Eskalacja ról przez reset hasła
+
 Ryzyko:
+
 - `admin` resetuje hasło konta `super_admin` i przejmuje pełnię uprawnień
 
 Kontrole:
+
 - `ensureActorMayMutateTarget` w edge function `admin-users` — aktor niebędący `super_admin` otrzymuje `403` przy jakiejkolwiek mutacji konta `super_admin`
 
 ## Audit log — kontrakt zapisu (po hardeningu 2026-06-09)
@@ -166,6 +198,7 @@ Tabela `public.audit_logs` nie ma już polityki `INSERT` dla roli `authenticated
 UI nie wykonuje już ręcznego audytu operacji administracyjnych (`AdminUsers`, `AdminRoles`, `AdminModules`, test dispatch webhooka, import WidgetLab) — źródłem prawdy są trusted paths backend/DB. Dzięki migracji cleanup triggerów (`20260609231000`) usunięto też historyczne duplikaty wpisów.
 
 Akcje audytowane przez edge function `admin-users` (bezpośredni INSERT do `audit_logs` z IP requestera):
+
 - `user.status_changed` — każda zmiana statusu (activate/deactivate/suspend/soft_delete/restore)
 - `user.role_changed` — zmiana roli (`update_user_role`), z `previous_roles` i `new_role` w `details`
 - `user.groups_changed` — zmiana grup (`assign_groups`)
@@ -173,25 +206,27 @@ Akcje audytowane przez edge function `admin-users` (bezpośredni INSERT do `audi
 - `user.bulk_role_changed` / `user.bulk_groups_changed` — operacje masowe
 
 ### Pola redagowane przez `audit_table_change`
+
 Trigger usuwa wrażliwe klucze z `old_value`/`new_value` przed zapisem zarówno do `audit_logs.details`, jak i do `setting_history`:
 
-| Tabela | Pole pomijane | Powód |
-|---|---|---|
-| `auth_providers` | `config` | Może zawierać `client_secret` / inne dane uwierzytelniające dostawców OAuth. |
-| `smtp_settings` | `password` | Hasło SMTP nie jest trzymane w tej kolumnie (Vault), ale trigger zachowuje gwardię na wypadek przyszłych migracji schematu. |
+| Tabela           | Pole pomijane | Powód                                                                                                                       |
+| ---------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `auth_providers` | `config`      | Może zawierać `client_secret` / inne dane uwierzytelniające dostawców OAuth.                                                |
+| `smtp_settings`  | `password`    | Hasło SMTP nie jest trzymane w tej kolumnie (Vault), ale trigger zachowuje gwardię na wypadek przyszłych migracji schematu. |
 
 `webhooks.secret_ref` jest analogicznie usuwany z `details` przez `audit_webhook_change` (zostaje tylko fakt zmiany, bez UUID-a sekretu w Vault).
 
 ### Setting history — kontrakt
+
 Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/UPDATE/DELETE — wpisy powstają **wyłącznie** przez triggery wymienione wyżej.
 
 `setting_domain` identyfikuje tabelę źródłową, `setting_key`:
+
 - dla `app_settings` → `app_settings.key`
 - dla pełnowymiarowych tabel ustawień → `id` rekordu jako tekst.
 
-
-
 ## Testy bezpieczeństwa MVP
+
 - user nie czyta cudzych profili
 - user nie czyta cudzych notifications
 - admin bez permission nie wykonuje akcji krytycznych
@@ -205,11 +240,13 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 ## Dodatkowe zasady bezpieczeństwa dla DB Operations
 
 ### Runtime config
+
 - aktywne sekrety połączeń nie mogą być przechowywane wyłącznie w bazie,
 - aktywny runtime config musi być trzymany poza DB,
 - odczyt konfiguracji do UI jest maskowany.
 
 ### Backup security
+
 - backupi muszą mieć checksums,
 - restore może wykonywać tylko uprawniony administrator,
 - restore i migration są akcjami destrukcyjnymi,
@@ -218,12 +255,14 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 - backupi aplikacyjne powinny zawierać `signature.json` (HMAC-SHA256 `checksums.json`, klucz `BACKUP_SIGNING_KEY` albo `BOOTSTRAP_CONFIG_ENCRYPTION_KEY`).
 
 ### Restore safety
+
 - obowiązkowy preflight,
 - obowiązkowe compatibility checks,
 - obowiązkowy audit log,
 - obowiązkowe potwierdzenie dla restore destrukcyjnego.
 
 ### Migration safety
+
 - migracja wymaga walidacji źródła i celu,
 - cutover musi być kontrolowany,
 - należy przewidzieć rollback guidance,
@@ -232,25 +271,30 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 ## Sekrety i zmienne środowiskowe
 
 ### service_role_key — backend-only
+
 - `SUPABASE_SERVICE_ROLE_KEY` jest wyłącznie zmienną serwerową (admincore-api, Docker env).
 - Nigdy nie trafia do frontendu ani do buildu Vite.
 - Operacje wymagające uprawnień service role są realizowane wyłącznie przez admincore-api po stronie serwera.
 
 ### Runtime connection secrets
+
 - Aktywna konfiguracja połączenia z Supabase (URL, anon key, service role key) jest przechowywana poza DB.
 - Sekret `service_role_key` jest szyfrowany kluczem `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` w pliku runtime config po stronie serwera.
 - Klucz szyfrowania musi być ustawiony jako zmienna środowiskowa Docker — nigdy nie może być commitowany do repozytorium.
 
 ### Pliki `.env`
+
 - `.env` nie może być źródłem prawdy w repo.
 - `deploy/.env.example` i `deploy/.env.template` mogą zawierać wyłącznie placeholdery.
 - jeśli repo historycznie śledziło `.env`, samo dodanie wpisu do `.gitignore` nie usuwa go z historii ani z indeksu git.
 
 ### Zakazy dla dokumentacji i zewnętrznych narzędzi
+
 - Żaden plik wiedzy ani konfiguracja zewnętrznego narzędzia nie może zawierać `service_role_key`, `client_secret` OAuth, hasła SMTP ani webhook secret.
 - `client_id` OAuth jest publiczny i może być zawarty w dokumentacji — `client_secret` NIE.
 
 ### Backup / restore / migration — operacje destrukcyjne
+
 - Backend musi weryfikować uprawnienia przed każdą operacją (admin-only).
 - Każda operacja musi być zalogowana w audit log.
 - UI musi prezentować confirm dialog z opisem skutków i informacją o odwracalności.
@@ -272,7 +316,7 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 
 Żadna z tych wartości nie może trafić do repo w realnej postaci.
 
-Procedura rotacji i walidacji po incydencie: [docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md](/opt/admincore/app/docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md).
+Procedura rotacji i walidacji po incydencie: [docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md](docs/ops/ADMINCORE_SECRET_ROTATION_RUNBOOK.md).
 
 ### AI Providers — sekrety i permissiony
 
@@ -286,3 +330,49 @@ API keys providerów AI są przechowywane w Supabase Vault (`vault.secrets`) —
 - Audit log dla operacji AI redaguje pola `api_key`, `secret`, `password`, `token`.
 - Permissiony wymagane: `ai.providers.read` (odczyt), `ai.providers.manage` (create/update), `ai.providers.test` (test), `ai.providers.sync` (sync), `ai.providers.delete` (delete). Brak domyślnych grantów dla roli `admin`.
 - `user` nie ma dostępu do żadnych tabel AI (brak grant w RLS policies).
+
+## Product Compliance Rules
+
+Zasady produktowe dla Predikty, wynikające bezpośrednio z `LEGAL_COMPLIANCE.md`.
+
+### Tożsamość produktu
+
+- Predikta nie jest operatorem hazardu.
+- Predikta nie sprzedaje kuponów, nie przyjmuje stawek i nie gwarantuje wygranych.
+- Struktura produktu nie używa nazw operatorów, marek ani nazw własnych gier.
+- Nazwy modułów, folderów, tras, seedów, assetów i tekstów UI muszą być neutralne.
+
+### Generator i AI
+
+- Generator i AI explanation wymagają widocznego disclaimera.
+- AI output nie może zawierać obietnic skuteczności.
+- AI consent musi być pozyskany przed przekazaniem danych użytkownika do dostawcy modelu.
+
+### Compliance shell
+
+- Obszary związane z grami liczbowymi wymagają bramki 18+.
+- Cookies consent banner z równą widocznością opcji akceptacji i odrzucenia.
+- Stopka aplikacji z linkami do regulaminu, polityki prywatności, polityki cookies, kontaktu i informacji o odpowiedzialnej grze.
+- Klauzula braku powiązania z operatorami widoczna tam, gdzie pojawiają się nazwy gier.
+
+### Reklamy i integracje
+
+- Zakaz reklam hazardowych, bukmacherskich i afiliacyjnych z operatorami gier.
+- Zakaz integracji z podmiotami obsługującymi hazard/kasyna.
+
+### Dane użytkownika
+
+- Użytkownik ma prawo do eksportu wszystkich swoich danych.
+- Użytkownik ma prawo do pełnego usunięcia konta i danych (nie tylko deaktywacji).
+- Dane dziennika i zachowań są traktowane jako dane wrażliwe etycznie.
+
+## Domain `draws` Safety Checks
+
+Dodatkowe kontrole bezpieczeństwa dla pierwszej domeny biznesowej:
+
+- sync i import wyłącznie przez trusted backend paths,
+- sekrety dostępu do zewnętrznych API nigdy nie trafiają do klienta,
+- AI consent wymagany przed generowaniem explanation,
+- journal data owner-scoped z RLS,
+- eksport i usunięcie danych użytkownika dostępne przez backend,
+- wszystkie teksty UI i nazwy encji zweryfikowane przeciw `LEGAL_COMPLIANCE.md`.

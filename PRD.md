@@ -1,80 +1,64 @@
-# PRD.md
+# PRD Predikta
 
 ## Nazwa produktu
-Core Admin Panel
+
+Predikta
 
 ## Typ produktu
-Platformowy rdzeń administracyjny dla przyszłych aplikacji SaaS.
+
+Platforma analityczno-statystyczna z modułami domenowymi.
 
 ## Cel produktu
-Dostarczyć gotowy fundament z auth, profile, onboardingiem, RBAC, settings, brandingiem, audytem i adminem, aby kolejne aplikacje nie musiały budować tych elementów od zera.
+
+Dostarczyć własną platformę do budowy modułów analitycznych opartych o dane historyczne, modele AI, dzienniki użytkownika i bezpieczne operacje administracyjne.
 
 ## Problem
-Nowe aplikacje powtarzają te same moduły operacyjne:
-- logowanie,
-- profile,
-- role,
-- audit,
-- settings,
-- zarządzanie użytkownikami.
 
-To wydłuża development i zwiększa niespójność.
+Produkty oparte o dane historyczne potrzebują dwóch warstw jednocześnie:
+
+- bezpiecznego foundation operacyjnego,
+- modułów domenowych z własnym modelem analitycznym.
+
+Budowanie obu warstw od zera w każdej iteracji wydłuża development i zwiększa ryzyko niespójności.
 
 ## Główne grupy użytkowników
 
 ### Super Admin
+
 Pełna kontrola nad systemem, settings, auth, bezpieczeństwem i webhookami.
 
 ### Admin
+
 Zarządzanie użytkownikami, grupami, rolami i wybranymi obszarami systemu zgodnie z permissionami.
 
 ### User
+
 Dostęp tylko do własnej strefy użytkownika.
 
 ## Zakres MVP
 
-### Auth
-- login
-- register
-- forgot password
-- reset password
-- Google OAuth
-- MFA/TOTP
+### Platform Core
 
-### User Area
-- dashboard
+- auth
 - profile
-- settings
-- notifications
-- logs
-- about
-- onboarding
-
-### Admin Area
-- admin dashboard
-- users
-- user details
-- groups
-- roles i permissions
+- role i permissions
 - audit log
-- system settings
+- admin settings
+- AI Providers
+- backup / restore / migrations
 
-### System Settings
-- company
-- branding
-- branding themes
-- SMTP
-- email templates
-- auth providers
-- registration settings
-- maintenance mode
-- webhooks
-- AI Providers (OpenAI, Anthropic, Google, Azure, lokalne)
-- Surveys
-- Webhooks (HMAC-signed dispatch)
-- WidgetLab integracja
+### Pierwszy moduł domenowy (`domains/draws`)
+
+- analiza losowań
+- historia wyników
+- statystyki i snapshoty
+- generator zestawów z disclaimerem
+- dziennik użytkownika
+- import i synchronizacja danych
+- AI explanations w modelu edukacyjnym
 
 ## Poza MVP
+
 - multi-tenant / workspaces
 - feature flags
 - impersonation
@@ -82,14 +66,15 @@ Dostęp tylko do własnej strefy użytkownika.
 - billing
 - advanced analytics
 
-## Nie robimy teraz
-- pełnego multi-tenant
-- ~~pełnego billing~~ (zrealizowane w 0.1.0-alpha: Stripe, BuyMeACoffee, plany, uprawnienia)
-- support impersonation
-- ~~publicznego API dla klientów zewnętrznych~~ (zrealizowane: api_keys, /api/api-keys/verify)
-- enterprise IAM
+## Non-goals
+
+- brak afiliacji z operatorami gier,
+- brak użycia marek operatorów jako struktury produktu,
+- brak sprzedaży kuponów, stawek i wypłat,
+- brak komunikacji sugerującej wyższą skuteczność lub gwarancję wyniku.
 
 ## Statusy użytkownika
+
 - active
 - inactive
 - suspended
@@ -97,6 +82,7 @@ Dostęp tylko do własnej strefy użytkownika.
 - deleted
 
 ## Główne reguły biznesowe
+
 - onboarding jest wymagany po pierwszym logowaniu,
 - user ma dostęp tylko do własnych danych,
 - admin działa w granicach permissionów,
@@ -107,10 +93,11 @@ Dostęp tylko do własnej strefy użytkownika.
 - nie można wyłączyć wszystkich bezpiecznych ścieżek logowania.
 
 ## Kryteria sukcesu
-- projekt nadaje się do użycia jako starter dla nowych aplikacji,
+
+- Platform Core działa stabilnie jako foundation dla kolejnych modułów domenowych,
+- `domains/draws` dostarcza czytelne analizy i narzędzia edukacyjne bez naruszania granic produktu,
 - auth i RBAC działają stabilnie,
 - settings są bezpieczne i konfigurowalne,
-- admin potrafi zarządzać użytkownikami bez ingerencji w kod,
 - UI jest spójne i rozwijalne.
 
 ## Zakres odpowiedzialności developerskiej
@@ -121,12 +108,14 @@ Dostęp tylko do własnej strefy użytkownika.
 Wszystkie warstwy są realizowane w ramach jednego procesu developerskiego.
 
 ## Ryzyka produktowe
+
 - zbyt szeroki MVP,
 - zbyt skomplikowany panel na starcie,
 - nieczytelne ustawienia krytyczne,
 - chaos w permissions.
 
 ## Ryzyka techniczne
+
 - niespójność UI guards i backend checks,
 - wyciek sekretów,
 - błędne RLS,
@@ -136,9 +125,11 @@ Wszystkie warstwy są realizowane w ramach jednego procesu developerskiego.
 ## Zarządzanie bazą danych
 
 ### Cel
+
 Dodać operacyjne zarządzanie połączeniem z Supabase, backupami, restore i migracją do innej bazy Supabase lub self-hosted Supabase.
 
 ### Zakres
+
 - setup wizard przy pierwszym uruchomieniu lub przy błędnej konfiguracji runtime DB,
 - backup / restore center,
 - wersjonowanie backupów po app_version i db_schema_version,
@@ -146,11 +137,13 @@ Dodać operacyjne zarządzanie połączeniem z Supabase, backupami, restore i mi
 - migracja do self-hosted Supabase. ✅ (zrealizowane — projekt działa na self-hosted VPS)
 
 ### Status infrastruktury
+
 - Self-hosted Supabase: ✅ done
 - Supabase Cloud: nie używany
 - Dalszy rozwój jest neutralny wobec przyszłych instancji — dokumentacja nie może zawierać założeń specyficznych dla jednej instancji, poza przykładami oznaczonymi jako przykład.
 
 ### Reguły biznesowe
+
 - aplikacja nie uruchamia głównego UI, jeśli runtime DB nie jest poprawnie skonfigurowane,
 - backup jest wersjonowanym artefaktem aplikacji,
 - backup domyślny jest przypisywany do wersji lub zakresu wersji aplikacji,
@@ -158,6 +151,7 @@ Dodać operacyjne zarządzanie połączeniem z Supabase, backupami, restore i mi
 - migracja do innej bazy jest procesem jobowym z preflight check.
 
 ### Kryteria akceptacji
+
 - przy braku konfiguracji uruchamia się setup wizard,
 - przy poprawnej konfiguracji aplikacja uruchamia się normalnie,
 - administrator widzi listę backupów i może wykonać create, restore, delete, download, set_default,

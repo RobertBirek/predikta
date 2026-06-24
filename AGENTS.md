@@ -1,41 +1,69 @@
-# AGENTS.md
+# Instrukcje agentów Predikta
+
+## Language
+
+- Always respond in Polish.
 
 ## Scope
-- Work in `/opt/admincore/app`. The parent `/opt/admincore` is deploy/archive context, not the app repo.
-- This stack is fully self-hosted: Vite SPA + in-process Node API + self-hosted Supabase in `deploy/`. Do not assume Supabase Cloud behavior.
-- Trust executable sources over prose: `package.json`, `vite.config.ts`, `deploy/scripts/*`, `.github/workflows/ci.yml`.
 
-## Repo Map
-- `src/` is the frontend SPA. `src/main.tsx` calls `/api/bootstrap/status` before rendering and swaps the Supabase client to runtime bootstrap config when available.
-- `server/` is the Node API mounted into Vite dev via `server/api/router.ts`; `/api/*` is not mocked in dev.
-- `deploy/` is the source of truth for Compose, env templates, and operational scripts.
-- `supabase/migrations/` is the SQL schema source of truth; `deploy/scripts/apply-migrations.sh` applies files in sorted filename order and records them in `supabase_migrations.schema_migrations`.
+- Predikta jest produktem. Repo zawiera self-hosted admin foundation oraz moduły domenowe budowane na nim.
+- The repo root is the working directory. No separate `app/` subfolder.
+- Trust executable sources over prose: `package.json`, `vite.config.ts`, `vitest.config.ts`, `deploy/compose.yaml`, `deploy/scripts/*`.
+
+## Product Framing
+
+- Predikta jest produktem; odziedziczony admin foundation nie jest główną tożsamością repo.
+- Nowe obszary biznesowe projektujemy jako `domains/<domain-key>`.
+- Pierwszy zatwierdzony klucz domeny to `draws`.
+- Nie używamy nazw operatorów, marek, nazw własnych gier ani ich identyfikacji wizualnej w strukturze produktu.
+
+## Architecture
+
+- `src/` — frontend SPA. `src/main.tsx` calls `/api/bootstrap/status` before rendering, swapping the Supabase client to runtime bootstrap config when available.
+- `server/` — Node API. In dev, mounted into Vite via `server/api/router.ts` (`/api/*` is real, never mocked). In Docker, runs standalone via `server/api-server.ts` on `API_PORT` (default 8787).
+  - API modules: `bootstrap`, `auth`, `backups`, `migrations`, `payments`, `api-keys`, `security`, `health` — each in `server/<name>/router.ts`.
+- `deploy/` — source of truth for Compose stack, env templates, and operational scripts.
+- `supabase/migrations/` — SQL schema. `deploy/scripts/apply-migrations.sh` applies files in sorted filename order, tracking them in `supabase_migrations.schema_migrations`.
 
 ## Commands
-- Install like CI: `npm ci --legacy-peer-deps`.
-- Dev app: `npm run dev`.
-- Public preview dev: `DEV_PUBLIC_HOST=test.admincore.birek.online DEV_PORT=8090 npm run dev` (nasłuchuje na `172.22.0.1:8090`, dostępny tylko przez npmplus).
-- Local stack: `npm run dev:stack` or `docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build`.
-- Fresh stack setup requires `cp deploy/.env.example deploy/.env` and `./deploy/scripts/generate-secrets.sh` first.
-- After the stack is up, run `deploy/scripts/apply-migrations.sh`, then `deploy/scripts/smoke-test.sh`.
-- Main verification order matches CI: `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build`.
-- Focused checks: `npm run test -- src/...file.test.ts` and `npm run lint -- src/...`; E2E smoke is `npm run test:e2e:smoke`.
 
-## Test / Preview Instance
-- Publiczny preview: `https://test.admincore.birek.online`
-- Uruchamianie: `DEV_PUBLIC_HOST=test.admincore.birek.online DEV_PORT=8090 npm run dev` w katalogu `app/`
-- Server binduje się do `172.22.0.1:8090` (gateway sieci Docker `proxy`)
-- Nginx Proxy Manager host 35 proxy_pass → `172.22.0.1:8090`
-- Logi: `.runtime/dev-server.log`
+- Install: `npm ci --legacy-peer-deps` (matches Docker build in `Dockerfile.web`).
+- Dev: `npm run dev` (Vite + in-process API, port 8080 or `DEV_PORT`).
+- Local stack: `npm run dev:stack` (or `docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build`).
+- Fresh stack setup: `cp deploy/.env.example deploy/.env` → `./deploy/scripts/generate-secrets.sh` → `npm run dev:stack` → `deploy/scripts/apply-migrations.sh` → `deploy/scripts/smoke-test.sh`.
+- Verification (this order): `npm run typecheck` → `npm run lint` → `npm run test` → `npm run build`.
+  - `typecheck` = `tsc --noEmit` across all 4 tsconfig references (app, node, server, e2e). No single `tsconfig.json` include.
+  - `lint` = `eslint .` (flat config at `eslint.config.js`).
+  - `test` = `vitest run` (jsdom, globals enabled, setup at `src/test/setup.ts`).
+- Focused: `npm run test -- src/path/file.test.ts`, `npm run lint -- src/...`.
+- E2E: `npm run test:e2e` (requires `E2E_BASE_URL` env — throws if missing). Smoke only: `npm run test:e2e:smoke`.
 
-## Wiring Gotchas
-- `VITE_SUPABASE_URL` must be browser-reachable. The local deploy flow expects `*.localhost` hostnames, not plain `localhost`, so the browser and Dockerized API can reach the same services.
-- Local backup/restore from `npm run dev` needs `BACKUP_PG_DSN`; the Compose stack exposes Postgres on `127.0.0.1:15433` by default.
-- `playwright.config.ts` defaults `E2E_BASE_URL` to `https://admincore.birek.online`; override it explicitly for local E2E.
-- `src/features/routing/route-config.ts` is the source of truth for route labels, breadcrumbs, icons, permissions, and module keys.
-- Plugin modules are gated in two places: runtime state in `system_modules` and build-time CSV env `VITE_DISABLED_MODULES` in `src/config/modules.ts`. New plugins need all three pieces: migration row, `moduleKey` route wiring, and `PLUGIN_MODULE_KEYS` entry.
+## Conventions
+
+- Path alias `@/` → `./src/` (configured in `vite.config.ts`, `tsconfig.app.json`, `vitest.config.ts`).
+- shadcn/ui components in `src/components/ui/` — excluded from coverage, `react-refresh/only-export-components` lint rule off.
+- Dark mode: Tailwind `class` strategy with HSL CSS variables, `next-themes` provider.
+- Forms: `react-hook-form` + `zod` (`@hookform/resolvers`).
+- Routing: `react-router-dom`. `src/features/routing/route-config.ts` is the source of truth for route labels, breadcrumbs, icons, permissions, and module keys.
+- `src/test/setup.ts` provides global mocks for `matchMedia` and `ResizeObserver` — add new DOM API mocks there.
+
+## Plugin Modules
+
+- Plugins are gated in two places: runtime toggle in `system_modules` table, and build-time CSV env `VITE_DISABLED_MODULES` (`src/config/modules.ts`).
+- Adding a plugin requires: migration row in `system_modules`, key in `PLUGIN_MODULE_KEYS` array (`src/config/modules.ts`), and `moduleKey` wiring in `route-config.ts`.
+
+## Gotchas
+
+- `VITE_SUPABASE_URL` must be browser-reachable. Local deploy uses `*.localhost` hostnames so both browser and Docker services can resolve them.
+- `playwright.config.ts` requires `E2E_BASE_URL` env var — it does NOT have a default. Set it explicitly for any E2E run.
+- Local backup/restore from `npm run dev` needs `BACKUP_PG_DSN`. Compose stack exposes Postgres on `127.0.0.1:15433` by default.
+- Server rate limiting (`server/lib/rateLimit.ts`) degrades gracefully: if `claim_rate_limit` RPC is missing, requests proceed without limits rather than failing.
+- No CI workflows exist in `.github/`. The verification order above is a manual convention.
 
 ## Safety
-- Keep `SUPABASE_SERVICE_ROLE_KEY` and other secrets server-only. Do not surface them through Vite envs or client code.
-- Preserve security invariants called out in `SECURITY.md`: last `super_admin`, at least one login method, admin access during maintenance mode, and backend validation for critical actions.
-- Audit writes are trusted-path only. Prefer existing backend/DB audit flows; do not add direct client inserts into `audit_logs`.
+
+- `SUPABASE_SERVICE_ROLE_KEY` is server-only. Never surface through Vite envs or client code.
+- Security invariants (see `SECURITY.md`): last `super_admin` protection, at least one login method, admin access during maintenance mode, backend validation for critical actions.
+- `audit_logs` has no client INSERT policy. Audit entries come only through trusted paths: DB triggers (SECURITY DEFINER), `log_audit_event` RPC (authenticated role restricted to self-service actions), and backend/Edge Function inserts.
+- `src/config/modules.ts` is the single source of truth for plugin module keys.
+- `LEGAL_COMPLIANCE.md` is a mandatory source of truth for copy, domain-module structure, disclaimers, 18+, cookies, AI consent, and the ban on using operator brands.

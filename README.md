@@ -1,10 +1,26 @@
-# README.md
+# Predikta
 
-## Core Admin Panel
-Core Admin Panel to uniwersalny, polskojęzyczny rdzeń administracyjny dla przyszłych aplikacji SaaS.
+## Predikta
+
+Predikta to polskojęzyczna platforma analityczno-statystyczna rozwijana na własnym, self-hosted fundamencie administracyjnym.
+
+Repo łączy dwie warstwy:
+
+- rdzeń operacyjny i administracyjny oparty o istniejący foundation stack,
+- moduły domenowe rozwijane pod `domains/<domain-key>`.
+
+Pierwszym planowanym modułem domenowym jest `domains/draws`, czyli neutralny moduł analizy historycznych losowań, statystyk, generatorów zestawów i prywatnego dziennika użytkownika.
+
+## Granice produktu
+
+- Predikta nie jest operatorem hazardu.
+- Predikta nie sprzedaje kuponów, nie przyjmuje stawek i nie gwarantuje wygranych.
+- Moduły domenowe używają neutralnego nazewnictwa bez marek operatorów i nazw własnych gier.
 
 ## Po co ten projekt istnieje
-Projekt ma skrócić start kolejnych produktów przez dostarczenie gotowego adminowego fundamentu:
+
+Projekt rozwija Prediktę w dwóch warstwach: stabilnym foundation operacyjnym i modułach domenowych budowanych na wspólnej bazie. Obecny rdzeń zapewnia między innymi:
+
 - auth,
 - onboarding,
 - profile,
@@ -16,13 +32,18 @@ Projekt ma skrócić start kolejnych produktów przez dostarczenie gotowego admi
 - webhooki,
 - konfiguracja providerów AI,
 - analityka GTM,
-- płatności,
 - klucze API dla integracji.
 
+Foundation zawiera też techniczne moduły opcjonalne poza obecnym MVP produktu, w tym płatności, backup / restore i migracje.
+
 ## Co zawiera MVP
+
+### Platform Core
+
 - login / register / forgot / reset
 - Google OAuth
 - MFA/TOTP
+- profile
 - user area
 - admin area
 - users
@@ -37,17 +58,29 @@ Projekt ma skrócić start kolejnych produktów przez dostarczenie gotowego admi
 - maintenance mode
 - webhooks
 - AI Providers (konfiguracja providerów modeli AI)
-- Analityka (Google Tag Manager / GA4 przez GTM)
-- Płatności (Stripe, Buy Me a Coffee, plany i uprawnienia)
 - API keys (klucze użytkowników i panel admina)
 
+### Pierwszy moduł domenowy (`domains/draws`)
+
+- analiza losowań
+- historia wyników
+- statystyki i snapshoty
+- generator zestawów z disclaimerem
+- prywatny dziennik użytkownika
+- import i synchronizacja danych
+- AI explanations w modelu edukacyjnym
+
+Płatności pozostają modułem technicznym foundation i nie są częścią obecnego MVP produktu Predikta.
+
 ## Czego nie zawiera teraz
+
 - multi-tenant
 - feature flags
 - impersonation
 - enterprise SSO
 
 ## Stack
+
 - React
 - Vite
 - TypeScript
@@ -64,34 +97,41 @@ Projekt ma skrócić start kolejnych produktów przez dostarczenie gotowego admi
 ## Zmienne środowiskowe
 
 ### Frontend (publiczne — trafiają do buildu)
-| Zmienna | Opis |
-|---------|------|
-| `VITE_SUPABASE_URL` | URL self-hosted Supabase (np. `https://supabase.example.com`) |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Anon/publishable key projektu |
-| `VITE_SUPABASE_PROJECT_ID` | ID projektu Supabase |
+
+| Zmienna                         | Opis                                                          |
+| ------------------------------- | ------------------------------------------------------------- |
+| `VITE_SUPABASE_URL`             | URL self-hosted Supabase (np. `https://supabase.example.com`) |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Anon/publishable key projektu                                 |
+| `VITE_SUPABASE_PROJECT_ID`      | ID projektu Supabase                                          |
 
 ### Backend/API (serwerowe — nigdy do frontendu)
-| Zmienna | Opis |
-|---------|------|
-| `SUPABASE_SERVICE_ROLE_KEY` | Service role key — wyłącznie dla admincore-api (Docker env) |
-| `SUPABASE_INTERNAL_URL` | Wewnętrzny URL Supabase dla kontenera `admincore-api` (domyślnie `http://kong:8000`) |
-| `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` | Klucz szyfrowania runtime config (min. 32 znaki) |
-| `STRIPE_SECRET_KEY` | Sekretny klucz Stripe do tworzenia checkout sessions |
-| `STRIPE_WEBHOOK_SECRET` | Sekret podpisu webhooków Stripe |
-| `BUYMEACOFFEE_WEBHOOK_SECRET` | Opcjonalny sekret HMAC webhooków Buy Me a Coffee |
+
+| Zmienna                           | Opis                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------ |
+| `SUPABASE_SERVICE_ROLE_KEY`       | Service role key — wyłącznie dla admincore-api (Docker env)                          |
+| `SUPABASE_INTERNAL_URL`           | Wewnętrzny URL Supabase dla kontenera `admincore-api` (domyślnie `http://kong:8000`) |
+| `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` | Klucz szyfrowania runtime config (min. 32 znaki)                                     |
+| `STRIPE_SECRET_KEY`               | Sekretny klucz Stripe do tworzenia checkout sessions                                 |
+| `STRIPE_WEBHOOK_SECRET`           | Sekret podpisu webhooków Stripe                                                      |
+| `BUYMEACOFFEE_WEBHOOK_SECRET`     | Opcjonalny sekret HMAC webhooków Buy Me a Coffee                                     |
 
 > **Ważne:** `SUPABASE_SERVICE_ROLE_KEY` nigdy nie trafia do frontendu ani do buildu Vite.
 > Operacje wymagające service role key są realizowane wyłącznie przez admincore-api po stronie serwera.
 
 ## Źródła prawdy
+
 - AGENTS.md
 - PRD.md
 - UX_UI_GUIDELINES.md
 - DB_SCHEMA.md
 - API.md
 - SECURITY.md
+- LEGAL_COMPLIANCE.md
 
 ## Docelowa struktura projektu
+
+- `domains/<domain-key>`
+- `domains/draws`
 - src/app
 - src/features/auth
 - src/features/profile
@@ -124,6 +164,7 @@ docker compose --env-file .env up -d --build
 ```
 
 Szczegóły:
+
 - `deploy/README.md`
 - `docs/ops/ADMINCORE_DOCKER_AUDIT.md`
 - `docs/ops/ADMINCORE_STACK_DESIGN.md`
@@ -131,28 +172,31 @@ Szczegóły:
 - `docs/ops/ADMINCORE_AUDIT_HARDENING_STAGING_SMOKE.md`
 
 ### 1. Zmienne środowiskowe
+
 Skopiuj `.env.example` do `.env` i uzupełnij wartości:
 
 ```bash
 cp .env.example .env
 ```
 
-| Zmienna | Opis |
-|---------|------|
-| `VITE_SUPABASE_URL` | URL self-hosted Supabase osiągalny z przeglądarki i runtime (np. `http://supabase.localhost:8000`) |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Anon/public key projektu |
-| `VITE_SUPABASE_PROJECT_ID` | ID projektu |
-| `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` | Klucz szyfrowania runtime config (min. 32 znaki) |
-| `BOOTSTRAP_SETUP_TOKEN` | Opcjonalny token wymagany przez pre-setup endpointy bootstrap |
-| `POSTGRES_PASSWORD_URI` | URL-encoded haslo Postgresa wykorzystywane w DSN usług Compose |
-| `BACKUP_PG_DSN` | Wymagane dla `npm run dev`, bo backup/restore działa wtedy z hostowego procesu Node |
+| Zmienna                           | Opis                                                                                               |
+| --------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `VITE_SUPABASE_URL`               | URL self-hosted Supabase osiągalny z przeglądarki i runtime (np. `http://supabase.localhost:8000`) |
+| `VITE_SUPABASE_PUBLISHABLE_KEY`   | Anon/public key projektu                                                                           |
+| `VITE_SUPABASE_PROJECT_ID`        | ID projektu                                                                                        |
+| `BOOTSTRAP_CONFIG_ENCRYPTION_KEY` | Klucz szyfrowania runtime config (min. 32 znaki)                                                   |
+| `BOOTSTRAP_SETUP_TOKEN`           | Opcjonalny token wymagany przez pre-setup endpointy bootstrap                                      |
+| `POSTGRES_PASSWORD_URI`           | URL-encoded haslo Postgresa wykorzystywane w DSN usług Compose                                     |
+| `BACKUP_PG_DSN`                   | Wymagane dla `npm run dev`, bo backup/restore działa wtedy z hostowego procesu Node                |
 
 ### 2. Migracje Supabase
+
 ```bash
 cd deploy && ./scripts/apply-migrations.sh
 ```
 
 ### 3. Uruchomienie lokalne
+
 ```bash
 npm install
 npm run dev
@@ -183,13 +227,16 @@ pg_isready -h 127.0.0.1 -p 15433
 ```
 
 ### 4. Pierwszy start
+
 Po pierwszym uruchomieniu bez skonfigurowanej bazy danych aplikacja uruchomi **Setup Wizard** (`/setup`).
 Przejdź przez wizard, by połączyć się z Supabase i zainicjalizować schemat.
 
 ### 5. Pierwszy super_admin
+
 Zarejestruj się przez UI — pierwszy zarejestrowany użytkownik automatycznie otrzymuje rolę `super_admin` (seed data).
 
 ### 6. Weryfikacja
+
 - `npm run typecheck` — sprawdzenie TypeScript
 - `npm run lint` — sprawdzenie ESLint
 - `npm run test` — testy
@@ -203,11 +250,12 @@ Jeśli chcesz uruchomić nową aplikację na osobnym VPS, użyj manifestu instan
 npm run instance:provision -- --manifest instances/example.instance.yaml
 ```
 
-Założenie v1: jeden checkout `admincore` tworzy jedną odseparowaną instancję aplikacji z pełnym adminem i pustym public/business.
+Założenie v1: jeden checkout repo tworzy jedną odseparowaną instancję aplikacji z pełnym adminem i pustym public/business.
 
 Pełny runbook: `docs/ops/ADMINCORE_INSTANCE_VPS_RUNBOOK.md`
 
 ## Zasady architektoniczne
+
 - RLS domyślnie aktywne,
 - operacje krytyczne przez backend,
 - brak hardcoded kolorów,
@@ -217,6 +265,7 @@ Pełny runbook: `docs/ops/ADMINCORE_INSTANCE_VPS_RUNBOOK.md`
 ## Runtime Bootstrap i DB Operations
 
 Projekt korzysta z dodatkowej warstwy operacyjnej odpowiedzialnej za:
+
 - runtime configuration aktywnego połączenia z Supabase,
 - setup wizard przy pierwszym uruchomieniu,
 - backup / restore,
@@ -225,34 +274,43 @@ Projekt korzysta z dodatkowej warstwy operacyjnej odpowiedzialnej za:
 Docelowy template uruchomieniowy i release process są opisane w `docs/ops/`.
 
 ### Ważna zasada
+
 Aktywna konfiguracja połączenia nie może być trzymana wyłącznie w DB.
 Musi istnieć serwerowy runtime config, który pozwoli:
+
 - uruchomić aplikację,
 - wykryć brak połączenia,
 - przejść przez setup wizard,
 - zmienić aktywną bazę.
 
 Runtime bootstrap jest obsługiwany przez endpointy:
+
 - `GET /api/bootstrap/status`
 - `POST /api/bootstrap/test-connection`
 - `POST /api/bootstrap/initialize`
 
 Sekret `service_role_key` jest szyfrowany i trzymany poza DB w pliku runtime config.
 Klucz szyfrowania musi być ustawiony w env:
+
 - `BOOTSTRAP_CONFIG_ENCRYPTION_KEY`
 
 Minimalna wersja schematu może być kontrolowana przez:
+
 - `BOOTSTRAP_MIN_SCHEMA_VERSION`
 
 ### Backup format
+
 Backup jest archiwum zawierającym:
+
 - manifest wersji,
 - dump SQL,
 - metadane migracji,
 - dane potrzebne do odtworzenia storage lub ich manifest.
 
 ### Wersjonowanie backupów
+
 Każdy backup powinien mieć:
+
 - app_version,
 - db_schema_version,
 - backup_format_version,

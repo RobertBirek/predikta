@@ -1,6 +1,6 @@
 # DB_SCHEMA.md
 
-> **Stan dokumentu:** 2026-06-07 — opisuje **rzeczywisty stan bazy** po migracjach P0, Phase 2, AI Providers, legal docs, analytics, payments i API keys.
+> **Stan dokumentu:** 2026-06-24 — opisuje **rzeczywisty stan bazy** po migracjach P0, Phase 2, AI Providers, legal docs, analytics, payments, API keys oraz **planowany słownik encji domeny `draws`** (sekcja Domain Schema poniżej).
 > Sekcja "Backlog zmian schematu" na końcu pliku zbiera różnice między tym stanem a docelowym modelem domeny z `DOMAIN_MODEL.md`.
 
 ## Zasada: DB_SCHEMA.md vs DOMAIN_MODEL.md
@@ -11,6 +11,7 @@
 - UI projektuje się na podstawie faktycznego stanu z DB_SCHEMA.md. Zmiany schematu wymagają osobnego zadania technicznego.
 
 ## Założenia globalne
+
 - `profiles.user_id = auth.users.id` (`profiles.id` jest technicznym PK rekordu profilu)
 - RLS domyślnie aktywne na wszystkich tabelach
 - logical delete dla użytkownika (`profiles.deleted_at`)
@@ -18,23 +19,27 @@
 - settings krytyczne wymagają audit log (obecnie inline w handlerach UI, brak triggerów aktywnych w `public`)
 
 ## Zarządzanie schematem
+
 - model domeny i znaczenie encji: źródłem jest PRD oraz uzgodnienia produktowe
 - techniczna implementacja tabel, indeksów, RLS i migracji: osobne zadania developerskie
 
 ## Enumy faktyczne
 
 ### app_role (enum w DB)
+
 - super_admin
 - admin
 - user
 
 ### profile_account_status (enum w DB)
+
 - active
 - inactive
 - suspended
 - invited
 
 ### Pola tekstowe traktowane jako enum (docelowo do migracji na enum)
+
 - `profiles.theme_preference`: `system | light | dark`
 - `notifications.type`: `info | success | warning | error`
 - `auth_providers.provider_type`: `email_password | oauth | mfa`
@@ -48,13 +53,16 @@
 - `user_plan_entitlements.status`: `active | expired | revoked`
 
 ## Reguły statusów użytkownika
+
 Legalne przejścia (egzekwowane w warstwie aplikacji):
+
 - invited -> active
 - active -> inactive | suspended | deleted
 - inactive -> active | suspended | deleted
 - suspended -> active | deleted
 
 Każda zmiana statusu:
+
 - wymaga permission check po backendzie,
 - wymaga audit log,
 - nie może opierać się tylko na UI.
@@ -64,6 +72,7 @@ Każda zmiana statusu:
 ## Tabele istniejące w bazie
 
 ### profiles
+
 - id uuid pk default gen_random_uuid()
 - user_id uuid not null (logiczny FK do auth.users.id)
 - first_name text default ''
@@ -92,6 +101,7 @@ Każda zmiana statusu:
 - updated_at timestamptz default now() not null
 
 RLS:
+
 - `Users can view own profile`: SELECT gdzie `auth.uid() = user_id OR is_admin(auth.uid())`
 - `Users can update own profile`: UPDATE z analogicznym warunkiem
 - `System can insert profiles`: INSERT gdzie `auth.uid() = user_id`
@@ -99,6 +109,7 @@ RLS:
 > ⚠️ Rozbieżność z `DOMAIN_MODEL.md`: nazwa `theme_preference` zamiast `preferred_theme`. Zamiast pojedynczego `address`/`city`/... mamy split `address_line_1/2` oraz dodatkowy zestaw `billing_*`.
 
 ### user_roles
+
 - id uuid pk
 - user_id uuid not null
 - role app_role not null default 'user'
@@ -107,10 +118,12 @@ RLS:
 - created_at timestamptz default now() not null
 
 RLS:
+
 - self-read + admin read
 - INSERT/UPDATE/DELETE tylko admin (super_admin może nadawać rolę super_admin; admin nie może modyfikować własnych ról)
 
 ### permissions
+
 - id uuid pk
 - code text not null (unikalność egzekwowana w aplikacji + seedach)
 - name text not null
@@ -121,6 +134,7 @@ RLS:
 RLS: read dla adminów, manage dla super_admin.
 
 ### role_permissions
+
 - id uuid pk
 - role app_role not null
 - permission_id uuid not null
@@ -129,6 +143,7 @@ RLS: read dla adminów, manage dla super_admin.
 RLS: read dla adminów, manage dla super_admin.
 
 ### rate_limits
+
 - id uuid pk
 - bucket text not null
 - key text not null
@@ -140,6 +155,7 @@ RLS: read dla adminów, manage dla super_admin.
 RLS: tylko backendowa funkcja `claim_rate_limit(...)`.
 
 ### groups
+
 - id uuid pk
 - slug text not null unique
 - name text not null
@@ -152,6 +168,7 @@ RLS: tylko backendowa funkcja `claim_rate_limit(...)`.
 RLS: read authenticated, manage admin.
 
 ### user_groups
+
 - id uuid pk
 - user_id uuid not null
 - group_id uuid not null
@@ -162,6 +179,7 @@ RLS: read authenticated, manage admin.
 RLS: self-view + admin-manage.
 
 ### audit_logs
+
 - id uuid pk
 - user_id uuid not null (aktor — DB_SCHEMA mówił `actor_user_id`)
 - action text not null
@@ -172,6 +190,7 @@ RLS: self-view + admin-manage.
 - created_at timestamptz default now() not null
 
 RLS:
+
 - admin SELECT all
 - user SELECT własnych (`auth.uid() = user_id`)
 - **brak polityki INSERT dla `authenticated`** (odebrana w ramach C-03 — migracja `20260419125803`)
@@ -183,6 +202,7 @@ RLS:
 > ⚠️ Brak pól `target_user_id`, `user_agent`, `severity`.
 
 ### notifications
+
 - id uuid pk
 - user_id uuid not null
 - title text not null
@@ -197,6 +217,7 @@ RLS: read/update własnych; INSERT dla self lub admina; brak DELETE.
 > ⚠️ Brak `read_at`. `type` jest `text`, docelowo enum.
 
 ### app_settings
+
 - id uuid pk
 - key text not null (unikalność egzekwowana w aplikacji)
 - value jsonb default '{}' not null
@@ -205,6 +226,7 @@ RLS: read/update własnych; INSERT dla self lub admina; brak DELETE.
 - updated_at timestamptz default now() not null
 
 RLS:
+
 - super_admin manage
 - admin SELECT
 - user SELECT/INSERT/UPDATE własnych preferencji notyfikacji (`key = 'notif_prefs_' || auth.uid()`)
@@ -212,6 +234,7 @@ RLS:
 > ⚠️ Model klucz/wartość zamiast strukturalnego (brak `value_type`, `is_public`, `is_sensitive`, `updated_by`). Trigger `log_settings_change` jest aktywnie podpięty pod `app_settings` (AFTER INSERT/UPDATE) i automatycznie zapisuje wpisy do `audit_logs` (`action='settings.updated'`) oraz do `setting_history` (`setting_domain='app_settings'`, `setting_key=app_settings.key`).
 
 ### setting_history
+
 - id uuid pk
 - setting_domain text not null default `'app_settings'`
 - setting_key text not null
@@ -224,14 +247,17 @@ RLS:
 RLS: tylko admin SELECT; brak INSERT/UPDATE/DELETE z poziomu API — wpisy są tworzone wyłącznie przez triggery (`log_settings_change`, `audit_table_change`).
 
 Kontrakt `setting_domain` ↔ `setting_key`:
+
 - `app_settings` → `setting_key = app_settings.key`
 - `smtp_settings` / `branding_settings` / `auth_providers` / `registration_settings` → `setting_key = <row id>::text`
 
 Wrażliwe pola redagowane przed zapisem (zarówno w `setting_history`, jak i w `audit_logs.details`):
+
 - `auth_providers.config` (zawiera client secrets dostawców OAuth) — usuwany z `old_value`/`new_value`
 - `smtp_settings.password` (gwardia — hasło jest trzymane w `vault.secrets`, nie w kolumnie tabeli; pole pomijane na wszelki wypadek)
 
 ### app_setup_config (NOWE — używane przez Setup Wizard)
+
 - id uuid pk
 - db_type text default 'postgres' not null
 - supabase_url text
@@ -244,23 +270,28 @@ Wrażliwe pola redagowane przed zapisem (zarówno w `setting_history`, jak i w `
 - updated_at timestamptz default now() not null
 
 RLS:
+
 - super_admin manage (ALL)
 - authenticated SELECT
 - anon SELECT (potrzebne do detekcji `needs_setup` przed logowaniem)
 
 ### branding_settings
+
 Jeden globalny rekord. Płaski model tokenów (light + dark dla każdego elementu UI):
 
 Pola identyfikacji:
+
 - id uuid pk
 - app_name text not null default 'SaaS Starter'
 - app_description text default ''
 - default_theme text default 'system' not null
 
 Logo / favicon:
+
 - logo_square_url, logo_horizontal_url, logo_dark_url, logo_dark_square_url, favicon_url
 
 Kolory light:
+
 - primary_color, secondary_color, background_color, foreground_color
 - border_color, muted_color, destructive_color
 - sidebar_color, sidebar_hover_color, sidebar_active_color
@@ -268,6 +299,7 @@ Kolory light:
 - chart_1_color … chart_5_color
 
 Kolory dark (analogiczny zestaw z prefiksem `dark_`):
+
 - dark_primary_color, dark_secondary_color, dark_background_color, dark_foreground_color
 - dark_border_color, dark_muted_color, dark_destructive_color
 - dark_sidebar_color, dark_sidebar_hover_color, dark_sidebar_active_color
@@ -275,12 +307,14 @@ Kolory dark (analogiczny zestaw z prefiksem `dark_`):
 - dark_chart_1_color … dark_chart_5_color
 
 Pozostałe tokeny:
+
 - border_radius text default '0.5rem'
 - box_shadow text default 'none'
 - box_shadow_color, dark_box_shadow_color
 - custom_css text
 
 Audyt:
+
 - created_at, updated_at
 
 RLS: public SELECT (strony logowania potrzebują brandingu); super_admin manage.
@@ -288,10 +322,11 @@ RLS: public SELECT (strony logowania potrzebują brandingu); super_admin manage.
 > ⚠️ Brak `active_theme_id`, `dark_mode_enabled`, `support_email`, `product_name`, `updated_by`. Aktywacja motywu odbywa się przez kopiowanie pól z `branding_themes` do `branding_settings`.
 
 ### branding_themes
+
 - id uuid pk
 - name text not null
 - description text default ''
-- tokens_json jsonb default '{}' not null  (po Phase 2 C-05; wcześniej `color_data`)
+- tokens_json jsonb default '{}' not null (po Phase 2 C-05; wcześniej `color_data`)
 - border_radius text default '0.5rem'
 - box_shadow text default 'none'
 - is_default boolean default false not null
@@ -304,9 +339,10 @@ RLS: read authenticated, manage admin.
 > ⚠️ DB_SCHEMA wspominał `is_active` i `is_system` — zastąpione pojedynczym `is_default`.
 
 ### auth_providers
+
 - id uuid pk
 - provider_name text not null
-- provider_type text not null  (`email_password | oauth | mfa`)
+- provider_type text not null (`email_password | oauth | mfa`)
 - is_enabled boolean default false not null
 - config jsonb default '{}' not null
 - display_order integer default 0 not null
@@ -320,6 +356,7 @@ RLS: read + manage tylko super_admin (manage / select).
 > ⚠️ DB_SCHEMA mówił o `provider_code text pk` i `config_json` — w DB jest `id uuid pk`, `provider_name`, `config`. Brak `updated_by`.
 
 ### registration_settings
+
 - id uuid pk
 - allow_self_signup boolean default true not null
 - allow_admin_creation boolean default true not null
@@ -334,6 +371,7 @@ RLS: read authenticated, manage super_admin.
 > ⚠️ Inne nazwy niż w DOMAIN_MODEL: `allow_self_signup` (nie `self_signup_enabled`), `require_email_verification` (nie `email_verification_required`). Brak `invite_only_mode`, `approved_domains_json`, `updated_by`.
 
 ### smtp_settings
+
 - id uuid pk
 - host text default ''
 - port integer default 587
@@ -354,6 +392,7 @@ RLS: read + manage tylko super_admin.
 > ⚠️ Brak `password_secret_ref`, `reply_to_email`, `updated_by`. Uwaga: `get_smtp_password_for_runtime()` jest zarejestrowana — patrz sekcja "Funkcje pomocnicze".
 
 ### email_templates
+
 - id uuid pk
 - code text not null
 - slug text not null unique
@@ -367,13 +406,14 @@ RLS: read + manage tylko super_admin.
 RLS: read admin, manage super_admin.
 
 ### webhooks
+
 - id uuid pk
 - name text not null
-- url text not null  (DOMAIN_MODEL używał `target_url`)
-- events jsonb default '[]' not null  (DOMAIN_MODEL używał `subscribed_events_json`)
-- secret_ref text  (po Phase 2 C-07; trigger `normalize_webhook_secret_ref` migruje wartość do `vault.secrets` i zapisuje uuid)
-- timeout_seconds integer default 10 not null  (CHECK 1-30 egzekwowany w aplikacji)
-- retry_count integer default 3 not null  (CHECK 0-10 w aplikacji)
+- url text not null (DOMAIN_MODEL używał `target_url`)
+- events jsonb default '[]' not null (DOMAIN_MODEL używał `subscribed_events_json`)
+- secret_ref text (po Phase 2 C-07; trigger `normalize_webhook_secret_ref` migruje wartość do `vault.secrets` i zapisuje uuid)
+- timeout_seconds integer default 10 not null (CHECK 1-30 egzekwowany w aplikacji)
+- retry_count integer default 3 not null (CHECK 0-10 w aplikacji)
 - is_active boolean default true not null
 - created_by uuid
 - created_at, updated_at
@@ -383,9 +423,10 @@ Funkcja `normalize_webhook_secret_ref()` jest ZDEFINIOWANA, ale **nie jest podpi
 RLS: read admin, manage super_admin.
 
 ### webhook_logs
+
 - id uuid pk
 - webhook_id uuid not null
-- event text not null  (DOMAIN_MODEL używał `event_code` + FK do `webhook_events`)
+- event text not null (DOMAIN_MODEL używał `event_code` + FK do `webhook_events`)
 - payload jsonb default '{}'
 - response_status integer
 - response_body text
@@ -399,6 +440,7 @@ RLS: read admin, INSERT przez admina (faktycznie powinno być service-role-only 
 > ⚠️ Brak `request_headers_json`, `duration_ms`, FK do `webhook_events`.
 
 ### webhook_events
+
 - code text not null pk
 - name text not null
 - description text default ''
@@ -410,6 +452,7 @@ RLS: read admin, INSERT przez admina (faktycznie powinno być service-role-only 
 RLS: admin SELECT, super_admin manage. Tabela jest źródłem prawdy listy zdarzeń webhooków w UI (`WebhooksSettingsPage` ładuje aktywne kody przez `useQuery`).
 
 ### payment_providers
+
 - id uuid pk
 - key text unique not null (`stripe`, `buymeacoffee`, custom)
 - name text not null
@@ -421,6 +464,7 @@ RLS: admin SELECT, super_admin manage. Tabela jest źródłem prawdy listy zdarz
 RLS: SELECT dla authenticated; zarządzanie wymaga `payments.manage`. Sekrety providerów nie są przechowywane w tej tabeli — są czytane przez `admincore-api` z env/runtime.
 
 ### payment_plans
+
 - id uuid pk
 - key text unique not null
 - name text not null
@@ -434,6 +478,7 @@ RLS: SELECT dla authenticated; zarządzanie wymaga `payments.manage`. Sekrety pr
 RLS: SELECT dla authenticated; zarządzanie wymaga `payments.manage`.
 
 ### payment_provider_plan_mappings
+
 Mapowania providerów na plany i zewnętrzne identyfikatory produktów/cen.
 
 Kluczowe pola: `provider_id`, `plan_id`, `external_price_id`, `external_level_id`, `min_amount`, `currency`, `mode`, `public_label`, `checkout_enabled`.
@@ -441,21 +486,25 @@ Kluczowe pola: `provider_id`, `plan_id`, `external_price_id`, `external_level_id
 RLS: SELECT dla authenticated; zarządzanie wymaga `payments.manage`.
 
 ### payment_checkout_sessions
+
 Sesje checkout użytkowników. Kluczowe pola: `user_id`, `provider_id`, `mapping_id`, `status`, `external_session_id`, `external_url`, `amount`, `currency`, `metadata`.
 
 RLS: użytkownik widzi własne rekordy; admin z `payments.read` widzi wszystkie.
 
 ### payment_transactions
+
 Transakcje z providerów płatności. Kluczowe pola: `user_id`, `provider_id`, `mapping_id`, `external_transaction_id`, `amount`, `currency`, `status`, `payer_email`, `raw_payload`, `occurred_at`.
 
 RLS: użytkownik widzi własne rekordy; admin z `payments.read` widzi wszystkie.
 
 ### payment_subscriptions
+
 Subskrypcje z providerów płatności. Kluczowe pola: `user_id`, `provider_id`, `mapping_id`, `external_subscription_id`, `status`, `current_period_end`, `raw_payload`.
 
 RLS: użytkownik widzi własne rekordy; admin z `payments.read` widzi wszystkie.
 
 ### surveys
+
 Główna tabela ankiet. Admin tworzy ankietę, określa pytania, publikuje (is_active). Użytkownicy wypełniają — jedna odpowiedź na użytkownika na ankietę.
 
 - id uuid pk default gen_random_uuid()
@@ -473,10 +522,12 @@ Trigger: trg_surveys_updated_at (BEFORE UPDATE) — aktualizuje updated_at.
 Trigger audit: trg_audit_survey_change (AFTER INSERT/UPDATE/DELETE) — loguje survey.created/updated/deleted do audit_logs.
 
 RLS:
+
 - `surveys_read`: SELECT dla authenticated gdy is_active=true w przedziale czasowym LUB user ma surveys.read/surveys.manage
 - `surveys_manage`: ALL dla authenticated z surveys.manage
 
 ### survey_questions
+
 Pytania w ramach ankiety. Sortowane po sort_order.
 
 - id uuid pk
@@ -491,10 +542,12 @@ Pytania w ramach ankiety. Sortowane po sort_order.
 Constraint: dla single_choice/multiple_choice, options musi mieć co najmniej 1 element.
 
 RLS:
+
 - `survey_questions_read`: SELECT gdy survey jest aktywny LUB user ma surveys.read
 - `survey_questions_manage`: ALL dla authenticated z surveys.manage
 
 ### survey_responses
+
 Jedna odpowiedź na użytkownika na ankietę.
 
 - id uuid pk
@@ -504,10 +557,12 @@ Jedna odpowiedź na użytkownika na ankietę.
 - UNIQUE(survey_id, user_id) — gwarancja jednej odpowiedzi
 
 RLS:
+
 - `survey_responses_read_own`: SELECT gdy user_id = auth.uid() LUB user ma surveys.read/surveys.manage
 - `survey_responses_insert_own`: INSERT gdy user_id = auth.uid() AND survey is_active AND nie ma jeszcze odpowiedzi
 
 ### survey_answers
+
 Poszczególne odpowiedzi na pytania w ramach response.
 
 - id uuid pk
@@ -520,16 +575,19 @@ Poszczególne odpowiedzi na pytania w ramach response.
 - UNIQUE(response_id, question_id)
 
 RLS:
+
 - `survey_answers_read`: SELECT gdy response należy do usera LUB user ma surveys.read/surveys.manage
 - `survey_answers_insert_own`: INSERT gdy response należy do usera
 
 ### Enum: survey_question_type
+
 - text — odpowiedź tekstowa (textarea)
 - single_choice — wybór jednej opcji (radio)
 - multiple_choice — wybór wielu opcji (checkboxy)
 - rating — ocena w skali 1-5 (gwiazdki)
 
 ### Funkcje RPC
+
 - `list_surveys_with_stats(_limit integer DEFAULT 200)` — lista ankiet z liczbą pytań i odpowiedzi (dla admina)
 - `get_survey_results(_survey_id uuid)` — wyniki ankiety: statystyki odpowiedzi, średnia ocen, rozkład (dla admina)
 - `export_survey_csv(_survey_id uuid) -> text` — eksport odpowiedzi do CSV (dla admina)
@@ -537,34 +595,41 @@ RLS:
 - `submit_survey(_survey_id uuid, _answers jsonb) -> uuid` — atomowe złożenie ankiety z walidacją
 
 ### Uprawnienia (kategoria 'Ankiety')
+
 - `surveys.read` — Odczyt ankiet: podgląd wszystkich ankiet i odpowiedzi
 - `surveys.manage` — Zarządzanie ankietami: tworzenie, edycja, publikacja, usuwanie, przegląd odpowiedzi
 
 Przypisane do: admin, super_admin
 
 ### Moduły systemowe
+
 - `surveys_admin` (admin, route_path: /admin/settings/surveys) — panel zarządzania ankietami
 - `surveys` (user, route_path: /surveys) — strona użytkownika do wypełniania ankiet
 
 ### Edge Function
+
 - `survey-notify` — wysyłka e-mail do wszystkich aktywnych użytkowników o nowej ankiecie. Wywoływana przez panel admina (surveys.manage) po utworzeniu/aktywacji ankiety. Best-effort.
 
 ### Szablony e-mail
+
 - `survey_new` — zmienne: {{title}}, {{description}}
 
 ---
 
 ### payment_events
+
 Audit techniczny webhooków płatniczych. Kluczowe pola: `provider_key`, `external_event_id`, `event_type`, `status`, `payload`, `error_message`, `processed_at`.
 
 RLS: SELECT wymaga `payments.events.read`.
 
 ### user_plan_entitlements
+
 Uprawnienia użytkowników wynikające z płatności, subskrypcji albo nadania ręcznego. Kluczowe pola: `user_id`, `plan_id`, `source`, `provider_key`, `transaction_id`, `subscription_id`, `status`, `entitlement_keys`, `starts_at`, `expires_at`.
 
 RLS: użytkownik widzi własne rekordy; admin z `payments.read` widzi wszystkie. Funkcja `get_active_entitlement_keys(_user_id)` zwraca aktywne entitlementy dla routingu modułów.
 
 ### api_keys
+
 - id uuid pk
 - owner_user_id uuid not null references `auth.users`
 - name text not null
@@ -579,6 +644,7 @@ RLS: użytkownik widzi własne rekordy; admin z `payments.read` widzi wszystkie.
 - created_at / updated_at timestamptz
 
 RLS:
+
 - użytkownik SELECT/INSERT/UPDATE własnych kluczy,
 - `api.keys.read` lub `api.keys.manage` pozwala czytać wszystkie,
 - `api.keys.manage` pozwala zarządzać cudzymi kluczami.
@@ -588,6 +654,7 @@ Pełny sekret klucza API nigdy nie jest zapisywany w DB. Backend generuje sekret
 ---
 
 ## Funkcje pomocnicze (`security definer`, `search_path = public`)
+
 Funkcje aktualnie zarejestrowane w schemacie `public`:
 
 - `has_role(_user_id uuid, _role app_role) -> boolean` — sprawdza pojedynczą rolę
@@ -617,43 +684,45 @@ Funkcje aktualnie zarejestrowane w schemacie `public`:
 ---
 
 ## Triggery aktywne
+
 W schemacie `public` aktywne są następujące triggery:
 
-| Tabela | Trigger | Kiedy | Funkcja |
-|---|---|---|---|
-| `app_settings` | `trg_app_settings_log` | AFTER INSERT/UPDATE | `log_settings_change()` |
-| `app_settings` | `trg_app_settings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `webhooks` | `trg_webhooks_audit` | AFTER INSERT/UPDATE/DELETE | `audit_webhook_change()` |
-| `webhooks` | `trg_webhooks_normalize_secret_ref` | BEFORE INSERT/UPDATE OF `secret_ref` | `normalize_webhook_secret_ref()` |
-| `webhooks` | `trg_webhooks_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `smtp_settings` | `trg_smtp_settings_audit` | AFTER INSERT/UPDATE/DELETE | `audit_table_change()` |
-| `smtp_settings` | `trg_smtp_settings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `branding_settings` | `trg_branding_settings_audit` | AFTER INSERT/UPDATE/DELETE | `audit_table_change()` |
-| `branding_settings` | `trg_branding_settings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `auth_providers` | `trg_auth_providers_audit` | AFTER INSERT/UPDATE/DELETE | `audit_table_change()` |
-| `auth_providers` | `trg_auth_providers_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `auth_providers` | `trg_prevent_last_auth_provider_disabled` | BEFORE UPDATE/DELETE | `prevent_last_auth_provider_disabled()` |
-| `registration_settings` | `trg_registration_settings_audit` | AFTER INSERT/UPDATE/DELETE | `audit_table_change()` |
-| `registration_settings` | `trg_registration_settings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `role_permissions` | `trg_audit_role_permission_change` | AFTER INSERT/DELETE | `audit_role_permission_change()` |
-| `system_modules` | `trg_audit_system_module_change` | AFTER UPDATE | `audit_system_module_change()` |
-| `branding_themes` | `trg_audit_widgetlab_theme_import` | AFTER INSERT | `audit_widgetlab_theme_import()` |
-| `api_keys` | `trg_api_keys_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `api_keys` | `trg_audit_api_key_change` | AFTER INSERT/UPDATE/DELETE | `audit_api_key_change()` |
-| `payment_providers` | `trg_payment_providers_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `payment_plans` | `trg_payment_plans_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `payment_provider_plan_mappings` | `trg_payment_provider_plan_mappings_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `payment_checkout_sessions` | `trg_payment_checkout_sessions_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `payment_transactions` | `trg_payment_transactions_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `payment_subscriptions` | `trg_payment_subscriptions_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `user_plan_entitlements` | `trg_user_plan_entitlements_updated_at` | BEFORE UPDATE | `update_updated_at_column()` |
-| `user_roles` | `trg_prevent_last_super_admin_loss` | BEFORE DELETE/UPDATE | `prevent_last_super_admin_loss()` |
+| Tabela                           | Trigger                                         | Kiedy                                | Funkcja                                 |
+| -------------------------------- | ----------------------------------------------- | ------------------------------------ | --------------------------------------- |
+| `app_settings`                   | `trg_app_settings_log`                          | AFTER INSERT/UPDATE                  | `log_settings_change()`                 |
+| `app_settings`                   | `trg_app_settings_updated_at`                   | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `webhooks`                       | `trg_webhooks_audit`                            | AFTER INSERT/UPDATE/DELETE           | `audit_webhook_change()`                |
+| `webhooks`                       | `trg_webhooks_normalize_secret_ref`             | BEFORE INSERT/UPDATE OF `secret_ref` | `normalize_webhook_secret_ref()`        |
+| `webhooks`                       | `trg_webhooks_updated_at`                       | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `smtp_settings`                  | `trg_smtp_settings_audit`                       | AFTER INSERT/UPDATE/DELETE           | `audit_table_change()`                  |
+| `smtp_settings`                  | `trg_smtp_settings_updated_at`                  | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `branding_settings`              | `trg_branding_settings_audit`                   | AFTER INSERT/UPDATE/DELETE           | `audit_table_change()`                  |
+| `branding_settings`              | `trg_branding_settings_updated_at`              | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `auth_providers`                 | `trg_auth_providers_audit`                      | AFTER INSERT/UPDATE/DELETE           | `audit_table_change()`                  |
+| `auth_providers`                 | `trg_auth_providers_updated_at`                 | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `auth_providers`                 | `trg_prevent_last_auth_provider_disabled`       | BEFORE UPDATE/DELETE                 | `prevent_last_auth_provider_disabled()` |
+| `registration_settings`          | `trg_registration_settings_audit`               | AFTER INSERT/UPDATE/DELETE           | `audit_table_change()`                  |
+| `registration_settings`          | `trg_registration_settings_updated_at`          | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `role_permissions`               | `trg_audit_role_permission_change`              | AFTER INSERT/DELETE                  | `audit_role_permission_change()`        |
+| `system_modules`                 | `trg_audit_system_module_change`                | AFTER UPDATE                         | `audit_system_module_change()`          |
+| `branding_themes`                | `trg_audit_widgetlab_theme_import`              | AFTER INSERT                         | `audit_widgetlab_theme_import()`        |
+| `api_keys`                       | `trg_api_keys_updated_at`                       | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `api_keys`                       | `trg_audit_api_key_change`                      | AFTER INSERT/UPDATE/DELETE           | `audit_api_key_change()`                |
+| `payment_providers`              | `trg_payment_providers_updated_at`              | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `payment_plans`                  | `trg_payment_plans_updated_at`                  | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `payment_provider_plan_mappings` | `trg_payment_provider_plan_mappings_updated_at` | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `payment_checkout_sessions`      | `trg_payment_checkout_sessions_updated_at`      | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `payment_transactions`           | `trg_payment_transactions_updated_at`           | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `payment_subscriptions`          | `trg_payment_subscriptions_updated_at`          | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `user_plan_entitlements`         | `trg_user_plan_entitlements_updated_at`         | BEFORE UPDATE                        | `update_updated_at_column()`            |
+| `user_roles`                     | `trg_prevent_last_super_admin_loss`             | BEFORE DELETE/UPDATE                 | `prevent_last_super_admin_loss()`       |
 
 Skutek dla UI: ręczne audytowanie operacji administracyjnych zostało usunięte (users/roles/modules/webhooks/widgetlab). Wpisy krytyczne powstają tylko przez backend/Edge/DB triggers.
 
 ---
 
 ## Vault secrets
+
 Sekrety przechowywane poza `public` w `vault.secrets`:
 
 - `smtp_password` — hasło SMTP. Tworzone/aktualizowane wyłącznie przez RPC `update_smtp_settings()`.
@@ -665,6 +734,7 @@ Klient nigdy nie odczytuje wartości — używa widoków `*_safe` lub maskowanyc
 ---
 
 ## Widoki
+
 - `auth_providers_safe` — `auth_providers` bez kolumny `config`.
 - `smtp_settings_safe` — `smtp_settings` bez sekretów. Hasło zwracane jako stała maska po stronie aplikacji.
 
@@ -673,6 +743,7 @@ Widoki używają `security_invoker = true` (zgodnie z core regułą projektu).
 ---
 
 ## Storage buckets
+
 - `branding` (public) — logo, favicon, custom assets motywu
 - `avatars` (public) — awatary użytkowników (WebP 512x512)
 - `backups` (private) — eksporty JSON wykonywane przez Edge Function `db-management`
@@ -680,6 +751,7 @@ Widoki używają `security_invoker = true` (zgodnie z core regułą projektu).
 ---
 
 ## Seed data wymagane
+
 - `permissions` (per moduł)
 - `role_permissions` dla `super_admin`, `admin`, `user`
 - `system_modules` — katalog modułów aplikacji, w tym `payments`, `payments_admin`, `api_admin`; tracking aktywacji przez `assigned_by`, `assigned_at`
@@ -694,19 +766,124 @@ Widoki używają `security_invoker = true` (zgodnie z core regułą projektu).
 
 ---
 
+## Domain Schema: draws (planowany)
+
+Encje domeny `domains/draws` opisane neutralnym słownikiem. Nazwy nie używają marek operatorów. Stan: planowane do migracji.
+
+### draw_games
+
+**Cel:** definicja abstrakcyjnego typu gry liczbowej.
+**Pola kluczowe:** `id uuid pk`, `key text unique`, `name text`, `main_numbers_count int`, `main_numbers_min int`, `main_numbers_max int`, `special_numbers_count int`, `special_numbers_min int`, `special_numbers_max int`, `timezone text`, `is_active boolean`.
+**Ownership:** dane referencyjne, zarządzane przez admin/backend.
+**RLS:** SELECT dla authenticated, INSERT/UPDATE/DELETE przez backend/service_role.
+
+### draw_results
+
+**Cel:** wyniki losowań jako dane referencyjne.
+**Pola kluczowe:** `id uuid pk`, `game_id uuid FK draw_games`, `draw_system_id bigint`, `draw_date timestamptz`, `main_numbers int[]`, `special_numbers int[]`, `source_type text`, `raw_payload jsonb`, `dedupe_key text unique`.
+**Ownership:** systemowe, read-only dla użytkowników.
+**RLS:** SELECT dla authenticated; INSERT/UPDATE przez backend.
+
+### draw_result_tiers
+
+**Cel:** stopnie wygranych dla wyniku.
+**Pola kluczowe:** `id uuid pk`, `draw_result_id uuid FK draw_results`, `tier_code text`, `tier_label text`, `winners_count bigint`, `prize_amount numeric`, `currency text`.
+**Ownership:** systemowe, powiązane z draw_results.
+**RLS:** SELECT dla authenticated, dziedziczone przez FK do draw_results.
+
+### draw_stats_snapshots
+
+**Cel:** snapshot statystyczny dla zakresu czasowego.
+**Pola kluczowe:** `id uuid pk`, `game_id uuid FK draw_games`, `snapshot_type text`, `date_from timestamptz`, `date_to timestamptz`, `frequency_json jsonb`, `hot_numbers jsonb`, `cold_numbers jsonb`, `summary_json jsonb`.
+**Ownership:** systemowe, read-only.
+**RLS:** SELECT dla authenticated; INSERT przez backend.
+
+### generated_sets
+
+**Cel:** wygenerowane zestawy liczb użytkownika.
+**Pola kluczowe:** `id uuid pk`, `game_id uuid FK draw_games`, `user_id uuid FK profiles`, `generation_mode text`, `main_numbers int[]`, `special_numbers int[]`, `filters_json jsonb`, `ai_used boolean`, `disclaimer_shown boolean`.
+**Ownership:** user-scoped.
+**RLS:** owner CRUD; backend/service_role dla zbiorczych operacji.
+
+### user_draw_journal
+
+**Cel:** prywatny dziennik użytkownika (zestawy, koszty, wyniki).
+**Pola kluczowe:** `id uuid pk`, `user_id uuid FK profiles`, `game_id uuid FK draw_games`, `title text`, `main_numbers int[]`, `special_numbers int[]`, `play_date timestamptz`, `cost numeric`, `win_amount numeric`, `status text`, `tags jsonb`, `notes text`.
+**Ownership:** owner-scoped.
+**RLS:** owner CRUD; export i delete przez backend z audytem.
+
+### user_draw_favorites
+
+**Cel:** ulubione zestawy liczb użytkownika.
+**Pola kluczowe:** `id uuid pk`, `user_id uuid FK profiles`, `game_id uuid FK draw_games`, `label text`, `main_numbers int[]`, `special_numbers int[]`.
+**Ownership:** owner-scoped.
+**RLS:** owner CRUD.
+
+### user_draw_transactions
+
+**Cel:** transakcje finansowe powiązane z dziennikiem.
+**Pola kluczowe:** `id uuid pk`, `journal_entry_id uuid FK user_draw_journal`, `user_id uuid FK profiles`, `amount numeric`, `type text`, `description text`.
+**Ownership:** owner-scoped.
+**RLS:** owner read/write.
+
+### draw_imports
+
+**Cel:** job importu CSV użytkownika.
+**Pola kluczowe:** `id uuid pk`, `user_id uuid FK profiles`, `game_id uuid FK draw_games`, `import_type text`, `file_name text`, `status text`, `mapping_json jsonb`, `summary_json jsonb`, `error_count int`.
+**Ownership:** owner-scoped, przetwarzany przez backend.
+**RLS:** owner read; write tylko backend.
+
+### draw_sync_jobs
+
+**Cel:** job synchronizacji z zewnętrznym źródłem.
+**Pola kluczowe:** `id uuid pk`, `game_id uuid FK draw_games`, `job_type text`, `trigger_type text`, `status text`, `date_from timestamptz`, `date_to timestamptz`, `records_created int`, `records_updated int`, `records_skipped int`, `error_message text`, `logs_json jsonb`.
+**Ownership:** systemowe, uruchamiane przez backend.
+**RLS:** read dla authenticated; write tylko backend/service_role.
+
+### draw_ai_explanations
+
+**Cel:** opis analityczny wygenerowany przez AI z disclaimerem.
+**Pola kluczowe:** `id uuid pk`, `user_id uuid FK profiles`, `game_id uuid FK draw_games`, `generated_set_id uuid FK generated_sets`, `provider text`, `model text`, `prompt text`, `explanation text`, `disclaimer_shown boolean`, `consent_given boolean`.
+**Ownership:** owner-scoped, generowany przez backend.
+**RLS:** owner read/write; backend insert.
+
+### Relacje kluczowe
+
+- `draw_games 1:N draw_results`
+- `draw_results 1:N draw_result_tiers`
+- `draw_games 1:N draw_stats_snapshots`
+- `draw_games 1:N generated_sets`
+- `profiles 1:N generated_sets`, `user_draw_journal`, `user_draw_favorites`, `draw_imports`, `draw_ai_explanations`
+- `generated_sets 1:N draw_ai_explanations`
+- `user_draw_journal 1:N user_draw_transactions`
+
+### Zasady schematu domenowego
+
+- nazwy encji i kolumn neutralne wobec marek i operatorów,
+- dane zewnętrznych operatorów przechowywane jako referencje, nie jako struktura produktu,
+- RLS na wszystkich tabelach,
+- trusted paths dla sync/import/AI,
+- dziennik użytkownika owner-scoped z eksportem i usuwaniem,
+- disclaimer obecny w generated_sets i draw_ai_explanations.
+
+---
+
 ## Backlog zmian schematu (różnice względem DOMAIN_MODEL.md)
 
 Tabele zaprojektowane, ale **jeszcze nie zaimplementowane w DB**:
 
 ### Operacje DB
+
 - `maintenance_settings` — dedykowana tabela na tryb konserwacji (obecnie trzymane w `app_settings` jako klucz)
 
 ### Rdzeń produktu
+
 - ~~`setting_history`~~ — **wdrożone** (tabela + triggery `log_settings_change` / `audit_table_change`).
 - ~~`webhook_events`~~ — **wdrożone** (UI ładuje aktywne kody przez `useQuery`).
 - ~~`system_modules`~~ — **wdrożone** (katalog modułów aplikacji, w tym moduły user/admin dla płatności i API).
 
 ### Brakujące pola w istniejących tabelach
+
 - `profiles`: rename `theme_preference → preferred_theme`
 - `audit_logs`: `target_user_id`, `user_agent`, `severity`; rename `user_id → actor_user_id`, `details → details_json`
 - `groups`: `is_active`, `created_by`
@@ -719,16 +896,19 @@ Tabele zaprojektowane, ale **jeszcze nie zaimplementowane w DB**:
 - `setting_history`: indeks `(setting_domain, setting_key, changed_at desc)` dla szybkiego renderu sekcji „Historia zmian”
 
 ### Wdrożone po weryfikacji
+
 - `profiles.locale` — już wdrożone (domyślny język profilu)
 - `profiles.account_status` — już wdrożone jako enum `profile_account_status`
 - `rate_limits` — już wdrożone jako wspólna tabela limitera + RPC `claim_rate_limit(...)`
 
 ### Brakujące funkcje DB
+
 - ~~`log_audit_event(...)`~~ — **wdrożone** (C-03; obecnie zawężone do self-service `authenticated`).
 - ~~`get_smtp_password_for_runtime()`~~ — **wdrożone**.
 - ~~`get_webhook_secret(text)`~~ — **wdrożone**.
 
 ### Brakujące hardening kroki
+
 - ~~usunięcie policy `audit_logs INSERT` dla zwykłych usersów (C-03)~~ — **wdrożone**.
 - ~~podpięcie zdefiniowanych funkcji trigger (`audit_webhook_change`, `normalize_webhook_secret_ref`, `log_settings_change`) jako AFTER triggers~~ — **wdrożone** (+ `audit_table_change`, `audit_system_module_change`, `audit_widgetlab_theme_import`).
 - ~~INSERT do `webhook_logs` przez `service_role` (Edge Function) zamiast roli `authenticated`/`is_admin`~~ — **wdrożone**.
@@ -743,6 +923,7 @@ Migracje: `20260519130000` – `20260519134000`.
 ### Tabele
 
 #### `ai_providers`
+
 Główna tabela konfiguracji providerów AI. Kolumna `secret_ref` przechowuje nazwę sekretu w Vault (format `ai_provider_<id>`), **nigdy** plaintext API key. RLS: SELECT wymaga `ai.providers.read`; wszystkie zapisy przez Edge Function (service_role).
 
 Kluczowe pola: `provider_type` (CHECK), `status` (CHECK), `is_enabled`, `last_connection_status`, `last_models_sync_at`, `last_pricing_sync_at`, `secret_ref`.
@@ -752,27 +933,35 @@ Provider types: `openai_native`, `openai_compatible`, `anthropic_native`, `googl
 Statusy: `draft`, `connected`, `degraded`, `sync_failed`, `disabled`, `quota_warning`, `quota_exceeded`, `secret_missing`, `unsupported`.
 
 #### `ai_provider_models`
+
 Modele przypisane do providera (synk z API lub ręcznie). UNIQUE `(provider_id, model_id)`. RLS: SELECT wymaga `ai.providers.read`.
 
 #### `ai_model_pricing`
+
 Cenniki per model/unit_type. Pole `price_pln = price * fx_rate`. Pole `source` oznacza pochodzenie (manual/api/nbp). RLS: SELECT wymaga `ai.pricing.read`.
 
 #### `ai_provider_budgets`
+
 Budżety per provider/period. UNIQUE `(provider_id, period)`. RLS: SELECT wymaga `ai.budget.manage`.
 
 #### `ai_provider_usage_snapshots`
+
 Snapshoty użycia. Tylko INSERT przez Edge Function (service_role). RLS: SELECT wymaga `ai.providers.read`.
 
 #### `ai_provider_sync_jobs`
+
 Audit trail operacji sync. Job types: `test_connection`, `sync_models`, `sync_pricing`, `sync_limits`, `sync_usage`, `sync_fx_rates`, `sync_all`. Statusy: `pending`, `running`, `success`, `failed`, `partial`. RLS: SELECT wymaga `ai.providers.read`.
 
 #### `fx_rates`
+
 Kursy walut do PLN. Źródło: NBP API. UNIQUE `(base_currency, quote_currency, rate_date, source)`. RLS: SELECT wymaga `ai.pricing.read`.
 
 ### Widok: `ai_providers_safe`
+
 `security_invoker = on` — wyklucza `secret_ref`, dodaje `has_secret boolean`. Jedyna ścieżka dla frontendu.
 
 ### Vault helper functions (service_role only)
+
 - `upsert_ai_provider_secret(provider_id, secret)` — zapisuje/aktualizuje API key w Vault, ustawia `secret_ref`
 - `get_ai_provider_api_key_for_runtime(provider_id)` — zwraca odszyfrowany klucz (backend tylko)
 - `delete_ai_provider_secret(provider_id)` — usuwa sekret przy usuwaniu providera
@@ -780,4 +969,5 @@ Kursy walut do PLN. Źródło: NBP API. UNIQUE `(base_currency, quote_currency, 
 Wszystkie: `SECURITY DEFINER`, `REVOKE ALL FROM PUBLIC`, `GRANT EXECUTE TO service_role`.
 
 ### Permissiony (kategoria `ai`)
+
 `ai.providers.read`, `ai.providers.manage`, `ai.providers.test`, `ai.providers.sync`, `ai.providers.delete`, `ai.pricing.read`, `ai.budget.manage` — wszystkie przyznane `super_admin`. Brak domyślnych grantów dla `admin`.

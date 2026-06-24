@@ -1,19 +1,29 @@
 # UX_UI_GUIDELINES.md
 
 ## Cel
-Zapewnić spójny, skalowalny i przewidywalny UX dla Core Admin Panel.
+
+Zapewnić spójny, skalowalny i przewidywalny UX dla Predikty.
 
 ## Zasada nadrzędna
+
 Jeśli projekt ma już ustalony wygląd, układ, routing i flow — są one chronione. Zmiany należy wprowadzać lokalnie i komponentowo, bez nieuzgodnionej przebudowy.
 
 ## Charakter interfejsu
-- profesjonalny
-- nowoczesny
-- spokojny wizualnie
-- enterprise-light
-- polskojęzyczny
+
+- profesjonalny,
+- nowoczesny,
+- data-dense (analityczny),
+- dark-first,
+- polskojęzyczny.
+
+## Zasada neutralności wizualnej
+
+- nie używamy logo, kolorystyki ani identyfikacji wizualnej operatorów gier,
+- nie używamy nazw marek jako struktury nawigacji,
+- kolorystyka i design nie sugerują afiliacji z żadnym podmiotem trzecim.
 
 ## Zakres odpowiedzialności UI/UX
+
 - layout
 - routing
 - nawigację
@@ -23,6 +33,7 @@ Jeśli projekt ma już ustalony wygląd, układ, routing i flow — są one chro
 - ogólną kompozycję dashboardów i settings
 
 ## Czego nie zmieniamy bez zgody
+
 - sidebar
 - breadcrumbs
 - page layout
@@ -35,7 +46,9 @@ Jeśli projekt ma już ustalony wygląd, układ, routing i flow — są one chro
 - flow użytkownika
 
 ## Kontrakt reusable infrastructure
+
 Każdy nowy moduł powinien używać:
+
 - PageHeader
 - DataTable
 - ConfirmDialog
@@ -46,7 +59,9 @@ Każdy nowy moduł powinien używać:
 - ErrorState
 
 ## Struktura strony
+
 Każda strona wewnętrzna powinna mieć:
+
 - tytuł,
 - opis celu strony,
 - breadcrumbs,
@@ -55,6 +70,7 @@ Każda strona wewnętrzna powinna mieć:
 - stany loading / empty / error.
 
 ## Nawigacja
+
 - lewy sidebar z grupami modułów,
 - możliwość zwijania sidebara,
 - breadcrumbs na stronach wewnętrznych,
@@ -62,7 +78,9 @@ Każda strona wewnętrzna powinna mieć:
 - wyraźny podział user area i admin area.
 
 ## Tabele
+
 Wspólny standard:
+
 - search
 - filters
 - sort
@@ -73,6 +91,7 @@ Wspólny standard:
 - przejście do szczegółów
 
 ## Formularze
+
 - sekcje logicznie pogrupowane,
 - jasne etykiety po polsku,
 - helper text przy polach krytycznych,
@@ -80,7 +99,9 @@ Wspólny standard:
 - przewidywalny układ przycisków.
 
 ## Akcje krytyczne
+
 Akcje takie jak:
+
 - usunięcie użytkownika,
 - zmiana statusu użytkownika,
 - zmiana ról,
@@ -92,12 +113,15 @@ Akcje takie jak:
 - test dispatch webhooka
 
 muszą mieć:
+
 - confirm dialog,
 - opis skutku,
 - success/error feedback.
 
 ## Statusy
+
 Ujednolicony wzorzec badge:
+
 - active
 - inactive
 - suspended
@@ -108,6 +132,7 @@ Ujednolicony wzorzec badge:
 - notification read/unread
 
 ## Branding i theming
+
 - wszystkie kolory przez CSS variables,
 - brak hardcoded kolorów,
 - aktywny theme wpływa globalnie,
@@ -115,8 +140,31 @@ Ujednolicony wzorzec badge:
 - komponenty wspierają light/dark/system.
 
 ## Dostępność
+
 - focus states,
 - kontrast,
 - obsługa klawiatury,
 - jasna hierarchia nagłówków,
 - aria tam, gdzie potrzebne.
+
+## Domain Modules
+
+Nowe moduły biznesowe projektujemy jako `domains/<domain-key>`.
+
+Każdy moduł domenowy powinien:
+
+- mieć neutralne nazwy tras, ekranów i sekcji,
+- nie używać marek operatorów ani nazw własnych gier jako struktury UI,
+- zachowywać analityczny, data-dense charakter Predikty,
+- używać wspólnego zestawu komponentów z reusable infrastructure.
+
+## Compliance Shell
+
+Elementy obowiązkowe w każdym module domenowym:
+
+- **Stopka aplikacji** z linkami: regulamin, polityka prywatności, polityka cookies, kontakt, informacja o odpowiedzialnej grze.
+- **Klauzula braku powiązania** z operatorami, jeśli wyświetlane są nazwy gier.
+- **Bramka 18+** na wejściu do obszarów związanych z grami liczbowymi.
+- **Disclaimer** przy każdym generatorze i AI explanation.
+- **Consent banner cookies** z równą widocznością opcji akceptacji i odrzucenia.
+- **Dostęp do usunięcia konta** i eksportu danych w profilu użytkownika.
