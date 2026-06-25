@@ -319,12 +319,12 @@ create policy "Admin and service_role can manage draw_game_schedules"
 create policy "Admin and service_role can manage draw_results"
   on public.draw_results for insert
   to authenticated
-  using (public.is_admin_or_super_admin(auth.uid()));
+  with check (public.is_admin_or_super_admin(auth.uid()));
 
 create policy "Admin and service_role can manage draw_result_tiers"
   on public.draw_result_tiers for insert
   to authenticated
-  using (public.is_admin_or_super_admin(auth.uid()));
+  with check (public.is_admin_or_super_admin(auth.uid()));
 
 create policy "Admin and service_role can manage draw_stats_snapshots"
   on public.draw_stats_snapshots for all
@@ -334,6 +334,6 @@ create policy "Admin and service_role can manage draw_stats_snapshots"
 create policy "Admin and service_role can manage draw_sync_jobs"
   on public.draw_sync_jobs for insert
   to authenticated
-  using (public.is_admin_or_super_admin(auth.uid()));
+  with check (public.is_admin_or_super_admin(auth.uid()));
 
 commit;
