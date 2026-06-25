@@ -308,49 +308,84 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
 
   try {
     const runtimeConfig = await loadRuntimeConfig();
-    const client = createServiceClient(runtimeConfig);
-    const userId = await resolveAuth(req, runtimeConfig);
+    const serviceClient = createServiceClient(runtimeConfig);
+    const anonClient = createClient(serverSupabaseUrl(runtimeConfig), runtimeConfig.anon_key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
 
     const route = path.slice(ROUTE_PREFIX.length).replace(/\/$/, "") || "/";
 
+    // Public read endpoints (anon client, RLS-enforced)
     if (req.method === "GET" && route === "/games") {
-      await handleListDrawGames(req, res, runtimeConfig, client, userId);
+      const { data, error } = await anonClient
+        .from("draw_games" as any)
+        .select("*")
+        .order("name");
+      if (error) throw new ApiError(500, "resource_not_found", error.message);
+      writeJson(req, res, 200, { games: data });
       return true;
     }
 
     if (req.method === "GET" && route === "/results") {
-      await handleListDrawResults(req, res, runtimeConfig, client, userId);
+      const url = new URL(req.url!, "http://localhost");
+      const gameId = url.searchParams.get("game_id");
+      const limit = Math.min(Number(url.searchParams.get("limit")) || 50, 200);
+      const offset = Number(url.searchParams.get("offset")) || 0;
+      let query = anonClient
+        .from("draw_results" as any)
+        .select("*", { count: "exact" })
+        .order("draw_date", { ascending: false })
+        .range(offset, offset + limit - 1);
+      if (gameId) query = query.eq("game_id", gameId);
+      const { data, error, count } = await query;
+      if (error) throw new ApiError(500, "resource_not_found", error.message);
+      writeJson(req, res, 200, { results: data, total: count });
       return true;
     }
 
     if (req.method === "GET" && route === "/statistics") {
-      await handleGetDrawStatistics(req, res, runtimeConfig, client, userId);
+      const url = new URL(req.url!, "http://localhost");
+      const gameId = url.searchParams.get("game_id");
+      const type = url.searchParams.get("type") || "frequency";
+      if (!gameId) throw new ApiError(400, "validation_error", "Brak parametru game_id.");
+      const { data, error } = await anonClient
+        .from("draw_stats_snapshots" as any)
+        .select("*")
+        .eq("game_id", gameId)
+        .eq("snapshot_type", type)
+        .order("computed_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw new ApiError(500, "resource_not_found", error.message);
+      writeJson(req, res, 200, { snapshot: data });
       return true;
     }
 
+    // Auth-required endpoints
+    const userId = await resolveAuth(req, runtimeConfig);
+
     if (req.method === "POST" && route === "/generate") {
-      await handleGenerateSet(req, res, runtimeConfig, client, userId);
+      await handleGenerateSet(req, res, runtimeConfig, serviceClient, userId);
       return true;
     }
 
     if (req.method === "GET" && route === "/journal") {
-      await handleListUserJournal(req, res, runtimeConfig, client, userId);
+      await handleListUserJournal(req, res, runtimeConfig, serviceClient, userId);
       return true;
     }
 
     if (req.method === "POST" && route === "/journal") {
-      await handleCreateJournalEntry(req, res, runtimeConfig, client, userId);
+      await handleCreateJournalEntry(req, res, runtimeConfig, serviceClient, userId);
       return true;
     }
 
-    // DELETE /api/draws/journal/:id
     if (req.method === "DELETE" && route.startsWith("/journal/")) {
-      await handleDeleteJournalEntry(req, res, runtimeConfig, client, userId);
+      await handleDeleteJournalEntry(req, res, runtimeConfig, serviceClient, userId);
       return true;
     }
 
     if (req.method === "GET" && route === "/sync-jobs") {
-      await handleListSyncJobs(req, res, runtimeConfig, client, userId);
+      await handleListSyncJobs(req, res, runtimeConfig, serviceClient, userId);
       return true;
     }
 

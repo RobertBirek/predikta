@@ -336,4 +336,25 @@ create policy "Admin and service_role can manage draw_sync_jobs"
   to authenticated
   with check (public.is_admin_or_super_admin(auth.uid()));
 
+-- Public (anon) read for reference data
+create policy "Public can read draw_games"
+  on public.draw_games for select
+  to anon
+  using (true);
+
+create policy "Public can read draw_results"
+  on public.draw_results for select
+  to anon
+  using (true);
+
+create policy "Public can read draw_stats_snapshots"
+  on public.draw_stats_snapshots for select
+  to anon
+  using (true);
+
+create policy "Public can read draw_sync_jobs"
+  on public.draw_sync_jobs for select
+  to anon
+  using (true);
+
 commit;
