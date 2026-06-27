@@ -1,0 +1,251 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mockReadLimitedJsonBody = vi.fn();
+const mockCreateClient = vi.fn();
+const fetchMock = vi.fn();
+let serviceRpcMock: ReturnType<typeof vi.fn> | null = null;
+
+vi.mock("../../../server/api/body", () => ({
+  readLimitedJsonBody: (...args: unknown[]) => mockReadLimitedJsonBody(...args),
+}));
+
+vi.mock("../../../server/bootstrap/runtime-config-store", () => ({
+  RuntimeConfigStore: class {
+    load = vi.fn().mockResolvedValue({
+      initialized_at: new Date().toISOString(),
+      initialization_mode: "seed_default",
+      supabase_url: "https://example.supabase.co",
+      anon_key: "anon-key",
+      service_role_key: "service-role-key",
+      schema_version: "1",
+    });
+  },
+}));
+
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: (...args: unknown[]) => mockCreateClient(...args),
+}));
+
+import { handleDrawsApiRequest } from "../../../server/domains/draws/router";
+
+function createReq(body: Record<string, unknown>): IncomingMessage {
+  return {
+    method: "POST",
+    url: "/api/draws/ai/explanations",
+    headers: {
+      authorization: "Bearer user-token",
+      origin: "https://example.app",
+    },
+    socket: { remoteAddress: "127.0.0.1" },
+    body,
+  } as unknown as IncomingMessage;
+}
+
+function createRes() {
+  let body = "";
+  const res = {
+    statusCode: 0,
+    setHeader: vi.fn(),
+    end: vi.fn((value?: string | Buffer | null) => {
+      body = typeof value === "string" ? value : value ? value.toString("utf8") : "";
+      return undefined;
+    }),
+  } as unknown as ServerResponse;
+
+  return { res, getBody: () => body };
+}
+
+describe("draws AI explanations route", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal("fetch", fetchMock);
+    mockReadLimitedJsonBody.mockResolvedValue({ kind: "result", source_id: "result-1", consent_given: true });
+
+    const resultQuery = {
+      select: vi.fn(() => resultQuery),
+      eq: vi.fn(() => resultQuery),
+      maybeSingle: vi.fn(async () => ({
+        data: {
+          id: "result-1",
+          game_id: "game-1",
+          draw_system_id: 42,
+          draw_date: "2026-06-26T00:00:00Z",
+          main_numbers: [1, 2, 3, 4, 5, 6],
+          special_numbers: [7],
+          draw_result_tiers: [],
+        },
+        error: null,
+      })),
+    };
+
+    const gameQuery = {
+      select: vi.fn(() => gameQuery),
+      eq: vi.fn(() => gameQuery),
+      maybeSingle: vi.fn(async () => ({
+        data: {
+          id: "game-1",
+          key: "gra-testowa",
+          name: "Gra testowa",
+          main_numbers_count: 6,
+          special_numbers_count: 1,
+        },
+        error: null,
+      })),
+    };
+
+    const insertSingle = vi.fn(async () => ({
+      data: {
+        id: "ai-1",
+        user_id: "user-1",
+        game_id: "game-1",
+        draw_result_id: "result-1",
+        generated_set_id: null,
+        provider: "provider-1",
+        model: "model-1",
+        prompt: "prompt",
+        explanation: "Wyjaśnienie AI",
+        disclaimer_shown: true,
+        consent_given: true,
+        created_at: "2026-06-26T10:00:00Z",
+      },
+      error: null,
+    }));
+    const explanationInsert = {
+      insert: vi.fn(() => ({
+        select: vi.fn(() => ({
+          single: insertSingle,
+        })),
+      })),
+    };
+
+    serviceRpcMock = vi.fn(async (fn: string) => {
+      if (fn === "has_permission") return { data: true, error: null };
+      if (fn === "log_audit_event_as") return { data: null, error: null };
+      throw new Error(`Unexpected rpc: ${fn}`);
+    });
+    const serviceClient = {
+      rpc: serviceRpcMock,
+      from: vi.fn((table: string) => {
+        if (table === "draw_results") return resultQuery;
+        if (table === "draw_games") return gameQuery;
+        if (table === "draw_ai_explanations") return explanationInsert;
+        throw new Error(`Unexpected table: ${table}`);
+      }),
+    };
+
+    const authClient = {
+      auth: {
+        getUser: vi.fn(async () => ({
+          data: { user: { id: "user-1" } },
+          error: null,
+        })),
+      },
+    };
+
+    mockCreateClient.mockImplementation((url: string, key: string) => {
+      if (key === "anon-key") return authClient;
+      if (key === "service-role-key") return serviceClient;
+      throw new Error(`Unexpected key: ${key}`);
+    });
+
+    fetchMock.mockResolvedValue({
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          success: true,
+          output: "Wyjaśnienie AI",
+          provider_id: "provider-1",
+          model_id: "model-1",
+          usage: { input_tokens: 10, output_tokens: 20, requests: 1 },
+        }),
+    });
+  });
+
+  it("invokes ai-runtime and stores the explanation", async () => {
+    const req = createReq({ kind: "result", source_id: "result-1", consent_given: true });
+    const { res, getBody } = createRes();
+
+    const handled = await handleDrawsApiRequest(req, res);
+
+    expect(handled).toBe(true);
+    expect(res.statusCode).toBe(201);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/functions/v1/ai-runtime"),
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ Authorization: "Bearer user-token" }),
+      }),
+    );
+    expect(serviceRpcMock).toHaveBeenCalledWith(
+      "log_audit_event_as",
+      expect.objectContaining({
+        _actor_id: "user-1",
+        _action: "draws.ai_explanation.created",
+        _entity_type: "draw_ai_explanations",
+        _entity_id: "ai-1",
+      }),
+    );
+    expect(JSON.parse(getBody())).toMatchObject({
+      explanation: {
+        id: "ai-1",
+        draw_result_id: "result-1",
+        consent_given: true,
+      },
+    });
+  });
+
+  it("rejects AI explanation creation without consent", async () => {
+    mockReadLimitedJsonBody.mockResolvedValue({ kind: "result", source_id: "result-1", consent_given: false });
+    const req = createReq({ kind: "result", source_id: "result-1", consent_given: false });
+    const { res, getBody } = createRes();
+
+    const handled = await handleDrawsApiRequest(req, res);
+
+    expect(handled).toBe(true);
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(getBody())).toMatchObject({ code: "validation_error" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects AI explanation creation without permission", async () => {
+    const serviceClientRpc = vi.fn(async (fn: string) => {
+      if (fn === "has_permission") return { data: false, error: null };
+      if (fn === "log_audit_event_as") return { data: null, error: null };
+      throw new Error(`Unexpected rpc: ${fn}`);
+    });
+
+    mockCreateClient.mockImplementation((url: string, key: string) => {
+      if (key === "anon-key") {
+        return {
+          auth: {
+            getUser: vi.fn(async () => ({
+              data: { user: { id: "user-1" } },
+              error: null,
+            })),
+          },
+        };
+      }
+      if (key === "service-role-key") {
+        return {
+          rpc: serviceClientRpc,
+          from: vi.fn(),
+        };
+      }
+      throw new Error(`Unexpected key: ${key}`);
+    });
+
+    const req = createReq({ kind: "result", source_id: "result-1", consent_given: true });
+    const { res, getBody } = createRes();
+
+    const handled = await handleDrawsApiRequest(req, res);
+
+    expect(handled).toBe(true);
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(getBody())).toMatchObject({ code: "forbidden" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(serviceClientRpc).toHaveBeenCalledWith("has_permission", expect.any(Object));
+    expect(serviceClientRpc).not.toHaveBeenCalledWith("log_audit_event_as", expect.any(Object));
+  });
+});

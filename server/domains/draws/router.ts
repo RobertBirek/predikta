@@ -9,6 +9,21 @@ import { serverSupabaseUrl } from "../../bootstrap/supabase-url";
 import type { BootstrapRuntimeConfig } from "../../bootstrap/types";
 import { ApiError, toApiError } from "../../backups/errors";
 import { parseBearerToken } from "../../backups/utils";
+import { assertDrawsPermission } from "./permissions";
+import {
+  fetchLottoDrawResultsForDate,
+  fetchLottoEurojackpotPrizes,
+  fetchLottoGenericPrizes,
+  fetchLottoGameInfo,
+  fetchLottoGameJackpot,
+  fetchLottoHighestWins,
+  fetchLottoKenoPrizes,
+  fetchLottoMultiMultiPrizes,
+  fetchLottoSzybkie600Prizes,
+  getLottoApiGameType,
+  supportsLottoGenericPrizes,
+  type LottoApiGameType,
+} from "./lotto-openapi";
 
 const ROUTE_PREFIX = "/api/draws";
 
@@ -239,6 +254,221 @@ async function handleCreateJournalEntry(
   writeJson(req, res, 201, { entry: data });
 }
 
+type DrawAiExplanationSourceKind = "result" | "generated_set";
+
+async function callAiRuntime(
+  runtimeConfig: BootstrapRuntimeConfig,
+  token: string,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const endpoint = `${serverSupabaseUrl(runtimeConfig).replace(/\/+$/, "")}/functions/v1/ai-runtime`;
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: runtimeConfig.anon_key,
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const raw = await response.text();
+  let payload: Record<string, unknown> = {};
+  if (raw.trim()) {
+    try {
+      payload = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      payload = { error: raw };
+    }
+  }
+
+  if (!response.ok || payload.success === false) {
+    const errorMessage =
+      typeof payload.error === "string" ? payload.error : "Nie udało się wygenerować wyjaśnienia AI.";
+    const errorCode = typeof payload.error_code === "string" ? payload.error_code : "ai_runtime_failed";
+    throw new ApiError(response.status || 500, errorCode, errorMessage);
+  }
+
+  return payload;
+}
+
+function buildDrawAiPrompt(input: {
+  kind: DrawAiExplanationSourceKind;
+  game: { name: string; key: string; main_numbers_count: number; special_numbers_count: number };
+  source: Record<string, unknown>;
+}): { prompt: string; messages: Array<{ role: "system" | "user" | "assistant"; content: string }> } {
+  const prompt = JSON.stringify(
+    {
+      kind: input.kind,
+      game: input.game,
+      source: input.source,
+      requirements: [
+        "Pisz po polsku, neutralnie i edukacyjnie.",
+        "Nie obiecuj skuteczności ani wygranych.",
+        "Zawsze przypomnij, że to analiza pomocnicza, a wynik losowania pozostaje losowy.",
+        "Użyj zwięzłych akapitów lub listy punktowanej.",
+      ],
+    },
+    null,
+    2,
+  );
+
+  return {
+    prompt,
+    messages: [
+      {
+        role: "system",
+        content:
+          "Jesteś neutralnym asystentem edukacyjnym dla modułu analiz losowań. Nie składaj obietnic skuteczności, nie sugeruj przewagi nad losowością i zakończ odpowiedź krótkim disclaimerem.",
+      },
+      {
+        role: "user",
+        content: prompt,
+      },
+    ],
+  };
+}
+
+async function handleCreateDrawAiExplanation(
+  req: IncomingMessage,
+  res: ServerResponse,
+  runtimeConfig: BootstrapRuntimeConfig,
+  client: SupabaseClient,
+  userId: string,
+  authToken: string,
+): Promise<void> {
+  const body = await readLimitedJsonBody(req);
+  const kind = body.kind as DrawAiExplanationSourceKind | undefined;
+  const sourceId = body.source_id as string | undefined;
+
+  if (body.consent_given !== true) {
+    throw new ApiError(400, "validation_error", "AI wymaga zgody użytkownika przed wysłaniem kontekstu.");
+  }
+
+  if (!kind || !sourceId || !["result", "generated_set"].includes(kind)) {
+    throw new ApiError(400, "validation_error", "Brak wymaganych pól: kind, source_id.");
+  }
+
+  await assertDrawsPermission(client, userId, "ai.runtime.invoke");
+
+  const sourceQuery =
+    kind === "result"
+      ? await client
+          .from("draw_results")
+          .select("id, game_id, draw_system_id, draw_date, main_numbers, special_numbers, draw_result_tiers(*)")
+          .eq("id", sourceId)
+          .maybeSingle()
+      : await client
+          .from("generated_sets")
+          .select("id, game_id, generation_mode, main_numbers, special_numbers, filters_json, created_at")
+          .eq("id", sourceId)
+          .eq("user_id", userId)
+          .maybeSingle();
+
+  const sourceError = sourceQuery.error;
+  const source = sourceQuery.data as Record<string, unknown> | null;
+
+  if (sourceError) {
+    throw new ApiError(500, "resource_not_found", sourceError.message);
+  }
+
+  if (!source) {
+    throw new ApiError(404, "resource_not_found", "Nie znaleziono źródła do wyjaśnienia AI.");
+  }
+
+  const gameId = source.game_id as string | undefined;
+  if (!gameId) {
+    throw new ApiError(500, "resource_not_found", "Brak powiązania ze źródłem gry.");
+  }
+
+  const { data: game, error: gameError } = await client
+    .from("draw_games")
+    .select("id, key, name, main_numbers_count, special_numbers_count")
+    .eq("id", gameId)
+    .maybeSingle();
+
+  if (gameError || !game) {
+    throw new ApiError(404, "resource_not_found", "Nie znaleziono gry dla wyjaśnienia AI.");
+  }
+
+  const { prompt, messages } = buildDrawAiPrompt({ kind, game, source });
+  const aiResult = await callAiRuntime(runtimeConfig, authToken, {
+    action: "invoke",
+    category: "chat",
+    messages,
+    params: { temperature: 0.35 },
+    metadata: {
+      module: "draws",
+      source_kind: kind,
+      source_id: sourceId,
+      game_id: game.id,
+    },
+    idempotency_key: `draws-ai:${userId}:${kind}:${sourceId}`,
+  });
+
+  const explanation = typeof aiResult.output === "string" ? aiResult.output : "";
+  if (!explanation) {
+    throw new ApiError(500, "ai_runtime_failed", "AI nie zwróciło treści odpowiedzi.");
+  }
+
+  const insertPayload = {
+    user_id: userId,
+    game_id: game.id,
+    draw_result_id: kind === "result" ? source.id : null,
+    generated_set_id: kind === "generated_set" ? source.id : null,
+    provider: typeof aiResult.provider_id === "string" ? aiResult.provider_id : null,
+    model: typeof aiResult.model_id === "string" ? aiResult.model_id : null,
+    prompt,
+    explanation,
+    disclaimer_shown: true,
+    consent_given: true,
+  };
+
+  const { data: row, error: insertError } = await client
+    .from("draw_ai_explanations")
+    .insert(insertPayload)
+    .select("*")
+    .single();
+
+  if (insertError) {
+    throw new ApiError(500, "validation_error", insertError.message);
+  }
+
+  const { error: auditError } = await client.rpc(
+    "log_audit_event_as" as never,
+    {
+      _actor_id: userId,
+      _action: "draws.ai_explanation.created",
+      _entity_type: "draw_ai_explanations",
+      _entity_id: row.id,
+      _details: {
+        game_id: game.id,
+        source_kind: kind,
+        draw_result_id: kind === "result" ? source.id : null,
+        generated_set_id: kind === "generated_set" ? source.id : null,
+        provider: aiResult.provider_id ?? null,
+        model: aiResult.model_id ?? null,
+        consent_given: true,
+        disclaimer_shown: true,
+      },
+      _ip_address: req.socket.remoteAddress ?? null,
+    } as never,
+  );
+
+  if (auditError) {
+    throw new ApiError(500, "audit_write_failed", auditError.message);
+  }
+
+  writeJson(req, res, 201, {
+    explanation: row,
+    ai: {
+      provider_id: aiResult.provider_id ?? null,
+      model_id: aiResult.model_id ?? null,
+      usage: aiResult.usage ?? null,
+    },
+  });
+}
+
 async function handleDeleteJournalEntry(
   req: IncomingMessage,
   res: ServerResponse,
@@ -274,6 +504,1145 @@ async function handleListSyncJobs(
   writeJson(req, res, 200, { jobs: data });
 }
 
+async function handleImportDraws(
+  req: IncomingMessage,
+  res: ServerResponse,
+  _runtimeConfig: BootstrapRuntimeConfig,
+  client: SupabaseClient,
+  userId: string,
+): Promise<void> {
+  const body = await readLimitedJsonBody(req);
+  const gameId = body.game_id as string;
+  const fileName = (body.file_name as string) || "import.csv";
+  const rows = body.rows as string[][];
+  const mapping = body.mapping as {
+    draw_system_id: number;
+    draw_date: number;
+    main_numbers: number;
+    special_numbers?: number;
+    source_type?: number;
+  };
+
+  if (
+    !gameId ||
+    !rows?.length ||
+    mapping?.draw_system_id === undefined ||
+    mapping?.draw_date === undefined ||
+    mapping?.main_numbers === undefined
+  ) {
+    throw new ApiError(
+      400,
+      "validation_error",
+      "Brak wymaganych pól: game_id, rows, mapping (draw_system_id, draw_date, main_numbers).",
+    );
+  }
+
+  // Validate game exists
+  const { data: game, error: gameErr } = await client
+    .from("draw_games" as any)
+    .select("id,key")
+    .eq("id", gameId)
+    .maybeSingle();
+  if (gameErr || !game) throw new ApiError(404, "resource_not_found", "Gra nie istnieje.");
+
+  const sourceType =
+    mapping.source_type !== undefined && rows[0]?.[mapping.source_type]
+      ? undefined // will be read per row
+      : "csv_import";
+
+  // Create import record
+  const { data: importRecord, error: importErr } = await (client.from("draw_imports" as any) as any)
+    .insert({
+      user_id: userId,
+      game_id: gameId,
+      import_type: "csv_results",
+      file_name: fileName,
+      status: "processing",
+      started_at: new Date().toISOString(),
+    })
+    .select()
+    .single();
+
+  if (importErr) throw new ApiError(500, "validation_error", importErr.message);
+
+  const importId = (importRecord as any).id as string;
+  let created = 0;
+  let skipped = 0;
+  let errors = 0;
+  const errorDetails: string[] = [];
+
+  const parseNumbers = (val: string): number[] => {
+    if (!val?.trim()) return [];
+    const cleaned = val.trim().replace(/[|/\\-]/g, " ");
+    return cleaned
+      .split(/[\s,;]+/)
+      .map(Number)
+      .filter((n) => !isNaN(n));
+  };
+
+  const parseDate = (val: string): string | null => {
+    const d = new Date(val);
+    return isNaN(d.getTime()) ? null : d.toISOString();
+  };
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    try {
+      const sysId = Number(row[mapping.draw_system_id]);
+      const dateStr = row[mapping.draw_date];
+      const mainStr = row[mapping.main_numbers];
+      const specialStr = mapping.special_numbers !== undefined ? row[mapping.special_numbers] : "";
+
+      if (isNaN(sysId) || !dateStr || !mainStr) {
+        skipped++;
+        errorDetails.push(`Wiersz ${i + 1}: brak wymaganych danych`);
+        continue;
+      }
+
+      const drawDate = parseDate(dateStr);
+      if (!drawDate) {
+        skipped++;
+        errorDetails.push(`Wiersz ${i + 1}: nieprawidłowa data "${dateStr}"`);
+        continue;
+      }
+
+      const mainNumbers = parseNumbers(mainStr);
+      if (mainNumbers.length === 0) {
+        skipped++;
+        errorDetails.push(`Wiersz ${i + 1}: nie można sparsować liczb głównych "${mainStr}"`);
+        continue;
+      }
+
+      const specialNumbers = parseNumbers(specialStr);
+      const rowSourceType =
+        mapping.source_type !== undefined && row[mapping.source_type] ? row[mapping.source_type] : sourceType;
+
+      const dedupeKey = `${(game as any).key}-${sysId}`;
+
+      const { error: insertErr } = await (client.from("draw_results" as any) as any).upsert(
+        {
+          game_id: gameId,
+          draw_system_id: sysId,
+          draw_date: drawDate,
+          main_numbers: mainNumbers,
+          special_numbers: specialNumbers,
+          source_type: rowSourceType,
+          dedupe_key: dedupeKey,
+          raw_payload: { imported_by: userId, file: fileName },
+          synced_at: new Date().toISOString(),
+        },
+        { onConflict: "game_id,draw_system_id" },
+      );
+
+      if (insertErr) {
+        skipped++;
+        errorDetails.push(`Wiersz ${i + 1}: błąd zapisu — ${insertErr.message}`);
+      } else {
+        created++;
+      }
+    } catch (e: any) {
+      errors++;
+      errorDetails.push(`Wiersz ${i + 1}: ${e.message || "nieznany błąd"}`);
+    }
+  }
+
+  // Update import record
+  await (client.from("draw_imports" as any) as any)
+    .update({
+      status: "completed",
+      processed_count: created,
+      error_count: errors + skipped,
+      summary_json: {
+        created,
+        skipped,
+        errors,
+        total: rows.length,
+        error_details: errorDetails.slice(0, 50),
+      },
+      finished_at: new Date().toISOString(),
+    })
+    .eq("id", importId);
+
+  // Auto-compute statistics
+  await (client.rpc as any)("compute_draw_statistics", { p_game_id: gameId, p_snapshot_type: "frequency" });
+
+  writeJson(req, res, 200, {
+    import_id: importId,
+    created,
+    skipped,
+    errors,
+    total: rows.length,
+  });
+}
+
+// ---- Sync handler ----
+
+const DEFAULT_DRAW_SYNC_LOOKBACK_DAYS = 30;
+
+function parseOptionalDate(value: unknown): Date | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function toUtcNoon(date: Date): Date {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 12, 0, 0));
+}
+
+function addUtcDays(date: Date, days: number): Date {
+  const next = new Date(date);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next;
+}
+
+function isSameNumberArray(left: number[] = [], right: number[] = []): boolean {
+  if (left.length !== right.length) return false;
+  return left.every((value, index) => value === right[index]);
+}
+
+function normalizeNumberArray(values: unknown): number[] {
+  if (!Array.isArray(values)) return [];
+
+  return [...new Set(values.map((value) => Number(value)).filter((value) => Number.isFinite(value)))].sort(
+    (a, b) => a - b,
+  );
+}
+
+function deriveApiDateWindow(
+  latestDrawDate: string | null,
+  dateFrom: Date | null,
+  dateTo: Date | null,
+): {
+  start: Date;
+  end: Date;
+} {
+  const today = toUtcNoon(new Date());
+  const end = dateTo ? toUtcNoon(dateTo) : today;
+
+  if (dateFrom) {
+    return { start: toUtcNoon(dateFrom), end };
+  }
+
+  if (latestDrawDate) {
+    const latest = new Date(latestDrawDate);
+    if (!Number.isNaN(latest.getTime()) && latest <= end) {
+      return { start: toUtcNoon(latest), end };
+    }
+  }
+
+  return { start: toUtcNoon(addUtcDays(today, -DEFAULT_DRAW_SYNC_LOOKBACK_DAYS)), end };
+}
+
+function getLottoApiConfig(): { baseUrl: string; apiKey: string } {
+  const apiKey = process.env.LOTTO_API_KEY?.trim() || process.env.LOTTO_OPENAPI_KEY?.trim() || "";
+  if (!apiKey) {
+    throw new ApiError(500, "missing_configuration", "Brak LOTTO_API_KEY w środowisku admincore-api.");
+  }
+
+  const baseUrl = process.env.LOTTO_API_BASE_URL?.trim() || "https://developers.lotto.pl";
+  return { baseUrl, apiKey };
+}
+
+type SyncGameResult = {
+  job_id: string | null;
+  status: "completed" | "failed";
+  created: number;
+  updated: number;
+  skipped: number;
+  error: string | null;
+};
+
+type PrizeTierRow = {
+  tierCode: string;
+  tierLabel: string;
+  winnersCount: number | null;
+  prizeAmount: number | null;
+};
+
+function normalizeNullableNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function createTierLabel(tierCode: string): string {
+  return /^\d+$/.test(tierCode) ? `Stopień ${tierCode}` : tierCode;
+}
+
+function extractPrizeTierRows(value: unknown, fallbackTierCode?: string): PrizeTierRow[] {
+  if (!value || typeof value !== "object") {
+    return [];
+  }
+
+  if (Array.isArray(value)) {
+    return value.flatMap((entry) => extractPrizeTierRows(entry, fallbackTierCode));
+  }
+
+  const record = value as Record<string, unknown>;
+  const prizeAmount = normalizeNullableNumber(record.prizeValue ?? record.amountFixed ?? record.amount ?? record.value);
+  const winnersCount = normalizeNullableNumber(record.prize ?? record.winnersCount ?? record.winners ?? record.count);
+
+  if ((prizeAmount !== null || winnersCount !== null) && fallbackTierCode) {
+    return [
+      {
+        tierCode: fallbackTierCode,
+        tierLabel: createTierLabel(fallbackTierCode),
+        winnersCount,
+        prizeAmount,
+      },
+    ];
+  }
+
+  return Object.entries(record).flatMap(([key, nestedValue]) => extractPrizeTierRows(nestedValue, key));
+}
+
+async function fetchPrizeRowsForGameType(params: {
+  gameType: LottoApiGameType;
+  drawSystemId: number;
+  baseUrl: string;
+  apiKey: string;
+}): Promise<PrizeTierRow[]> {
+  if (supportsLottoGenericPrizes(params.gameType)) {
+    const prizes = await fetchLottoGenericPrizes({
+      baseUrl: params.baseUrl,
+      apiKey: params.apiKey,
+      drawType: params.gameType as Exclude<LottoApiGameType, "EuroJackpot" | "MultiMulti" | "Keno" | "Szybkie600">,
+      drawSystemId: params.drawSystemId,
+    });
+
+    return (prizes ?? []).flatMap((row) =>
+      Object.entries(row.prizes ?? {}).flatMap(([tierCode, prizeValue]) => extractPrizeTierRows(prizeValue, tierCode)),
+    );
+  }
+
+  if (params.gameType === "EuroJackpot") {
+    const payload = await fetchLottoEurojackpotPrizes({
+      baseUrl: params.baseUrl,
+      apiKey: params.apiKey,
+      drawSystemId: params.drawSystemId,
+    });
+    return extractPrizeTierRows(payload?.prizes ?? payload);
+  }
+
+  if (params.gameType === "MultiMulti") {
+    const payload = await fetchLottoMultiMultiPrizes({
+      baseUrl: params.baseUrl,
+      apiKey: params.apiKey,
+      drawSystemId: params.drawSystemId,
+    });
+    return extractPrizeTierRows(payload?.map((entry) => entry.prizes ?? entry));
+  }
+
+  if (params.gameType === "Keno") {
+    const payload = await fetchLottoKenoPrizes({
+      baseUrl: params.baseUrl,
+      apiKey: params.apiKey,
+      drawSystemId: params.drawSystemId,
+    });
+    return extractPrizeTierRows(payload?.map((entry) => entry.prizes ?? entry));
+  }
+
+  if (params.gameType === "Szybkie600") {
+    const payload = await fetchLottoSzybkie600Prizes({
+      baseUrl: params.baseUrl,
+      apiKey: params.apiKey,
+      drawSystemId: params.drawSystemId,
+    });
+    return extractPrizeTierRows(payload?.map((entry) => entry.prizes ?? entry));
+  }
+
+  return [];
+}
+
+async function syncPrizeRowsForResult(params: {
+  client: SupabaseClient;
+  gameType: LottoApiGameType;
+  drawResultId: string;
+  drawSystemId: number;
+  baseUrl: string;
+  apiKey: string;
+}): Promise<number> {
+  const tiers = await fetchPrizeRowsForGameType(params);
+
+  for (const tier of tiers) {
+    const { error } = await (params.client.from("draw_result_tiers" as any) as any).upsert(
+      {
+        draw_result_id: params.drawResultId,
+        tier_code: tier.tierCode,
+        tier_label: tier.tierLabel,
+        winners_count: tier.winnersCount,
+        prize_amount: tier.prizeAmount,
+        currency: "PLN",
+      },
+      { onConflict: "draw_result_id,tier_code" },
+    );
+
+    if (error) {
+      throw new ApiError(500, "validation_error", error.message ?? "Nie udało się zapisać stopni wygranych.");
+    }
+  }
+
+  return tiers.length;
+}
+
+async function loadSyncGames(
+  client: SupabaseClient,
+  gameId?: string,
+): Promise<Array<{ id: string; key: string; name: string }>> {
+  if (gameId) {
+    const { data: game, error } = await (client.from("draw_games" as any) as any)
+      .select("id,key,name")
+      .eq("id", gameId)
+      .maybeSingle();
+
+    if (error) {
+      throw new ApiError(500, "resource_not_found", error.message);
+    }
+
+    if (!game) {
+      throw new ApiError(404, "resource_not_found", "Gra nie istnieje.");
+    }
+
+    return [game as { id: string; key: string; name: string }];
+  }
+
+  const { data: games, error } = await (client.from("draw_games" as any) as any)
+    .select("id,key,name")
+    .eq("is_active", true)
+    .order("ui_order")
+    .order("name");
+
+  if (error) {
+    throw new ApiError(500, "resource_not_found", error.message);
+  }
+
+  return (games ?? []) as Array<{ id: string; key: string; name: string }>;
+}
+
+async function createAuxSyncJob(params: {
+  client: SupabaseClient;
+  gameId: string;
+  jobType: string;
+  dateFrom?: Date | null;
+  dateTo?: Date | null;
+  recordsCreated?: number;
+  recordsUpdated?: number;
+  recordsSkipped?: number;
+  errorMessage?: string | null;
+  logsJson?: unknown[];
+}) {
+  await (params.client.from("draw_sync_jobs" as any) as any).insert({
+    game_id: params.gameId,
+    job_type: params.jobType,
+    trigger_type: "manual",
+    status: params.errorMessage ? "failed" : "completed",
+    date_from: params.dateFrom?.toISOString() ?? null,
+    date_to: params.dateTo?.toISOString() ?? null,
+    attempts_count: 1,
+    started_at: new Date().toISOString(),
+    finished_at: new Date().toISOString(),
+    error_message: params.errorMessage ?? null,
+    logs_json: params.logsJson ?? [],
+    records_created: params.recordsCreated ?? 0,
+    records_updated: params.recordsUpdated ?? 0,
+    records_skipped: params.recordsSkipped ?? 0,
+  });
+}
+
+async function handleSyncPrizes(
+  req: IncomingMessage,
+  res: ServerResponse,
+  _runtimeConfig: BootstrapRuntimeConfig,
+  client: SupabaseClient,
+  _userId: string,
+): Promise<void> {
+  const body = await readLimitedJsonBody(req);
+  const requestedDateFrom = parseOptionalDate(body.date_from);
+  const requestedDateTo = parseOptionalDate(body.date_to);
+
+  if (body.date_from && !requestedDateFrom) {
+    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_from.");
+  }
+
+  if (body.date_to && !requestedDateTo) {
+    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_to.");
+  }
+
+  if (requestedDateFrom && requestedDateTo && requestedDateFrom > requestedDateTo) {
+    throw new ApiError(400, "validation_error", "date_from nie może być późniejsze niż date_to.");
+  }
+
+  const games = await loadSyncGames(client, typeof body.game_id === "string" ? body.game_id : undefined);
+  const { baseUrl, apiKey } = getLottoApiConfig();
+
+  const totals = {
+    games_processed: 0,
+    results_processed: 0,
+    tier_rows_upserted: 0,
+    results_skipped: 0,
+    failed: 0,
+  };
+
+  for (const game of games) {
+    const gameType = getLottoApiGameType(game.key);
+    if (!gameType) {
+      totals.failed += 1;
+      continue;
+    }
+
+    const { data: results, error } = await (client.from("draw_results" as any) as any)
+      .select("id,draw_system_id,draw_date")
+      .eq("game_id", game.id)
+      .gte("draw_date", requestedDateFrom?.toISOString() ?? "0001-01-01T00:00:00.000Z")
+      .lte("draw_date", requestedDateTo?.toISOString() ?? "9999-12-31T23:59:59.999Z")
+      .order("draw_date", { ascending: false });
+
+    if (error) {
+      throw new ApiError(500, "resource_not_found", error.message);
+    }
+
+    totals.games_processed += 1;
+
+    for (const result of results ?? []) {
+      if (typeof (result as any).draw_system_id !== "number") {
+        totals.results_skipped += 1;
+        continue;
+      }
+
+      totals.results_processed += 1;
+      totals.tier_rows_upserted += await syncPrizeRowsForResult({
+        client,
+        gameType,
+        drawResultId: (result as any).id as string,
+        drawSystemId: (result as any).draw_system_id as number,
+        baseUrl,
+        apiKey,
+      });
+    }
+
+    await createAuxSyncJob({
+      client,
+      gameId: game.id,
+      jobType: "prizes_sync",
+      dateFrom: requestedDateFrom,
+      dateTo: requestedDateTo,
+      recordsUpdated: totals.tier_rows_upserted,
+      recordsSkipped: totals.results_skipped,
+      logsJson: [{ game_key: game.key, game_type: gameType, kind: "prizes" }],
+    });
+  }
+
+  writeJson(req, res, 200, {
+    status: totals.failed > 0 ? "completed_with_errors" : "completed",
+    totals,
+  });
+}
+
+async function handleSyncJackpots(
+  req: IncomingMessage,
+  res: ServerResponse,
+  _runtimeConfig: BootstrapRuntimeConfig,
+  client: SupabaseClient,
+  _userId: string,
+): Promise<void> {
+  const body = await readLimitedJsonBody(req);
+  const requestedDateFrom = parseOptionalDate(body.date_from);
+  const requestedDateTo = parseOptionalDate(body.date_to);
+  const games = await loadSyncGames(client, typeof body.game_id === "string" ? body.game_id : undefined);
+  const { baseUrl, apiKey } = getLottoApiConfig();
+
+  const totals = {
+    games_processed: 0,
+    game_infos_upserted: 0,
+    jackpot_snapshots_upserted: 0,
+    failed: 0,
+  };
+
+  for (const game of games) {
+    const gameType = getLottoApiGameType(game.key);
+    if (!gameType) {
+      totals.failed += 1;
+      continue;
+    }
+
+    const [info, jackpot] = await Promise.all([
+      fetchLottoGameInfo({ baseUrl, apiKey, gameType }),
+      fetchLottoGameJackpot({ baseUrl, apiKey, gameType }),
+    ]);
+    const nowIso = new Date().toISOString();
+    const snapshotAt = jackpot?.closestDraw ?? jackpot?.nextDrawDate ?? null;
+
+    const { error: gameInfoError } = await (client.from("draw_game_infos" as any) as any).upsert({
+      game_id: game.id,
+      external_game_type: gameType,
+      coupon_price_text: info?.couponPrice ?? null,
+      draws_label: info?.draws ?? null,
+      next_draw_at: info?.nextDrawDate ?? jackpot?.nextDrawDate ?? jackpot?.closestDraw ?? null,
+      closest_prize_value: info?.closestPrizeValue ?? null,
+      closest_prize_pool_type: info?.closestPrizePoolType ?? null,
+      play_site_path: info?.playSitePath ?? null,
+      raw_payload: { info, jackpot },
+      synced_at: nowIso,
+    });
+
+    if (gameInfoError) {
+      throw new ApiError(500, "validation_error", gameInfoError.message ?? "Nie udało się zapisać informacji o grze.");
+    }
+
+    if (snapshotAt || jackpot?.jackpotValue != null || jackpot?.jackpotPlusValue != null) {
+      const { error: jackpotError } = await (client.from("draw_jackpot_snapshots" as any) as any).upsert(
+        {
+          game_id: game.id,
+          snapshot_at: snapshotAt ?? nowIso,
+          next_draw_at: jackpot?.nextDrawDate ?? jackpot?.closestDraw ?? info?.nextDrawDate ?? null,
+          jackpot_value: jackpot?.jackpotValue ?? null,
+          jackpot_plus_value: jackpot?.jackpotPlusValue ?? null,
+          source_ref: `lotto.pl:${gameType}`,
+          raw_payload: { info, jackpot },
+        },
+        { onConflict: "game_id,snapshot_at" },
+      );
+
+      if (jackpotError) {
+        throw new ApiError(
+          500,
+          "validation_error",
+          jackpotError.message ?? "Nie udało się zapisać snapshotu jackpotu.",
+        );
+      }
+
+      totals.jackpot_snapshots_upserted += 1;
+    }
+
+    totals.games_processed += 1;
+    totals.game_infos_upserted += 1;
+
+    await createAuxSyncJob({
+      client,
+      gameId: game.id,
+      jobType: "jackpots_sync",
+      dateFrom: requestedDateFrom,
+      dateTo: requestedDateTo,
+      recordsUpdated: 1,
+      recordsCreated: snapshotAt || jackpot?.jackpotValue != null || jackpot?.jackpotPlusValue != null ? 1 : 0,
+      logsJson: [{ game_key: game.key, game_type: gameType, kind: "jackpots" }],
+    });
+  }
+
+  writeJson(req, res, 200, {
+    status: totals.failed > 0 ? "completed_with_errors" : "completed",
+    totals,
+  });
+}
+
+async function handleSyncHighestWins(
+  req: IncomingMessage,
+  res: ServerResponse,
+  _runtimeConfig: BootstrapRuntimeConfig,
+  client: SupabaseClient,
+  _userId: string,
+): Promise<void> {
+  const body = await readLimitedJsonBody(req);
+  const requestedDateFrom = parseOptionalDate(body.date_from);
+  const requestedDateTo = parseOptionalDate(body.date_to);
+  const games = await loadSyncGames(client, typeof body.game_id === "string" ? body.game_id : undefined);
+  const gameTypeEntries = games
+    .map((game) => ({ game, gameType: getLottoApiGameType(game.key) }))
+    .filter((entry): entry is { game: { id: string; key: string; name: string }; gameType: LottoApiGameType } =>
+      Boolean(entry.gameType),
+    );
+  const { baseUrl, apiKey } = getLottoApiConfig();
+
+  const totals = {
+    games_processed: gameTypeEntries.length,
+    highest_wins_upserted: 0,
+    failed: 0,
+  };
+
+  if (!gameTypeEntries.length) {
+    writeJson(req, res, 200, { status: "completed", totals });
+    return;
+  }
+
+  const highestWins = await fetchLottoHighestWins({
+    baseUrl,
+    apiKey,
+    games: gameTypeEntries.map((entry) => entry.gameType),
+  });
+  const gameIdByType = new Map(gameTypeEntries.map((entry) => [entry.gameType, entry.game.id]));
+
+  for (const item of highestWins?.items ?? []) {
+    const externalGameType = typeof item.gameType === "string" ? item.gameType : null;
+    if (!externalGameType) {
+      totals.failed += 1;
+      continue;
+    }
+
+    const rank = typeof item.rank === "string" ? item.rank : null;
+    const winDateUtc = typeof item.winDateUtc === "string" ? item.winDateUtc : null;
+    const amountFixed = typeof item.amountFixed === "number" ? item.amountFixed : null;
+    const sourceRef = [
+      "lotto.pl",
+      externalGameType,
+      winDateUtc ?? "unknown",
+      amountFixed ?? "unknown",
+      rank ?? "na",
+      typeof item.place === "string" ? item.place : "no-place",
+      typeof item.address === "string" ? item.address : "no-address",
+    ].join(":");
+
+    const { error } = await (client.from("draw_highest_wins" as any) as any).upsert(
+      {
+        game_id: gameIdByType.get(externalGameType as LottoApiGameType) ?? null,
+        external_game_type: externalGameType,
+        win_date_utc: winDateUtc,
+        amount_fixed: amountFixed,
+        bonus: typeof item.bonus === "number" ? item.bonus : null,
+        place: typeof item.place === "string" ? item.place : null,
+        address: typeof item.address === "string" ? item.address : null,
+        rank,
+        source_ref: sourceRef,
+        raw_payload: item,
+      },
+      { onConflict: "source_ref" },
+    );
+
+    if (error) {
+      throw new ApiError(500, "validation_error", error.message ?? "Nie udało się zapisać największej wygranej.");
+    }
+
+    totals.highest_wins_upserted += 1;
+  }
+
+  for (const entry of gameTypeEntries) {
+    await createAuxSyncJob({
+      client,
+      gameId: entry.game.id,
+      jobType: "highest_wins_sync",
+      dateFrom: requestedDateFrom,
+      dateTo: requestedDateTo,
+      recordsUpdated: totals.highest_wins_upserted,
+      logsJson: [{ game_key: entry.game.key, game_type: entry.gameType, kind: "highest_wins" }],
+    });
+  }
+
+  writeJson(req, res, 200, {
+    status: totals.failed > 0 ? "completed_with_errors" : "completed",
+    totals,
+  });
+}
+
+async function syncDrawGame(params: {
+  client: SupabaseClient;
+  gameId: string;
+  dateFrom?: Date | null;
+  dateTo?: Date | null;
+}): Promise<SyncGameResult> {
+  const { client, gameId } = params;
+  const requestedDateFrom = params.dateFrom ?? null;
+  const requestedDateTo = params.dateTo ?? null;
+
+  const { data: game } = await (client.from("draw_games" as any) as any)
+    .select("id,name,key")
+    .eq("id", gameId)
+    .maybeSingle();
+  if (!game) throw new ApiError(404, "resource_not_found", "Gra nie istnieje.");
+
+  const gameType = getLottoApiGameType((game as any).key as string);
+  if (!gameType) {
+    throw new ApiError(400, "validation_error", "Ta gra nie ma jeszcze mapowania do LOTTO OpenAPI.");
+  }
+
+  const { baseUrl, apiKey } = getLottoApiConfig();
+
+  const { data: latestDraw } = await (client.from("draw_results" as any) as any)
+    .select("draw_date")
+    .eq("game_id", gameId)
+    .order("draw_date", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const latestDrawDate = typeof latestDraw?.draw_date === "string" ? latestDraw.draw_date : null;
+  const { start, end } = deriveApiDateWindow(latestDrawDate, requestedDateFrom, requestedDateTo);
+
+  const { data: job, error: jobErr } = await (client.from("draw_sync_jobs" as any) as any)
+    .insert({
+      game_id: gameId,
+      job_type: "results_sync",
+      trigger_type: "manual",
+      status: "running",
+      date_from: start.toISOString(),
+      date_to: end.toISOString(),
+      attempts_count: 1,
+      started_at: new Date().toISOString(),
+    })
+    .select()
+    .single();
+
+  if (jobErr) throw new ApiError(500, "validation_error", jobErr.message);
+
+  const jobId = (job as any).id as string;
+  const nowIso = new Date().toISOString();
+  let created = 0;
+  let updated = 0;
+  let skipped = 0;
+  let errorMessage: string | null = null;
+  const syncErrors: string[] = [];
+  const prizeType = gameType as Exclude<typeof gameType, "EuroJackpot" | "MultiMulti" | "Keno" | "Szybkie600">;
+
+  try {
+    for (let cursor = start; cursor <= end; cursor = addUtcDays(cursor, 1)) {
+      const dayIso = toUtcNoon(cursor).toISOString();
+      const fetched = await fetchLottoDrawResultsForDate({
+        baseUrl,
+        apiKey,
+        gameType,
+        drawDateIso: dayIso,
+      });
+
+      if (!fetched.length) {
+        continue;
+      }
+
+      for (const group of fetched) {
+        const resultItems = group.results?.length ? group.results : [];
+
+        for (const result of resultItems) {
+          const drawSystemId = result.drawSystemId ?? group.drawSystemId;
+          const drawDate = result.drawDate ?? group.drawDate ?? dayIso;
+          const mainNumbers = normalizeNumberArray(result.resultsJson);
+          const specialNumbers = normalizeNumberArray(result.specialResults);
+
+          if (typeof drawSystemId !== "number" || !mainNumbers.length) {
+            skipped++;
+            syncErrors.push("Pominięto rekord bez drawSystemId lub liczb.");
+            continue;
+          }
+
+          const { data: existing } = await (client.from("draw_results" as any) as any)
+            .select("id, main_numbers, special_numbers, draw_date, source_type, source_ref")
+            .eq("game_id", gameId)
+            .eq("draw_system_id", drawSystemId)
+            .maybeSingle();
+
+          const payload = {
+            game_id: gameId,
+            draw_system_id: drawSystemId,
+            draw_date: drawDate,
+            main_numbers: mainNumbers,
+            special_numbers: specialNumbers,
+            source_type: "api_sync",
+            source_ref: `lotto.pl:${gameType}`,
+            dedupe_key: `${gameType}-${drawSystemId}`,
+            raw_payload: {
+              provider: "lotto.pl",
+              source: "draw-results/by-date-per-game",
+              game_type: gameType,
+              group,
+              result,
+            },
+            synced_at: nowIso,
+          };
+
+          const { data: saved, error: saveErr } = await (client.from("draw_results" as any) as any)
+            .upsert(payload, { onConflict: "game_id,draw_system_id" })
+            .select("id")
+            .single();
+
+          if (saveErr || !saved) {
+            skipped++;
+            syncErrors.push(
+              `Nie udało się zapisać draw_system_id=${drawSystemId}: ${saveErr?.message ?? "brak danych"}`,
+            );
+            continue;
+          }
+
+          if (existing) {
+            const sameDate = existing.draw_date === drawDate;
+            const sameMain = isSameNumberArray(existing.main_numbers ?? [], mainNumbers);
+            const sameSpecial = isSameNumberArray(existing.special_numbers ?? [], specialNumbers);
+            const sameSource = existing.source_type === "api_sync" && existing.source_ref === `lotto.pl:${gameType}`;
+            if (sameDate && sameMain && sameSpecial && sameSource) {
+              skipped++;
+            } else {
+              updated++;
+            }
+          } else {
+            created++;
+          }
+
+          if (supportsLottoGenericPrizes(gameType)) {
+            try {
+              await syncPrizeRowsForResult({
+                client,
+                gameType: prizeType,
+                drawResultId: (saved as any).id as string,
+                drawSystemId,
+                baseUrl,
+                apiKey,
+              });
+            } catch (prizeError) {
+              syncErrors.push(
+                `Prizes dla draw_system_id=${drawSystemId}: ${prizeError instanceof Error ? prizeError.message : "nieznany błąd"}`,
+              );
+            }
+          }
+        }
+      }
+    }
+
+    await (client.from("draw_sync_jobs" as any) as any)
+      .update({
+        status: "completed",
+        records_created: created,
+        records_updated: updated,
+        records_skipped: skipped,
+        logs_json: [
+          {
+            source: "lotto.pl",
+            base_url: baseUrl,
+            game_type: gameType,
+            created,
+            updated,
+            skipped,
+            date_from: start.toISOString(),
+            date_to: end.toISOString(),
+            errors: syncErrors.slice(0, 50),
+          },
+        ],
+        finished_at: new Date().toISOString(),
+      })
+      .eq("id", jobId);
+
+    await (client.rpc as any)("compute_draw_statistics", { p_game_id: gameId, p_snapshot_type: "frequency" });
+  } catch (err: unknown) {
+    errorMessage = err instanceof Error ? err.message : "Nieznany błąd sync";
+    await (client.from("draw_sync_jobs" as any) as any)
+      .update({
+        status: "failed",
+        error_message: errorMessage,
+        records_created: created,
+        records_updated: updated,
+        records_skipped: skipped,
+        logs_json: [
+          {
+            source: "lotto.pl",
+            base_url: baseUrl,
+            game_type: gameType,
+            created,
+            updated,
+            skipped,
+            date_from: start.toISOString(),
+            date_to: end.toISOString(),
+            errors: syncErrors.slice(0, 50),
+            error: errorMessage,
+          },
+        ],
+        finished_at: new Date().toISOString(),
+      })
+      .eq("id", jobId);
+  }
+
+  return {
+    job_id: jobId,
+    status: errorMessage ? "failed" : "completed",
+    created,
+    updated,
+    skipped,
+    error: errorMessage,
+  };
+}
+
+async function handleCheckGaps(
+  req: IncomingMessage,
+  res: ServerResponse,
+  _runtimeConfig: BootstrapRuntimeConfig,
+  client: SupabaseClient,
+  _userId: string,
+): Promise<void> {
+  const { data: games, error: gamesErr } = await (client.from("draw_games" as any) as any)
+    .select("id,name,key")
+    .eq("is_active", true)
+    .order("name");
+
+  if (gamesErr) throw new ApiError(500, "resource_not_found", gamesErr.message);
+
+  const results: Array<{
+    game_id: string;
+    game_name: string;
+    first_date: string | null;
+    last_date: string | null;
+    total_draws: number;
+    schedule_count: number;
+    gap_days: number;
+  }> = [];
+
+  for (const game of games ?? []) {
+    const { data: draws, error: drawsErr } = await (client.from("draw_results" as any) as any)
+      .select("draw_date")
+      .eq("game_id", (game as any).id)
+      .order("draw_date", { ascending: true });
+
+    if (drawsErr) continue;
+
+    const drawDates = (draws ?? [])
+      .map((d: Record<string, unknown>) => {
+        const dateStr = typeof d.draw_date === "string" ? d.draw_date : "";
+        return dateStr.slice(0, 10);
+      })
+      .filter(Boolean);
+    const uniqueDates = [...new Set(drawDates)].sort();
+
+    const firstDate: string | null = uniqueDates.length > 0 ? (uniqueDates[0] as string) : null;
+    const lastDate: string | null = uniqueDates.length > 0 ? (uniqueDates[uniqueDates.length - 1] as string) : null;
+
+    // Count expected draws based on schedule
+    const { data: schedules } = await (client.from("draw_game_schedules" as any) as any)
+      .select("day_of_week")
+      .eq("game_id", (game as any).id)
+      .eq("is_active", true);
+
+    const scheduleDays = new Set((schedules ?? []).map((s: any) => s.day_of_week));
+
+    let expectedDraws = 0;
+    if (firstDate && lastDate && scheduleDays.size > 0) {
+      const start = new Date(firstDate);
+      const end = new Date(lastDate);
+      const cursor = new Date(start);
+      while (cursor <= end) {
+        if (scheduleDays.has(cursor.getDay())) expectedDraws++;
+        cursor.setDate(cursor.getDate() + 1);
+      }
+    }
+
+    const gapDays = Math.max(0, expectedDraws - uniqueDates.length);
+
+    results.push({
+      game_id: (game as any).id,
+      game_name: (game as any).name,
+      first_date: firstDate,
+      last_date: lastDate,
+      total_draws: uniqueDates.length,
+      schedule_count: expectedDraws,
+      gap_days: gapDays,
+    });
+  }
+
+  writeJson(req, res, 200, { games: results });
+}
+
+async function handleSyncCurrent(
+  req: IncomingMessage,
+  res: ServerResponse,
+  _runtimeConfig: BootstrapRuntimeConfig,
+  client: SupabaseClient,
+  _userId: string,
+): Promise<void> {
+  const body = await readLimitedJsonBody(req);
+  const requestedDateFrom = parseOptionalDate(body.date_from);
+  const requestedDateTo = parseOptionalDate(body.date_to);
+
+  if (body.date_from && !requestedDateFrom) {
+    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_from.");
+  }
+
+  if (body.date_to && !requestedDateTo) {
+    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_to.");
+  }
+
+  if (requestedDateFrom && requestedDateTo && requestedDateFrom > requestedDateTo) {
+    throw new ApiError(400, "validation_error", "date_from nie może być późniejsze niż date_to.");
+  }
+
+  const { data: games, error } = await (client.from("draw_games" as any) as any)
+    .select("id,name,key")
+    .eq("is_active", true)
+    .order("ui_order")
+    .order("name");
+
+  if (error) throw new ApiError(500, "resource_not_found", error.message);
+
+  const results: Array<SyncGameResult & { game_id: string; game_name: string; game_key: string }> = [];
+  const totals = { created: 0, updated: 0, skipped: 0, failed: 0 };
+
+  for (const game of games ?? []) {
+    try {
+      const result = await syncDrawGame({
+        client,
+        gameId: (game as any).id as string,
+        dateFrom: requestedDateFrom,
+        dateTo: requestedDateTo,
+      });
+      totals.created += result.created;
+      totals.updated += result.updated;
+      totals.skipped += result.skipped;
+      if (result.status === "failed") totals.failed += 1;
+      results.push({
+        game_id: (game as any).id as string,
+        game_name: (game as any).name as string,
+        game_key: (game as any).key as string,
+        ...result,
+      });
+    } catch (syncError) {
+      const message = syncError instanceof Error ? syncError.message : "Nieznany błąd sync";
+      totals.failed += 1;
+      results.push({
+        game_id: (game as any).id as string,
+        game_name: (game as any).name as string,
+        game_key: (game as any).key as string,
+        job_id: null,
+        status: "failed",
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        error: message,
+      });
+    }
+  }
+
+  writeJson(req, res, 200, {
+    status: totals.failed > 0 ? "completed_with_errors" : "completed",
+    totals,
+    results,
+  });
+}
+
+async function handleTriggerSync(
+  req: IncomingMessage,
+  res: ServerResponse,
+  runtimeConfig: BootstrapRuntimeConfig,
+  client: SupabaseClient,
+  _userId: string,
+): Promise<void> {
+  const body = await readLimitedJsonBody(req);
+  const gameId = body.game_id as string;
+  const requestedDateFrom = parseOptionalDate(body.date_from);
+  const requestedDateTo = parseOptionalDate(body.date_to);
+
+  if (!gameId) {
+    throw new ApiError(400, "validation_error", "Brak parametru game_id.");
+  }
+
+  if (body.date_from && !requestedDateFrom) {
+    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_from.");
+  }
+
+  if (body.date_to && !requestedDateTo) {
+    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_to.");
+  }
+
+  if (requestedDateFrom && requestedDateTo && requestedDateFrom > requestedDateTo) {
+    throw new ApiError(400, "validation_error", "date_from nie może być późniejsze niż date_to.");
+  }
+
+  const result = await syncDrawGame({
+    client,
+    gameId,
+    dateFrom: requestedDateFrom,
+    dateTo: requestedDateTo,
+  });
+
+  writeJson(req, res, 200, result);
+}
+
 // ---- Helpers ----
 
 function generateNumbers(count: number, min: number, max: number): number[] {
@@ -291,6 +1660,63 @@ function generateNumbers(count: number, min: number, max: number): number[] {
 }
 
 // ---- Router entry point ----
+
+async function handleDreamNumbers(
+  req: IncomingMessage,
+  res: ServerResponse,
+  runtimeConfig: BootstrapRuntimeConfig,
+  userId: string,
+  authToken: string,
+): Promise<void> {
+  const body = await readLimitedJsonBody(req);
+  const keywords = typeof body.keywords === "string" ? body.keywords.trim() : "";
+
+  if (!keywords) {
+    throw new ApiError(400, "validation_error", "Brak słów kluczowych.");
+  }
+
+  if (body.consent_given !== true) {
+    throw new ApiError(400, "validation_error", "Wymagana zgoda na użycie AI.");
+  }
+
+  const payload = await callAiRuntime(runtimeConfig, authToken, {
+    action: "invoke",
+    category: "draws_dream",
+    messages: [
+      {
+        role: "system",
+        content:
+          'Jesteś sennikiem liczb. Na podstawie podanych słów kluczowych ze snu wybierz 6 liczb z zakresu 1-49, które tradycyjnie kojarzą się z tymi symbolami (według polskich senników). Odpowiedz JSON: {"numbers": [6 liczb], "narrative": "krótkie wyjaśnienie w języku polskim (2-3 zdania)"}. Nie używaj tych samych liczb co poprzednio. Zawsze podaj inny zestaw.',
+      },
+      { role: "user", content: keywords },
+    ],
+    params: { temperature: 0.9 },
+    metadata: { user_id: userId, source: "dream_numbers" },
+  });
+
+  const result = payload.result as Record<string, unknown> | undefined;
+  const candidates = (result?.candidates ?? result?.choices ?? []) as Array<Record<string, unknown>>;
+  const message = (candidates?.[0]?.message ?? candidates?.[0]?.delta ?? {}) as Record<string, unknown>;
+  const rawContent = typeof message.content === "string" ? message.content : "";
+  const jsonStr = rawContent
+    .replace(/```json\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+  let parsed: { numbers?: number[]; narrative?: string } = {};
+
+  try {
+    parsed = JSON.parse(jsonStr) as Record<string, unknown>;
+  } catch {
+    throw new ApiError(500, "ai_runtime_failed", "Nie udało się zinterpretować odpowiedzi AI.");
+  }
+
+  const numbers = (parsed.numbers ?? []).slice(0, 6);
+  if (numbers.length < 3) {
+    throw new ApiError(500, "ai_runtime_failed", "AI nie zwróciło wystarczającej liczby numerów.");
+  }
+
+  writeJson(req, res, 200, { numbers, narrative: parsed.narrative ?? "" });
+}
 
 export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const path = normalizePath(req);
@@ -363,9 +1789,27 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
 
     // Auth-required endpoints
     const userId = await resolveAuth(req, runtimeConfig);
+    const authToken = parseBearerToken(req.headers.authorization);
 
     if (req.method === "POST" && route === "/generate") {
       await handleGenerateSet(req, res, runtimeConfig, serviceClient, userId);
+      return true;
+    }
+
+    if (req.method === "POST" && route === "/ai/explanations") {
+      if (!authToken) {
+        throw new ApiError(401, "unauthorized", "Brak tokenu autoryzacyjnego.");
+      }
+      await handleCreateDrawAiExplanation(req, res, runtimeConfig, serviceClient, userId, authToken);
+      return true;
+    }
+
+    if (req.method === "POST" && route === "/ai/dream-numbers") {
+      if (!authToken) {
+        throw new ApiError(401, "unauthorized", "Brak tokenu autoryzacyjnego.");
+      }
+      await assertDrawsPermission(serviceClient, userId, "ai.runtime.invoke");
+      await handleDreamNumbers(req, res, runtimeConfig, userId, authToken);
       return true;
     }
 
@@ -385,7 +1829,67 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
     }
 
     if (req.method === "GET" && route === "/sync-jobs") {
+      await assertDrawsPermission(serviceClient, userId, "draws.sync");
       await handleListSyncJobs(req, res, runtimeConfig, serviceClient, userId);
+      return true;
+    }
+
+    if (req.method === "POST" && route === "/compute-statistics") {
+      await assertDrawsPermission(serviceClient, userId, "draws.manage");
+      const body = await readLimitedJsonBody(req);
+      const gameId = body.game_id as string;
+
+      if (!gameId) throw new ApiError(400, "validation_error", "Brak parametru game_id.");
+
+      const { error } = await serviceClient.rpc("compute_draw_statistics", {
+        p_game_id: gameId,
+        p_snapshot_type: "frequency",
+      });
+
+      if (error) throw new ApiError(500, "resource_not_found", error.message);
+      writeJson(req, res, 200, { ok: true, message: "Statystyki zostały obliczone." });
+      return true;
+    }
+
+    if (req.method === "POST" && route === "/import") {
+      await assertDrawsPermission(serviceClient, userId, "draws.import");
+      await handleImportDraws(req, res, runtimeConfig, serviceClient, userId);
+      return true;
+    }
+
+    if (req.method === "GET" && route === "/check-gaps") {
+      await assertDrawsPermission(serviceClient, userId, "draws.manage");
+      await handleCheckGaps(req, res, runtimeConfig, serviceClient, userId);
+      return true;
+    }
+
+    if (req.method === "POST" && route === "/sync-current") {
+      await assertDrawsPermission(serviceClient, userId, "draws.sync");
+      await handleSyncCurrent(req, res, runtimeConfig, serviceClient, userId);
+      return true;
+    }
+
+    if (req.method === "POST" && route === "/sync-prizes") {
+      await assertDrawsPermission(serviceClient, userId, "draws.sync");
+      await handleSyncPrizes(req, res, runtimeConfig, serviceClient, userId);
+      return true;
+    }
+
+    if (req.method === "POST" && route === "/sync-jackpots") {
+      await assertDrawsPermission(serviceClient, userId, "draws.sync");
+      await handleSyncJackpots(req, res, runtimeConfig, serviceClient, userId);
+      return true;
+    }
+
+    if (req.method === "POST" && route === "/sync-highest-wins") {
+      await assertDrawsPermission(serviceClient, userId, "draws.sync");
+      await handleSyncHighestWins(req, res, runtimeConfig, serviceClient, userId);
+      return true;
+    }
+
+    if (req.method === "POST" && route === "/trigger-sync") {
+      await assertDrawsPermission(serviceClient, userId, "draws.sync");
+      await handleTriggerSync(req, res, runtimeConfig, serviceClient, userId);
       return true;
     }
 

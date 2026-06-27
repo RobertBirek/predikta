@@ -1,0 +1,124 @@
+- generic [ref=e2]:
+  - region "Notifications (F8)":
+    - list
+  - region "Notifications alt+T"
+  - generic [ref=e23]:
+    - complementary [ref=e24]:
+      - generic [ref=e25]:
+        - img [ref=e27]
+        - generic [ref=e30]:
+          - heading "LottoAnalyzer" [level=1] [ref=e31]
+          - paragraph [ref=e32]: Premium Analysis
+      - navigation [ref=e33]:
+        - link "Dashboard" [ref=e34] [cursor=pointer]:
+          - /url: /
+          - img [ref=e35]
+          - text: Dashboard
+        - link "Gry" [ref=e40] [cursor=pointer]:
+          - /url: /games
+          - img [ref=e41]
+          - text: Gry
+        - link "Historia" [ref=e43] [cursor=pointer]:
+          - /url: /history
+          - img [ref=e44]
+          - text: Historia
+        - link "Statystyki" [ref=e48] [cursor=pointer]:
+          - /url: /statistics
+          - img [ref=e49]
+          - text: Statystyki
+        - link "Generator" [ref=e51] [cursor=pointer]:
+          - /url: /generator
+          - img [ref=e52]
+          - text: Generator
+        - link "Moje numery" [ref=e55] [cursor=pointer]:
+          - /url: /my-numbers
+          - img [ref=e56]
+          - text: Moje numery
+        - link "Moje gry" [ref=e58] [cursor=pointer]:
+          - /url: /my-plays
+          - img [ref=e59]
+          - text: Moje gry
+        - link "Wygrane" [ref=e62] [cursor=pointer]:
+          - /url: /prizes
+          - img [ref=e63]
+          - text: Wygrane
+        - link "Analiza AI" [ref=e69] [cursor=pointer]:
+          - /url: /ai-insights
+          - img [ref=e70]
+          - text: Analiza AI
+        - link "Oddziały" [ref=e80] [cursor=pointer]:
+          - /url: /departments
+          - img [ref=e81]
+          - text: Oddziały
+        - link "Import CSV" [ref=e84] [cursor=pointer]:
+          - /url: /import
+          - img [ref=e85]
+          - text: Import CSV
+        - link "Synchronizacja" [ref=e88] [cursor=pointer]:
+          - /url: /sync
+          - img [ref=e89]
+          - text: Synchronizacja
+        - link "Ustawienia" [ref=e94] [cursor=pointer]:
+          - /url: /settings
+          - img [ref=e95]
+          - text: Ustawienia
+      - generic [ref=e98]:
+        - button "Jasny motyw" [ref=e99] [cursor=pointer]:
+          - img
+          - text: Jasny motyw
+        - button "Wyloguj się" [ref=e100] [cursor=pointer]:
+          - img
+          - text: Wyloguj się
+    - main [ref=e101]:
+      - generic [ref=e102]:
+        - generic [ref=e104]:
+          - heading "Dashboard" [level=1] [ref=e105]:
+            - img [ref=e106]
+            - text: Dashboard
+          - paragraph [ref=e111]: Przegląd Twoich analiz LOTTO
+        - generic [ref=e112]:
+          - link "Dodaj wynik" [ref=e113] [cursor=pointer]:
+            - /url: /history?action=add
+            - img
+            - text: Dodaj wynik
+          - link "Import CSV" [ref=e114] [cursor=pointer]:
+            - /url: /import
+            - img
+            - text: Import CSV
+          - button "Synchronizuj" [ref=e115] [cursor=pointer]:
+            - img
+            - text: Synchronizuj
+          - link "Generuj liczby" [ref=e116] [cursor=pointer]:
+            - /url: /generator
+            - img
+            - text: Generuj liczby
+        - generic [ref=e117]:
+          - generic [ref=e120]:
+            - img [ref=e122]
+            - generic [ref=e125]:
+              - paragraph [ref=e126]: Saldo
+              - paragraph [ref=e127]: 0,00 zł
+          - generic [ref=e130]:
+            - img [ref=e132]
+            - generic [ref=e135]:
+              - paragraph [ref=e136]: Wydane
+              - paragraph [ref=e137]: 0,00 zł
+          - generic [ref=e140]:
+            - img [ref=e142]
+            - generic [ref=e145]:
+              - paragraph [ref=e146]: Wygrane
+              - paragraph [ref=e147]: 0,00 zł
+          - generic [ref=e150]:
+            - img [ref=e152]
+            - generic [ref=e156]:
+              - paragraph [ref=e157]: Bilans
+              - paragraph [ref=e158]: 0,00 zł
+        - generic [ref=e159]:
+          - generic [ref=e160]:
+            - strong [ref=e161]: "0"
+            - text: gier zagranych
+          - generic [ref=e162]:
+            - strong [ref=e163]: "0"
+            - text: trafień
+          - link "Więcej →" [ref=e164] [cursor=pointer]:
+            - /url: /my-plays

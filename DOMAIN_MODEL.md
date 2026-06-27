@@ -17,7 +17,9 @@ Model domenowy, model danych i reguły biznesowe dla **Predikty** jako platformy
 - RLS domyślnie aktywne.
 - Soft-delete dla użytkowników (`profiles.deleted_at`).
 - Każda krytyczna zmiana tworzy wpis auditowy.
-- Nazwy encji, tras i kluczy w warstwie domenowej są neutralne — bez nazw operatorów, marek ani nazw własnych gier.
+- Nazwy encji, tras i kluczy w warstwie domenowej są neutralne — bez nazw operatorów ani marek.
+- Nazwy własne gier (Lotto, Eurojackpot itp.) są dozwolone w nazwach wyświetlanych UI (np. nazwa gry w `draw_games.name`) na podstawie art. 156 p.w.p. — użytkownicy muszą rozpoznać, czego dotyczą dane.
+- Logo i kolorystyka operatorów są zakazane.
 
 ## Pojęcia wspólne domain framework
 

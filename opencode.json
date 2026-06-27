@@ -1,0 +1,61 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "lsp": true,
+  "formatter": true,
+  "instructions": ["AGENTS.md", "README.md", "SECURITY.md", "deploy/README.md"],
+  "references": {
+    "docs": {
+      "path": "./docs",
+      "description": "Use for project documentation and operational notes"
+    },
+    "deploy": {
+      "path": "./deploy",
+      "description": "Use for Compose stack, env templates, and deploy scripts"
+    },
+    "security": {
+      "path": "./SECURITY.md",
+      "description": "Use for security invariants, audit rules, and secret handling"
+    },
+    "schema": {
+      "path": "./DB_SCHEMA.md",
+      "description": "Use for database schema and migration context"
+    }
+  },
+  "mcp": {
+    "playwright": {
+      "type": "local",
+      "command": ["npx", "-y", "@playwright/mcp"],
+      "enabled": true,
+      "environment": {
+        "BROWSER": "chromium"
+      }
+    }
+  },
+  "plugin": ["opencode-skills-collection@latest"],
+  "watcher": {
+    "ignore": ["dist/**", "coverage/**", ".runtime/**", "deploy/volumes/**", "node_modules/**"]
+  },
+  "tool_output": {
+    "max_lines": 4000,
+    "max_bytes": 200000
+  },
+  "permission": {
+    "edit": "ask",
+    "bash": {
+      "git status": "allow",
+      "git diff": "allow",
+      "git log *": "allow",
+      "npm run typecheck": "allow",
+      "npm run lint": "allow",
+      "npm run test*": "allow",
+      "npm run build": "allow",
+      "npm ci*": "allow",
+      "npm install*": "allow",
+      "*": "ask"
+    }
+  },
+  "compaction": {
+    "auto": true,
+    "tail_turns": 15
+  }
+}

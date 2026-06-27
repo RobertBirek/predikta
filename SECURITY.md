@@ -340,6 +340,7 @@ Zasady produktowe dla Predikty, wynikające bezpośrednio z `LEGAL_COMPLIANCE.md
 - Predikta nie jest operatorem hazardu.
 - Predikta nie sprzedaje kuponów, nie przyjmuje stawek i nie gwarantuje wygranych.
 - Struktura produktu nie używa nazw operatorów, marek ani nazw własnych gier.
+- Nazwy własne gier (Lotto, Eurojackpot, Mini Lotto itp.) mogą być używane w treści informacyjnej UI na podstawie art. 156 p.w.p. — użytkownicy muszą wiedzieć, czego dotyczą dane. Logo, kolorystyka i identyfikacja wizualna operatorów są zakazane.
 - Nazwy modułów, folderów, tras, seedów, assetów i tekstów UI muszą być neutralne.
 
 ### Generator i AI

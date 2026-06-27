@@ -33,6 +33,7 @@ export const PLUGIN_MODULE_KEYS = [
   "surveys_admin",
   "surveys",
   "domain_draws",
+  "domain_draws_admin",
 ] as const;
 
 export type PluginModuleKey = (typeof PLUGIN_MODULE_KEYS)[number];
@@ -43,7 +44,7 @@ const PLUGIN_KEY_SET = new Set<string>(PLUGIN_MODULE_KEYS);
 const buildDisabledModuleKeys = new Set<string>(
   (import.meta.env.VITE_DISABLED_MODULES ?? "")
     .split(",")
-    .map((entry) => entry.trim())
+    .map((entry: string) => entry.trim())
     .filter(Boolean),
 );
 

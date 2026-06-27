@@ -1,0 +1,43 @@
+- generic [ref=e2]:
+  - region "Notifications (F8)":
+    - list
+  - region "Notifications alt+T":
+    - list:
+      - listitem [ref=e34]:
+        - img [ref=e36]
+        - generic [ref=e38]:
+          - generic [ref=e39]: Błąd logowania
+          - generic [ref=e40]: Brak aktywnej konfiguracji runtime.
+  - generic [ref=e9]:
+    - generic [ref=e10]:
+      - generic [ref=e12]: P
+      - heading "Zaloguj się" [level=3] [ref=e13]
+      - paragraph [ref=e14]: Witaj ponownie w Predikta
+    - generic [ref=e15]:
+      - generic [ref=e16]:
+        - generic [ref=e17]:
+          - text: Email
+          - textbox "Email" [ref=e18]:
+            - /placeholder: jan@example.com
+            - text: robert@birek.online
+        - generic [ref=e19]:
+          - text: Hasło
+          - generic [ref=e20]:
+            - textbox "Hasło" [ref=e21]:
+              - /placeholder: ••••••••
+              - text: Fedruswuvu952$
+            - button "Pokaż hasło" [ref=e22] [cursor=pointer]:
+              - img [ref=e23]
+        - button "Zaloguj się" [ref=e26] [cursor=pointer]
+      - navigation [ref=e27]:
+        - link "Regulamin" [ref=e28] [cursor=pointer]:
+          - /url: /terms
+        - link "Polityka bezpieczeństwa" [ref=e29] [cursor=pointer]:
+          - /url: /security-policy
+        - link "Polityka prywatności / RODO" [ref=e30] [cursor=pointer]:
+          - /url: /privacy-policy
+    - generic [ref=e31]:
+      - link "Nie masz konta? Zarejestruj się" [ref=e32] [cursor=pointer]:
+        - /url: /register
+      - link "Zapomniałeś hasła?" [ref=e33] [cursor=pointer]:
+        - /url: /forgot-password

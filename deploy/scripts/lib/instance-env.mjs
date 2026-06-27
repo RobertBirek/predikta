@@ -59,7 +59,7 @@ export const renderInstanceEnv = (templateText, manifest) => {
     'STUDIO_PORT=3000': envLineRaw('STUDIO_PORT', String(manifest.deploy.studioPort)),
     'META_BIND_IP=127.0.0.1': envLine('META_BIND_IP', manifest.deploy.bindIp, 'deploy.bindIp'),
     'META_PORT=8081': envLineRaw('META_PORT', String(manifest.deploy.metaPort)),
-    'DATA_ROOT=./volumes': envLine('DATA_ROOT', manifest.deploy.dataRoot, 'deploy.dataRoot'),
+    'DATA_ROOT=./volumes': envLineRaw('DATA_ROOT', manifest.deploy.dataRoot),
     '__SET_APP_LOCAL_HOSTNAME__': shellQuoteValue(appHost),
     '__SET_SUPABASE_LOCAL_HOSTNAME__': shellQuoteValue(supabaseHost),
     '__SET_SMTP_ADMIN_EMAIL__': shellQuoteValue(`${manifest.app.slug}@localhost`),

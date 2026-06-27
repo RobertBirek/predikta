@@ -36,7 +36,8 @@ Browser
   │     └── /api/* → admincore-api (Node.js, :8787)
   │                     ├── /api/bootstrap/*
   │                     ├── /api/backups/*
-  │                     └── /api/migrations/*
+  │                     ├── /api/migrations/*
+  │                     └── /api/draws/* (domain module)
   └── kong (Supabase gateway, :8000)
         ├── auth      (GoTrue)
         ├── rest      (PostgREST)
@@ -105,6 +106,18 @@ COMPOSE_PROFILES=admin docker compose --env-file .env up -d --build
 Aktualizacja istniejącej instancji: przebudowa i restart wybranych usług, np.
 `docker compose --env-file .env up -d --build admincore-web admincore-api`, a następnie
 `./scripts/apply-migrations.sh`, jeśli doszły nowe migracje.
+
+### Moduł `draws` — migracje domenowe
+
+Pierwszy moduł domenowy (`domains/draws`) dodaje 3 migracje:
+
+| Plik                                              | Zawartość                                                                                                                                                                                                                                                    |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `20260624200000_domain_draws_schema.sql`          | 12 tabel: `draw_games`, `draw_game_schedules`, `draw_results`, `draw_result_tiers`, `draw_stats_snapshots`, `generated_sets`, `user_draw_journal`, `user_draw_favorites`, `user_draw_transactions`, `draw_imports`, `draw_sync_jobs`, `draw_ai_explanations` |
+| `20260625120000_seed_draws_data.sql`              | Seed: 5 gier (Lotto, Eurojackpot, Mini Lotto, Multi Multi, Ekstra Pensja) + 145 wyników + harmonogramy                                                                                                                                                       |
+| `20260625121000_draws_statistics_computation.sql` | Funkcje `compute_draw_statistics()` i `compute_all_draw_statistics()`                                                                                                                                                                                        |
+
+Migracje aplikuje się automatycznie przez `apply-migrations.sh` — są sortowane po dacie i wykonywane w kolejności.
 
 ## Publiczne wystawienie za reverse proxy (single-domain)
 

@@ -44,6 +44,17 @@ Sekrety integracji płatności ustawiaj tylko w `.env`/runtime:
 - `STRIPE_WEBHOOK_SECRET`
 - `BUYMEACOFFEE_WEBHOOK_SECRET`
 
+Sekret integracji LOTTO OpenAPI ustawiaj tylko w `.env`/runtime:
+
+- `LOTTO_API_KEY`
+
+Automatyczny sync aktualnych wyników działa jako worker `draws-sync-cron` w compose. Worker uruchamia `/api/draws/sync-current` raz dziennie, domyślnie o `03:05` czasu `Europe/Warsaw`.
+
+- `DRAW_SYNC_CRON_TZ`
+- `DRAW_SYNC_CRON_HOUR`
+- `DRAW_SYNC_CRON_MINUTE`
+- `DRAW_SYNC_CRON_ONCE=true` wymusza pojedyncze uruchomienie do testów manualnych
+
 ## Profile opcjonalne
 
 - `admin` - `studio`, `meta`, `analytics`
@@ -69,7 +80,7 @@ COMPOSE_PROFILES=admin docker compose --env-file .env up -d --build
 
 - `scripts/generate-secrets.sh` - generuje bezpieczne sekrety do `.env`
 - `scripts/init-instance.sh` - przygotowuje katalogi i lokalną instancję
-- `scripts/apply-migrations.sh` - aplikuje migracje SQL z repo do kontenera `db`
+- `scripts/apply-migrations.sh` - aplikuje migracje SQL z repo do kontenera `db` (w tym moduł `draws`)
 - `scripts/backup-instance.sh` - wykonuje ostrożny backup opsowy
 - `scripts/restore-instance.sh` - wykonuje restore z archiwum backupu
 - `scripts/smoke-test.sh` - uruchamia podstawowe testy dostępności stacka

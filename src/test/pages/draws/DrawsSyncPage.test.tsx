@@ -1,0 +1,115 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+
+const mockUseDrawGames = vi.hoisted(() => vi.fn());
+const mockUseDrawSyncJobs = vi.hoisted(() => vi.fn());
+const mockUseTriggerSync = vi.hoisted(() => vi.fn());
+const mockUseTriggerCurrentSync = vi.hoisted(() => vi.fn());
+const mockUseTriggerPrizeSync = vi.hoisted(() => vi.fn());
+const mockUseTriggerJackpotSync = vi.hoisted(() => vi.fn());
+const mockUseTriggerHighestWinsSync = vi.hoisted(() => vi.fn());
+const mockUseCheckGaps = vi.hoisted(() => vi.fn());
+
+const triggerSyncMutateAsync = vi.hoisted(() => vi.fn());
+const triggerCurrentSyncMutateAsync = vi.hoisted(() => vi.fn());
+const triggerPrizeSyncMutateAsync = vi.hoisted(() => vi.fn());
+const triggerJackpotSyncMutateAsync = vi.hoisted(() => vi.fn());
+const triggerHighestWinsSyncMutateAsync = vi.hoisted(() => vi.fn());
+
+vi.mock("@/features/domains/draws/hooks", () => ({
+  useDrawGames: () => mockUseDrawGames(),
+  useDrawSyncJobs: (...args: unknown[]) => mockUseDrawSyncJobs(...args),
+  useTriggerSync: () => mockUseTriggerSync(),
+  useTriggerCurrentSync: () => mockUseTriggerCurrentSync(),
+  useTriggerPrizeSync: () => mockUseTriggerPrizeSync(),
+  useTriggerJackpotSync: () => mockUseTriggerJackpotSync(),
+  useTriggerHighestWinsSync: () => mockUseTriggerHighestWinsSync(),
+  useCheckGaps: () => mockUseCheckGaps(),
+}));
+
+import DrawsSyncPage from "@/pages/draws/DrawsSyncPage";
+
+describe("DrawsSyncPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    mockUseDrawGames.mockReturnValue({
+      data: [{ id: "game-1", name: "Gra testowa" }],
+    });
+    mockUseDrawSyncJobs.mockReturnValue({
+      data: [],
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+    mockUseTriggerSync.mockReturnValue({ isPending: false, mutateAsync: triggerSyncMutateAsync });
+    mockUseTriggerCurrentSync.mockReturnValue({ isPending: false, mutateAsync: triggerCurrentSyncMutateAsync });
+    mockUseTriggerPrizeSync.mockReturnValue({ isPending: false, mutateAsync: triggerPrizeSyncMutateAsync });
+    mockUseTriggerJackpotSync.mockReturnValue({ isPending: false, mutateAsync: triggerJackpotSyncMutateAsync });
+    mockUseTriggerHighestWinsSync.mockReturnValue({
+      isPending: false,
+      mutateAsync: triggerHighestWinsSyncMutateAsync,
+    });
+    mockUseCheckGaps.mockReturnValue({
+      isPending: false,
+      mutateAsync: vi.fn(async () => ({ games: [] })),
+    });
+  });
+
+  it("renders separate buttons for wyniki, wygrane, kumulacje and największe wygrane", () => {
+    render(
+      <MemoryRouter>
+        <DrawsSyncPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Gra testowa" }));
+
+    expect(screen.getByRole("button", { name: /Synchronizuj wyniki/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Synchronizuj wygrane/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Synchronizuj kumulacje/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Synchronizuj największe wygrane/i })).toBeInTheDocument();
+  });
+
+  it("calls dedicated dataset sync hooks for the selected game", async () => {
+    render(
+      <MemoryRouter>
+        <DrawsSyncPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Gra testowa" }));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Synchronizuj wygrane/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Synchronizuj kumulacje/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Synchronizuj największe wygrane/i }));
+    });
+
+    expect(triggerPrizeSyncMutateAsync).toHaveBeenCalledWith({ game_id: "game-1" });
+    expect(triggerJackpotSyncMutateAsync).toHaveBeenCalledWith({ game_id: "game-1" });
+    expect(triggerHighestWinsSyncMutateAsync).toHaveBeenCalledWith({ game_id: "game-1" });
+  });
+
+  it("renders totals from dataset sync responses", async () => {
+    triggerJackpotSyncMutateAsync.mockResolvedValue({
+      status: "completed",
+      totals: { games_processed: 1, game_infos_upserted: 1, jackpot_snapshots_upserted: 1, failed: 0 },
+    });
+
+    render(
+      <MemoryRouter>
+        <DrawsSyncPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Gra testowa" }));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Synchronizuj kumulacje/i }));
+    });
+
+    expect(screen.getByText(/games processed:/i)).toBeInTheDocument();
+    expect(screen.getByText(/jackpot snapshots upserted:/i)).toBeInTheDocument();
+  });
+});

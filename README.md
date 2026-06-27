@@ -15,7 +15,7 @@ Pierwszym planowanym modułem domenowym jest `domains/draws`, czyli neutralny mo
 
 - Predikta nie jest operatorem hazardu.
 - Predikta nie sprzedaje kuponów, nie przyjmuje stawek i nie gwarantuje wygranych.
-- Moduły domenowe używają neutralnego nazewnictwa bez marek operatorów i nazw własnych gier.
+- Moduły domenowe używają neutralnych kluczy technicznych; nazwy własne gier (Lotto, Eurojackpot itp.) są używane w UI wyłącznie informacyjnie na podstawie art. 156 p.w.p.
 
 ## Po co ten projekt istnieje
 
@@ -114,6 +114,8 @@ Płatności pozostają modułem technicznym foundation i nie są częścią obec
 | `STRIPE_SECRET_KEY`               | Sekretny klucz Stripe do tworzenia checkout sessions                                 |
 | `STRIPE_WEBHOOK_SECRET`           | Sekret podpisu webhooków Stripe                                                      |
 | `BUYMEACOFFEE_WEBHOOK_SECRET`     | Opcjonalny sekret HMAC webhooków Buy Me a Coffee                                     |
+| `LOTTO_API_BASE_URL`              | Base URL LOTTO OpenAPI (domyślnie `https://developers.lotto.pl`)                     |
+| `LOTTO_API_KEY`                   | Sekret API lotto.pl do synchronizacji wyników (backend-only)                         |
 
 > **Ważne:** `SUPABASE_SERVICE_ROLE_KEY` nigdy nie trafia do frontendu ani do buildu Vite.
 > Operacje wymagające service role key są realizowane wyłącznie przez admincore-api po stronie serwera.

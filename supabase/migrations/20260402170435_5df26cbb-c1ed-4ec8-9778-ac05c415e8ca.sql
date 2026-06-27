@@ -1,5 +1,5 @@
 
-INSERT INTO storage.buckets (id, name, public) VALUES ('branding', 'branding', true);
+INSERT INTO storage.buckets (id, name) VALUES ('branding', 'branding');
 
 CREATE POLICY "Anyone can view branding files" ON storage.objects FOR SELECT USING (bucket_id = 'branding');
 

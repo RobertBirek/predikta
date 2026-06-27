@@ -1,0 +1,553 @@
+import { useMemo, useState } from "react";
+import { useDrawGames, useDrawResults } from "@/features/domains/draws/hooks";
+import {
+  chiSquareTest,
+  runsTest,
+  autocorrelation,
+  entropy,
+  frequencyDistribution,
+  pairFrequency,
+  simulateStrategy,
+  moonPhase,
+  spearmanCorrelation,
+  memoryOfBallsTest,
+  modulusTest,
+} from "@/features/domains/draws/stats";
+import { PageHeader } from "@/features/shared/ui/PageHeader";
+import { LoadingState } from "@/features/shared/ui/states/LoadingState";
+import { EmptyState } from "@/features/shared/ui/states/EmptyState";
+import { BarChart3, Dices, AlertTriangle, BarChart, Sigma, TrendingUp, Shuffle } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { BarChart as RechartBar, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
+
+function formatCurrency(amount: number | null): string {
+  if (amount == null) return "—";
+  return new Intl.NumberFormat("pl-PL", { style: "currency", currency: "PLN" }).format(amount);
+}
+
+export default function DrawsAnalyticsLabPage() {
+  const { data: games } = useDrawGames();
+  const [gameId, setGameId] = useState<string | null>(null);
+  const [simCount, setSimCount] = useState(1000);
+  const [tab, setTab] = useState("randomness");
+
+  const { data: results, isLoading } = useDrawResults(gameId, 200, 0);
+  const game = games?.find((g: { id: string }) => g.id === gameId);
+
+  const allDraws = useMemo(() => (results?.data ?? []) as Array<{ main_numbers: number[] }>, [results]);
+
+  const freqData = useMemo(() => {
+    if (!game || !allDraws.length) return [];
+    return frequencyDistribution(
+      allDraws.map((d) => d.main_numbers),
+      game.main_numbers_min,
+      game.main_numbers_max,
+    );
+  }, [game, allDraws]);
+
+  const chi2 = useMemo(() => {
+    if (!freqData.length) return null;
+    return chiSquareTest(
+      freqData.map((f) => f.observed),
+      freqData.map((f) => f.expected),
+    );
+  }, [freqData]);
+
+  const runs = useMemo(() => {
+    const sums = allDraws.map((d) => d.main_numbers.reduce((a: number, b: number) => a + b, 0));
+    if (sums.length < 10) return null;
+    return runsTest(sums);
+  }, [allDraws]);
+
+  const autoCorr = useMemo(() => {
+    const sums = allDraws.map((d) => d.main_numbers.reduce((a: number, b: number) => a + b, 0));
+    if (sums.length < 10) return null;
+    return autocorrelation(sums, 20);
+  }, [allDraws]);
+
+  const ent = useMemo(() => {
+    const allNumbers = allDraws.flatMap((d) => d.main_numbers);
+    if (!allNumbers.length) return null;
+    return entropy(allNumbers, 10);
+  }, [allDraws]);
+
+  const pairData = useMemo(() => {
+    if (!game || !allDraws.length) return [];
+    return pairFrequency(
+      allDraws.map((d) => d.main_numbers),
+      game.main_numbers_min,
+      game.main_numbers_max,
+    );
+  }, [game, allDraws]);
+
+  const [simResult, setSimResult] = useState<ReturnType<typeof simulateStrategy> | null>(null);
+
+  // Szalone hipotezy
+  const moonData = useMemo(() => {
+    const withDates = allDraws.map((d: any) => ({
+      sum: d.main_numbers.reduce((a: number, b: number) => a + b, 0),
+      date: new Date(d.draw_date),
+    }));
+    const phases = withDates.map((d: any) => moonPhase(d.date));
+    const sums = withDates.map((d: any) => d.sum);
+    return phases.length > 3 ? spearmanCorrelation(phases, sums) : null;
+  }, [allDraws]);
+
+  const memoryData = useMemo(() => {
+    if (allDraws.length < 2) return null;
+    return memoryOfBallsTest(allDraws.map((d: any) => d.main_numbers));
+  }, [allDraws]);
+
+  const modData = useMemo(() => {
+    const ids = (results?.data ?? []).map((r: any) => r.draw_system_id).filter(Boolean);
+    if (ids.length < 10) return null;
+    return modulusTest(ids, 20);
+  }, [results]);
+
+  const handleSimulate = () => {
+    if (!game || !allDraws.length) return;
+    const result = simulateStrategy(
+      allDraws.map((d) => d.main_numbers),
+      game.main_numbers_count,
+      game.main_numbers_min,
+      game.main_numbers_max,
+      simCount,
+    );
+    setSimResult(result);
+  };
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Analytics Lab"
+        description="Edukacyjne narzędzia analityczne: testy losowości, symulacje i kombinatoryka."
+      />
+
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 dark:bg-amber-950 dark:border-amber-800">
+        <div className="flex items-start gap-3">
+          <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+          <div className="text-sm text-amber-800 dark:text-amber-200">
+            <p className="font-medium">Informacja edukacyjna</p>
+            <p className="mt-1">
+              Wszystkie wyniki analiz mają charakter edukacyjny i statystyczny. Żadne narzędzie analityczne ani AI nie
+              jest w stanie przewidzieć wyników gier liczbowych z gwarantowaną skutecznością. Wyniki gier są losowe —
+              testy statystyczne to potwierdzają. Monte Carlo i systemy pokrycia nie zmieniają ujemnego expected value.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex gap-2 flex-wrap">
+        <button
+          onClick={() => setGameId(null)}
+          className={`px-3 py-1 rounded text-sm ${!gameId ? "bg-primary text-primary-foreground" : "bg-muted"}`}
+        >
+          Wybierz grę
+        </button>
+        {games?.map((g: { id: string; name: string }) => (
+          <button
+            key={g.id}
+            onClick={() => setGameId(g.id)}
+            className={`px-3 py-1 rounded text-sm ${gameId === g.id ? "bg-primary text-primary-foreground" : "bg-muted"}`}
+          >
+            {g.name}
+          </button>
+        ))}
+      </div>
+
+      {!gameId ? (
+        <EmptyState
+          title="Wybierz grę"
+          description="Wybierz grę, aby zobaczyć analizy."
+          icon={<BarChart3 className="h-8 w-8" />}
+        />
+      ) : isLoading ? (
+        <LoadingState title="Ładowanie danych" />
+      ) : !allDraws.length ? (
+        <EmptyState
+          title="Brak danych"
+          description="Dodaj wyniki synchronizacji przed uruchomieniem analiz."
+          icon={<BarChart3 className="h-8 w-8" />}
+        />
+      ) : (
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList className="w-full justify-start overflow-x-auto">
+            <TabsTrigger value="randomness">
+              <Sigma className="h-3.5 w-3.5 mr-1.5" />
+              Testy losowości
+            </TabsTrigger>
+            <TabsTrigger value="frequencies">
+              <BarChart3 className="h-3.5 w-3.5 mr-1.5" />
+              Częstotliwości
+            </TabsTrigger>
+            <TabsTrigger value="pairs">
+              <BarChart className="h-3.5 w-3.5 mr-1.5" />
+              Pary i trójki
+            </TabsTrigger>
+            <TabsTrigger value="montecarlo">
+              <Shuffle className="h-3.5 w-3.5 mr-1.5" />
+              Monte Carlo
+            </TabsTrigger>
+            <TabsTrigger value="experiments">
+              <AlertTriangle className="h-3.5 w-3.5 mr-1.5" />
+              Eksperymenty
+            </TabsTrigger>
+          </TabsList>
+
+          {/* Randomness tests */}
+          <TabsContent value="randomness" className="space-y-4 mt-2">
+            {chi2 && (
+              <div className="rounded-xl border p-4">
+                <h3 className="font-medium mb-3">Test chi-kwadrat (χ²)</h3>
+                <div className="grid gap-3 md:grid-cols-3 mb-3">
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-xs text-muted-foreground">Statystyka χ²</div>
+                    <div className="text-lg font-mono">{chi2.chi2.toFixed(2)}</div>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-xs text-muted-foreground">p-value</div>
+                    <div className={`text-lg font-mono ${chi2.pValue > 0.05 ? "text-green-600" : "text-amber-600"}`}>
+                      {chi2.pValue.toFixed(4)}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-xs text-muted-foreground">Stopnie swobody</div>
+                    <div className="text-lg font-mono">{chi2.degreesOfFreedom}</div>
+                  </div>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  {chi2.pValue > 0.05
+                    ? "Brak podstaw do odrzucenia hipotezy o losowości — rozkład liczb jest zgodny z rozkładem jednostajnym."
+                    : "Uwaga: wyniki sugerują odchylenie od rozkładu jednostajnego. Może to być fluktuacja statystyczna, nie bias."}
+                </p>
+              </div>
+            )}
+
+            {runs && (
+              <div className="rounded-xl border p-4">
+                <h3 className="font-medium mb-3">Test serii (Runs test) — suma liczb w losowaniu</h3>
+                <div className="grid gap-3 md:grid-cols-4 mb-3">
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-xs text-muted-foreground">Liczba serii</div>
+                    <div className="text-lg font-mono">{runs.runs}</div>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-xs text-muted-foreground">Statystyka Z</div>
+                    <div className="text-lg font-mono">{runs.z.toFixed(2)}</div>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-xs text-muted-foreground">p-value</div>
+                    <div className={`text-lg font-mono ${runs.pValue > 0.05 ? "text-green-600" : "text-amber-600"}`}>
+                      {runs.pValue.toFixed(4)}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-xs text-muted-foreground">Rozkład</div>
+                    <div className="text-lg font-mono">
+                      n₁={runs.n1} n₂={runs.n2}
+                    </div>
+                  </div>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  {runs.pValue > 0.05
+                    ? "Brak podstaw do odrzucenia hipotezy o losowości sekwencji."
+                    : "Sekwencja wykazuje odstępstwo od losowości."}
+                </p>
+              </div>
+            )}
+
+            {autoCorr && autoCorr.length > 0 && (
+              <div className="rounded-xl border p-4">
+                <h3 className="font-medium mb-3">Autokorelacja — suma liczb (lag 1–20)</h3>
+                <div className="h-48">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <RechartBar data={autoCorr} margin={{ top: 4, right: 4, left: -12, bottom: 0 }}>
+                      <XAxis
+                        dataKey="lag"
+                        tick={{ fontSize: 10 }}
+                        tickLine={false}
+                        label={{ value: "Lag", position: "insideBottom", offset: -4 }}
+                      />
+                      <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} width={36} domain={[-1, 1]} />
+                      <Tooltip
+                        contentStyle={{ borderRadius: 8, fontSize: 12 }}
+                        formatter={(value: number) => [value.toFixed(3), "ACF"]}
+                      />
+                      <Bar dataKey="acf" fill="hsl(var(--primary))" radius={[1, 1, 0, 0]} maxBarSize={16} />
+                      <ReferenceLine y={autoCorr[0]?.bounds} stroke="red" strokeDasharray="3 3" />
+                      <ReferenceLine y={-autoCorr[0]?.bounds} stroke="red" strokeDasharray="3 3" />
+                    </RechartBar>
+                  </ResponsiveContainer>
+                </div>
+                <div className="text-xs text-muted-foreground mt-2">
+                  Czerwone linie — granice istotności (95%). Wartości poza granicami sugerują autokorelację.
+                </div>
+              </div>
+            )}
+
+            {ent != null && (
+              <div className="rounded-xl border p-4">
+                <h3 className="font-medium mb-3">Entropia Shannona</h3>
+                <p className="text-sm">
+                  Entropia wynosi <strong>{ent.toFixed(2)}</strong> bitów. Maksymalna entropia dla zakresu{" "}
+                  {game?.main_numbers_min}–{game?.main_numbers_max} to{" "}
+                  <strong>
+                    {Math.log2((game?.main_numbers_max ?? 49) - (game?.main_numbers_min ?? 1) + 1).toFixed(2)}
+                  </strong>
+                  .
+                  {ent / Math.log2((game?.main_numbers_max ?? 49) - (game?.main_numbers_min ?? 1) + 1) > 0.9
+                    ? " Wysoka entropia potwierdza równomierny rozkład."
+                    : ""}
+                </p>
+              </div>
+            )}
+          </TabsContent>
+
+          {/* Frequencies */}
+          <TabsContent value="frequencies" className="space-y-4 mt-2">
+            {freqData.length > 0 && (
+              <div className="rounded-xl border p-4">
+                <h3 className="font-medium mb-3">Częstotliwość liczb</h3>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <RechartBar data={freqData} margin={{ top: 4, right: 4, left: -12, bottom: 0 }}>
+                      <XAxis dataKey="number" tick={{ fontSize: 9 }} tickLine={false} interval={2} />
+                      <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} width={28} />
+                      <Tooltip
+                        contentStyle={{ borderRadius: 8, fontSize: 12 }}
+                        formatter={(value: number) => [`${value}`, ""]}
+                      />
+                      <Bar
+                        dataKey="observed"
+                        fill="hsl(var(--primary))"
+                        radius={[2, 2, 0, 0]}
+                        maxBarSize={20}
+                        name="Obserwowane"
+                      />
+                    </RechartBar>
+                  </ResponsiveContainer>
+                </div>
+                {chi2 && (
+                  <div className="text-sm text-muted-foreground mt-2">
+                    χ² = {chi2.chi2.toFixed(2)}, p = {chi2.pValue.toFixed(4)} —{" "}
+                    {chi2.pValue > 0.05 ? "zgodne z rozkładem jednostajnym" : "odchylenie od jednostajności"}
+                  </div>
+                )}
+              </div>
+            )}
+          </TabsContent>
+
+          {/* Pairs */}
+          <TabsContent value="pairs" className="space-y-4 mt-2">
+            {pairData.length > 0 && (
+              <div className="rounded-xl border p-4">
+                <h3 className="font-medium mb-3">Najczęstsze pary liczb</h3>
+                <div className="space-y-1.5">
+                  {pairData.slice(0, 20).map((p) => (
+                    <div
+                      key={`${p.pair[0]}-${p.pair[1]}`}
+                      className="flex items-center justify-between text-sm py-1.5 border-b last:border-0"
+                    >
+                      <span className="font-mono">
+                        {p.pair[0]} – {p.pair[1]}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {p.observed} wystąpień (oczekiwane: {p.expected})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </TabsContent>
+
+          {/* Monte Carlo */}
+          <TabsContent value="montecarlo" className="space-y-4 mt-2">
+            <div className="rounded-xl border p-4 space-y-3">
+              <h3 className="font-medium">Symulacja Monte Carlo</h3>
+              <p className="text-sm text-muted-foreground">
+                Symuluje losową strategię gry i porównuje koszty z wygranymi na podstawie historycznych danych.
+              </p>
+              <div className="flex items-center gap-3">
+                <label className="text-sm">Liczba symulacji:</label>
+                <select
+                  value={simCount}
+                  onChange={(e) => setSimCount(Number(e.target.value))}
+                  className="px-2 py-1 rounded border text-sm bg-background"
+                >
+                  <option value={100}>100</option>
+                  <option value={500}>500</option>
+                  <option value={1000}>1000</option>
+                  <option value={5000}>5000</option>
+                </select>
+                <button
+                  onClick={handleSimulate}
+                  className="px-4 py-2 bg-primary text-primary-foreground rounded text-sm flex items-center gap-2"
+                >
+                  <Shuffle className="h-4 w-4" /> Uruchom symulację
+                </button>
+              </div>
+            </div>
+
+            {simResult && (
+              <div className="space-y-3">
+                <div className="grid gap-3 md:grid-cols-4">
+                  <div className="rounded-xl border p-4">
+                    <div className="text-xs uppercase tracking-widest text-muted-foreground">Łączny koszt</div>
+                    <div className="mt-2 text-lg font-semibold text-red-600">{formatCurrency(simResult.totalCost)}</div>
+                  </div>
+                  <div className="rounded-xl border p-4">
+                    <div className="text-xs uppercase tracking-widest text-muted-foreground">Łączne wygrane</div>
+                    <div className="mt-2 text-lg font-semibold text-green-600">
+                      {formatCurrency(simResult.totalWins)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border p-4">
+                    <div className="text-xs uppercase tracking-widest text-muted-foreground">Wynik netto</div>
+                    <div
+                      className={`mt-2 text-lg font-semibold ${simResult.netReturn >= 0 ? "text-green-600" : "text-red-600"}`}
+                    >
+                      {formatCurrency(simResult.netReturn)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border p-4">
+                    <div className="text-xs uppercase tracking-widest text-muted-foreground">ROI</div>
+                    <div
+                      className={`mt-2 text-lg font-semibold ${simResult.roi >= 0 ? "text-green-600" : "text-red-600"}`}
+                    >
+                      {simResult.roi.toFixed(1)}%
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border p-4">
+                  <h3 className="font-medium mb-3">Rozkład trafień</h3>
+                  <div className="h-48">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <RechartBar
+                        data={simResult.hitDistribution.map((count, i) => ({ hits: `${i}x`, count }))}
+                        margin={{ top: 4, right: 4, left: -12, bottom: 0 }}
+                      >
+                        <XAxis dataKey="hits" tick={{ fontSize: 10 }} tickLine={false} />
+                        <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} width={28} />
+                        <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} />
+                        <Bar dataKey="count" fill="hsl(var(--primary))" radius={[2, 2, 0, 0]} maxBarSize={32} />
+                      </RechartBar>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 dark:bg-amber-950 dark:border-amber-800">
+                  <p className="text-sm text-amber-800 dark:text-amber-200">
+                    ⚠️ Wyniki symulacji pokazują oczekiwane ujemne ROI — żadna strategia losowa nie daje przewagi nad
+                    grą losową. Wyższe wygrane w krótkim okresie są wynikiem wariancji, nie skuteczności strategii.
+                  </p>
+                </div>
+              </div>
+            )}
+          </TabsContent>
+
+          {/* Szalone hipotezy */}
+          <TabsContent value="experiments" className="space-y-4 mt-2">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 dark:bg-amber-950 dark:border-amber-800">
+              <p className="text-sm text-amber-800 dark:text-amber-200">
+                🔬 Ta zakładka zawiera eksperymentalne hipotezy oznaczone naukowością ★☆☆☆☆–★★★☆☆. Żadna z nich nie ma
+                potwierdzonej skuteczności predykcyjnej. Służą wyłącznie celom edukacyjnym.
+              </p>
+            </div>
+
+            {/* Faza Księżyca */}
+            <div className="rounded-xl border p-4">
+              <h3 className="font-medium mb-1">
+                🌙 Faza Księżyca a suma losowania <span className="text-xs text-muted-foreground">★★☆☆☆</span>
+              </h3>
+              <p className="text-xs text-muted-foreground mb-3">
+                Czy faza Księżyca koreluje z sumą wylosowanych liczb?
+              </p>
+              {moonData ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-xs text-muted-foreground">Korelacja (Spearman)</div>
+                    <div className="text-lg font-mono">{moonData.r.toFixed(3)}</div>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-xs text-muted-foreground">p-value</div>
+                    <div
+                      className={`text-lg font-mono ${moonData.pValue > 0.05 ? "text-green-600" : "text-amber-600"}`}
+                    >
+                      {moonData.pValue.toFixed(4)}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">Za mało danych.</p>
+              )}
+              <p className="text-xs text-muted-foreground mt-2">
+                {moonData && moonData.pValue > 0.05
+                  ? "Brak istotnej korelacji — Księżyc nie wpływa na wyniki losowań."
+                  : "Uwaga: wykryto korelację (może być przypadkowa)."}
+              </p>
+            </div>
+
+            {/* Pamięć kul */}
+            <div className="rounded-xl border p-4">
+              <h3 className="font-medium mb-1">
+                🎱 Pamięć kul <span className="text-xs text-muted-foreground">★★☆☆☆</span>
+              </h3>
+              <p className="text-xs text-muted-foreground mb-3">
+                Czy liczba z poprzedniego losowania częściej pojawia się w następnym?
+              </p>
+              {memoryData && memoryData.n > 0 ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-xs text-muted-foreground">χ²</div>
+                    <div className="text-lg font-mono">{memoryData.chi2.toFixed(2)}</div>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <div className="text-xs text-muted-foreground">p-value</div>
+                    <div
+                      className={`text-lg font-mono ${memoryData.pValue > 0.05 ? "text-green-600" : "text-amber-600"}`}
+                    >
+                      {memoryData.pValue.toFixed(4)}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">Za mało danych.</p>
+              )}
+            </div>
+
+            {/* Modulo test */}
+            <div className="rounded-xl border p-4">
+              <h3 className="font-medium mb-1">
+                🔢 drawSystemId modulo X <span className="text-xs text-muted-foreground">★★☆☆☆</span>
+              </h3>
+              <p className="text-xs text-muted-foreground mb-3">Czy istnieje cykl X, który koreluje z wynikami?</p>
+              {modData ? (
+                <div className="space-y-1">
+                  {modData.filter((m) => m.pValue < 0.05).slice(0, 5).length > 0 ? (
+                    modData
+                      .filter((m) => m.pValue < 0.05)
+                      .slice(0, 5)
+                      .map((m) => (
+                        <div key={m.mod} className="flex justify-between text-sm py-1 border-b last:border-0">
+                          <span className="font-mono">mod {m.mod}</span>
+                          <span className="text-muted-foreground">
+                            χ²={m.chi2.toFixed(2)}, p={m.pValue.toFixed(4)}
+                          </span>
+                        </div>
+                      ))
+                  ) : (
+                    <p className="text-sm text-muted-foreground">Brak istotnych cykli w zakresie 2–20.</p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">Za mało danych.</p>
+              )}
+            </div>
+          </TabsContent>
+        </Tabs>
+      )}
+    </div>
+  );
+}

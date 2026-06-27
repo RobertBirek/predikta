@@ -1,0 +1,174 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+import { Checkbox } from "@/components/ui/checkbox";
+import { BookOpen, Dices, Sparkles, Trash2 } from "lucide-react";
+import {
+  useCreateDrawAiExplanation,
+  useDeleteGeneratedSet,
+  useDrawAiConsent,
+  useGeneratedSets,
+} from "@/features/domains/draws/hooks";
+import type { GeneratedSet } from "@/features/domains/draws/types";
+import { PageHeader } from "@/features/shared/ui/PageHeader";
+import { EmptyState } from "@/features/shared/ui/states/EmptyState";
+import { LoadingState } from "@/features/shared/ui/states/LoadingState";
+import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
+import { useHasPermission } from "@/hooks/useHasPermission";
+
+type GeneratedSetWithGame = GeneratedSet & { draw_games?: { name: string } };
+
+function formatNumbers(set: GeneratedSetWithGame) {
+  const main = set.main_numbers?.join(", ") ?? "";
+  const special = set.special_numbers?.length ? ` | ${set.special_numbers.join(", ")}` : "";
+  return `${main}${special}`;
+}
+
+function toJournalUrl(set: GeneratedSetWithGame) {
+  const params = new URLSearchParams();
+  params.set("game_id", set.game_id);
+  params.set("numbers", set.main_numbers.join(","));
+  if (set.special_numbers.length) {
+    params.set("special", set.special_numbers.join(","));
+  }
+  return `/draws/journal?${params.toString()}`;
+}
+
+function formatMode(mode: string) {
+  return mode === "random" ? "losowy" : mode;
+}
+
+export default function DrawsTicketsPage() {
+  const navigate = useNavigate();
+  const { data: tickets, isLoading } = useGeneratedSets(50);
+  const { consent, setConsent } = useDrawAiConsent();
+  const { allowed: canUseAi, loading: aiPermissionLoading } = useHasPermission("ai.runtime.invoke");
+  const createExplanation = useCreateDrawAiExplanation();
+  const deleteGeneratedSet = useDeleteGeneratedSet();
+  const [deleteTarget, setDeleteTarget] = useState<GeneratedSetWithGame | null>(null);
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    await deleteGeneratedSet.mutateAsync(deleteTarget.id);
+    toast.success("Usunięto kupon");
+    setDeleteTarget(null);
+  };
+
+  const handleExplain = async (ticketId: string) => {
+    try {
+      await createExplanation.mutateAsync({ kind: "generated_set", source_id: ticketId, consent_given: consent });
+      toast.success("Dodano wyjaśnienie AI");
+      navigate(`/draws/ai?game_id=${tickets?.find((ticket) => ticket.id === ticketId)?.game_id ?? ""}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Nie udało się wygenerować wyjaśnienia AI");
+    }
+  };
+
+  if (isLoading) return <LoadingState title="Ładowanie kuponów" />;
+
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Moje kupony" description="Lista zapisanych zestawów z generatora." />
+
+      {aiPermissionLoading ? null : canUseAi ? (
+        <div className="rounded-xl border p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-muted-foreground" />
+            <h3 className="font-medium">AI dla kuponów</h3>
+          </div>
+          <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+            <Checkbox checked={consent} onCheckedChange={(checked) => setConsent(checked === true)} />
+            <span className="leading-6 text-muted-foreground">
+              Zgadzam się na wysłanie zapisanego kuponu do providera AI w celu przygotowania wyjaśnienia.
+            </span>
+          </label>
+        </div>
+      ) : null}
+
+      {!tickets?.length ? (
+        <EmptyState
+          title="Brak zapisanych kuponów"
+          description="Wygeneruj zestaw, a potem zapisz go jako kupon, żeby pojawił się tutaj."
+          icon={<Dices className="h-8 w-8" />}
+        />
+      ) : (
+        <div className="grid gap-3">
+          {tickets.map((ticket: GeneratedSetWithGame) => (
+            <div key={ticket.id} className="rounded-xl border bg-card p-4 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-medium">{ticket.draw_games?.name || "Gra"}</span>
+                    <span className="text-xs rounded-full border px-2 py-0.5 text-muted-foreground">
+                      {formatMode(ticket.generation_mode)}
+                    </span>
+                    {ticket.ai_used ? (
+                      <span className="text-xs rounded-full border px-2 py-0.5 text-muted-foreground">AI</span>
+                    ) : null}
+                  </div>
+                  <div className="font-mono text-sm text-muted-foreground">{formatNumbers(ticket)}</div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(ticket)}
+                  className="text-muted-foreground hover:text-red-500"
+                  aria-label={`Usuń kupon ${ticket.id}`}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(
+                      `/draws/generator?game_id=${ticket.game_id}&numbers=${ticket.main_numbers.join(",")}${ticket.special_numbers.length ? `&special=${ticket.special_numbers.join(",")}` : ""}`,
+                    )
+                  }
+                  className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+                >
+                  <Dices className="h-3.5 w-3.5" />
+                  Użyj w generatorze
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate(toJournalUrl(ticket))}
+                  className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  Zapisz w dzienniku
+                </button>
+                {canUseAi ? (
+                  <button
+                    type="button"
+                    onClick={() => handleExplain(ticket.id)}
+                    disabled={!consent || createExplanation.isPending}
+                    className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {createExplanation.isPending ? "Generowanie..." : "Wyjaśnij AI"}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="Usunąć kupon?"
+        description="Usunięcie jest trwałe i kupon zniknie z listy zapisanych zestawów."
+        confirmLabel="Usuń"
+        confirmVariant="destructive"
+        loading={deleteGeneratedSet.isPending}
+        onConfirm={handleDelete}
+      />
+    </div>
+  );
+}

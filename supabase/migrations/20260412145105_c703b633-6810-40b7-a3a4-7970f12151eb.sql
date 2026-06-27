@@ -30,8 +30,8 @@ CREATE TRIGGER update_app_setup_config_updated_at
   EXECUTE FUNCTION public.update_updated_at_column();
 
 -- Backups storage bucket (private)
-INSERT INTO storage.buckets (id, name, public)
-VALUES ('backups', 'backups', false);
+INSERT INTO storage.buckets (id, name)
+VALUES ('backups', 'backups');
 
 CREATE POLICY "Super admins can read backups"
   ON storage.objects FOR SELECT

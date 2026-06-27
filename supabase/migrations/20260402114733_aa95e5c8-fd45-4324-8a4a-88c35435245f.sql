@@ -257,5 +257,5 @@ INSERT INTO public.branding_settings (app_name, app_description, primary_color, 
 VALUES ('SaaS Starter', 'Platforma startowa dla aplikacji SaaS', '#1e293b', '#64748b');
 
 -- Insert default group
-INSERT INTO public.groups (name, slug, description)
-VALUES ('Domyślna', 'domyslna', 'Domyślna grupa użytkowników');
+INSERT INTO public.groups (name, description)
+VALUES ('Domyślna', 'Domyślna grupa użytkowników');

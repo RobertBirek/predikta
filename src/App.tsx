@@ -8,6 +8,7 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { BrandingProvider } from "@/contexts/BrandingContext";
 import { SeoProvider } from "@/features/seo/SeoProvider";
+import DrawsRouteGuard from "@/components/draws/DrawsRouteGuard";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import SetupGuard from "@/components/SetupGuard";
 import ErrorBoundary from "@/components/ErrorBoundary";
@@ -114,11 +115,27 @@ const ContentCalendarPage = lazy(() => import("@/pages/admin/ContentCalendarPage
 const AutoReplySettingsPage = lazy(() => import("@/pages/admin/settings/AutoReplySettingsPage"));
 const DrawsDashboard = lazy(() => import("@/pages/draws/DrawsDashboardPage"));
 const DrawsHistory = lazy(() => import("@/pages/draws/DrawsHistoryPage"));
+const DrawsGames = lazy(() => import("@/pages/draws/DrawsGamesPage"));
+const DrawsGameDetails = lazy(() => import("@/pages/draws/DrawsGameDetailsPage"));
+const DrawsWinnings = lazy(() => import("@/pages/draws/DrawsWinningsPage"));
 const DrawsStatistics = lazy(() => import("@/pages/draws/DrawsStatisticsPage"));
 const DrawsGenerator = lazy(() => import("@/pages/draws/DrawsGeneratorPage"));
+const DrawsAi = lazy(() => import("@/pages/draws/DrawsAiPage"));
+const DrawsFavorites = lazy(() => import("@/pages/draws/DrawsFavoritesPage"));
+const DrawsTickets = lazy(() => import("@/pages/draws/DrawsTicketsPage"));
 const DrawsJournal = lazy(() => import("@/pages/draws/DrawsJournalPage"));
+const DrawsMyPlays = lazy(() => import("@/pages/draws/DrawsMyPlaysPage"));
+const DrawsAnalyticsLab = lazy(() => import("@/pages/draws/DrawsAnalyticsLabPage"));
+const DrawsCatalog = lazy(() => import("@/pages/draws/DrawsCatalogPage"));
+const DrawsCheckNumbers = lazy(() => import("@/pages/draws/DrawsCheckNumbersPage"));
+const DrawsCompareGames = lazy(() => import("@/pages/draws/DrawsCompareGamesPage"));
+const DrawsMillionaireSim = lazy(() => import("@/pages/draws/DrawsMillionaireSimPage"));
+const DrawsDream = lazy(() => import("@/pages/draws/DrawsDreamPage"));
+const DrawsAiVsRandom = lazy(() => import("@/pages/draws/DrawsAiVsRandomPage"));
+const DrawsLocations = lazy(() => import("@/pages/draws/DrawsLocationsPage"));
 const DrawsImport = lazy(() => import("@/pages/draws/DrawsImportPage"));
 const DrawsSync = lazy(() => import("@/pages/draws/DrawsSyncPage"));
+const DrawsSettings = lazy(() => import("@/pages/admin/draws/DrawsSettingsPage"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 
 const App = () => (
@@ -188,14 +205,34 @@ const App = () => (
                           <Route path="/support" element={<SupportPage />} />
                           <Route path="/surveys" element={<SurveysPage />} />
                           <Route path="/opinie" element={<UserReviewsPage />} />
-                          {/* Business - draws domain */}
-                          <Route path="/business/draws" element={<DrawsDashboard />} />
-                          <Route path="/business/draws/history" element={<DrawsHistory />} />
-                          <Route path="/business/draws/statistics" element={<DrawsStatistics />} />
-                          <Route path="/business/draws/generator" element={<DrawsGenerator />} />
-                          <Route path="/business/draws/journal" element={<DrawsJournal />} />
-                          <Route path="/business/draws/import" element={<DrawsImport />} />
-                          <Route path="/business/draws/sync" element={<DrawsSync />} />
+                          {/* Domain: draws */}
+                          <Route element={<DrawsRouteGuard />}>
+                            <Route path="/draws" element={<DrawsDashboard />} />
+                            <Route path="/draws/history" element={<DrawsHistory />} />
+                            <Route path="/draws/games" element={<DrawsGames />} />
+                            <Route path="/draws/games/:gameId" element={<DrawsGameDetails />} />
+                            <Route path="/draws/winnings" element={<DrawsWinnings />} />
+                            <Route path="/draws/statistics" element={<DrawsStatistics />} />
+                            <Route path="/draws/generator" element={<DrawsGenerator />} />
+                            <Route path="/draws/ai" element={<DrawsAi />} />
+                            <Route path="/draws/favorites" element={<DrawsFavorites />} />
+                            <Route path="/draws/tickets" element={<DrawsTickets />} />
+                            <Route path="/draws/journal" element={<Navigate to="/draws/plays" replace />} />
+                            <Route path="/draws/plays" element={<DrawsMyPlays />} />
+                            <Route path="/draws/analytics-lab" element={<DrawsAnalyticsLab />} />
+                            <Route path="/draws/catalog" element={<DrawsCatalog />} />
+                            <Route path="/draws/locations" element={<DrawsLocations />} />
+                            <Route path="/draws/check-numbers" element={<DrawsCheckNumbers />} />
+                            <Route path="/draws/compare" element={<DrawsCompareGames />} />
+                            <Route path="/draws/millionaire-sim" element={<DrawsMillionaireSim />} />
+                            <Route path="/draws/dream" element={<DrawsDream />} />
+                            <Route path="/draws/ai-vs-random" element={<DrawsAiVsRandom />} />
+                            <Route path="/draws/import" element={<Navigate to="/admin/draws/import" replace />} />
+                            <Route path="/draws/sync" element={<Navigate to="/admin/draws/sync" replace />} />
+                            {/* Legacy redirects */}
+                            <Route path="/business/draws" element={<Navigate to="/draws" replace />} />
+                            <Route path="/business/draws/*" element={<Navigate to="/draws" replace />} />
+                          </Route>
                         </Route>
 
                         {/* Admin area */}
@@ -214,6 +251,11 @@ const App = () => (
                           <Route path="/admin/roles" element={<AdminRolesPage />} />
                           <Route path="/admin/modules" element={<AdminModulesPage />} />
                           <Route path="/admin/audit-log" element={<AdminAuditLogPage />} />
+                          <Route path="/admin/draws" element={<DrawsDashboard />} />
+                          <Route path="/admin/draws/import" element={<DrawsImport />} />
+                          <Route path="/admin/draws/sync" element={<DrawsSync />} />
+                          <Route path="/admin/draws/statistics" element={<DrawsStatistics />} />
+                          <Route path="/admin/draws/settings" element={<DrawsSettings />} />
                           <Route path="/admin/landing" element={<LandingBuilderPage />} />
                           <Route path="/admin/blog" element={<BlogAdminListPage />} />
                           <Route path="/admin/blog/categories" element={<BlogCategoriesPage />} />

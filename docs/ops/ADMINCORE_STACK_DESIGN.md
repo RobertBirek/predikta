@@ -101,6 +101,13 @@ Browser
 
 - profil `admin` lub `observability`
 
+### draws-sync-cron
+
+- worker działający w tle w compose
+- uruchamia dzienny sync aktualnych wyników dla aktywnych gier
+- wymaga skonfigurowanego `LOTTO_API_KEY`
+- nie wystawia żadnych portów publicznych
+
 ## Sieci
 
 ### internal

@@ -903,6 +903,14 @@ serve(async (req) => {
 
     return jsonResponse(result, 200);
   } catch (error: unknown) {
+    // Log the full error for debugging
+    if (!(error instanceof AppError) && !(error instanceof RateLimitError)) {
+      console.error("[admin-users] unhandled error:", error instanceof Error ? error.message : String(error));
+      if (error instanceof Error && error.stack) {
+        console.error("[admin-users] stack:", error.stack);
+      }
+    }
+
     if (error instanceof RateLimitError) {
       return rateLimitResponse(error.retryAfterSeconds, error.message);
     }

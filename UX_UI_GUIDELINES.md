@@ -154,7 +154,8 @@ Nowe moduły biznesowe projektujemy jako `domains/<domain-key>`.
 Każdy moduł domenowy powinien:
 
 - mieć neutralne nazwy tras, ekranów i sekcji,
-- nie używać marek operatorów ani nazw własnych gier jako struktury UI,
+- nie używać logo, kolorystyki ani identyfikacji wizualnej operatorów,
+- nazwy własne gier (Lotto, Eurojackpot, Mini Lotto itp.) mogą być używane w treści UI, menu wyboru gry i etykietach danych — art. 156 p.w.p. (uczciwy użytek),
 - zachowywać analityczny, data-dense charakter Predikty,
 - używać wspólnego zestawu komponentów z reusable infrastructure.
 

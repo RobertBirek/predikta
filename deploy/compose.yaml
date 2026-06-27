@@ -74,6 +74,8 @@ services:
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       BUYMEACOFFEE_WEBHOOK_SECRET: ${BUYMEACOFFEE_WEBHOOK_SECRET:-}
       BUYMEACOFFEE_ALLOW_UNSIGNED_WEBHOOKS: ${BUYMEACOFFEE_ALLOW_UNSIGNED_WEBHOOKS:-false}
+      LOTTO_API_BASE_URL: ${LOTTO_API_BASE_URL:-https://developers.lotto.pl}
+      LOTTO_API_KEY: ${LOTTO_API_KEY:-}
     volumes:
       - ${DATA_ROOT:-./volumes}/runtime:/app/.runtime
       - ${DATA_ROOT:-./volumes}/runtime-config:/app/runtime-config
@@ -85,6 +87,42 @@ services:
       timeout: 5s
       retries: 3
       start_period: 5s
+    networks:
+      - internal
+
+  draws-sync-cron:
+    image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
+    build:
+      context: ..
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    user: "node:node"
+    depends_on:
+      admincore-api:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+    environment:
+      ANON_KEY: ${ANON_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_PASSWORD_URI: ${POSTGRES_PASSWORD_URI}
+      DRAW_SYNC_CRON_HOUR: ${DRAW_SYNC_CRON_HOUR:-03}
+      DRAW_SYNC_CRON_MINUTE: ${DRAW_SYNC_CRON_MINUTE:-05}
+      DRAW_SYNC_CRON_LOOKBACK_DAYS: ${DRAW_SYNC_CRON_LOOKBACK_DAYS:-14}
+      DRAW_SYNC_CRON_TZ: ${DRAW_SYNC_CRON_TZ:-Europe/Warsaw}
+      DRAW_SYNC_CURRENT_URL: http://admincore-api:8787/api/draws/sync-current
+      DRAW_SYNC_CRON_ONCE: ${DRAW_SYNC_CRON_ONCE:-false}
+      LOTTO_API_KEY: ${LOTTO_API_KEY:-}
+    command: ["bash", "/app/deploy/scripts/sync-current-draws.sh"]
+    volumes:
+      - ./scripts:/app/deploy/scripts:ro
     networks:
       - internal
 
@@ -135,6 +173,7 @@ services:
     networks:
       - internal
       - public
+      - proxy
 
   auth:
     image: supabase/gotrue:v2.186.0
@@ -213,7 +252,11 @@ services:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -sSfL --head -o /dev/null -H 'Authorization: Bearer ${ANON_KEY}' http://127.0.0.1:4000/api/tenants/realtime-dev/health"]
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sSfL --head -o /dev/null -H 'Authorization: Bearer ${ANON_KEY}' http://127.0.0.1:4000/api/tenants/realtime-dev/health",
+        ]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -330,6 +373,8 @@ services:
       - ./supabase/db/logs.sql:/docker-entrypoint-initdb.d/migrations/99-logs.sql:ro
       - ${DATA_ROOT:-./volumes}/postgres:/var/lib/postgresql/data
       - ${DATA_ROOT:-./volumes}/pgsodium/pgsodium_root.key:/etc/postgresql-custom/pgsodium_root.key:ro
+      - ${DATA_ROOT:-./volumes}/certs/server.crt:/etc/postgresql-certs/server.crt:ro
+      - ${DATA_ROOT:-./volumes}/certs/server.key:/etc/postgresql-certs/server.key:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
       interval: 10s
@@ -355,9 +400,9 @@ services:
       - -c
       - ssl=on
       - -c
-      - ssl_cert_file=/var/lib/postgresql/data/server.crt
+      - ssl_cert_file=/etc/postgresql-certs/server.crt
       - -c
-      - ssl_key_file=/var/lib/postgresql/data/server.key
+      - ssl_key_file=/etc/postgresql-certs/server.key
     ports:
       - ${POSTGRES_BIND_IP:-127.0.0.1}:${POSTGRES_HOST_PORT:-15433}:${POSTGRES_PORT:-5432}
     networks:
@@ -385,7 +430,7 @@ services:
       - internal
 
   analytics:
-    profiles: ["admin","observability"]
+    profiles: ["admin", "observability"]
     image: supabase/logflare:1.36.1
     restart: unless-stopped
     depends_on:
@@ -425,7 +470,11 @@ services:
       meta:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/platform/profile').then((r) => { if (r.status !== 200) throw new Error(r.status) })\""]
+      test:
+        [
+          "CMD-SHELL",
+          'node -e "fetch(''http://127.0.0.1:3000/api/platform/profile'').then((r) => { if (r.status !== 200) throw new Error(r.status) })"',
+        ]
       interval: 10s
       timeout: 10s
       retries: 5

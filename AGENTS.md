@@ -15,13 +15,15 @@
 - Predikta jest produktem; odziedziczony admin foundation nie jest główną tożsamością repo.
 - Nowe obszary biznesowe projektujemy jako `domains/<domain-key>`.
 - Pierwszy zatwierdzony klucz domeny to `draws`.
-- Nie używamy nazw operatorów, marek, nazw własnych gier ani ich identyfikacji wizualnej w strukturze produktu.
+- Nie używamy logo, kolorystyki ani identyfikacji wizualnej operatorów.
+- Nazwy własne gier (Lotto, Eurojackpot, Mini Lotto itp.) są dozwolone w treści informacyjnej i UI na podstawie art. 156 p.w.p. (uczciwy użytek). Użytkownicy muszą wiedzieć, czego dotyczą dane.
+- `LEGAL_COMPLIANCE.md` — pełne reguły użycia znaków towarowych (§2).
 
 ## Architecture
 
 - `src/` — frontend SPA. `src/main.tsx` calls `/api/bootstrap/status` before rendering, swapping the Supabase client to runtime bootstrap config when available.
 - `server/` — Node API. In dev, mounted into Vite via `server/api/router.ts` (`/api/*` is real, never mocked). In Docker, runs standalone via `server/api-server.ts` on `API_PORT` (default 8787).
-  - API modules: `bootstrap`, `auth`, `backups`, `migrations`, `payments`, `api-keys`, `security`, `health` — each in `server/<name>/router.ts`.
+  - API modules: `bootstrap`, `auth`, `backups`, `migrations`, `payments`, `api-keys`, `security`, `health`, `domains/draws` — each in `server/<name>/router.ts`.
 - `deploy/` — source of truth for Compose stack, env templates, and operational scripts.
 - `supabase/migrations/` — SQL schema. `deploy/scripts/apply-migrations.sh` applies files in sorted filename order, tracking them in `supabase_migrations.schema_migrations`.
 

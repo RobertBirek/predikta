@@ -1,0 +1,31 @@
+app:
+  slug: predikta
+  name: Predikta
+  baseUrl: https://predikta.pl
+  additionalRedirectUrls:
+    - https://predikta.pl/dashboard
+
+supabase:
+  baseUrl: https://supabase.predikta.pl
+  projectId: predikta
+
+deploy:
+  composeProjectName: predikta
+  dataRoot: ./volumes
+  bindIp: 127.0.0.1
+  webPort: 8082
+  kongPort: 8002
+  studioPort: 3002
+  metaPort: 8083
+
+version:
+  app: 0.1.0
+  gitSha: local
+
+images:
+  web: admincore-web:local
+  api: admincore-api:local
+  functions: admincore-functions:local
+
+modules:
+  disabled: []

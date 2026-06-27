@@ -1,12 +1,12 @@
-import { useState, useRef, useEffect } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { NavLink } from '@/components/NavLink';
-import { SidebarAppFooter } from '@/components/SidebarAppFooter';
-import { useBrandingLogo } from '@/hooks/useBrandingLogo';
-import { useSystemModules } from '@/hooks/useSystemModules';
-import { usePermissions } from '@/hooks/usePermissions';
-import { useUserRole } from '@/hooks/useUserRole';
-import { useMobileNavClose } from '@/hooks/useMobileNavClose';
+import { useState, useRef, useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { NavLink } from "@/components/NavLink";
+import { SidebarAppFooter } from "@/components/SidebarAppFooter";
+import { useBrandingLogo } from "@/hooks/useBrandingLogo";
+import { useSystemModules } from "@/hooks/useSystemModules";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useUserRole } from "@/hooks/useUserRole";
+import { useMobileNavClose } from "@/hooks/useMobileNavClose";
 import {
   Sidebar,
   SidebarGroup,
@@ -16,21 +16,12 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
-} from '@/components/ui/sidebar';
-import {
-  getVisibleAdminAreas,
-  getRoutesForArea,
-} from '@/features/routing/navigation-visibility';
-import type { AdminNavArea } from '@/features/routing/route-config';
-import {
-  LayoutDashboard,
-  Shield,
-  Settings,
-  Globe,
-  Wrench,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
-import { cn } from '@/lib/utils';
+} from "@/components/ui/sidebar";
+import { getVisibleAdminAreas, getRoutesForArea } from "@/features/routing/navigation-visibility";
+import type { AdminNavArea } from "@/features/routing/route-config";
+import { LayoutDashboard, Shield, Settings, Globe, Wrench, Dices } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 const AREA_ICONS: Record<AdminNavArea, LucideIcon> = {
   overview: LayoutDashboard,
@@ -38,9 +29,10 @@ const AREA_ICONS: Record<AdminNavArea, LucideIcon> = {
   configuration: Settings,
   content: Globe,
   tools: Wrench,
+  draws: Dices,
 };
 
-const STORAGE_KEY = 'admincore:sidebar:activeArea';
+const STORAGE_KEY = "admincore:sidebar:activeArea";
 
 export default function AdminSidebar() {
   const { squareLogo, appName } = useBrandingLogo();
@@ -50,7 +42,7 @@ export default function AdminSidebar() {
   const { permissions, rolePermissions, loading: permissionsLoading } = usePermissions();
   const location = useLocation();
   const navigate = useNavigate();
-  const collapsed = state === 'collapsed';
+  const collapsed = state === "collapsed";
   useMobileNavClose();
 
   const ctx = {
@@ -71,11 +63,7 @@ export default function AdminSidebar() {
   const currentPath = location.pathname;
   function findActiveArea(): AdminNavArea | null {
     const matching = areas.find((a) =>
-      a.routes.some((r) =>
-        r.path === '/admin'
-          ? currentPath === '/admin'
-          : currentPath.startsWith(r.path),
-      ),
+      a.routes.some((r) => (r.path === "/admin" ? currentPath === "/admin" : currentPath.startsWith(r.path))),
     );
     return matching?.key ?? areas[0]?.key ?? null;
   }
@@ -83,12 +71,8 @@ export default function AdminSidebar() {
   const resolvedArea = activeArea ?? findActiveArea();
   const effectiveFlyout = collapsed ? (flyoutArea ?? resolvedArea) : null;
 
-  const activeRoutes = resolvedArea
-    ? getRoutesForArea(ctx, resolvedArea)
-    : [];
-  const flyoutRoutes = effectiveFlyout
-    ? getRoutesForArea(ctx, effectiveFlyout)
-    : [];
+  const activeRoutes = resolvedArea ? getRoutesForArea(ctx, resolvedArea) : [];
+  const flyoutRoutes = effectiveFlyout ? getRoutesForArea(ctx, effectiveFlyout) : [];
 
   // Save active area to localStorage
   useEffect(() => {
@@ -110,48 +94,40 @@ export default function AdminSidebar() {
   useEffect(() => {
     if (!collapsed || !flyoutArea) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFlyoutArea(null);
+      if (e.key === "Escape") setFlyoutArea(null);
     };
     const handleClick = (e: MouseEvent) => {
       if (flyoutRef.current && !flyoutRef.current.contains(e.target as Node)) {
         const target = e.target as HTMLElement;
-        if (!target.closest('[data-area-trigger]')) {
+        if (!target.closest("[data-area-trigger]")) {
           setFlyoutArea(null);
         }
       }
     };
-    document.addEventListener('keydown', handleKey);
-    document.addEventListener('mousedown', handleClick);
+    document.addEventListener("keydown", handleKey);
+    document.addEventListener("mousedown", handleClick);
     return () => {
-      document.removeEventListener('keydown', handleKey);
-      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener("keydown", handleKey);
+      document.removeEventListener("mousedown", handleClick);
     };
   }, [collapsed, flyoutArea]);
 
   if (permissionsLoading) return null;
 
-  const grouped = activeRoutes.reduce<Record<string, typeof activeRoutes>>(
-    (acc, route) => {
-      const group = route.navGroup ?? 'Inne';
-      acc[group] = [...(acc[group] ?? []), route];
-      return acc;
-    },
-    {},
-  );
+  const grouped = activeRoutes.reduce<Record<string, typeof activeRoutes>>((acc, route) => {
+    const group = route.navGroup ?? "Inne";
+    acc[group] = [...(acc[group] ?? []), route];
+    return acc;
+  }, {});
 
-  const flyoutGrouped = flyoutRoutes.reduce<Record<string, typeof flyoutRoutes>>(
-    (acc, route) => {
-      const group = route.navGroup ?? 'Inne';
-      acc[group] = [...(acc[group] ?? []), route];
-      return acc;
-    },
-    {},
-  );
+  const flyoutGrouped = flyoutRoutes.reduce<Record<string, typeof flyoutRoutes>>((acc, route) => {
+    const group = route.navGroup ?? "Inne";
+    acc[group] = [...(acc[group] ?? []), route];
+    return acc;
+  }, {});
 
-  const activeAreaLabel = areas.find((a) => a.key === resolvedArea)?.label ?? '';
-  const flyoutLabel = effectiveFlyout
-    ? areas.find((a) => a.key === effectiveFlyout)?.label ?? ''
-    : '';
+  const activeAreaLabel = areas.find((a) => a.key === resolvedArea)?.label ?? "";
+  const flyoutLabel = effectiveFlyout ? (areas.find((a) => a.key === effectiveFlyout)?.label ?? "") : "";
 
   const handleAreaClick = (areaKey: AdminNavArea) => {
     setActiveArea(areaKey);
@@ -159,7 +135,7 @@ export default function AdminSidebar() {
       setFlyoutArea(flyoutArea === areaKey ? null : areaKey);
     } else {
       setFlyoutArea(null);
-      if (areaKey === 'overview' && areas.find((a) => a.key === areaKey)?.routes[0]) {
+      if (areaKey === "overview" && areas.find((a) => a.key === areaKey)?.routes[0]) {
         navigate(areas.find((a) => a.key === areaKey)!.routes[0].path);
       }
     }
@@ -175,14 +151,14 @@ export default function AdminSidebar() {
          */}
         <nav className="flex flex-col items-center w-10 shrink-0 border-r border-sidebar-border/40 py-2 z-10 bg-sidebar">
           <button
-            onClick={() => navigate('/admin')}
+            onClick={() => navigate("/admin")}
             title="Przegląd"
             className="flex h-9 w-9 items-center justify-center rounded-lg text-sidebar-foreground/40 hover:text-sidebar-foreground mb-2"
           >
             {squareLogo ? (
               <img src={squareLogo} alt={appName} className="h-5 w-5 rounded object-contain" />
             ) : (
-              <span className="text-xs font-bold">{appName?.charAt(0) || 'S'}</span>
+              <span className="text-xs font-bold">{appName?.charAt(0) || "S"}</span>
             )}
           </button>
 
@@ -197,10 +173,10 @@ export default function AdminSidebar() {
                   onClick={() => handleAreaClick(area.key)}
                   title={area.label}
                   className={cn(
-                    'flex h-9 w-9 items-center justify-center rounded-lg transition-all duration-150',
+                    "flex h-9 w-9 items-center justify-center rounded-lg transition-all duration-150",
                     isActive
-                      ? 'bg-sidebar-accent text-sidebar-accent-foreground shadow-sm'
-                      : 'text-sidebar-foreground/40 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
+                      ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
+                      : "text-sidebar-foreground/40 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground",
                   )}
                 >
                   <Icon className="h-4 w-4" />
@@ -214,7 +190,8 @@ export default function AdminSidebar() {
          * Content panel — expanded mode only.
          */}
         {!collapsed && (
-          <div className="flex flex-1 flex-col overflow-hidden transition-opacity duration-200 ease-linear"
+          <div
+            className="flex flex-1 flex-col overflow-hidden transition-opacity duration-200 ease-linear"
             key={resolvedArea}
           >
             <div className="flex items-center gap-2 h-12 shrink-0 px-3 border-b border-sidebar-border/40">
@@ -228,34 +205,31 @@ export default function AdminSidebar() {
             <div className="flex-1 overflow-y-auto px-2 py-1">
               {Object.entries(grouped).map(([groupName, routes], idx) => (
                 <SidebarGroup key={groupName}>
-                  <SidebarGroupLabel className={cn(
-                    'text-[10px] uppercase tracking-widest text-sidebar-foreground/40',
-                    idx > 0 && 'pt-3 border-t border-sidebar-border/20 mt-1',
-                  )}>
+                  <SidebarGroupLabel
+                    className={cn(
+                      "text-[10px] uppercase tracking-widest text-sidebar-foreground/40",
+                      idx > 0 && "pt-3 border-t border-sidebar-border/20 mt-1",
+                    )}
+                  >
                     {groupName}
                   </SidebarGroupLabel>
                   <SidebarGroupContent>
                     <SidebarMenu>
                       {routes.map((route) => {
                         const isRouteActive =
-                          route.path === '/admin'
-                            ? location.pathname === '/admin'
+                          route.path === "/admin"
+                            ? location.pathname === "/admin"
                             : location.pathname.startsWith(route.path);
                         return (
                           <SidebarMenuItem key={route.path}>
-                            <SidebarMenuButton
-                              asChild
-                              isActive={isRouteActive}
-                            >
+                            <SidebarMenuButton asChild isActive={isRouteActive}>
                               <NavLink
                                 to={route.path}
-                                end={route.path === '/admin'}
+                                end={route.path === "/admin"}
                                 className="hover:bg-sidebar-accent/50 border-l-2 border-transparent pl-3 rounded-none"
                                 activeClassName="bg-sidebar-accent text-sidebar-accent-foreground font-medium border-l-sidebar-foreground"
                               >
-                                {route.icon ? (
-                                  <route.icon className="mr-2 h-4 w-4 flex-shrink-0" />
-                                ) : null}
+                                {route.icon ? <route.icon className="mr-2 h-4 w-4 flex-shrink-0" /> : null}
                                 <span className="truncate">{route.label}</span>
                               </NavLink>
                             </SidebarMenuButton>
@@ -300,8 +274,8 @@ export default function AdminSidebar() {
                   </p>
                   {routes.map((route) => {
                     const isRouteActive =
-                      route.path === '/admin'
-                        ? location.pathname === '/admin'
+                      route.path === "/admin"
+                        ? location.pathname === "/admin"
                         : location.pathname.startsWith(route.path);
                     return (
                       <button
@@ -311,15 +285,13 @@ export default function AdminSidebar() {
                           setFlyoutArea(null);
                         }}
                         className={cn(
-                          'flex w-full items-center gap-2 px-2 py-1.5 text-xs rounded-md transition-colors border-l-2 border-transparent',
+                          "flex w-full items-center gap-2 px-2 py-1.5 text-xs rounded-md transition-colors border-l-2 border-transparent",
                           isRouteActive
-                            ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium border-l-sidebar-foreground'
-                            : 'text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
+                            ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium border-l-sidebar-foreground"
+                            : "text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground",
                         )}
                       >
-                        {route.icon ? (
-                          <route.icon className="h-3.5 w-3.5 flex-shrink-0" />
-                        ) : null}
+                        {route.icon ? <route.icon className="h-3.5 w-3.5 flex-shrink-0" /> : null}
                         <span className="truncate">{route.label}</span>
                       </button>
                     );

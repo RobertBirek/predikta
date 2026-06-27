@@ -1,18 +1,380 @@
+import { useState, useCallback, useMemo } from "react";
+import { useDrawGames, useDrawImports } from "@/features/domains/draws/hooks";
+import { parseCSV } from "@/features/domains/draws/utils";
+import type { DrawGame, DrawImport } from "@/features/domains/draws/types";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
-import { Upload } from "lucide-react";
+import { LoadingState } from "@/features/shared/ui/states/LoadingState";
+import { Upload, FileText, X, CheckCircle, XCircle, Loader2, ArrowRight, Clock, History } from "lucide-react";
+
+interface MappingConfig {
+  draw_system_id: number;
+  draw_date: number;
+  main_numbers: number;
+  special_numbers?: number;
+}
 
 export default function DrawsImportPage() {
+  const { data: games } = useDrawGames();
+  const { data: imports, isLoading: importsLoading } = useDrawImports();
+  const [gameId, setGameId] = useState<string>("");
+  const [dragOver, setDragOver] = useState(false);
+  const [csvData, setCsvData] = useState<{ headers: string[]; rows: string[][] } | null>(null);
+  const [fileName, setFileName] = useState("");
+  const [mapping, setMapping] = useState<MappingConfig>({ draw_system_id: 0, draw_date: 1, main_numbers: 2 });
+  const [importing, setImporting] = useState(false);
+  const [result, setResult] = useState<{ created: number; skipped: number; errors: number; total: number } | null>(
+    null,
+  );
+
+  const selectedGameId = gameId || (games?.[0]?.id ?? "");
+
+  const handleFile = useCallback((file: File) => {
+    if (!file.name.endsWith(".csv")) return;
+    setFileName(file.name);
+    setResult(null);
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target?.result as string;
+      const parsed = parseCSV(text);
+      setCsvData(parsed);
+      if (parsed.headers.length >= 3) {
+        setMapping({ draw_system_id: 0, draw_date: 1, main_numbers: 2 });
+      }
+    };
+    reader.readAsText(file);
+  }, []);
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      setDragOver(false);
+      const file = e.dataTransfer.files[0];
+      if (file) handleFile(file);
+    },
+    [handleFile],
+  );
+
+  const handleFileInput = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (file) handleFile(file);
+    },
+    [handleFile],
+  );
+
+  const clearFile = () => {
+    setCsvData(null);
+    setFileName("");
+    setResult(null);
+  };
+
+  const handleImport = async () => {
+    if (!csvData || !selectedGameId) return;
+    setImporting(true);
+    setResult(null);
+
+    try {
+      const resp = await fetch("/api/draws/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          game_id: selectedGameId,
+          file_name: fileName,
+          rows: csvData.rows,
+          mapping,
+        }),
+      });
+
+      const json = await resp.json();
+      if (!resp.ok) throw new Error(json.error || "Błąd importu");
+      setResult(json);
+    } catch (e: any) {
+      setResult({ created: 0, skipped: 0, errors: 1, total: csvData.rows.length });
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const previewRows = useMemo(() => csvData?.rows.slice(0, 5) ?? [], [csvData]);
+
   return (
     <div className="space-y-4">
-      <PageHeader title="Import" description="Importuj dane losowań i wyniki z plików CSV." />
-      <div className="rounded-xl border p-8 text-center">
-        <Upload className="h-8 w-8 mx-auto text-muted-foreground mb-3" />
-        <EmptyState
-          title="Funkcjonalność w przygotowaniu"
-          description="Import CSV będzie dostępny w kolejnej iteracji modułu."
-        />
+      <PageHeader title="Import CSV" description="Importuj dane losowań z plików CSV." />
+
+      {/* Game selector */}
+      <div className="flex gap-2 flex-wrap">
+        {games?.map((g: DrawGame) => (
+          <button
+            key={g.id}
+            onClick={() => setGameId(g.id)}
+            className={`px-3 py-1 rounded text-sm ${gameId === g.id ? "bg-primary text-primary-foreground" : "bg-muted"}`}
+          >
+            {g.name}
+          </button>
+        ))}
       </div>
+
+      {!games?.length ? (
+        <EmptyState title="Brak gier" description="Przed importowaniem zdefiniuj gry." />
+      ) : (
+        <>
+          {/* Upload area */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={handleDrop}
+            className={`rounded-xl border-2 border-dashed p-8 text-center transition-colors ${
+              dragOver ? "border-primary bg-primary/5" : "border-muted-foreground/25"
+            }`}
+          >
+            {!csvData ? (
+              <>
+                <Upload className="h-8 w-8 mx-auto text-muted-foreground mb-3" />
+                <p className="text-sm text-muted-foreground mb-2">Przeciągnij plik CSV lub kliknij aby wybrać</p>
+                <label className="inline-block cursor-pointer px-4 py-2 bg-primary text-primary-foreground rounded text-sm hover:opacity-90">
+                  Wybierz plik
+                  <input type="file" accept=".csv" onChange={handleFileInput} className="hidden" />
+                </label>
+                <p className="text-xs text-muted-foreground mt-2">Obsługiwane separatory: przecinek, średnik</p>
+              </>
+            ) : (
+              <div className="text-left space-y-4">
+                {/* File header */}
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <FileText className="h-5 w-5 text-muted-foreground" />
+                    <span className="text-sm font-medium">{fileName}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {csvData.rows.length} wierszy, {csvData.headers.length} kolumn
+                    </span>
+                  </div>
+                  <button onClick={clearFile} className="text-muted-foreground hover:text-foreground">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {/* Column mapping */}
+                <div className="rounded-lg border p-4 space-y-3 bg-muted/20">
+                  <p className="text-sm font-medium">Mapowanie kolumn</p>
+                  <p className="text-xs text-muted-foreground">
+                    Wskaż które kolumny CSV odpowiadają poszczególnym polom:
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <label className="text-xs text-muted-foreground block mb-1">ID losowania *</label>
+                      <select
+                        value={mapping.draw_system_id}
+                        onChange={(e) => setMapping({ ...mapping, draw_system_id: Number(e.target.value) })}
+                        className="w-full rounded border px-2 py-1.5 text-sm bg-background"
+                      >
+                        {csvData.headers.map((h, i) => (
+                          <option key={i} value={i}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs text-muted-foreground block mb-1">Data losowania *</label>
+                      <select
+                        value={mapping.draw_date}
+                        onChange={(e) => setMapping({ ...mapping, draw_date: Number(e.target.value) })}
+                        className="w-full rounded border px-2 py-1.5 text-sm bg-background"
+                      >
+                        {csvData.headers.map((h, i) => (
+                          <option key={i} value={i}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs text-muted-foreground block mb-1">Liczby główne *</label>
+                      <select
+                        value={mapping.main_numbers}
+                        onChange={(e) => setMapping({ ...mapping, main_numbers: Number(e.target.value) })}
+                        className="w-full rounded border px-2 py-1.5 text-sm bg-background"
+                      >
+                        {csvData.headers.map((h, i) => (
+                          <option key={i} value={i}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs text-muted-foreground block mb-1">Liczby specjalne</label>
+                      <select
+                        value={mapping.special_numbers ?? ""}
+                        onChange={(e) =>
+                          setMapping({
+                            ...mapping,
+                            special_numbers: e.target.value ? Number(e.target.value) : undefined,
+                          })
+                        }
+                        className="w-full rounded border px-2 py-1.5 text-sm bg-background"
+                      >
+                        <option value="">— pomiń —</option>
+                        {csvData.headers.map((h, i) => (
+                          <option key={i} value={i}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <button
+                    onClick={handleImport}
+                    disabled={importing || !selectedGameId}
+                    className="px-4 py-2 bg-primary text-primary-foreground rounded text-sm flex items-center gap-2 disabled:opacity-50"
+                  >
+                    {importing ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" /> Importowanie...
+                      </>
+                    ) : (
+                      <>
+                        <ArrowRight className="h-4 w-4" /> Importuj dane
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* Preview table */}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs border rounded">
+                    <thead>
+                      <tr className="bg-muted/50">
+                        {csvData.headers.map((h, i) => (
+                          <th key={i} className="p-2 text-left font-medium whitespace-nowrap">
+                            {h}
+                            {i === mapping.draw_system_id && <span className="text-primary ml-1">[ID]</span>}
+                            {i === mapping.draw_date && <span className="text-primary ml-1">[data]</span>}
+                            {i === mapping.main_numbers && <span className="text-primary ml-1">[liczby]</span>}
+                            {i === mapping.special_numbers && <span className="text-amber-500 ml-1">[specj.]</span>}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {previewRows.map((row, ri) => (
+                        <tr key={ri} className="border-t">
+                          {row.map((cell, ci) => (
+                            <td key={ci} className="p-2 whitespace-nowrap">
+                              {cell}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Import result */}
+          {result && (
+            <div
+              className={`rounded-xl border p-4 ${result.errors > 0 ? "border-red-200 bg-red-50 dark:bg-red-950 dark:border-red-800" : "border-green-200 bg-green-50 dark:bg-green-950 dark:border-green-800"}`}
+            >
+              <div className="flex items-center gap-2 mb-2">
+                {result.errors > 0 ? (
+                  <XCircle className="h-5 w-5 text-red-500" />
+                ) : (
+                  <CheckCircle className="h-5 w-5 text-green-500" />
+                )}
+                <span className="font-medium text-sm">Wynik importu</span>
+              </div>
+              <div className="grid gap-1 text-sm">
+                <div className="flex justify-between">
+                  <span>Wierszy łącznie:</span>
+                  <span className="font-mono">{result.total}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Zaimportowano:</span>
+                  <span className="font-mono text-green-600">{result.created}</span>
+                </div>
+                {result.skipped > 0 && (
+                  <div className="flex justify-between">
+                    <span>Pominięto:</span>
+                    <span className="font-mono text-amber-600">{result.skipped}</span>
+                  </div>
+                )}
+                {result.errors > 0 && (
+                  <div className="flex justify-between">
+                    <span>Błędy:</span>
+                    <span className="font-mono text-red-600">{result.errors}</span>
+                  </div>
+                )}
+              </div>
+              {result.created > 0 && (
+                <p className="text-xs text-muted-foreground mt-2">
+                  Przejdź do Historii lub Statystyk aby zobaczyć zaimportowane dane. Użyj przycisku "Przelicz" na
+                  stronie Statystyki.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Import history */}
+          <div className="rounded-xl border">
+            <div className="p-4 border-b">
+              <h3 className="font-medium flex items-center gap-2">
+                <History className="h-4 w-4" />
+                Historia importów
+              </h3>
+            </div>
+            <div className="p-4">
+              {importsLoading ? (
+                <LoadingState title="Historia" />
+              ) : !imports?.length ? (
+                <EmptyState
+                  title="Brak importów"
+                  description="Historia importów pojawi się po pierwszym przesłaniu pliku."
+                />
+              ) : (
+                <div className="space-y-2">
+                  {imports.map((imp: DrawImport) => (
+                    <div key={imp.id} className="flex items-center justify-between rounded-lg border p-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-sm">{imp.file_name}</span>
+                          <span
+                            className={`text-xs px-1.5 py-0.5 rounded ${
+                              imp.status === "completed"
+                                ? "bg-green-100 text-green-700"
+                                : imp.status === "failed"
+                                  ? "bg-red-100 text-red-700"
+                                  : imp.status === "processing"
+                                    ? "bg-blue-100 text-blue-700"
+                                    : "bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            {imp.status}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                          <span className="flex items-center gap-1">
+                            <Clock className="h-3 w-3" />
+                            {new Date(imp.created_at).toLocaleDateString("pl-PL")}
+                          </span>
+                          {imp.processed_count > 0 && <span>+{imp.processed_count} rekordów</span>}
+                          {imp.error_count > 0 && <span className="text-red-500">{imp.error_count} błędów</span>}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

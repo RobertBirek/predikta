@@ -15,22 +15,10 @@ describe("surveys module contracts", () => {
     path.resolve(process.cwd(), "supabase/migrations/20260610120000_surveys_email_templates.sql"),
     "utf8",
   );
-  const routeConfig = readFileSync(
-    path.resolve(process.cwd(), "src/features/routing/route-config.ts"),
-    "utf8",
-  );
-  const appRouteConfig = readFileSync(
-    path.resolve(process.cwd(), "src/features/routing/app-route-config.ts"),
-    "utf8",
-  );
-  const modulesConfig = readFileSync(
-    path.resolve(process.cwd(), "src/config/modules.ts"),
-    "utf8",
-  );
-  const appTsx = readFileSync(
-    path.resolve(process.cwd(), "src/App.tsx"),
-    "utf8",
-  );
+  const routeConfig = readFileSync(path.resolve(process.cwd(), "src/features/routing/route-config.ts"), "utf8");
+  const appRouteConfig = readFileSync(path.resolve(process.cwd(), "src/features/routing/app-route-config.ts"), "utf8");
+  const modulesConfig = readFileSync(path.resolve(process.cwd(), "src/config/modules.ts"), "utf8");
+  const appTsx = readFileSync(path.resolve(process.cwd(), "src/App.tsx"), "utf8");
 
   describe("tables and schema", () => {
     it("creates surveys table with all required columns", () => {
@@ -67,7 +55,9 @@ describe("surveys module contracts", () => {
     });
 
     it("creates survey_question_type enum with all 4 types", () => {
-      expect(mainSql).toContain("CREATE TYPE public.survey_question_type AS ENUM ('text', 'single_choice', 'multiple_choice', 'rating')");
+      expect(mainSql).toContain(
+        "CREATE TYPE public.survey_question_type AS ENUM ('text', 'single_choice', 'multiple_choice', 'rating')",
+      );
     });
   });
 
@@ -86,7 +76,9 @@ describe("surveys module contracts", () => {
     });
 
     it("prevents duplicate survey responses via RLS", () => {
-      expect(mainSql).toContain("AND NOT EXISTS (SELECT 1 FROM public.survey_responses sr WHERE sr.survey_id = survey_id AND sr.user_id = auth.uid())");
+      expect(mainSql).toContain(
+        "AND NOT EXISTS (SELECT 1 FROM public.survey_responses sr WHERE sr.survey_id = survey_id AND sr.user_id = auth.uid())",
+      );
     });
   });
 
@@ -155,23 +147,23 @@ describe("surveys module contracts", () => {
 
   describe("frontend integration", () => {
     it("registers surveys permissions in route-config.ts", () => {
-      expect(routeConfig).toContain("'surveys.read'");
-      expect(routeConfig).toContain("'surveys.manage'");
+      expect(routeConfig).toContain('"surveys.read"');
+      expect(routeConfig).toContain('"surveys.manage"');
     });
 
     it("adds user route /surveys in app-route-config.ts", () => {
-      expect(appRouteConfig).toContain("path: '/surveys'");
-      expect(appRouteConfig).toContain("moduleKey: 'surveys'");
+      expect(appRouteConfig).toContain('path: "/surveys"');
+      expect(appRouteConfig).toContain('moduleKey: "surveys"');
     });
 
     it("adds admin route /admin/settings/surveys in route-config.ts", () => {
-      expect(routeConfig).toContain("path: '/admin/settings/surveys'");
-      expect(routeConfig).toContain("moduleKey: 'surveys_admin'");
+      expect(routeConfig).toContain('path: "/admin/settings/surveys"');
+      expect(routeConfig).toContain('moduleKey: "surveys_admin"');
     });
 
     it("adds survey plugin keys in modules.ts", () => {
-      expect(modulesConfig).toContain("'surveys_admin'");
-      expect(modulesConfig).toContain("'surveys'");
+      expect(modulesConfig).toContain('"surveys_admin"');
+      expect(modulesConfig).toContain('"surveys"');
     });
 
     it("lazy-loads SurveysPage in App.tsx", () => {
@@ -187,8 +179,7 @@ describe("surveys module contracts", () => {
     });
 
     it("routes /admin/settings/surveys in admin area", () => {
-      expect(appTsx).toContain("path=\"surveys\"");
+      expect(appTsx).toContain('path="surveys"');
     });
   });
 });
-
