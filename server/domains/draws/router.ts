@@ -1036,6 +1036,19 @@ async function handleSyncPrizes(
   });
 }
 
+const LOTTO_JACKPOT_GAME_TYPES = new Set<LottoApiGameType>([
+  "Lotto",
+  "EuroJackpot",
+  "MultiMulti",
+  "MiniLotto",
+  "Kaskada",
+  "Keno",
+  "EkstraPensja",
+  "EkstraPremia",
+  "Szybkie600",
+  "ZakladySpecjalne",
+]);
+
 async function handleSyncJackpots(
   req: IncomingMessage,
   res: ServerResponse,
@@ -1063,10 +1076,22 @@ async function handleSyncJackpots(
       continue;
     }
 
-    const [info, jackpot] = await Promise.all([
-      fetchLottoGameInfo({ baseUrl, apiKey, gameType }),
-      fetchLottoGameJackpot({ baseUrl, apiKey, gameType }),
-    ]);
+    if (!LOTTO_JACKPOT_GAME_TYPES.has(gameType)) {
+      totals.failed += 1;
+      continue;
+    }
+
+    let info = null,
+      jackpot = null;
+    try {
+      [info, jackpot] = await Promise.all([
+        fetchLottoGameInfo({ baseUrl, apiKey, gameType }),
+        fetchLottoGameJackpot({ baseUrl, apiKey, gameType }),
+      ]);
+    } catch (err) {
+      totals.failed += 1;
+      continue;
+    }
     const nowIso = new Date().toISOString();
     const snapshotAt = jackpot?.closestDraw ?? jackpot?.nextDrawDate ?? null;
 
