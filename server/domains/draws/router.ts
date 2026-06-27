@@ -1076,23 +1076,26 @@ async function handleSyncJackpots(
       continue;
     }
 
-    if (!LOTTO_JACKPOT_GAME_TYPES.has(gameType)) {
-      totals.failed += 1;
-      continue;
+    const supportsJackpot = LOTTO_JACKPOT_GAME_TYPES.has(gameType);
+
+    let info = null;
+    let jackpot = null;
+    const nowIso = new Date().toISOString();
+
+    try {
+      info = await fetchLottoGameInfo({ baseUrl, apiKey, gameType });
+    } catch (err) {
+      // continue with info=null
     }
 
-    let info = null,
-      jackpot = null;
-    try {
-      [info, jackpot] = await Promise.all([
-        fetchLottoGameInfo({ baseUrl, apiKey, gameType }),
-        fetchLottoGameJackpot({ baseUrl, apiKey, gameType }),
-      ]);
-    } catch (err) {
-      totals.failed += 1;
-      continue;
+    if (supportsJackpot) {
+      try {
+        jackpot = await fetchLottoGameJackpot({ baseUrl, apiKey, gameType });
+      } catch (err) {
+        // continue with jackpot=null
+      }
     }
-    const nowIso = new Date().toISOString();
+
     const snapshotAt = jackpot?.closestDraw ?? jackpot?.nextDrawDate ?? null;
 
     const { error: gameInfoError } = await (client.from("draw_game_infos" as any) as any).upsert({
