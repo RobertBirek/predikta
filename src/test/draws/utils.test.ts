@@ -237,7 +237,7 @@ describe("draws — seed data contracts", () => {
 
   it("has correct Multi Multi parameters", () => {
     expect(seedSql).toContain("Multi Multi");
-    expect(seedSql).toContain("20, 1, 80");
+    expect(seedSql).toContain("10, 1, 80");
   });
 
   it("has correct Ekstra Pensja parameters", () => {

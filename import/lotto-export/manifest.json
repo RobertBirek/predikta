@@ -1,0 +1,24 @@
+{
+  "source": "Lovable Cloud (Supabase) — LottoAnalyzer",
+  "target": "self-hosted Supabase",
+  "scope": "public LOTTO data only (no user data, no auth, no storage)",
+  "tables": {
+    "games": {"rows": 10, "csv": "games.csv", "sql": "data-small.sql"},
+    "game_schedules": {"rows": 71, "csv": "game_schedules.csv", "sql": "data-small.sql"},
+    "sync_jobs": {"rows": 46, "csv": "sync_jobs.csv", "sql": "data-small.sql"},
+    "draw_results": {"rows": 1299086, "csv": "draw_results.csv.gz", "sql": "data-large-copy.sql.gz"},
+    "prize_tiers": {"rows": 22057, "csv": "prize_tiers.csv.gz", "sql": "data-large-copy.sql.gz"},
+    "game_stats_snapshots": {"rows": 0},
+    "imports": {"rows": 0}
+  },
+  "fk_order": ["games", "game_schedules", "draw_results", "prize_tiers", "sync_jobs"],
+  "schema_reference": "schema-reference.sql",
+  "instructions": "README-import.md",
+  "excluded": ["user_plays","user_favorite_numbers","generated_sets","user_roles","ai_analyses","app_settings","user_transactions","play_subscriptions","auth.*","storage:game-logos"],
+  "post_import_steps": [
+    "Create admin user via Supabase Studio Auth UI",
+    "INSERT INTO public.user_roles(user_id, role) VALUES ('<uuid>', 'admin')",
+    "Deploy edge functions from supabase/functions/ via supabase CLI",
+    "Set edge secrets: LOTTO_API_KEY, LOVABLE_API_KEY"
+  ]
+}

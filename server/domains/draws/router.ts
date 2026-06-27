@@ -1334,6 +1334,9 @@ async function syncDrawGame(params: {
         const resultItems = group.results?.length ? group.results : [];
 
         for (const result of resultItems) {
+          if (result.gameType && result.gameType !== gameType) {
+            continue;
+          }
           const drawSystemId = result.drawSystemId ?? group.drawSystemId;
           const drawDate = result.drawDate ?? group.drawDate ?? dayIso;
           const mainNumbers = normalizeNumberArray(result.resultsJson);
