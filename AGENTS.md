@@ -26,6 +26,10 @@
   - API modules: `bootstrap`, `auth`, `backups`, `migrations`, `payments`, `api-keys`, `security`, `health`, `domains/draws` — each in `server/<name>/router.ts`.
 - `deploy/` — source of truth for Compose stack, env templates, and operational scripts.
 - `supabase/migrations/` — SQL schema. `deploy/scripts/apply-migrations.sh` applies files in sorted filename order, tracking them in `supabase_migrations.schema_migrations`.
+- `src/features/domains/draws/` — domain logic: `types.ts`, `hooks.ts`, `utils.ts`, `stats.ts`.
+- `src/pages/draws/` — user pages (17 routes): Dashboard, Games, GameDetails, History, Winnings, Statistics, Generator, AI, MyPlays, Favorites, Tickets, Catalog, Locations, CheckNumbers, Compare, MillionaireSim, AiVsRandom, Dream.
+- `src/pages/admin/draws/` — admin pages: Dashboard, Import, Sync, Settings.
+- `src/components/draws/` — shared components: AgeGate, ComplianceFooter, DrawReplay, JackpotMeter, NumberHeatmap, ShareCard, DrawsRouteGuard.
 
 ## Commands
 

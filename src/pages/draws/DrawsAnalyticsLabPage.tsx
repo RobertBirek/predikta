@@ -16,7 +16,7 @@ import {
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
-import { BarChart3, Dices, AlertTriangle, BarChart, Sigma, TrendingUp, Shuffle } from "lucide-react";
+import { BarChart3, AlertTriangle, BarChart, Sigma, Shuffle } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BarChart as RechartBar, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 

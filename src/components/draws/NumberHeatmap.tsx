@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useCallback } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { Play, Pause } from "lucide-react";
 
 function getHeatColor(value: number, min: number, max: number): string {

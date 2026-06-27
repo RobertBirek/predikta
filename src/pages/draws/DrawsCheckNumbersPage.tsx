@@ -3,7 +3,7 @@ import { useDrawGames, useDrawResults, useUserFavorites, useGeneratedSets } from
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
-import { Search, Trophy, Dices, Star, Sparkles, Share2 } from "lucide-react";
+import { Search, Trophy } from "lucide-react";
 import ShareCard from "@/components/draws/ShareCard";
 
 function formatCurrency(amount: number): string {

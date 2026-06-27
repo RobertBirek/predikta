@@ -123,7 +123,6 @@ const DrawsGenerator = lazy(() => import("@/pages/draws/DrawsGeneratorPage"));
 const DrawsAi = lazy(() => import("@/pages/draws/DrawsAiPage"));
 const DrawsFavorites = lazy(() => import("@/pages/draws/DrawsFavoritesPage"));
 const DrawsTickets = lazy(() => import("@/pages/draws/DrawsTicketsPage"));
-const DrawsJournal = lazy(() => import("@/pages/draws/DrawsJournalPage"));
 const DrawsMyPlays = lazy(() => import("@/pages/draws/DrawsMyPlaysPage"));
 const DrawsAnalyticsLab = lazy(() => import("@/pages/draws/DrawsAnalyticsLabPage"));
 const DrawsCatalog = lazy(() => import("@/pages/draws/DrawsCatalogPage"));

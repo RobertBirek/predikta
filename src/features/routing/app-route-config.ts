@@ -2,7 +2,6 @@ import type { LucideIcon } from "lucide-react";
 import {
   BarChart3,
   Bell,
-  BookOpen,
   Calendar,
   ClipboardCheck,
   ClipboardList,

@@ -32,12 +32,7 @@ import {
   useToggleDrawSubscription,
 } from "@/features/domains/draws/hooks";
 import type { DrawGame, DrawResult } from "@/features/domains/draws/types";
-import {
-  formatDrawDateTime,
-  formatScheduleLabel,
-  getNextDrawDate,
-  generateNumbers,
-} from "@/features/domains/draws/utils";
+import { formatDrawDateTime, formatScheduleLabel, getNextDrawDate } from "@/features/domains/draws/utils";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
