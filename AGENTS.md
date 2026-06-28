@@ -94,6 +94,7 @@ Dane wyników pochodzą z dwóch źródeł:
 - `POST /api/draws/sync-jackpots` — sync kumulacji i info o grze.
 - `POST /api/draws/sync-highest-wins` — sync największych wygranych.
 - `GET /api/draws/check-gaps` — detekcja luk (limit 1000 wierszy z Supabase REST).
+- `GET /api/draws/sync-health` — status ostatnich sync-jobów.
 - `deploy/compose.yaml` zawiera 4 usługi cron (`deploy/scripts/sync-draws-cron.sh`):
 
 | Usługa               | Harmonogram      | Co robi                                                                       |
@@ -109,6 +110,24 @@ Skrypt wspiera zmienne:
 - `DRAW_SYNC_GAME_KEYS` — klucze gier do per-game trigger (np. `keno,szybkie_600`)
 - `DRAW_SYNC_DO_PRIZES`, `DRAW_SYNC_DO_JACKPOTS`, `DRAW_SYNC_DO_HIGHEST_WINS` — flagi dodatkowych synców
 - `DRAW_SYNC_CRON_TZ`, `DRAW_SYNC_CRON_LOOKBACK_DAYS` — strefa czasowa i okno wstecz
+
+### Monitoring sync-jobów
+
+```bash
+docker compose --env-file deploy/.env -f deploy/compose.yaml exec db \
+  psql -U postgres -d postgres -c "
+    select job_type, status, records_created, records_updated, created_at, finished_at
+    from draw_sync_jobs
+    order by created_at desc
+    limit 20;
+  "
+```
+
+Skrót lokalny:
+
+```bash
+./deploy/scripts/monitor-draw-sync.sh
+```
 
 ## Gotchas
 

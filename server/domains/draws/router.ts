@@ -2014,6 +2014,28 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
       return true;
     }
 
+    if (req.method === "GET" && route === "/sync-health") {
+      const { data: jobs, error: jobsErr } = await (serviceClient.from("draw_sync_jobs" as any) as any)
+        .select("job_type,game_id,status,records_created,records_updated,started_at,finished_at,error_message")
+        .order("created_at", { ascending: false })
+        .limit(50);
+
+      if (jobsErr) throw new ApiError(500, "resource_not_found", jobsErr.message);
+
+      const latestByType = new Map<string, unknown>();
+      for (const job of jobs ?? []) {
+        const jt = (job as any).job_type as string;
+        if (!latestByType.has(jt)) latestByType.set(jt, job);
+      }
+
+      writeJson(req, res, 200, {
+        games: { total: 10, with_results: null },
+        latest_jobs: Object.fromEntries(latestByType),
+        last_updated: new Date().toISOString(),
+      });
+      return true;
+    }
+
     if (req.method === "POST" && route === "/sync-current") {
       await assertDrawsPermission(serviceClient, userId, "draws.sync");
       await handleSyncCurrent(req, res, runtimeConfig, serviceClient, userId);
