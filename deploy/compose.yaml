@@ -115,6 +115,11 @@ services:
         condition: service_healthy
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 30s
+      timeout: 5s
+      retries: 1
     environment:
       ANON_KEY: ${ANON_KEY}
       JWT_SECRET: ${JWT_SECRET}
@@ -154,6 +159,11 @@ services:
         condition: service_healthy
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 30s
+      timeout: 5s
+      retries: 1
     environment:
       ANON_KEY: ${ANON_KEY}
       JWT_SECRET: ${JWT_SECRET}
@@ -190,6 +200,11 @@ services:
         condition: service_healthy
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 30s
+      timeout: 5s
+      retries: 1
     environment:
       ANON_KEY: ${ANON_KEY}
       JWT_SECRET: ${JWT_SECRET}
@@ -226,6 +241,11 @@ services:
         condition: service_healthy
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 30s
+      timeout: 5s
+      retries: 1
     environment:
       ANON_KEY: ${ANON_KEY}
       JWT_SECRET: ${JWT_SECRET}

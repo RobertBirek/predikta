@@ -82,6 +82,12 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml exec db \
   "
 ```
 
+Skrót lokalny:
+
+```bash
+./deploy/scripts/monitor-draw-sync.sh
+```
+
 ## Profile opcjonalne
 
 - `admin` - `studio`, `meta`, `analytics`
