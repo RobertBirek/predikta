@@ -169,6 +169,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     searchable: false,
   },
   // Draws area routes
+  // --- Wyniki ---
   {
     path: "/draws",
     label: "Panel",
@@ -177,7 +178,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 10,
-    navGroup: "Menu",
+    navGroup: "Wyniki",
     searchable: true,
   },
   {
@@ -188,7 +189,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 20,
-    navGroup: "Menu",
+    navGroup: "Wyniki",
     searchable: true,
   },
   {
@@ -199,7 +200,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 22,
-    navGroup: "Menu",
+    navGroup: "Wyniki",
     searchable: true,
   },
   {
@@ -210,7 +211,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 23,
-    navGroup: "Menu",
+    navGroup: "Wyniki",
     searchable: false,
     sidebarVisible: false,
   },
@@ -222,7 +223,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 25,
-    navGroup: "Menu",
+    navGroup: "Wyniki",
     searchable: true,
   },
   {
@@ -233,7 +234,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 30,
-    navGroup: "Menu",
+    navGroup: "Analiza",
     searchable: true,
   },
   {
@@ -244,7 +245,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 40,
-    navGroup: "Menu",
+    navGroup: "Narzędzia",
     searchable: true,
   },
   {
@@ -256,7 +257,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     requiredPermissions: ["ai.runtime.invoke"],
     userNavArea: "draws",
     userNavOrder: 47,
-    navGroup: "Menu",
+    navGroup: "Narzędzia",
     searchable: true,
   },
   {
@@ -267,7 +268,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 45,
-    navGroup: "Menu",
+    navGroup: "Moje",
     searchable: true,
   },
   {
@@ -278,7 +279,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 50,
-    navGroup: "Menu",
+    navGroup: "Moje",
     searchable: true,
   },
   {
@@ -289,7 +290,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 60,
-    navGroup: "Menu",
+    navGroup: "Moje",
     searchable: true,
   },
   {
@@ -300,7 +301,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 65,
-    navGroup: "Menu",
+    navGroup: "Analiza",
     searchable: true,
   },
   {
@@ -311,7 +312,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 69,
-    navGroup: "Menu",
+    navGroup: "Analiza",
     searchable: true,
   },
   {
@@ -322,7 +323,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 72,
-    navGroup: "Menu",
+    navGroup: "Narzędzia",
     searchable: true,
   },
   {
@@ -333,7 +334,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 74,
-    navGroup: "Menu",
+    navGroup: "Narzędzia",
     searchable: true,
   },
   {
@@ -344,7 +345,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 73,
-    navGroup: "Menu",
+    navGroup: "Narzędzia",
     searchable: true,
   },
   {
@@ -355,7 +356,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 68,
-    navGroup: "Menu",
+    navGroup: "Moje",
     searchable: true,
   },
   {
@@ -366,7 +367,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 70,
-    navGroup: "Menu",
+    navGroup: "Informacje",
     searchable: true,
   },
   {
@@ -377,7 +378,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     moduleKey: "domain_draws",
     userNavArea: "draws",
     userNavOrder: 75,
-    navGroup: "Menu",
+    navGroup: "Informacje",
     searchable: true,
   },
 ];
