@@ -92,7 +92,7 @@ describe("UserSidebar", () => {
     );
 
     expect(screen.getAllByTitle("Przegląd")).toHaveLength(2);
-    expect(screen.getByTitle("Losowania")).toBeInTheDocument();
+    expect(screen.getByTitle("Losowania Lotto")).toBeInTheDocument();
     expect(screen.getByTitle("Konto użytkownika")).toBeInTheDocument();
     expect(screen.getByTitle("Ustawienia użytkownika")).toBeInTheDocument();
     expect(screen.queryByText("Strefa Admina")).not.toBeInTheDocument();
@@ -103,7 +103,7 @@ describe("UserSidebar", () => {
     expect(screen.getByText("Logi aktywności")).toBeInTheDocument();
     expect(screen.getByText("Moduły Predikty")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTitle("Losowania"));
+    fireEvent.click(screen.getByTitle("Losowania Lotto"));
 
     expect(screen.getByText("Gry")).toBeInTheDocument();
     expect(screen.getByText("Moje kupony")).toBeInTheDocument();

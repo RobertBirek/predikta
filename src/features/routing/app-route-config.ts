@@ -45,7 +45,7 @@ export const APP_EXTENSION_SECTIONS: AppSectionDefinition[] = [
 
 export const APP_EXTENSION_USER_NAV_AREAS: UserNavAreaDefinition[] = [
   { key: "overview", label: "Przegląd", shortLabel: "Start" },
-  { key: "draws", label: "Losowania", shortLabel: "Losowania" },
+  { key: "draws", label: "Losowania Lotto", shortLabel: "Losowania Lotto" },
   { key: "account", label: "Konto użytkownika", shortLabel: "Konto" },
   { key: "settings", label: "Ustawienia użytkownika", shortLabel: "Ustawienia" },
 ];
@@ -159,7 +159,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
   // Overview shortcut (navGroup renders under "Moduły Predikty")
   {
     path: "/draws",
-    label: "Losowania",
+    label: "Losowania Lotto",
     icon: TrendingUp,
     section: "user",
     moduleKey: "domain_draws",

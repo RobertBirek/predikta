@@ -131,7 +131,7 @@ export const ADMIN_NAV_AREAS: { key: AdminNavArea; label: string }[] = [
   { key: "configuration", label: "Konfiguracja" },
   { key: "content", label: "Treści i WWW" },
   { key: "tools", label: "Narzędzia" },
-  { key: "draws", label: "Losowania" },
+  { key: "draws", label: "Losowania Lotto" },
 ];
 
 export type AppRouteMeta = {
@@ -268,7 +268,7 @@ export const CORE_APP_ROUTES: AppRouteMeta[] = [
     searchable: true,
     requiresAdmin: true,
     requiredPermissions: ["draws.read"],
-    breadcrumbs: ["Admin", "Losowania"],
+    breadcrumbs: ["Admin", "Losowania Lotto"],
   },
   {
     path: "/admin/draws/import",
@@ -282,7 +282,7 @@ export const CORE_APP_ROUTES: AppRouteMeta[] = [
     searchable: true,
     requiresAdmin: true,
     requiredPermissions: ["draws.import"],
-    breadcrumbs: ["Admin", "Losowania", "Import"],
+    breadcrumbs: ["Admin", "Losowania Lotto", "Import"],
   },
   {
     path: "/admin/draws/sync",
@@ -296,7 +296,7 @@ export const CORE_APP_ROUTES: AppRouteMeta[] = [
     searchable: true,
     requiresAdmin: true,
     requiredPermissions: ["draws.sync"],
-    breadcrumbs: ["Admin", "Losowania", "Synchronizacja"],
+    breadcrumbs: ["Admin", "Losowania Lotto", "Synchronizacja"],
   },
   {
     path: "/admin/draws/statistics",
@@ -310,7 +310,7 @@ export const CORE_APP_ROUTES: AppRouteMeta[] = [
     searchable: true,
     requiresAdmin: true,
     requiredPermissions: ["draws.manage"],
-    breadcrumbs: ["Admin", "Losowania", "Statystyki"],
+    breadcrumbs: ["Admin", "Losowania Lotto", "Statystyki"],
   },
   {
     path: "/admin/draws/settings",
@@ -324,7 +324,7 @@ export const CORE_APP_ROUTES: AppRouteMeta[] = [
     searchable: true,
     requiresAdmin: true,
     requiredPermissions: ["draws.settings"],
-    breadcrumbs: ["Admin", "Losowania", "Ustawienia"],
+    breadcrumbs: ["Admin", "Losowania Lotto", "Ustawienia"],
   },
 
   {

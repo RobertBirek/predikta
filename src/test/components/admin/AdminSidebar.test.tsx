@@ -67,11 +67,11 @@ describe("AdminSidebar", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByTitle("Losowania")).toBeInTheDocument();
+    expect(screen.getByTitle("Losowania Lotto")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTitle("Losowania"));
+    fireEvent.click(screen.getByTitle("Losowania Lotto"));
 
-    expect(screen.getByText("Losowania")).toBeInTheDocument();
+    expect(screen.getByText("Losowania Lotto")).toBeInTheDocument();
     expect(screen.getByText("Panel")).toBeInTheDocument();
     expect(screen.getByText("Import")).toBeInTheDocument();
     expect(screen.getByText("Synchronizacja")).toBeInTheDocument();
