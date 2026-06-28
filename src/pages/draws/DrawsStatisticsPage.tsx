@@ -1,13 +1,22 @@
 import { useMemo, useState } from "react";
-import { useDrawGames, useDrawStatistics, useComputeStatistics, useDrawResults } from "@/features/domains/draws/hooks";
+import {
+  useDrawGames,
+  useDrawStatistics,
+  useComputeStatistics,
+  useDrawResults,
+  useDrawJackpotSnapshots,
+} from "@/features/domains/draws/hooks";
 import type { DrawGame, NumberFrequency } from "@/features/domains/draws/types";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
-import { BarChart3, RefreshCw, Grid3x3 } from "lucide-react";
+import { BarChart3, RefreshCw, TrendingUp } from "lucide-react";
 import { frequencyDistribution } from "@/features/domains/draws/stats";
 import NumberHeatmap from "@/components/draws/NumberHeatmap";
 import { useHasPermission } from "@/hooks/useHasPermission";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { format } from "date-fns";
+import { pl } from "date-fns/locale";
 
 function FrequencyBar({ items, label, colorClass }: { items: NumberFrequency[]; label: string; colorClass: string }) {
   const max = Math.max(...items.map((n) => n.count), 1);
@@ -39,6 +48,7 @@ export default function DrawsStatisticsPage() {
   const { data: stats, isLoading, refetch } = useDrawStatistics(gameId);
   const computeStats = useComputeStatistics();
   const { allowed: canManageStatistics, loading: permissionLoading } = useHasPermission("draws.manage");
+  const { data: jackpots } = useDrawJackpotSnapshots(gameId, 50);
 
   const game = games?.find((g: DrawGame) => g.id === gameId);
 
@@ -202,6 +212,40 @@ export default function DrawsStatisticsPage() {
                   </div>
                 </div>
               </div>
+
+              {jackpots && jackpots.length > 1 && (
+                <div className="rounded-xl border p-4">
+                  <h3 className="font-medium mb-3 flex items-center gap-2">
+                    <TrendingUp className="h-4 w-4" />
+                    Historia kumulacji
+                  </h3>
+                  <div className="h-48">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={jackpots
+                          .slice()
+                          .reverse()
+                          .map((j) => ({
+                            date: j.snapshot_at ? format(new Date(j.snapshot_at), "dd.MM", { locale: pl }) : "",
+                            value: Math.round((j.jackpot_value ?? 0) / 1000000),
+                          }))}
+                        margin={{ top: 4, right: 4, left: -8, bottom: 0 }}
+                      >
+                        <XAxis dataKey="date" tick={{ fontSize: 9 }} tickLine={false} interval={3} />
+                        <YAxis tick={{ fontSize: 9 }} tickLine={false} axisLine={false} width={20} />
+                        <Tooltip
+                          contentStyle={{ borderRadius: 8, fontSize: 12 }}
+                          formatter={(value: number) => [`${value} mln PLN`, "Kumulacja"]}
+                        />
+                        <Bar dataKey="value" fill="hsl(var(--primary))" radius={[2, 2, 0, 0]} maxBarSize={20} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-2">
+                    Ostatnie {jackpots.length} snapshotów kumulacji. Wartości w mln PLN.
+                  </div>
+                </div>
+              )}
             </>
           )}
         </div>
