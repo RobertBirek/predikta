@@ -57,12 +57,6 @@ build_lookback_window() {
   printf '%s %s\n' "$start_date" "$end_date"
 }
 
-build_auth_headers() {
-  local jwt="$1"
-  printf -- '-H "Authorization: Bearer %s" -H "apikey: %s" -H "Content-Type: application/json"' \
-    "$jwt" "${ANON_KEY}"
-}
-
 authenticate() {
   if [ -z "${LOTTO_API_KEY:-}" ]; then
     log "LOTTO_API_KEY nie jest ustawiony, pomijam sync"
@@ -84,10 +78,14 @@ run_sync_current() {
 $(build_lookback_window)
 EOF
   local body="{\"date_from\":\"${date_from}T00:00:00.000Z\",\"date_to\":\"${date_to}T23:59:59.999Z\"}"
+  local response
   log "sync-current: date_from=${date_from} date_to=${date_to}"
-  eval curl -fsS -X POST "$auth_url/api/draws/sync-current" \
-    $(build_auth_headers "$jwt") \
-    -d "$body" 2>&1 | python3 -c "import sys,json; d=json.load(sys.stdin); print(json.dumps({'status':d.get('status'),'created':d.get('totals',{}).get('created'),'failed':d.get('totals',{}).get('failed')}))"
+  response="$(curl -fsS -X POST "$auth_url/api/draws/sync-current" \
+    -H "Authorization: Bearer ${jwt}" \
+    -H "apikey: ${ANON_KEY}" \
+    -H "Content-Type: application/json" \
+    -d "$body")"
+  log "$response"
 }
 
 run_trigger_sync() {
@@ -102,10 +100,14 @@ run_trigger_sync() {
 $(build_lookback_window)
 EOF
   local body="{\"game_id\":\"${game_id}\",\"date_from\":\"${date_from}T00:00:00.000Z\",\"date_to\":\"${date_to}T23:59:59.999Z\"}"
+  local response
   log "trigger-sync: game=${game_key} date_from=${date_from} date_to=${date_to}"
-  eval curl -fsS -X POST "$auth_url/api/draws/trigger-sync" \
-    $(build_auth_headers "$jwt") \
-    -d "$body" 2>&1 | python3 -c "import sys,json; d=json.load(sys.stdin); print(json.dumps({'game':d.get('game_key','$game_key'),'status':d.get('status'),'created':d.get('created'),'updated':d.get('updated')}))"
+  response="$(curl -fsS -X POST "$auth_url/api/draws/trigger-sync" \
+    -H "Authorization: Bearer ${jwt}" \
+    -H "apikey: ${ANON_KEY}" \
+    -H "Content-Type: application/json" \
+    -d "$body")"
+  log "$response"
 }
 
 run_sync_prizes() {
@@ -121,28 +123,40 @@ EOF
     [ -n "$game_id" ] && game_param=",\"game_id\":\"${game_id}\""
   fi
   local body="{\"date_from\":\"${date_from}T00:00:00.000Z\",\"date_to\":\"${date_to}T23:59:59.999Z\"${game_param}}"
+  local response
   log "sync-prizes${game_param}"
-  eval curl -fsS -X POST "$auth_url/api/draws/sync-prizes" \
-    $(build_auth_headers "$jwt") \
-    -d "$body" 2>&1 | python3 -c "import sys,json; d=json.load(sys.stdin); print(json.dumps({'status':d.get('status'),'tier_rows_upserted':d.get('totals',{}).get('tier_rows_upserted')}))" 2>/dev/null || log "sync-prizes: OK (no output)"
+  response="$(curl -fsS -X POST "$auth_url/api/draws/sync-prizes" \
+    -H "Authorization: Bearer ${jwt}" \
+    -H "apikey: ${ANON_KEY}" \
+    -H "Content-Type: application/json" \
+    -d "$body")"
+  log "$response"
 }
 
 run_sync_jackpots() {
   local jwt="$1" auth_url="${BASE_API_URL:-http://admincore-api:8787}"
   local body="{}"
+  local response
   log "sync-jackpots"
-  eval curl -fsS -X POST "$auth_url/api/draws/sync-jackpots" \
-    $(build_auth_headers "$jwt") \
-    -d "$body" 2>&1 | python3 -c "import sys,json; d=json.load(sys.stdin); print(json.dumps({'status':d.get('status'),'jackpot_snapshots':d.get('totals',{}).get('jackpot_snapshots_upserted')}))" 2>/dev/null || log "sync-jackpots: OK (no output)"
+  response="$(curl -fsS -X POST "$auth_url/api/draws/sync-jackpots" \
+    -H "Authorization: Bearer ${jwt}" \
+    -H "apikey: ${ANON_KEY}" \
+    -H "Content-Type: application/json" \
+    -d "$body")"
+  log "$response"
 }
 
 run_sync_highest_wins() {
   local jwt="$1" auth_url="${BASE_API_URL:-http://admincore-api:8787}"
   local body="{}"
+  local response
   log "sync-highest-wins"
-  eval curl -fsS -X POST "$auth_url/api/draws/sync-highest-wins" \
-    $(build_auth_headers "$jwt") \
-    -d "$body" 2>&1 | python3 -c "import sys,json; d=json.load(sys.stdin); print(json.dumps({'status':d.get('status'),'rows':len(d.get('results',[]))}))" 2>/dev/null || log "sync-highest-wins: OK (no output)"
+  response="$(curl -fsS -X POST "$auth_url/api/draws/sync-highest-wins" \
+    -H "Authorization: Bearer ${jwt}" \
+    -H "apikey: ${ANON_KEY}" \
+    -H "Content-Type: application/json" \
+    -d "$body")"
+  log "$response"
 }
 
 run_once() {

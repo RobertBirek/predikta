@@ -48,12 +48,39 @@ Sekret integracji LOTTO OpenAPI ustawiaj tylko w `.env`/runtime:
 
 - `LOTTO_API_KEY`
 
-Automatyczny sync aktualnych wyników działa jako worker `draws-sync-cron` w compose. Worker uruchamia `/api/draws/sync-current` raz dziennie, domyślnie o `03:05` czasu `Europe/Warsaw`.
+Automatyczny sync wyników działa przez 4 workery Compose korzystające z `deploy/scripts/sync-draws-cron.sh`:
+
+- `draws-sync-nightly` - `03:05` CET, full sync: `sync-current` (7d) + `sync-prizes` + `sync-jackpots` + `sync-highest-wins`
+- `draws-sync-day` - `14:15` CET, łapie popołudniowe losowania `Multi Multi` i `Kaskada`
+- `draws-sync-eve` - `22:30` CET, łapie wszystkie gry wieczorne (Eurojackpot, Lotto, Lotto Plus, Mini Lotto, Ekstra Pensja, Ekstra Premia, Kaskada)
+- `draws-sync-fast` - co `900s` (15 min), `trigger-sync` tylko dla `Keno` i `Szybkie 600`
+
+Zmienne środowiskowe:
 
 - `DRAW_SYNC_CRON_TZ`
-- `DRAW_SYNC_CRON_HOUR`
-- `DRAW_SYNC_CRON_MINUTE`
-- `DRAW_SYNC_CRON_ONCE=true` wymusza pojedyncze uruchomienie do testów manualnych
+- `DRAW_SYNC_NIGHTLY_HOUR`, `DRAW_SYNC_NIGHTLY_MINUTE`, `DRAW_SYNC_NIGHTLY_LOOKBACK`
+- `DRAW_SYNC_DAY_HOUR`, `DRAW_SYNC_DAY_MINUTE`, `DRAW_SYNC_DAY_LOOKBACK`
+- `DRAW_SYNC_EVE_HOUR`, `DRAW_SYNC_EVE_MINUTE`, `DRAW_SYNC_EVE_LOOKBACK`
+- `DRAW_SYNC_FAST_INTERVAL`, `DRAW_SYNC_FAST_LOOKBACK`, `DRAW_SYNC_FAST_GAMES`
+- `DRAW_SYNC_CRON_ONCE=true` wymusza pojedyncze uruchomienie workera do testów manualnych
+
+Przykład manualnego testu jednorazowego przebiegu:
+
+```bash
+DRAW_SYNC_CRON_ONCE=true docker compose --env-file deploy/.env -f deploy/compose.yaml run --rm draws-sync-nightly
+```
+
+Monitoring sync-jobów:
+
+```bash
+docker compose --env-file deploy/.env -f deploy/compose.yaml exec db \
+  psql -U postgres -d postgres -c "
+    select job_type, status, records_created, records_updated, records_skipped, created_at, finished_at
+    from draw_sync_jobs
+    order by created_at desc
+    limit 20;
+  "
+```
 
 ## Profile opcjonalne
 
