@@ -947,6 +947,56 @@ async function createAuxSyncJob(params: {
   });
 }
 
+async function createAggregateSyncJob(params: {
+  client: SupabaseClient;
+  jobType: string;
+  dateFrom?: Date | null;
+  dateTo?: Date | null;
+}) {
+  const { data, error } = await (params.client.from("draw_sync_jobs" as any) as any)
+    .insert({
+      game_id: null,
+      job_type: params.jobType,
+      trigger_type: "manual",
+      status: "running",
+      date_from: params.dateFrom?.toISOString() ?? null,
+      date_to: params.dateTo?.toISOString() ?? null,
+      attempts_count: 1,
+      started_at: new Date().toISOString(),
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    throw new ApiError(500, "validation_error", error?.message ?? "Nie udało się utworzyć joba sync.");
+  }
+
+  return (data as { id: string }).id;
+}
+
+async function finishAggregateSyncJob(params: {
+  client: SupabaseClient;
+  jobId: string;
+  status: "completed" | "failed";
+  recordsCreated?: number;
+  recordsUpdated?: number;
+  recordsSkipped?: number;
+  errorMessage?: string | null;
+  logsJson?: unknown[];
+}) {
+  await (params.client.from("draw_sync_jobs" as any) as any)
+    .update({
+      status: params.status,
+      records_created: params.recordsCreated ?? 0,
+      records_updated: params.recordsUpdated ?? 0,
+      records_skipped: params.recordsSkipped ?? 0,
+      error_message: params.errorMessage ?? null,
+      logs_json: params.logsJson ?? [],
+      finished_at: new Date().toISOString(),
+    })
+    .eq("id", params.jobId);
+}
+
 async function handleSyncPrizes(
   req: IncomingMessage,
   res: ServerResponse,
@@ -972,6 +1022,12 @@ async function handleSyncPrizes(
 
   const games = await loadSyncGames(client, typeof body.game_id === "string" ? body.game_id : undefined);
   const { baseUrl, apiKey } = getLottoApiConfig();
+  const jobId = await createAggregateSyncJob({
+    client,
+    jobType: "prizes_sync",
+    dateFrom: requestedDateFrom,
+    dateTo: requestedDateTo,
+  });
 
   const totals = {
     games_processed: 0,
@@ -981,53 +1037,65 @@ async function handleSyncPrizes(
     failed: 0,
   };
 
-  for (const game of games) {
-    const gameType = getLottoApiGameType(game.key);
-    if (!gameType) {
-      totals.failed += 1;
-      continue;
-    }
-
-    const { data: results, error } = await (client.from("draw_results" as any) as any)
-      .select("id,draw_system_id,draw_date")
-      .eq("game_id", game.id)
-      .gte("draw_date", requestedDateFrom?.toISOString() ?? "0001-01-01T00:00:00.000Z")
-      .lte("draw_date", requestedDateTo?.toISOString() ?? "9999-12-31T23:59:59.999Z")
-      .order("draw_date", { ascending: false });
-
-    if (error) {
-      throw new ApiError(500, "resource_not_found", error.message);
-    }
-
-    totals.games_processed += 1;
-
-    for (const result of results ?? []) {
-      if (typeof (result as any).draw_system_id !== "number") {
-        totals.results_skipped += 1;
+  try {
+    for (const game of games) {
+      const gameType = getLottoApiGameType(game.key);
+      if (!gameType) {
+        totals.failed += 1;
         continue;
       }
 
-      totals.results_processed += 1;
-      totals.tier_rows_upserted += await syncPrizeRowsForResult({
-        client,
-        gameType,
-        drawResultId: (result as any).id as string,
-        drawSystemId: (result as any).draw_system_id as number,
-        baseUrl,
-        apiKey,
-      });
+      const { data: results, error } = await (client.from("draw_results" as any) as any)
+        .select("id,draw_system_id,draw_date")
+        .eq("game_id", game.id)
+        .gte("draw_date", requestedDateFrom?.toISOString() ?? "0001-01-01T00:00:00.000Z")
+        .lte("draw_date", requestedDateTo?.toISOString() ?? "9999-12-31T23:59:59.999Z")
+        .order("draw_date", { ascending: false });
+
+      if (error) {
+        throw new ApiError(500, "resource_not_found", error.message);
+      }
+
+      totals.games_processed += 1;
+
+      for (const result of results ?? []) {
+        if (typeof (result as any).draw_system_id !== "number") {
+          totals.results_skipped += 1;
+          continue;
+        }
+
+        totals.results_processed += 1;
+        totals.tier_rows_upserted += await syncPrizeRowsForResult({
+          client,
+          gameType,
+          drawResultId: (result as any).id as string,
+          drawSystemId: (result as any).draw_system_id as number,
+          baseUrl,
+          apiKey,
+        });
+      }
     }
 
-    await createAuxSyncJob({
+    await finishAggregateSyncJob({
       client,
-      gameId: game.id,
-      jobType: "prizes_sync",
-      dateFrom: requestedDateFrom,
-      dateTo: requestedDateTo,
+      jobId,
+      status: totals.failed > 0 ? "failed" : "completed",
       recordsUpdated: totals.tier_rows_upserted,
       recordsSkipped: totals.results_skipped,
-      logsJson: [{ game_key: game.key, game_type: gameType, kind: "prizes" }],
+      errorMessage: totals.failed > 0 ? `${totals.failed} gier nie przetworzono.` : null,
+      logsJson: games.map((game) => ({ game_key: game.key, kind: "prizes" })),
     });
+  } catch (error) {
+    await finishAggregateSyncJob({
+      client,
+      jobId,
+      status: "failed",
+      recordsUpdated: totals.tier_rows_upserted,
+      recordsSkipped: totals.results_skipped,
+      errorMessage: error instanceof Error ? error.message : "Nieznany błąd sync-prizes.",
+      logsJson: games.map((game) => ({ game_key: game.key, kind: "prizes" })),
+    });
+    throw error;
   }
 
   writeJson(req, res, 200, {
@@ -1061,6 +1129,12 @@ async function handleSyncJackpots(
   const requestedDateTo = parseOptionalDate(body.date_to);
   const games = await loadSyncGames(client, typeof body.game_id === "string" ? body.game_id : undefined);
   const { baseUrl, apiKey } = getLottoApiConfig();
+  const jobId = await createAggregateSyncJob({
+    client,
+    jobType: "jackpots_sync",
+    dateFrom: requestedDateFrom,
+    dateTo: requestedDateTo,
+  });
 
   const totals = {
     games_processed: 0,
@@ -1069,90 +1143,106 @@ async function handleSyncJackpots(
     failed: 0,
   };
 
-  for (const game of games) {
-    const gameType = getLottoApiGameType(game.key);
-    if (!gameType) {
-      totals.failed += 1;
-      continue;
-    }
-
-    const supportsJackpot = LOTTO_JACKPOT_GAME_TYPES.has(gameType);
-
-    let info = null;
-    let jackpot = null;
-    const nowIso = new Date().toISOString();
-
-    try {
-      info = await fetchLottoGameInfo({ baseUrl, apiKey, gameType });
-    } catch (err) {
-      // continue with info=null
-    }
-
-    if (supportsJackpot) {
-      try {
-        jackpot = await fetchLottoGameJackpot({ baseUrl, apiKey, gameType });
-      } catch (err) {
-        // continue with jackpot=null
+  try {
+    for (const game of games) {
+      const gameType = getLottoApiGameType(game.key);
+      if (!gameType) {
+        totals.failed += 1;
+        continue;
       }
-    }
 
-    const snapshotAt = jackpot?.closestDraw ?? jackpot?.nextDrawDate ?? null;
+      const supportsJackpot = LOTTO_JACKPOT_GAME_TYPES.has(gameType);
 
-    const { error: gameInfoError } = await (client.from("draw_game_infos" as any) as any).upsert({
-      game_id: game.id,
-      external_game_type: gameType,
-      coupon_price_text: info?.couponPrice ?? null,
-      draws_label: info?.draws ?? null,
-      next_draw_at: info?.nextDrawDate ?? jackpot?.nextDrawDate ?? jackpot?.closestDraw ?? null,
-      closest_prize_value: info?.closestPrizeValue ?? null,
-      closest_prize_pool_type: info?.closestPrizePoolType ?? null,
-      play_site_path: info?.playSitePath ?? null,
-      raw_payload: { info, jackpot },
-      synced_at: nowIso,
-    });
+      let info = null;
+      let jackpot = null;
+      const nowIso = new Date().toISOString();
 
-    if (gameInfoError) {
-      throw new ApiError(500, "validation_error", gameInfoError.message ?? "Nie udało się zapisać informacji o grze.");
-    }
+      try {
+        info = await fetchLottoGameInfo({ baseUrl, apiKey, gameType });
+      } catch (err) {
+        // continue with info=null
+      }
 
-    if (snapshotAt || jackpot?.jackpotValue != null || jackpot?.jackpotPlusValue != null) {
-      const { error: jackpotError } = await (client.from("draw_jackpot_snapshots" as any) as any).upsert(
-        {
-          game_id: game.id,
-          snapshot_at: snapshotAt ?? nowIso,
-          next_draw_at: jackpot?.nextDrawDate ?? jackpot?.closestDraw ?? info?.nextDrawDate ?? null,
-          jackpot_value: jackpot?.jackpotValue ?? null,
-          jackpot_plus_value: jackpot?.jackpotPlusValue ?? null,
-          source_ref: `lotto.pl:${gameType}`,
-          raw_payload: { info, jackpot },
-        },
-        { onConflict: "game_id,snapshot_at" },
-      );
+      if (supportsJackpot) {
+        try {
+          jackpot = await fetchLottoGameJackpot({ baseUrl, apiKey, gameType });
+        } catch (err) {
+          // continue with jackpot=null
+        }
+      }
 
-      if (jackpotError) {
+      const snapshotAt = jackpot?.closestDraw ?? jackpot?.nextDrawDate ?? null;
+
+      const { error: gameInfoError } = await (client.from("draw_game_infos" as any) as any).upsert({
+        game_id: game.id,
+        external_game_type: gameType,
+        coupon_price_text: info?.couponPrice ?? null,
+        draws_label: info?.draws ?? null,
+        next_draw_at: info?.nextDrawDate ?? jackpot?.nextDrawDate ?? jackpot?.closestDraw ?? null,
+        closest_prize_value: info?.closestPrizeValue ?? null,
+        closest_prize_pool_type: info?.closestPrizePoolType ?? null,
+        play_site_path: info?.playSitePath ?? null,
+        raw_payload: { info, jackpot },
+        synced_at: nowIso,
+      });
+
+      if (gameInfoError) {
         throw new ApiError(
           500,
           "validation_error",
-          jackpotError.message ?? "Nie udało się zapisać snapshotu jackpotu.",
+          gameInfoError.message ?? "Nie udało się zapisać informacji o grze.",
         );
       }
 
-      totals.jackpot_snapshots_upserted += 1;
+      if (snapshotAt || jackpot?.jackpotValue != null || jackpot?.jackpotPlusValue != null) {
+        const { error: jackpotError } = await (client.from("draw_jackpot_snapshots" as any) as any).upsert(
+          {
+            game_id: game.id,
+            snapshot_at: snapshotAt ?? nowIso,
+            next_draw_at: jackpot?.nextDrawDate ?? jackpot?.closestDraw ?? info?.nextDrawDate ?? null,
+            jackpot_value: jackpot?.jackpotValue ?? null,
+            jackpot_plus_value: jackpot?.jackpotPlusValue ?? null,
+            source_ref: `lotto.pl:${gameType}`,
+            raw_payload: { info, jackpot },
+          },
+          { onConflict: "game_id,snapshot_at" },
+        );
+
+        if (jackpotError) {
+          throw new ApiError(
+            500,
+            "validation_error",
+            jackpotError.message ?? "Nie udało się zapisać snapshotu jackpotu.",
+          );
+        }
+
+        totals.jackpot_snapshots_upserted += 1;
+      }
+
+      totals.games_processed += 1;
+      totals.game_infos_upserted += 1;
     }
 
-    totals.games_processed += 1;
-    totals.game_infos_upserted += 1;
-
-    await createAuxSyncJob({
+    await finishAggregateSyncJob({
       client,
-      gameId: game.id,
-      jobType: "jackpots_sync",
-      dateFrom: requestedDateFrom,
-      dateTo: requestedDateTo,
-      recordsUpdated: 1,
-      recordsCreated: snapshotAt || jackpot?.jackpotValue != null || jackpot?.jackpotPlusValue != null ? 1 : 0,
-      logsJson: [{ game_key: game.key, game_type: gameType, kind: "jackpots" }],
+      jobId,
+      status: totals.failed > 0 ? "failed" : "completed",
+      recordsCreated: totals.jackpot_snapshots_upserted,
+      recordsUpdated: totals.game_infos_upserted,
+      errorMessage: totals.failed > 0 ? `${totals.failed} gier nie przetworzono.` : null,
+      logsJson: games.map((game) => ({ game_key: game.key, kind: "jackpots" })),
     });
+  } catch (error) {
+    await finishAggregateSyncJob({
+      client,
+      jobId,
+      status: "failed",
+      recordsCreated: totals.jackpot_snapshots_upserted,
+      recordsUpdated: totals.game_infos_upserted,
+      errorMessage: error instanceof Error ? error.message : "Nieznany błąd sync-jackpots.",
+      logsJson: games.map((game) => ({ game_key: game.key, kind: "jackpots" })),
+    });
+    throw error;
   }
 
   writeJson(req, res, 200, {
@@ -1178,6 +1268,12 @@ async function handleSyncHighestWins(
       Boolean(entry.gameType),
     );
   const { baseUrl, apiKey } = getLottoApiConfig();
+  const jobId = await createAggregateSyncJob({
+    client,
+    jobType: "highest_wins_sync",
+    dateFrom: requestedDateFrom,
+    dateTo: requestedDateTo,
+  });
 
   const totals = {
     games_processed: gameTypeEntries.length,
@@ -1186,70 +1282,94 @@ async function handleSyncHighestWins(
   };
 
   if (!gameTypeEntries.length) {
+    await finishAggregateSyncJob({
+      client,
+      jobId,
+      status: "completed",
+      recordsUpdated: 0,
+      logsJson: [],
+    });
     writeJson(req, res, 200, { status: "completed", totals });
     return;
   }
 
-  const highestWins = await fetchLottoHighestWins({
-    baseUrl,
-    apiKey,
-    games: gameTypeEntries.map((entry) => entry.gameType),
-  });
-  const gameIdByType = new Map(gameTypeEntries.map((entry) => [entry.gameType, entry.game.id]));
-
-  for (const item of highestWins?.items ?? []) {
-    const externalGameType = typeof item.gameType === "string" ? item.gameType : null;
-    if (!externalGameType) {
-      totals.failed += 1;
-      continue;
-    }
-
-    const rank = typeof item.rank === "string" ? item.rank : null;
-    const winDateUtc = typeof item.winDateUtc === "string" ? item.winDateUtc : null;
-    const amountFixed = typeof item.amountFixed === "number" ? item.amountFixed : null;
-    const sourceRef = [
-      "lotto.pl",
-      externalGameType,
-      winDateUtc ?? "unknown",
-      amountFixed ?? "unknown",
-      rank ?? "na",
-      typeof item.place === "string" ? item.place : "no-place",
-      typeof item.address === "string" ? item.address : "no-address",
-    ].join(":");
-
-    const { error } = await (client.from("draw_highest_wins" as any) as any).upsert(
-      {
-        game_id: gameIdByType.get(externalGameType as LottoApiGameType) ?? null,
-        external_game_type: externalGameType,
-        win_date_utc: winDateUtc,
-        amount_fixed: amountFixed,
-        bonus: typeof item.bonus === "number" ? item.bonus : null,
-        place: typeof item.place === "string" ? item.place : null,
-        address: typeof item.address === "string" ? item.address : null,
-        rank,
-        source_ref: sourceRef,
-        raw_payload: item,
-      },
-      { onConflict: "source_ref" },
-    );
-
-    if (error) {
-      throw new ApiError(500, "validation_error", error.message ?? "Nie udało się zapisać największej wygranej.");
-    }
-
-    totals.highest_wins_upserted += 1;
-  }
-
-  for (const entry of gameTypeEntries) {
-    await createAuxSyncJob({
-      client,
-      gameId: entry.game.id,
-      jobType: "highest_wins_sync",
-      dateFrom: requestedDateFrom,
-      dateTo: requestedDateTo,
-      recordsUpdated: totals.highest_wins_upserted,
-      logsJson: [{ game_key: entry.game.key, game_type: entry.gameType, kind: "highest_wins" }],
+  try {
+    const highestWins = await fetchLottoHighestWins({
+      baseUrl,
+      apiKey,
+      games: gameTypeEntries.map((entry) => entry.gameType),
     });
+    const gameIdByType = new Map(gameTypeEntries.map((entry) => [entry.gameType, entry.game.id]));
+
+    for (const item of highestWins?.items ?? []) {
+      const externalGameType = typeof item.gameType === "string" ? item.gameType : null;
+      if (!externalGameType) {
+        totals.failed += 1;
+        continue;
+      }
+
+      const rank = typeof item.rank === "string" ? item.rank : null;
+      const winDateUtc = typeof item.winDateUtc === "string" ? item.winDateUtc : null;
+      const amountFixed = typeof item.amountFixed === "number" ? item.amountFixed : null;
+      const sourceRef = [
+        "lotto.pl",
+        externalGameType,
+        winDateUtc ?? "unknown",
+        amountFixed ?? "unknown",
+        rank ?? "na",
+        typeof item.place === "string" ? item.place : "no-place",
+        typeof item.address === "string" ? item.address : "no-address",
+      ].join(":");
+
+      const { error } = await (client.from("draw_highest_wins" as any) as any).upsert(
+        {
+          game_id: gameIdByType.get(externalGameType as LottoApiGameType) ?? null,
+          external_game_type: externalGameType,
+          win_date_utc: winDateUtc,
+          amount_fixed: amountFixed,
+          bonus: typeof item.bonus === "number" ? item.bonus : null,
+          place: typeof item.place === "string" ? item.place : null,
+          address: typeof item.address === "string" ? item.address : null,
+          rank,
+          source_ref: sourceRef,
+          raw_payload: item,
+        },
+        { onConflict: "source_ref" },
+      );
+
+      if (error) {
+        throw new ApiError(500, "validation_error", error.message ?? "Nie udało się zapisać największej wygranej.");
+      }
+
+      totals.highest_wins_upserted += 1;
+    }
+
+    await finishAggregateSyncJob({
+      client,
+      jobId,
+      status: totals.failed > 0 ? "failed" : "completed",
+      recordsUpdated: totals.highest_wins_upserted,
+      errorMessage: totals.failed > 0 ? `${totals.failed} rekordów highest wins pominięto.` : null,
+      logsJson: gameTypeEntries.map((entry) => ({
+        game_key: entry.game.key,
+        game_type: entry.gameType,
+        kind: "highest_wins",
+      })),
+    });
+  } catch (error) {
+    await finishAggregateSyncJob({
+      client,
+      jobId,
+      status: "failed",
+      recordsUpdated: totals.highest_wins_upserted,
+      errorMessage: error instanceof Error ? error.message : "Nieznany błąd sync-highest-wins.",
+      logsJson: gameTypeEntries.map((entry) => ({
+        game_key: entry.game.key,
+        game_type: entry.gameType,
+        kind: "highest_wins",
+      })),
+    });
+    throw error;
   }
 
   writeJson(req, res, 200, {
