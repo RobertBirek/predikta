@@ -58,6 +58,41 @@
 - Plugins are gated in two places: runtime toggle in `system_modules` table, and build-time CSV env `VITE_DISABLED_MODULES` (`src/config/modules.ts`).
 - Adding a plugin requires: migration row in `system_modules`, key in `PLUGIN_MODULE_KEYS` array (`src/config/modules.ts`), and `moduleKey` wiring in `route-config.ts`.
 
+## Dane draws — LOTTO OpenAPI i LottoAnalyzer
+
+Dane wyników pochodzą z dwóch źródeł:
+
+1. **LottoAnalyzer export** (`import/lotto-export/`) — full history do maja 2026: 1 298 211 wyników + 20 666 prize tiers dla 10 gier. Zaimportowano przez `import/import-lottoanalyzer.sh`.
+2. **LOTTO OpenAPI** (`https://developers.lotto.pl`) — używany do syncu bieżących i brakujących dat.
+
+### Zasięg danych
+
+| Gra           | Wyniki   | Od   | Do (po sync) |
+| ------------- | -------- | ---- | ------------ |
+| Lotto         | ~6 300   | 1958 | bieżący      |
+| Eurojackpot   | ~680     | 2017 | bieżący      |
+| Mini Lotto    | ~7 400   | 1976 | bieżący      |
+| Multi Multi   | ~12 400  | 2009 | bieżący      |
+| Ekstra Pensja | ~3 700   | 2014 | bieżący      |
+| Lotto Plus    | ~2 100   | 2012 | bieżący      |
+| Ekstra Premia | ~2 500   | 2019 | bieżący      |
+| Kaskada       | ~7 600   | 2016 | bieżący      |
+| Keno          | ~675 000 | 2008 | bieżący      |
+| Szybkie 600   | ~581 000 | 2020 | bieżący      |
+
+### LOTTO API ograniczenia
+
+- API NIE ma historii sprzed ~2008 (w zależności od gry). Lotto sięga 1958 tylko dzięki LottoAnalyzer export.
+- `by-date-per-game` endpoint zwraca wyniki grupując je po `drawSystemId`. Lotto i LottoPlus dzielą ten sam `drawSystemId` — sync musi filtrować po `result.gameType`, inaczej LottoPlus nadpisuje Lotto.
+- Endpointy: `by-date`, `by-date-per-game`, `last-results`, `generic-prizes`, `game-info`, `jackpot`, `highest-wins`.
+
+### Sync
+
+- `POST /api/draws/sync-current` — sync wszystkich gier z zadanego zakresu dat.
+- `POST /api/draws/trigger-sync` — sync pojedynczej gry.
+- `GET /api/draws/check-gaps` — detekcja luk (limit 1000 wierszy z Supabase REST).
+- `deploy/compose.yaml` zawiera usługę `draws-sync-cron` (codziennie 03:05 TZ=Europe/Warsaw, lookback 14 dni).
+
 ## Gotchas
 
 - `VITE_SUPABASE_URL` must be browser-reachable. Local deploy uses `*.localhost` hostnames so both browser and Docker services can resolve them.
@@ -65,6 +100,8 @@
 - Local backup/restore from `npm run dev` needs `BACKUP_PG_DSN`. Compose stack exposes Postgres on `127.0.0.1:15433` by default.
 - Server rate limiting (`server/lib/rateLimit.ts`) degrades gracefully: if `claim_rate_limit` RPC is missing, requests proceed without limits rather than failing.
 - No CI workflows exist in `.github/`. The verification order above is a manual convention.
+- **`LOTTO_API_KEY` i `BOOTSTRAP_CONFIG_ENCRYPTION_KEY`** muszą być w `.env` (root) dla `npm run dev` — pochodzą z `deploy/.env`.
+- `root/.env` wymaga co najmniej: `LOTTO_API_KEY`, `BOOTSTRAP_CONFIG_ENCRYPTION_KEY`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_PROJECT_ID`.
 
 ## Safety
 
