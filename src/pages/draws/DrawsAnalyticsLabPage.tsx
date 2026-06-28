@@ -8,6 +8,8 @@ import {
   entropy,
   frequencyDistribution,
   pairFrequency,
+  tripleFrequency,
+  getTopSimilarDraws,
   simulateStrategy,
   moonPhase,
   spearmanCorrelation,
@@ -17,7 +19,7 @@ import {
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
-import { BarChart3, AlertTriangle, BarChart, Sigma, Shuffle, Clock, History, Zap } from "lucide-react";
+import { BarChart3, AlertTriangle, BarChart, Sigma, Shuffle, Clock, History, Zap, GitCompare } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BarChart as RechartBar, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 
@@ -80,6 +82,26 @@ export default function DrawsAnalyticsLabPage() {
       game.main_numbers_max,
     );
   }, [game, allDraws]);
+
+  const tripleData = useMemo(() => {
+    if (!game || !allDraws.length) return [];
+    return tripleFrequency(
+      allDraws.map((d) => d.main_numbers),
+      game.main_numbers_min,
+      game.main_numbers_max,
+    );
+  }, [game, allDraws]);
+
+  const [selectedDrawIdx, setSelectedDrawIdx] = useState(0);
+  const similarDraws = useMemo(() => {
+    if (!allDraws.length || selectedDrawIdx >= allDraws.length) return [];
+    const draws = allDraws.map((d: any) => ({
+      numbers: d.main_numbers,
+      date: d.draw_date,
+      drawSystemId: d.draw_system_id,
+    }));
+    return getTopSimilarDraws(draws, selectedDrawIdx, 10);
+  }, [allDraws, selectedDrawIdx]);
 
   const [simResult, setSimResult] = useState<ReturnType<typeof simulateStrategy> | null>(null);
 
@@ -203,6 +225,10 @@ export default function DrawsAnalyticsLabPage() {
             <TabsTrigger value="montecarlo">
               <Shuffle className="h-3.5 w-3.5 mr-1.5" />
               Monte Carlo
+            </TabsTrigger>
+            <TabsTrigger value="similarity">
+              <GitCompare className="h-3.5 w-3.5 mr-1.5" />
+              Podobieństwo
             </TabsTrigger>
             <TabsTrigger value="experiments">
               <AlertTriangle className="h-3.5 w-3.5 mr-1.5" />
@@ -357,7 +383,7 @@ export default function DrawsAnalyticsLabPage() {
             )}
           </TabsContent>
 
-          {/* Pairs */}
+          {/* Pairs & Triples */}
           <TabsContent value="pairs" className="space-y-4 mt-2">
             {pairData.length > 0 && (
               <div className="rounded-xl border p-4">
@@ -373,6 +399,26 @@ export default function DrawsAnalyticsLabPage() {
                       </span>
                       <span className="text-muted-foreground">
                         {p.observed} wystąpień (oczekiwane: {p.expected})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {tripleData.length > 0 && (
+              <div className="rounded-xl border p-4">
+                <h3 className="font-medium mb-3">Najczęstsze trójki liczb</h3>
+                <div className="space-y-1.5">
+                  {tripleData.slice(0, 15).map((t) => (
+                    <div
+                      key={`${t.triple[0]}-${t.triple[1]}-${t.triple[2]}`}
+                      className="flex items-center justify-between text-sm py-1.5 border-b last:border-0"
+                    >
+                      <span className="font-mono">
+                        {t.triple[0]} – {t.triple[1]} – {t.triple[2]}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {t.observed} wystąpień (oczekiwane: {t.expected})
                       </span>
                     </div>
                   ))}
@@ -657,6 +703,60 @@ export default function DrawsAnalyticsLabPage() {
                 </>
               ) : (
                 <p className="text-sm text-muted-foreground">Wybierz grę aby zobaczyć analizę odstępów.</p>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* Similarity */}
+          <TabsContent value="similarity" className="space-y-4 mt-2">
+            <div className="rounded-xl border p-4">
+              <h3 className="font-medium mb-1">
+                <GitCompare className="h-4 w-4 inline mr-1.5" />
+                Podobieństwo losowań (Jaccard Index)
+                <span className="text-xs text-muted-foreground ml-2">★★★★☆</span>
+              </h3>
+              <p className="text-xs text-muted-foreground mb-3">
+                Dla wybranego losowania znajdź N najbardziej podobnych. Jaccard = |A ∩ B| / |A ∪ B|.
+              </p>
+
+              {allDraws.length > 0 && (
+                <div className="mb-4">
+                  <label className="text-xs text-muted-foreground block mb-1">Losowanie odniesienia:</label>
+                  <select
+                    value={selectedDrawIdx}
+                    onChange={(e) => setSelectedDrawIdx(Number(e.target.value))}
+                    className="w-full rounded-lg border bg-card p-2 text-sm"
+                  >
+                    {allDraws.slice(0, 200).map((d: any, i: number) => (
+                      <option key={i} value={i}>
+                        #{(d as any).draw_system_id ?? i} –{" "}
+                        {(d as any).draw_date ? new Date((d as any).draw_date).toLocaleDateString("pl-PL") : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {similarDraws.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-xs text-muted-foreground mb-2">
+                    Top 10 najbardzie podobnych do losowania #
+                    {allDraws[selectedDrawIdx]?.draw_system_id ?? selectedDrawIdx}:
+                  </div>
+                  {similarDraws.map((s, i) => (
+                    <div key={i} className="flex items-center justify-between text-sm py-1.5 border-b last:border-0">
+                      <span className="font-mono">
+                        #{s.drawSystemId ?? s.index} – {s.date ? new Date(s.date).toLocaleDateString("pl-PL") : "—"}
+                      </span>
+                      <span className="text-muted-foreground">
+                        podobieństwo:{" "}
+                        <strong className={s.similarity > 0.15 ? "text-amber-600" : ""}>
+                          {Math.round(s.similarity * 100)}%
+                        </strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           </TabsContent>

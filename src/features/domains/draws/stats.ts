@@ -177,6 +177,73 @@ export function frequencyDistribution(
   }));
 }
 
+export function tripleFrequency(
+  data: number[][],
+  min: number,
+  max: number,
+): { triple: [number, number, number]; observed: number; expected: number }[] {
+  const range = max - min + 1;
+  const tripleCounts = new Map<string, number>();
+  let totalTriples = 0;
+  for (const draw of data) {
+    const sorted = [...draw].sort((a, b) => a - b);
+    for (let i = 0; i < sorted.length; i++) {
+      for (let j = i + 1; j < sorted.length; j++) {
+        for (let k = j + 1; k < sorted.length; k++) {
+          const key = `${sorted[i]},${sorted[j]},${sorted[k]}`;
+          tripleCounts.set(key, (tripleCounts.get(key) ?? 0) + 1);
+          totalTriples++;
+        }
+      }
+    }
+  }
+  const totalCombinations = (range * (range - 1) * (range - 2)) / 6;
+  const expected = totalTriples / totalCombinations;
+  return Array.from(tripleCounts.entries())
+    .map(([key, count]) => {
+      const [a, b, c] = key.split(",").map(Number);
+      return {
+        triple: [a, b, c] as [number, number, number],
+        observed: count,
+        expected: Math.round(expected * 100) / 100,
+      };
+    })
+    .sort((a, b) => b.observed - a.observed)
+    .slice(0, 30);
+}
+
+export function computeJaccardSimilarity(drawA: number[], drawB: number[]): number {
+  const setA = new Set(drawA);
+  const setB = new Set(drawB);
+  let intersection = 0;
+  let union = setA.size + setB.size;
+  for (const n of setA) {
+    if (setB.has(n)) intersection++;
+  }
+  union -= intersection;
+  return union > 0 ? intersection / union : 0;
+}
+
+export function getTopSimilarDraws(
+  draws: { numbers: number[]; date?: string; drawSystemId?: number }[],
+  targetIndex: number,
+  maxResults = 10,
+): { index: number; similarity: number; date?: string; drawSystemId?: number }[] {
+  if (draws.length < 2) return [];
+  const target = draws[targetIndex];
+  const similarities: { index: number; similarity: number; date?: string; drawSystemId?: number }[] = [];
+  for (let i = 0; i < draws.length; i++) {
+    if (i === targetIndex) continue;
+    similarities.push({
+      index: i,
+      similarity: computeJaccardSimilarity(target.numbers, draws[i].numbers),
+      date: draws[i].date,
+      drawSystemId: draws[i].drawSystemId,
+    });
+  }
+  return similarities.sort((a, b) => b.similarity - a.similarity).slice(0, maxResults);
+}
+
 export function pairFrequency(
   data: number[][],
   min: number,
