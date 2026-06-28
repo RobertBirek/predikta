@@ -16,6 +16,7 @@ import {
   generateStatisticalPick,
   generateWheel,
   generateAntiPopularPick,
+  generateBalancedPick,
 } from "@/features/domains/draws/utils";
 import { frequencyDistribution } from "@/features/domains/draws/stats";
 import type { DrawGame } from "@/features/domains/draws/types";
@@ -66,7 +67,7 @@ export default function DrawsGeneratorPage() {
   const createExplanation = useCreateDrawAiExplanation();
   const [gameId, setGameId] = useState<string | null>(searchParams.get("game_id"));
   const [tab, setTab] = useState("pick");
-  const [genMode, setGenMode] = useState<"random" | "hot" | "cold" | "balanced" | "anti-popular">("random");
+  const [genMode, setGenMode] = useState<"random" | "hot" | "cold" | "balanced" | "anti-popular" | "pro">("random");
   const [wheelBudget, setWheelBudget] = useState(50);
   const [selected, setSelected] = useState<number[]>(() =>
     (searchParams.get("numbers") ?? "")
@@ -103,6 +104,11 @@ export default function DrawsGeneratorPage() {
     setSavedSetId(null);
     if (genMode === "random") {
       setSelected(generateNumbers(game.main_numbers_count, game.main_numbers_min, game.main_numbers_max));
+      if (game.special_numbers_count > 0 && game.special_numbers_min != null && game.special_numbers_max != null) {
+        setSpecial(generateNumbers(game.special_numbers_count, game.special_numbers_min, game.special_numbers_max));
+      } else setSpecial([]);
+    } else if (genMode === "pro") {
+      setSelected(generateBalancedPick(game.main_numbers_count, game.main_numbers_min, game.main_numbers_max));
       if (game.special_numbers_count > 0 && game.special_numbers_min != null && game.special_numbers_max != null) {
         setSpecial(generateNumbers(game.special_numbers_count, game.special_numbers_min, game.special_numbers_max));
       } else setSpecial([]);
@@ -251,6 +257,7 @@ export default function DrawsGeneratorPage() {
                     <option value="hot">Hot numbers</option>
                     <option value="cold">Cold numbers</option>
                     <option value="balanced">Zrównoważony (hot + cold)</option>
+                    <option value="pro">Pro (parzystość, suma, bez sekwencji)</option>
                     <option value="anti-popular">Anti-popular (32–49)</option>
                   </select>
                   <button

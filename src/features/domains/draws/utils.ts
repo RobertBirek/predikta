@@ -282,6 +282,62 @@ export function generateAntiPopularPick(mainCount: number, rangeMin: number, ran
   return shuffled.slice(0, mainCount).sort((a, b) => a - b);
 }
 
+export function generateBalancedPick(
+  count: number,
+  min: number,
+  max: number,
+  options?: { enforceParity?: boolean; avoidConsecutive?: boolean; preferMidRange?: boolean },
+): number[] {
+  const opts = { enforceParity: true, avoidConsecutive: true, preferMidRange: true, ...options };
+  const range = max - min + 1;
+  const maxAttempts = 100;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const pick = generateNumbers(count, min, max);
+
+    // Check parity: should have roughly equal even/odd
+    if (opts.enforceParity) {
+      const even = pick.filter((n) => n % 2 === 0).length;
+      const odd = count - even;
+      const expected = count / 2;
+      if (Math.abs(even - expected) > Math.max(1, Math.floor(count * 0.25))) continue;
+    }
+
+    // Check consecutive: no more than 2 in a row
+    if (opts.avoidConsecutive) {
+      let consecutive = 0;
+      let hasLongRun = false;
+      for (let i = 1; i < pick.length; i++) {
+        if (pick[i] === pick[i - 1] + 1) {
+          consecutive++;
+          if (consecutive >= 2) {
+            hasLongRun = true;
+            break;
+          }
+        } else {
+          consecutive = 0;
+        }
+      }
+      if (hasLongRun) continue;
+    }
+
+    // Check sum: prefer sums in the middle 80% range
+    if (opts.preferMidRange) {
+      const sum = pick.reduce((a, b) => a + b, 0);
+      const minSum = min * count;
+      const maxSum = max * count;
+      const midLow = minSum + (maxSum - minSum) * 0.15;
+      const midHigh = minSum + (maxSum - minSum) * 0.85;
+      if (sum < midLow || sum > midHigh) continue;
+    }
+
+    return pick;
+  }
+
+  // Fallback: return a random pick
+  return generateNumbers(count, min, max);
+}
+
 export function exportToCSV(filename: string, headers: string[], rows: string[][]): void {
   const bom = "\uFEFF";
   const csv = bom + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\n");
