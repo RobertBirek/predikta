@@ -90,8 +90,25 @@ Dane wyników pochodzą z dwóch źródeł:
 
 - `POST /api/draws/sync-current` — sync wszystkich gier z zadanego zakresu dat.
 - `POST /api/draws/trigger-sync` — sync pojedynczej gry.
+- `POST /api/draws/sync-prizes` — sync wygranych (prize tiers) dla gier.
+- `POST /api/draws/sync-jackpots` — sync kumulacji i info o grze.
+- `POST /api/draws/sync-highest-wins` — sync największych wygranych.
 - `GET /api/draws/check-gaps` — detekcja luk (limit 1000 wierszy z Supabase REST).
-- `deploy/compose.yaml` zawiera usługę `draws-sync-cron` (codziennie 03:05 TZ=Europe/Warsaw, lookback 14 dni).
+- `deploy/compose.yaml` zawiera 4 usługi cron (`deploy/scripts/sync-draws-cron.sh`):
+
+| Usługa               | Harmonogram      | Co robi                                                                       |
+| -------------------- | ---------------- | ----------------------------------------------------------------------------- |
+| `draws-sync-nightly` | 03:05 CET        | sync-current (7d lookback) + prizes + jackpots + highest-wins (wszystkie gry) |
+| `draws-sync-day`     | 14:15 CET        | sync-current (1d lookback) — łapie Multi Multi + Kaskada (losowanie 14:00)    |
+| `draws-sync-eve`     | 22:30 CET        | sync-current (1d lookback) — łapie 7 gier wieczornych (20-22:00)              |
+| `draws-sync-fast`    | co 900s (15 min) | trigger-sync dla Keno + Szybkie 600                                           |
+
+Skrypt wspiera zmienne:
+
+- `DRAW_SYNC_INTERVAL_SECONDS` — tryb interwałowy (zamiast czasowego)
+- `DRAW_SYNC_GAME_KEYS` — klucze gier do per-game trigger (np. `keno,szybkie_600`)
+- `DRAW_SYNC_DO_PRIZES`, `DRAW_SYNC_DO_JACKPOTS`, `DRAW_SYNC_DO_HIGHEST_WINS` — flagi dodatkowych synców
+- `DRAW_SYNC_CRON_TZ`, `DRAW_SYNC_CRON_LOOKBACK_DAYS` — strefa czasowa i okno wstecz
 
 ## Gotchas
 

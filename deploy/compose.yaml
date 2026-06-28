@@ -90,7 +90,15 @@ services:
     networks:
       - internal
 
-  draws-sync-cron:
+  # ---- Sync crons ----
+  # Universal script: deploy/scripts/sync-draws-cron.sh
+  # Modes:
+  #   DRAW_SYNC_CRON_HOUR/MINUTE => time-of-day scheduling
+  #   DRAW_SYNC_INTERVAL_SECONDS => interval scheduling
+  #   DRAW_SYNC_GAME_KEYS => per-game triggers (comma-separated keys)
+  #   DRAW_SYNC_DO_PRIZES / DO_JACKPOTS / DO_HIGHEST_WINS => extra data
+
+  draws-sync-base: &draws-sync-base
     image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
     build:
       context: ..
@@ -113,18 +121,84 @@ services:
       POSTGRES_HOST: db
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
       POSTGRES_PASSWORD_URI: ${POSTGRES_PASSWORD_URI}
-      DRAW_SYNC_CRON_HOUR: ${DRAW_SYNC_CRON_HOUR:-03}
-      DRAW_SYNC_CRON_MINUTE: ${DRAW_SYNC_CRON_MINUTE:-05}
-      DRAW_SYNC_CRON_LOOKBACK_DAYS: ${DRAW_SYNC_CRON_LOOKBACK_DAYS:-14}
       DRAW_SYNC_CRON_TZ: ${DRAW_SYNC_CRON_TZ:-Europe/Warsaw}
-      DRAW_SYNC_CURRENT_URL: http://admincore-api:8787/api/draws/sync-current
-      DRAW_SYNC_CRON_ONCE: ${DRAW_SYNC_CRON_ONCE:-false}
       LOTTO_API_KEY: ${LOTTO_API_KEY:-}
-    command: ["bash", "/app/deploy/scripts/sync-current-draws.sh"]
+    command: ["bash", "/app/deploy/scripts/sync-draws-cron.sh"]
     volumes:
       - ./scripts:/app/deploy/scripts:ro
     networks:
       - internal
+
+  # Nightly: full sync all games + prizes + jackpots + highest-wins
+  draws-sync-nightly:
+    <<: *draws-sync-base
+    environment:
+      ANON_KEY: ${ANON_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_PASSWORD_URI: ${POSTGRES_PASSWORD_URI}
+      DRAW_SYNC_CRON_HOUR: ${DRAW_SYNC_NIGHTLY_HOUR:-03}
+      DRAW_SYNC_CRON_MINUTE: ${DRAW_SYNC_NIGHTLY_MINUTE:-05}
+      DRAW_SYNC_CRON_LOOKBACK_DAYS: ${DRAW_SYNC_NIGHTLY_LOOKBACK:-7}
+      DRAW_SYNC_CRON_TZ: ${DRAW_SYNC_CRON_TZ:-Europe/Warsaw}
+      DRAW_SYNC_DO_PRIZES: "1"
+      DRAW_SYNC_DO_JACKPOTS: "1"
+      DRAW_SYNC_DO_HIGHEST_WINS: "1"
+      LOTTO_API_KEY: ${LOTTO_API_KEY:-}
+      DRAW_SYNC_LOG_PREFIX: draws-sync-nightly
+
+  # Afternoon: catch Multi Multi + Kaskada (draw at 14:00 PL)
+  draws-sync-day:
+    <<: *draws-sync-base
+    environment:
+      ANON_KEY: ${ANON_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_PASSWORD_URI: ${POSTGRES_PASSWORD_URI}
+      DRAW_SYNC_CRON_HOUR: ${DRAW_SYNC_DAY_HOUR:-14}
+      DRAW_SYNC_CRON_MINUTE: ${DRAW_SYNC_DAY_MINUTE:-15}
+      DRAW_SYNC_CRON_LOOKBACK_DAYS: ${DRAW_SYNC_DAY_LOOKBACK:-1}
+      DRAW_SYNC_CRON_TZ: ${DRAW_SYNC_CRON_TZ:-Europe/Warsaw}
+      LOTTO_API_KEY: ${LOTTO_API_KEY:-}
+      DRAW_SYNC_LOG_PREFIX: draws-sync-day
+
+  # Evening: catch all draws between 20:00-22:00 PL
+  draws-sync-eve:
+    <<: *draws-sync-base
+    environment:
+      ANON_KEY: ${ANON_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_PASSWORD_URI: ${POSTGRES_PASSWORD_URI}
+      DRAW_SYNC_CRON_HOUR: ${DRAW_SYNC_EVE_HOUR:-22}
+      DRAW_SYNC_CRON_MINUTE: ${DRAW_SYNC_EVE_MINUTE:-30}
+      DRAW_SYNC_CRON_LOOKBACK_DAYS: ${DRAW_SYNC_EVE_LOOKBACK:-1}
+      DRAW_SYNC_CRON_TZ: ${DRAW_SYNC_CRON_TZ:-Europe/Warsaw}
+      LOTTO_API_KEY: ${LOTTO_API_KEY:-}
+      DRAW_SYNC_LOG_PREFIX: draws-sync-eve
+
+  # Fast: Keno + Szybkie 600 every 15 minutes
+  draws-sync-fast:
+    <<: *draws-sync-base
+    environment:
+      ANON_KEY: ${ANON_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_PASSWORD_URI: ${POSTGRES_PASSWORD_URI}
+      DRAW_SYNC_INTERVAL_SECONDS: ${DRAW_SYNC_FAST_INTERVAL:-900}
+      DRAW_SYNC_CRON_LOOKBACK_DAYS: ${DRAW_SYNC_FAST_LOOKBACK:-1}
+      DRAW_SYNC_CRON_TZ: ${DRAW_SYNC_CRON_TZ:-Europe/Warsaw}
+      DRAW_SYNC_GAME_KEYS: "${DRAW_SYNC_FAST_GAMES:-keno,szybkie_600}"
+      LOTTO_API_KEY: ${LOTTO_API_KEY:-}
+      DRAW_SYNC_LOG_PREFIX: draws-sync-fast
 
   kong:
     image: kong/kong:3.9.1-ubuntu
