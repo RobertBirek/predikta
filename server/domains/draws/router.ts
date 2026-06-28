@@ -1680,6 +1680,27 @@ async function handleCheckGaps(
   writeJson(req, res, 200, { games: results });
 }
 
+async function handleGapAnalysis(
+  req: IncomingMessage,
+  res: ServerResponse,
+  _runtimeConfig: BootstrapRuntimeConfig,
+  client: SupabaseClient,
+  _userId: string,
+): Promise<void> {
+  const body = await readLimitedJsonBody(req);
+  const gameId = body.game_id as string | undefined;
+
+  if (!gameId) {
+    throw new ApiError(400, "validation_error", "Brak parametru game_id.");
+  }
+
+  const { data: result, error } = await client.rpc("compute_draw_gaps", { p_game_id: gameId });
+
+  if (error) throw new ApiError(500, "resource_not_found", error.message);
+
+  writeJson(req, res, 200, { gaps: result });
+}
+
 async function handleSyncCurrent(
   req: IncomingMessage,
   res: ServerResponse,
@@ -1999,6 +2020,12 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
 
       if (error) throw new ApiError(500, "resource_not_found", error.message);
       writeJson(req, res, 200, { ok: true, message: "Statystyki zostały obliczone." });
+      return true;
+    }
+
+    if (req.method === "POST" && route === "/gap-analysis") {
+      await assertDrawsPermission(serviceClient, userId, "draws.read");
+      await handleGapAnalysis(req, res, runtimeConfig, serviceClient, userId);
       return true;
     }
 

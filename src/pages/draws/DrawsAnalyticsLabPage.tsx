@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useDrawGames, useDrawResults } from "@/features/domains/draws/hooks";
+import { supabase } from "@/integrations/supabase/client";
 import {
   chiSquareTest,
   runsTest,
@@ -16,7 +17,7 @@ import {
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
-import { BarChart3, AlertTriangle, BarChart, Sigma, Shuffle } from "lucide-react";
+import { BarChart3, AlertTriangle, BarChart, Sigma, Shuffle, Clock, History, Zap } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BarChart as RechartBar, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 
@@ -116,6 +117,21 @@ export default function DrawsAnalyticsLabPage() {
     setSimResult(result);
   };
 
+  // Gap analysis data
+  const [gapData, setGapData] = useState<Record<string, { gaps_ago: number; status: string; count: number }> | null>(
+    null,
+  );
+  const [gapLoading, setGapLoading] = useState(false);
+
+  useEffect(() => {
+    if (!gameId || tab !== "gaps") return;
+    setGapLoading(true);
+    (supabase.rpc as any)("compute_draw_gaps", { p_game_id: gameId }).then(({ data, error }: any) => {
+      if (!error && data) setGapData(data as any);
+      setGapLoading(false);
+    });
+  }, [gameId, tab]);
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -191,6 +207,10 @@ export default function DrawsAnalyticsLabPage() {
             <TabsTrigger value="experiments">
               <AlertTriangle className="h-3.5 w-3.5 mr-1.5" />
               Eksperymenty
+            </TabsTrigger>
+            <TabsTrigger value="gaps">
+              <Clock className="h-3.5 w-3.5 mr-1.5" />
+              Gap analiza
             </TabsTrigger>
           </TabsList>
 
@@ -543,6 +563,100 @@ export default function DrawsAnalyticsLabPage() {
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground">Za mało danych.</p>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* Gap analysis */}
+          <TabsContent value="gaps" className="space-y-4 mt-2">
+            <div className="rounded-xl border p-4">
+              <h3 className="font-medium mb-1">
+                <History className="h-4 w-4 inline mr-1.5" />
+                Analiza odstępów (Gap Analysis)
+                <span className="text-xs text-muted-foreground ml-2">★★★★★</span>
+              </h3>
+              <p className="text-xs text-muted-foreground mb-4">
+                Ile losowań upłynęło od ostatniego wystąpienia każdej liczby. Im wyższa wartość, tym dłużej liczba nie
+                padała. "Cold" = 16+ losowań temu, "Normal" = 4-15, "Hot" = ostatnie 3.
+              </p>
+
+              {gapLoading ? (
+                <p className="text-sm text-muted-foreground">Ładowanie danych...</p>
+              ) : gapData ? (
+                <>
+                  <div className="grid gap-2 mb-4">
+                    <div className="flex flex-wrap gap-2">
+                      {Object.entries(gapData)
+                        .sort(([, a], [, b]) => b.gaps_ago - a.gaps_ago)
+                        .slice(0, 10)
+                        .map(([num, item]) => (
+                          <div
+                            key={num}
+                            className={`rounded-lg px-3 py-2 text-sm font-mono ${
+                              item.status === "cold"
+                                ? "bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 border border-red-200"
+                                : item.status === "hot"
+                                  ? "bg-green-50 dark:bg-green-950 text-green-700 dark:text-green-300 border border-green-200"
+                                  : "bg-muted"
+                            }`}
+                          >
+                            <span className="font-bold">{num}</span>
+                            <span className="ml-2 text-xs opacity-75">{item.gaps_ago} los.</span>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+
+                  <div className="h-48">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <RechartBar
+                        data={Object.entries(gapData)
+                          .map(([num, item]) => ({ name: num, gap: item.gaps_ago, status: item.status }))
+                          .sort((a, b) => b.gap - a.gap)}
+                        margin={{ top: 4, right: 4, left: -8, bottom: 0 }}
+                      >
+                        <XAxis
+                          dataKey="name"
+                          tick={{ fontSize: 9 }}
+                          interval={Math.max(1, Math.floor(Object.keys(gapData).length / 30))}
+                          tickLine={false}
+                        />
+                        <YAxis tick={{ fontSize: 9 }} tickLine={false} axisLine={false} width={24} />
+                        <Tooltip
+                          contentStyle={{ borderRadius: 8, fontSize: 12 }}
+                          formatter={(value: number) => [`${value} losowań`, "Odstęp"]}
+                        />
+                        <Bar dataKey="gap" fill="hsl(var(--primary))" radius={[2, 2, 0, 0]} maxBarSize={16} />
+                      </RechartBar>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="grid gap-2 md:grid-cols-3 mt-4">
+                    <div className="rounded-lg bg-red-50 dark:bg-red-950 p-3 border border-red-200">
+                      <div className="text-xs text-red-600 dark:text-red-400 font-medium">Cold (16+ los.)</div>
+                      <div className="text-xl font-bold text-red-700 dark:text-red-300">
+                        {Object.values(gapData).filter((g) => g.status === "cold").length}
+                      </div>
+                      <div className="text-xs text-red-600/60">liczb</div>
+                    </div>
+                    <div className="rounded-lg bg-muted p-3">
+                      <div className="text-xs text-muted-foreground font-medium">Normal (4-15 los.)</div>
+                      <div className="text-xl font-bold">
+                        {Object.values(gapData).filter((g) => g.status === "normal").length}
+                      </div>
+                      <div className="text-xs text-muted-foreground/60">liczb</div>
+                    </div>
+                    <div className="rounded-lg bg-green-50 dark:bg-green-950 p-3 border border-green-200">
+                      <div className="text-xs text-green-600 dark:text-green-400 font-medium">Hot (0-3 los.)</div>
+                      <div className="text-xl font-bold text-green-700 dark:text-green-300">
+                        {Object.values(gapData).filter((g) => g.status === "hot").length}
+                      </div>
+                      <div className="text-xs text-green-600/60">liczb</div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">Wybierz grę aby zobaczyć analizę odstępów.</p>
               )}
             </div>
           </TabsContent>
