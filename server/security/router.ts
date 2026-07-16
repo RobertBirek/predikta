@@ -6,6 +6,7 @@ import { readLimitedJsonBody } from "../api/body";
 import { requireAdminContext } from "../backups/auth";
 import { ApiError, toApiError } from "../backups/errors";
 import { parseBearerToken } from "../backups/utils";
+import { RuntimeConfigStore } from "../bootstrap/runtime-config-store";
 import { requireSuperAdminContext } from "../migrations/auth";
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { serverSupabaseUrl } from "../bootstrap/supabase-url";
@@ -47,6 +48,15 @@ function createCallerClient(req: IncomingMessage, runtimeConfig: BootstrapRuntim
       headers: {
         Authorization: `Bearer ${token}`,
       },
+    },
+  });
+}
+
+function createServiceClient(runtimeConfig: BootstrapRuntimeConfig): SupabaseClient {
+  return createClient(serverSupabaseUrl(runtimeConfig), runtimeConfig.service_role_key, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
     },
   });
 }
@@ -96,6 +106,33 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
   }
 
   try {
+    if (req.method === "GET" && path === "/api/security/maintenance") {
+      const runtimeConfig = await new RuntimeConfigStore().load();
+      if (!runtimeConfig) {
+        throw new ApiError(503, "missing_runtime_config", "Brak aktywnej konfiguracji runtime.");
+      }
+
+      const serviceClient = createServiceClient(runtimeConfig);
+      const { data, error } = await serviceClient
+        .from("app_settings")
+        .select("value")
+        .eq("key", "maintenance_mode")
+        .maybeSingle();
+
+      if (error) {
+        throw new ApiError(500, "maintenance_read_failed", error.message);
+      }
+
+      const value = data?.value;
+      if (value && typeof value === "object") {
+        writeJson(req, res, 200, value);
+        return true;
+      }
+
+      writeJson(req, res, 200, { enabled: false, message: "" });
+      return true;
+    }
+
     const webhookMatch = path.match(/^\/api\/security\/webhooks(?:\/([^/]+))?$/);
     if (webhookMatch && ["POST", "PATCH", "DELETE"].includes(req.method ?? "")) {
       const auth = await requireSuperAdminContext(req);
@@ -204,7 +241,10 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
 
       const { error } = await callerClient
         .from("app_settings")
-        .upsert({ key, value: body.value === true, description: String(body.description ?? "") }, { onConflict: "key" });
+        .upsert(
+          { key, value: body.value === true, description: String(body.description ?? "") },
+          { onConflict: "key" },
+        );
       if (error) throw new ApiError(400, "mfa_setting_update_failed", error.message);
       writeJson(req, res, 200, { success: true });
       return true;
@@ -224,7 +264,10 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
 
       const { error } = await callerClient
         .from("app_settings")
-        .upsert({ key: "maintenance_mode", value, description: "Maintenance mode configuration" }, { onConflict: "key" });
+        .upsert(
+          { key: "maintenance_mode", value, description: "Maintenance mode configuration" },
+          { onConflict: "key" },
+        );
       if (error) throw new ApiError(400, "maintenance_update_failed", error.message);
       writeJson(req, res, 200, { success: true });
       return true;
@@ -243,15 +286,12 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
         throw new ApiError(400, "invalid_role", "Nie można modyfikować uprawnień super_admin.");
       }
 
-      const query = callerClient
-        .from("role_permissions")
-        .delete()
-        .eq("role", role)
-        .eq("permission_id", permissionId);
+      const query = callerClient.from("role_permissions").delete().eq("role", role).eq("permission_id", permissionId);
 
-      const { error } = body.enabled === true
-        ? await callerClient.from("role_permissions").insert({ role, permission_id: permissionId })
-        : await query;
+      const { error } =
+        body.enabled === true
+          ? await callerClient.from("role_permissions").insert({ role, permission_id: permissionId })
+          : await query;
 
       if (error) throw new ApiError(400, "role_permission_update_failed", error.message);
       writeJson(req, res, 200, { success: true });

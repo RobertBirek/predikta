@@ -1,6 +1,6 @@
-﻿import { supabase } from '@/integrations/supabase/client';
+﻿import { supabase } from "@/integrations/supabase/client";
 
-export const MASKED_SECRET_VALUE = '********';
+export const MASKED_SECRET_VALUE = "********";
 
 export type MaskedSmtpSettings = {
   id: string;
@@ -26,11 +26,16 @@ export type WebhookSafe = {
   updated_at: string;
 };
 
+export type MaintenanceStatus = {
+  enabled: boolean;
+  message?: string;
+};
+
 async function getAccessToken(): Promise<string> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) {
-    throw new Error('Brak aktywnej sesji użytkownika.');
+    throw new Error("Brak aktywnej sesji użytkownika.");
   }
   return token;
 }
@@ -41,7 +46,7 @@ async function requestSecurity(path: string, options: RequestInit = {}): Promise
     ...options,
     headers: {
       Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
+      "Content-Type": "application/json",
       ...(options.headers ?? {}),
     },
   });
@@ -49,7 +54,7 @@ async function requestSecurity(path: string, options: RequestInit = {}): Promise
   const text = await response.text();
   const payload = text ? (JSON.parse(text) as { error?: unknown }) : {};
   if (!response.ok) {
-    throw new Error(typeof payload.error === 'string' ? payload.error : `Błąd API (${response.status})`);
+    throw new Error(typeof payload.error === "string" ? payload.error : `Błąd API (${response.status})`);
   }
 }
 
@@ -58,12 +63,12 @@ function normalizeWebhookEvents(events: unknown): string[] {
     return [];
   }
 
-  return events.filter((event): event is string => typeof event === 'string');
+  return events.filter((event): event is string => typeof event === "string");
 }
 
 export function sanitizeSmtpSettingsRow(row: Record<string, unknown>): MaskedSmtpSettings {
   return {
-    id: String(row.id ?? ''),
+    id: String(row.id ?? ""),
     host: (row.host as string | null | undefined) ?? null,
     port: (row.port as number | null | undefined) ?? null,
     username: (row.username as string | null | undefined) ?? null,
@@ -79,22 +84,18 @@ export function sanitizeSmtpSettingsRow(row: Record<string, unknown>): MaskedSmt
 
 export function sanitizeWebhookRow(row: Record<string, unknown>): WebhookSafe {
   return {
-    id: String(row.id ?? ''),
-    name: String(row.name ?? ''),
-    url: String(row.url ?? ''),
+    id: String(row.id ?? ""),
+    name: String(row.name ?? ""),
+    url: String(row.url ?? ""),
     events: normalizeWebhookEvents(row.events),
     is_active: Boolean(row.is_active),
-    created_at: String(row.created_at ?? ''),
-    updated_at: String(row.updated_at ?? ''),
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
   };
 }
 
 export async function getMaskedSmtpSettings(): Promise<MaskedSmtpSettings | null> {
-  const { data, error } = await supabase
-    .from('smtp_settings_safe')
-    .select('*')
-    .limit(1)
-    .maybeSingle();
+  const { data, error } = await supabase.from("smtp_settings_safe").select("*").limit(1).maybeSingle();
 
   if (error) {
     throw error;
@@ -109,9 +110,9 @@ export async function getMaskedSmtpSettings(): Promise<MaskedSmtpSettings | null
 
 export async function listWebhooks(): Promise<WebhookSafe[]> {
   const { data, error } = await supabase
-    .from('webhooks')
-    .select('id, name, url, events, is_active, created_at, updated_at')
-    .order('created_at', { ascending: false });
+    .from("webhooks")
+    .select("id, name, url, events, is_active, created_at, updated_at")
+    .order("created_at", { ascending: false });
 
   if (error) {
     throw error;
@@ -122,9 +123,9 @@ export async function listWebhooks(): Promise<WebhookSafe[]> {
 
 export async function getWebhook(webhookId: string): Promise<WebhookSafe | null> {
   const { data, error } = await supabase
-    .from('webhooks')
-    .select('id, name, url, events, is_active, created_at, updated_at')
-    .eq('id', webhookId)
+    .from("webhooks")
+    .select("id, name, url, events, is_active, created_at, updated_at")
+    .eq("id", webhookId)
     .maybeSingle();
 
   if (error) {
@@ -145,62 +146,85 @@ export async function createWebhook(input: {
   events: string[];
   is_active: boolean;
 }): Promise<void> {
-  await requestSecurity('/api/security/webhooks', {
-    method: 'POST',
+  await requestSecurity("/api/security/webhooks", {
+    method: "POST",
     body: JSON.stringify(input),
   });
 }
 
-export async function updateWebhook(webhookId: string, input: {
-  name: string;
-  url: string;
-  secret_ref?: string;
-  events: string[];
-  is_active: boolean;
-}): Promise<void> {
+export async function updateWebhook(
+  webhookId: string,
+  input: {
+    name: string;
+    url: string;
+    secret_ref?: string;
+    events: string[];
+    is_active: boolean;
+  },
+): Promise<void> {
   await requestSecurity(`/api/security/webhooks/${webhookId}`, {
-    method: 'PATCH',
+    method: "PATCH",
     body: JSON.stringify(input),
   });
 }
 
 export async function deleteWebhook(webhookId: string): Promise<void> {
   await requestSecurity(`/api/security/webhooks/${webhookId}`, {
-    method: 'DELETE',
+    method: "DELETE",
   });
 }
 
 export async function toggleWebhook(webhookId: string, isActive: boolean): Promise<void> {
   await requestSecurity(`/api/security/webhooks/${webhookId}/toggle`, {
-    method: 'POST',
+    method: "POST",
     body: JSON.stringify({ is_active: isActive }),
   });
 }
 
 export async function toggleAuthProvider(providerId: string, isEnabled: boolean): Promise<void> {
   await requestSecurity(`/api/security/auth-providers/${providerId}/toggle`, {
-    method: 'POST',
+    method: "POST",
     body: JSON.stringify({ is_enabled: isEnabled }),
   });
 }
 
 export async function updateMfaSetting(key: string, value: boolean, description: string): Promise<void> {
-  await requestSecurity('/api/security/mfa', {
-    method: 'POST',
+  await requestSecurity("/api/security/mfa", {
+    method: "POST",
     body: JSON.stringify({ key, value, description }),
   });
 }
 
 export async function updateMaintenanceMode(enabled: boolean, message?: string): Promise<void> {
-  await requestSecurity('/api/security/maintenance', {
-    method: 'POST',
-    body: JSON.stringify({ enabled, message: message || '' }),
+  await requestSecurity("/api/security/maintenance", {
+    method: "POST",
+    body: JSON.stringify({ enabled, message: message || "" }),
   });
 }
 
+export async function getMaintenanceStatus(): Promise<MaintenanceStatus> {
+  const response = await fetch("/api/security/maintenance", {
+    method: "GET",
+    headers: {
+      "Content-Type": "application/json",
+    },
+  });
+
+  const text = await response.text();
+  const payload = text ? (JSON.parse(text) as MaintenanceStatus & { error?: unknown }) : { enabled: false };
+  if (!response.ok) {
+    throw new Error(typeof payload.error === "string" ? payload.error : `Błąd API (${response.status})`);
+  }
+
+  return {
+    enabled: payload.enabled === true,
+    message: typeof payload.message === "string" ? payload.message : "",
+  };
+}
+
 export async function toggleRolePermission(role: string, permissionId: string, enabled: boolean): Promise<void> {
-  await requestSecurity('/api/security/role-permissions/toggle', {
-    method: 'POST',
+  await requestSecurity("/api/security/role-permissions/toggle", {
+    method: "POST",
     body: JSON.stringify({ role, permission_id: permissionId, enabled }),
   });
 }

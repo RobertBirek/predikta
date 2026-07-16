@@ -9,6 +9,7 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 import { BrandingProvider } from "@/contexts/BrandingContext";
 import { SeoProvider } from "@/features/seo/SeoProvider";
 import DrawsRouteGuard from "@/components/draws/DrawsRouteGuard";
+import PublicMaintenanceGuard from "@/components/PublicMaintenanceGuard";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import SetupGuard from "@/components/SetupGuard";
 import ErrorBoundary from "@/components/ErrorBoundary";
@@ -151,28 +152,33 @@ const App = () => (
                   <ErrorBoundary>
                     <Suspense fallback={<LoadingState title="Ładowanie widoku" />}>
                       <Routes>
-                        {/* Public routes */}
-                        <Route element={<PublicLayout />}>
-                          <Route index element={<LandingPage />} />
-                          <Route path="funkcje" element={<FeaturesPage />} />
-                          <Route path="cennik" element={<PricingPage />} />
-                          <Route path="kontakt" element={<ContactPage />} />
-                          <Route path="blog" element={<BlogListPage />} />
-                          <Route path="blog/:slug" element={<BlogPostPage />} />
+                        <Route element={<PublicMaintenanceGuard />}>
+                          {/* Public routes */}
+                          <Route element={<PublicLayout />}>
+                            <Route index element={<LandingPage />} />
+                            <Route path="funkcje" element={<FeaturesPage />} />
+                            <Route path="cennik" element={<PricingPage />} />
+                            <Route path="kontakt" element={<ContactPage />} />
+                            <Route path="blog" element={<BlogListPage />} />
+                            <Route path="blog/:slug" element={<BlogPostPage />} />
+                          </Route>
+                          <Route path="/sitemap.xml" element={<SitemapPage />} />
+                          <Route path="/newsletter/confirm/:token" element={<NewsletterConfirmPage />} />
+
+                          <Route path="/podglad/:page" element={<PreviewPage />} />
+
+                          {/* Auth routes */}
+                          <Route path="/login" element={<LoginPage />} />
+                          <Route path="/register" element={<RegisterPage />} />
+                          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                          <Route path="/reset-password" element={<ResetPasswordPage />} />
+                          <Route path="/terms" element={<LegalDocumentPage documentKey="terms" />} />
+                          <Route
+                            path="/security-policy"
+                            element={<LegalDocumentPage documentKey="security_policy" />}
+                          />
+                          <Route path="/privacy-policy" element={<LegalDocumentPage documentKey="privacy_policy" />} />
                         </Route>
-                        <Route path="/sitemap.xml" element={<SitemapPage />} />
-                        <Route path="/newsletter/confirm/:token" element={<NewsletterConfirmPage />} />
-
-                        <Route path="/podglad/:page" element={<PreviewPage />} />
-
-                        {/* Auth routes */}
-                        <Route path="/login" element={<LoginPage />} />
-                        <Route path="/register" element={<RegisterPage />} />
-                        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-                        <Route path="/reset-password" element={<ResetPasswordPage />} />
-                        <Route path="/terms" element={<LegalDocumentPage documentKey="terms" />} />
-                        <Route path="/security-policy" element={<LegalDocumentPage documentKey="security_policy" />} />
-                        <Route path="/privacy-policy" element={<LegalDocumentPage documentKey="privacy_policy" />} />
                         <Route path="/setup" element={<SetupWizardPage />} />
 
                         {/* Onboarding */}
