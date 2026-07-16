@@ -24,7 +24,7 @@ vi.mock("@/features/domains/draws/hooks", () => ({
   useAddFavorite: () => mockUseAddFavorite(),
   useDrawAiConsent: () => mockUseDrawAiConsent(),
   useCreateDrawAiExplanation: () => mockUseCreateDrawAiExplanation(),
-  useDrawResults: (...args: unknown[]) => ({ data: { data: [] }, isLoading: false }),
+  useDrawResults: (..._args: unknown[]) => ({ data: { data: [] }, isLoading: false }),
 }));
 
 vi.mock("@/hooks/useHasPermission", () => ({

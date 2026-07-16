@@ -19,13 +19,28 @@ import {
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
-import { BarChart3, AlertTriangle, BarChart, Sigma, Shuffle, Clock, History, Zap, GitCompare } from "lucide-react";
+import { BarChart3, AlertTriangle, BarChart, Sigma, Shuffle, Clock, History, GitCompare } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BarChart as RechartBar, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 
 function formatCurrency(amount: number | null): string {
   if (amount == null) return "—";
   return new Intl.NumberFormat("pl-PL", { style: "currency", currency: "PLN" }).format(amount);
+}
+
+type AnalyticsDraw = {
+  main_numbers: number[];
+  draw_date?: string | null;
+  draw_system_id?: number | string | null;
+};
+
+type DrawGapsResponse = Record<string, { gaps_ago: number; status: string; count: number }>;
+type RpcResponse<T> = { data: T | null; error: { message?: string } | null };
+
+function computeDrawGaps(gameId: string): Promise<RpcResponse<DrawGapsResponse>> {
+  return supabase.rpc("compute_draw_gaps" as never, { p_game_id: gameId } as never) as unknown as Promise<
+    RpcResponse<DrawGapsResponse>
+  >;
 }
 
 export default function DrawsAnalyticsLabPage() {
@@ -37,7 +52,7 @@ export default function DrawsAnalyticsLabPage() {
   const { data: results, isLoading } = useDrawResults(gameId, 200, 0);
   const game = games?.find((g: { id: string }) => g.id === gameId);
 
-  const allDraws = useMemo(() => (results?.data ?? []) as Array<{ main_numbers: number[] }>, [results]);
+  const allDraws = useMemo(() => (results?.data ?? []) as AnalyticsDraw[], [results]);
 
   const freqData = useMemo(() => {
     if (!game || !allDraws.length) return [];
@@ -95,7 +110,7 @@ export default function DrawsAnalyticsLabPage() {
   const [selectedDrawIdx, setSelectedDrawIdx] = useState(0);
   const similarDraws = useMemo(() => {
     if (!allDraws.length || selectedDrawIdx >= allDraws.length) return [];
-    const draws = allDraws.map((d: any) => ({
+    const draws = allDraws.map((d) => ({
       numbers: d.main_numbers,
       date: d.draw_date,
       drawSystemId: d.draw_system_id,
@@ -107,25 +122,27 @@ export default function DrawsAnalyticsLabPage() {
 
   // Szalone hipotezy
   const moonData = useMemo(() => {
-    const withDates = allDraws.map((d: any) => ({
+    const withDates = allDraws.map((d) => ({
       sum: d.main_numbers.reduce((a: number, b: number) => a + b, 0),
       date: new Date(d.draw_date),
     }));
-    const phases = withDates.map((d: any) => moonPhase(d.date));
-    const sums = withDates.map((d: any) => d.sum);
+    const phases = withDates.map((d) => moonPhase(d.date));
+    const sums = withDates.map((d) => d.sum);
     return phases.length > 3 ? spearmanCorrelation(phases, sums) : null;
   }, [allDraws]);
 
   const memoryData = useMemo(() => {
     if (allDraws.length < 2) return null;
-    return memoryOfBallsTest(allDraws.map((d: any) => d.main_numbers));
+    return memoryOfBallsTest(allDraws.map((d) => d.main_numbers));
   }, [allDraws]);
 
   const modData = useMemo(() => {
-    const ids = (results?.data ?? []).map((r: any) => r.draw_system_id).filter(Boolean);
+    const ids = allDraws
+      .map((draw) => Number(draw.draw_system_id))
+      .filter((drawSystemId) => Number.isFinite(drawSystemId));
     if (ids.length < 10) return null;
     return modulusTest(ids, 20);
-  }, [results]);
+  }, [allDraws]);
 
   const handleSimulate = () => {
     if (!game || !allDraws.length) return;
@@ -148,8 +165,8 @@ export default function DrawsAnalyticsLabPage() {
   useEffect(() => {
     if (!gameId || tab !== "gaps") return;
     setGapLoading(true);
-    (supabase.rpc as any)("compute_draw_gaps", { p_game_id: gameId }).then(({ data, error }: any) => {
-      if (!error && data) setGapData(data as any);
+    computeDrawGaps(gameId).then(({ data, error }) => {
+      if (!error && data) setGapData(data);
       setGapLoading(false);
     });
   }, [gameId, tab]);
@@ -727,10 +744,10 @@ export default function DrawsAnalyticsLabPage() {
                     onChange={(e) => setSelectedDrawIdx(Number(e.target.value))}
                     className="w-full rounded-lg border bg-card p-2 text-sm"
                   >
-                    {allDraws.slice(0, 200).map((d: any, i: number) => (
+                    {allDraws.slice(0, 200).map((d, i) => (
                       <option key={i} value={i}>
-                        #{(d as any).draw_system_id ?? i} –{" "}
-                        {(d as any).draw_date ? new Date((d as any).draw_date).toLocaleDateString("pl-PL") : ""}
+                        #{d.draw_system_id ?? i} –{" "}
+                        {d.draw_date ? new Date(d.draw_date).toLocaleDateString("pl-PL") : ""}
                       </option>
                     ))}
                   </select>

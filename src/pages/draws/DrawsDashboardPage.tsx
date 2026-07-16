@@ -3,7 +3,6 @@ import { toast } from "sonner";
 import {
   useDrawGameInfos,
   useDrawGames,
-  useDrawHighestWins,
   useDrawJackpotSnapshots,
   useDrawLatestResults,
   useDrawStatistics,
@@ -12,7 +11,7 @@ import {
   useDeleteFavorite,
 } from "@/features/domains/draws/hooks";
 import type { DrawGame, DrawResult, NumberFrequency, UserDrawFavorite } from "@/features/domains/draws/types";
-import { formatScheduleLabel, getNextDrawDate } from "@/features/domains/draws/utils";
+import { getNextDrawDate } from "@/features/domains/draws/utils";
 import JackpotMeter from "@/components/draws/JackpotMeter";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
@@ -30,12 +29,10 @@ import {
   Zap,
   Sparkles,
   Search,
-  MapPin,
-  Gift,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
-import { format, differenceInMilliseconds, formatDistanceToNow } from "date-fns";
+import { format, differenceInMilliseconds } from "date-fns";
 import { pl } from "date-fns/locale";
 
 const DAYS_PL = ["Niedz.", "Pon.", "Wt.", "Śr.", "Czw.", "Pt.", "Sob."];
@@ -55,7 +52,7 @@ function CountdownBadge({
   large?: boolean;
 }) {
   const [now, setNow] = useState(() => new Date());
-  const next = useMemo(() => getNextDrawDate(schedule, timeZone), [now, schedule, timeZone]);
+  const next = getNextDrawDate(schedule, timeZone);
 
   useEffect(() => {
     const intervalId = window.setInterval(() => setNow(new Date()), 30000);
@@ -107,17 +104,11 @@ export default function DrawsDashboardPage() {
     () => (games ?? []).slice().sort((a: DrawGame, b: DrawGame) => a.ui_order - b.ui_order),
     [games],
   );
-  const lottoGame = useMemo(
-    () => games?.find((g: DrawGame) => g.key === "lotto") ?? orderedGames[0],
-    [games, orderedGames],
-  );
-
   const { data: latestResults, isLoading: resultsLoading } = useDrawLatestResults(gameId, 5);
   const { data: stats } = useDrawStatistics(gameId);
   const { data: schedules } = useDrawSchedules(gameId);
   const { data: gameInfos } = useDrawGameInfos();
   const { data: jackpots } = useDrawJackpotSnapshots(gameId, 5);
-  const { data: highestWins } = useDrawHighestWins(gameId, 5);
   const { data: favorites } = useUserFavorites();
   const deleteFavorite = useDeleteFavorite();
 
@@ -134,14 +125,6 @@ export default function DrawsDashboardPage() {
   const infoByGameId = useMemo(() => new Map((gameInfos ?? []).map((item) => [item.game_id, item])), [gameInfos]);
   const latestJackpot = jackpots?.[0] ?? null;
   const maxJackpot = useMemo(() => Math.max(...(jackpots ?? []).map((j) => j.jackpot_value ?? 0), 1), [jackpots]);
-  const topHighestWin = useMemo(() => {
-    const wins = highestWins ?? [];
-    return wins.reduce<(typeof wins)[number] | null>((best, current) => {
-      if (!best) return current;
-      return (current.amount_fixed ?? 0) > (best.amount_fixed ?? 0) ? current : best;
-    }, null);
-  }, [highestWins]);
-
   if (gamesLoading) return <LoadingState title="Analiza losowań" />;
 
   const handleDeleteFavorite = async (favoriteId: string) => {
@@ -507,7 +490,7 @@ export default function DrawsDashboardPage() {
               </div>
               <div className="p-4 space-y-2">
                 {favorites
-                  .filter((f: any) => !gameId || f.game_id === gameId)
+                  .filter((favorite) => !gameId || favorite.game_id === gameId)
                   .slice(0, 10)
                   .map((fav: UserDrawFavorite & { draw_games?: { name: string } }) => (
                     <div key={fav.id} className="flex items-center justify-between rounded-lg border p-3">

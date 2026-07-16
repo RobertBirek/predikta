@@ -89,7 +89,7 @@ export default function DrawsImportPage() {
       const json = await resp.json();
       if (!resp.ok) throw new Error(json.error || "Błąd importu");
       setResult(json);
-    } catch (e: any) {
+    } catch {
       setResult({ created: 0, skipped: 0, errors: 1, total: csvData.rows.length });
     } finally {
       setImporting(false);

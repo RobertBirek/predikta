@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { WidgetLabAssetType, WidgetLabCatalogItem } from "@/lib/widgetlabAssetsApi";
-import { ThemeColorPreview, assetTypeLabel } from "./utils";
+import { assetTypeLabel } from "./helpers";
+import { ThemeColorPreview } from "./utils";
 
 interface CatalogSectionProps {
   catalog: WidgetLabCatalogItem[];

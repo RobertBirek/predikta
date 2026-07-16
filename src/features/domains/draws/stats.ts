@@ -279,7 +279,6 @@ export function moonPhase(date: Date): number {
   const year = date.getFullYear();
   const month = date.getMonth() + 1;
   const day = date.getDate();
-  const c = 1.5;
   const julian =
     367 * year -
     Math.floor((7 * (year + Math.floor((month + 9) / 12))) / 4) +

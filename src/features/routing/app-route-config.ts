@@ -167,6 +167,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
     userNavOrder: 25,
     navGroup: "Moduły Predikty",
     searchable: false,
+    matchable: false,
   },
   // Draws area routes
   // --- Wyniki ---

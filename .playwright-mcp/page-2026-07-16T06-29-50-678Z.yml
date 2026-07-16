@@ -1,0 +1,7 @@
+- generic [ref=f4e2]:
+  - region "Notifications (F8)":
+    - list
+  - region "Notifications alt+T"
+  - generic [ref=f4e4]:
+    - heading "Serwis tymczasowo niedostępny" [level=1] [ref=f4e10]
+    - paragraph [ref=f4e11]: Trwają prace konserwacyjne. Prosimy spróbować ponownie później.

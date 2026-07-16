@@ -41,8 +41,6 @@ export default function NumberHeatmap({
   }, [animate, rotateWindow]);
 
   const range = max - min + 1;
-  const rows = Math.ceil(range / columns);
-
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
@@ -66,6 +64,7 @@ export default function NumberHeatmap({
               style={{
                 backgroundColor: getHeatColor(count, 0, maxCount),
                 color: count > maxCount * 0.6 ? "white" : "hsl(220, 20%, 20%)",
+                transitionDelay: animate ? `${((i + offset) % columns) * 20}ms` : "0ms",
               }}
               title={`${num}: ${count} wystąpień`}
             >

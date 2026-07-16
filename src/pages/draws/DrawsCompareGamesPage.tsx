@@ -5,12 +5,8 @@ import {
   useDrawJackpotSnapshots,
   useDrawHighestWins,
   useDrawResults,
-  useDrawSchedules,
 } from "@/features/domains/draws/hooks";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
-import { LoadingState } from "@/features/shared/ui/states/LoadingState";
-import { EmptyState } from "@/features/shared/ui/states/EmptyState";
-import { BarChart3, Clock, Dices, Trophy } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { frequencyDistribution } from "@/features/domains/draws/stats";
 
@@ -21,7 +17,6 @@ function formatCurrency(amount: number | null): string {
 
 export default function DrawsCompareGamesPage() {
   const { data: games } = useDrawGames();
-  const { data: gameInfos } = useDrawGameInfos();
   const [gameIds, setGameIds] = useState<string[]>(["", ""]);
 
   const toggleGame = (idx: number, gameId: string) => {

@@ -8,7 +8,8 @@ import { notify } from '@/features/shared/helpers/messages';
 import { Eye, RotateCcw, Sun, Moon } from "lucide-react";
 import type { BrandingRow } from "@/hooks/useBrandingSettings";
 import { LIGHT_DEFAULTS, DARK_DEFAULTS } from "@/hooks/useBrandingSettings";
-import { ColorField, hexToRgba } from "./utils";
+import { ColorField } from "./utils";
+import { hexToRgba } from "./helpers";
 
 export default function ColorsTab({
   branding,

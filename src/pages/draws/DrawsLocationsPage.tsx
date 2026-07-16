@@ -5,11 +5,17 @@ import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
 import { MapPin, Search, Phone, Mail, Clock } from "lucide-react";
 
-function formatHours(hours: unknown[]): string {
+type LocationHour = {
+  day?: number | string | null;
+  openHour?: string | null;
+  closeHour?: string | null;
+};
+
+function formatHours(hours: LocationHour[] | null | undefined): string {
   if (!hours?.length) return "Brak danych";
   return hours
     .map(
-      (h: any) =>
+      (h) =>
         `${["Nd", "Pn", "Wt", "Śr", "Cz", "Pt", "So"][h.day] ?? h.day}: ${h.openHour ?? "—"}–${h.closeHour ?? "—"}`,
     )
     .join(", ");
@@ -29,11 +35,6 @@ export default function DrawsLocationsPage() {
     }
     return filtered;
   }, [allLocations, typeFilter, searchQuery]);
-
-  const cities = useMemo(() => {
-    const set = new Set((allLocations ?? []).map((l) => l.city).filter(Boolean));
-    return Array.from(set).sort();
-  }, [allLocations]);
 
   return (
     <div className="space-y-4">

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import {
   AlertDialog,
@@ -9,27 +8,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-
-const AGE_GATE_KEY = "predikta.age_gate.draws";
-
-export function useAgeGate() {
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(AGE_GATE_KEY) !== "true";
-    } catch {
-      return true;
-    }
-  });
-
-  const confirm = () => {
-    try {
-      localStorage.setItem(AGE_GATE_KEY, "true");
-    } catch {}
-    setOpen(false);
-  };
-
-  return { open, confirm };
-}
 
 export default function AgeGate({ open, onConfirm }: { open: boolean; onConfirm: () => void }) {
   return (

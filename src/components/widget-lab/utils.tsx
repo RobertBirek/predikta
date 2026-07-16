@@ -1,16 +1,3 @@
-import type { WidgetLabAssetType } from "@/lib/widgetlabAssetsApi";
-
-export function assetTypeLabel(type: WidgetLabAssetType | "all") {
-  if (type === "all") return "Wszystkie";
-  if (type === "widget") return "Widget";
-  if (type === "theme") return "Motyw";
-  if (type === "font") return "Font";
-  if (type === "icon") return "Ikona";
-  if (type === "section") return "Sekcja";
-  if (type === "page") return "Strona";
-  return "Nieznany";
-}
-
 export function ThemeColorPreview({ colors }: { colors: Array<{ key: string; value: string }> }) {
   return (
     <div className="flex flex-wrap items-center gap-2 pt-1">

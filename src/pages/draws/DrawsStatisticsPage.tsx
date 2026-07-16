@@ -1,9 +1,8 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   useDrawGames,
   useDrawStatistics,
   useComputeStatistics,
-  useDrawResults,
   useDrawJackpotSnapshots,
 } from "@/features/domains/draws/hooks";
 import type { DrawGame, NumberFrequency } from "@/features/domains/draws/types";
@@ -11,7 +10,6 @@ import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
 import { BarChart3, RefreshCw, TrendingUp } from "lucide-react";
-import { frequencyDistribution } from "@/features/domains/draws/stats";
 import NumberHeatmap from "@/components/draws/NumberHeatmap";
 import { useHasPermission } from "@/hooks/useHasPermission";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";

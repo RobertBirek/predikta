@@ -21,7 +21,7 @@ import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
 import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Trash2, X, Wallet, TrendingUp, TrendingDown, PiggyBank, BarChart3, Download } from "lucide-react";
+import { Plus, Trash2, X, Wallet, TrendingUp, TrendingDown, BarChart3, Download } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { format, subMonths, startOfMonth, endOfMonth, isWithinInterval } from "date-fns";
 import { pl } from "date-fns/locale";

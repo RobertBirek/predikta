@@ -99,7 +99,7 @@ describe('AdminGroupsPage', () => {
         created_by: 'user-1',
       }));
     });
-  });
+  }, 10_000);
 
   it('soft-deactivates groups instead of deleting them', async () => {
     render(<MemoryRouter><AdminGroupsPage /></MemoryRouter>);

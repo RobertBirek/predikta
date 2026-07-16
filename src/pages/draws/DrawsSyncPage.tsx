@@ -13,7 +13,24 @@ import type { DrawGame, DrawSyncJob } from "@/features/domains/draws/types";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
-import { RefreshCw, Clock, CheckCircle, XCircle, Loader2, Calendar, Search, AlertTriangle } from "lucide-react";
+import { RefreshCw, Clock, CheckCircle, XCircle, Loader2, Calendar, Search } from "lucide-react";
+
+type CurrentSyncResult = {
+  status: string;
+  totals: { created?: number; updated?: number; skipped?: number; failed?: number };
+  results: Array<{
+    game_id: string;
+    game_name: string;
+    game_key: string;
+    job_id: string | null;
+    status: string;
+    created: number;
+    updated: number;
+    skipped: number;
+    error: string | null;
+  }>;
+  error?: string;
+};
 
 const STATUS_ICONS: Record<string, React.ReactNode> = {
   completed: <CheckCircle className="h-4 w-4 text-green-500" />,
@@ -72,7 +89,7 @@ export default function DrawsSyncPage() {
   } | null>(null);
   const [historyDateFrom, setHistoryDateFrom] = useState("");
   const [historyDateTo, setHistoryDateTo] = useState("");
-  const [historyResult, setHistoryResult] = useState<Record<string, any> | null>(null);
+  const [historyResult, setHistoryResult] = useState<CurrentSyncResult | null>(null);
   const [gapResult, setGapResult] = useState<Array<{
     game_name: string;
     total_draws: number;
@@ -143,7 +160,7 @@ export default function DrawsSyncPage() {
 
   const handleCurrentSync = async () => {
     setCurrentSyncResult(null);
-    const result = await (triggerCurrentSync as any).mutateAsync();
+    const result = await triggerCurrentSync.mutateAsync();
     setCurrentSyncResult(result);
     refetch();
   };
@@ -152,14 +169,19 @@ export default function DrawsSyncPage() {
     if (!historyDateFrom || !historyDateTo) return;
     setHistoryResult(null);
     try {
-      const result = await (triggerCurrentSync as any).mutateAsync({
+      const result = await triggerCurrentSync.mutateAsync({
         date_from: new Date(historyDateFrom).toISOString(),
         date_to: new Date(historyDateTo + "T23:59:59").toISOString(),
       });
       setHistoryResult(result);
       refetch();
-    } catch (err: any) {
-      setHistoryResult({ status: "failed", totals: {}, results: [], error: err.message });
+    } catch (err: unknown) {
+      setHistoryResult({
+        status: "failed",
+        totals: {},
+        results: [],
+        error: err instanceof Error ? err.message : "Nieznany błąd synchronizacji.",
+      });
     }
   };
 

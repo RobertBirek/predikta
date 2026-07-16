@@ -5,10 +5,6 @@ import { useDrawAiConsent } from "@/features/domains/draws/hooks";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { Checkbox } from "@/components/ui/checkbox";
 
-function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat("pl-PL", { style: "currency", currency: "PLN" }).format(amount);
-}
-
 export default function DrawsDreamPage() {
   const { consent, setConsent } = useDrawAiConsent();
   const [keywords, setKeywords] = useState("");
@@ -31,8 +27,8 @@ export default function DrawsDreamPage() {
       const json = await resp.json();
       if (!resp.ok) throw new Error(json.error || "Błąd");
       setResult(json);
-    } catch (err: any) {
-      toast.error(err.message || "Nie udało się wygenerować liczb");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Nie udało się wygenerować liczb");
     } finally {
       setLoading(false);
     }

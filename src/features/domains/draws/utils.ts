@@ -289,7 +289,6 @@ export function generateBalancedPick(
   options?: { enforceParity?: boolean; avoidConsecutive?: boolean; preferMidRange?: boolean },
 ): number[] {
   const opts = { enforceParity: true, avoidConsecutive: true, preferMidRange: true, ...options };
-  const range = max - min + 1;
   const maxAttempts = 100;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -298,7 +297,6 @@ export function generateBalancedPick(
     // Check parity: should have roughly equal even/odd
     if (opts.enforceParity) {
       const even = pick.filter((n) => n % 2 === 0).length;
-      const odd = count - even;
       const expected = count / 2;
       if (Math.abs(even - expected) > Math.max(1, Math.floor(count * 0.25))) continue;
     }

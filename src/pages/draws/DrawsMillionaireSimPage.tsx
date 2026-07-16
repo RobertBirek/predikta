@@ -3,7 +3,7 @@ import { useDrawGames, useDrawResults } from "@/features/domains/draws/hooks";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
-import { Dices, Play, Square, TrendingDown, TrendingUp } from "lucide-react";
+import { Dices, Play, Square } from "lucide-react";
 
 function formatCurrency(v: number): string {
   return new Intl.NumberFormat("pl-PL", { style: "currency", currency: "PLN" }).format(v);

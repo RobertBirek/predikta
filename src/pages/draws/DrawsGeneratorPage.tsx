@@ -22,7 +22,7 @@ import { frequencyDistribution } from "@/features/domains/draws/stats";
 import type { DrawGame } from "@/features/domains/draws/types";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
-import { Dices, Loader2, BookOpen, Star, Sparkles, Shuffle } from "lucide-react";
+import { Dices, Loader2, Star, Sparkles, Shuffle } from "lucide-react";
 import { useHasPermission } from "@/hooks/useHasPermission";
 
 function NumberGrid({

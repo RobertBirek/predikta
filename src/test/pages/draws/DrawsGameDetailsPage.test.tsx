@@ -26,7 +26,7 @@ vi.mock("@/features/domains/draws/hooks", () => ({
   useDrawAiConsent: () => mockUseDrawAiConsent(),
   useCreateDrawAiExplanation: () => mockUseCreateDrawAiExplanation(),
   useDrawAiExplanations: (...args: unknown[]) => mockUseDrawAiExplanations(...args),
-  useDrawSubscription: (...args: unknown[]) => ({ data: null }),
+  useDrawSubscription: (..._args: unknown[]) => ({ data: null }),
   useToggleDrawSubscription: () => ({ mutate: vi.fn() }),
 }));
 

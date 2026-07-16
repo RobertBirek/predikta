@@ -5,12 +5,14 @@ import { MemoryRouter } from "react-router-dom";
 const mockUseDrawGames = vi.hoisted(() => vi.fn());
 const mockUseDrawStatistics = vi.hoisted(() => vi.fn());
 const mockUseComputeStatistics = vi.hoisted(() => vi.fn());
+const mockUseDrawJackpotSnapshots = vi.hoisted(() => vi.fn());
 const mockUseHasPermission = vi.hoisted(() => vi.fn());
 
 vi.mock("@/features/domains/draws/hooks", () => ({
   useDrawGames: () => mockUseDrawGames(),
   useDrawStatistics: (...args: unknown[]) => mockUseDrawStatistics(...args),
   useComputeStatistics: () => mockUseComputeStatistics(),
+  useDrawJackpotSnapshots: (...args: unknown[]) => mockUseDrawJackpotSnapshots(...args),
 }));
 
 vi.mock("@/hooks/useHasPermission", () => ({
@@ -50,6 +52,10 @@ describe("DrawsStatisticsPage", () => {
     mockUseComputeStatistics.mockReturnValue({
       isPending: false,
       mutateAsync: vi.fn(),
+    });
+    mockUseDrawJackpotSnapshots.mockReturnValue({
+      data: [],
+      isLoading: false,
     });
     mockUseHasPermission.mockReturnValue({ allowed: true, loading: false });
   });

@@ -139,17 +139,17 @@ jobs:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     steps:
       - name: Pull latest code
-        working-directory: /opt/admincore/app
+        working-directory: /opt/predikta
         run: git pull
 
       - name: Rebuild and restart stack
-        working-directory: /opt/admincore/app/deploy
+        working-directory: /opt/predikta/deploy
         run: docker compose --env-file .env -f compose.yaml up -d --build
 
       - name: Apply migrations
-        working-directory: /opt/admincore/app/deploy
+        working-directory: /opt/predikta/deploy
         run: ./scripts/apply-migrations.sh
 
       - name: Smoke test
-        working-directory: /opt/admincore/app/deploy
+        working-directory: /opt/predikta/deploy
         run: ./scripts/smoke-test.sh

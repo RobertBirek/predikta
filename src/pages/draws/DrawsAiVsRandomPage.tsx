@@ -1,12 +1,10 @@
-import { useState, useMemo, useCallback, useRef, useEffect } from "react";
-import { useDrawGames, useDrawResults, useDrawAiConsent } from "@/features/domains/draws/hooks";
+import { useState, useMemo, useCallback, useRef } from "react";
+import { useDrawGames, useDrawResults } from "@/features/domains/draws/hooks";
 import { generateNumbers, generateAntiPopularPick } from "@/features/domains/draws/utils";
-import { generateStatisticalPick } from "@/features/domains/draws/utils";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 import { Play, Square, Dices, Sparkles, AlertTriangle } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
 
 function formatCurrency(v: number): string {
   return new Intl.NumberFormat("pl-PL", { style: "currency", currency: "PLN" }).format(v);
@@ -23,7 +21,6 @@ export default function DrawsAiVsRandomPage() {
   const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState(30);
   const [budget, setBudget] = useState(500);
-  const { consent, setConsent } = useDrawAiConsent();
   const runningRef = useRef(false);
   const game = games?.find((g: { id: string }) => g.id === gameId);
   const { data: results, isLoading } = useDrawResults(gameId, 500, 0);

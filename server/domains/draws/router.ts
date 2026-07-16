@@ -70,9 +70,54 @@ async function resolveAuth(req: IncomingMessage, runtimeConfig: BootstrapRuntime
   return data.user.id;
 }
 
+type DrawsDbError = { message?: string } | null;
+type DrawsDbResponse<T> = { data: T | null; error: DrawsDbError; count?: number | null };
+type DrawsDbQuery<T = unknown> = PromiseLike<DrawsDbResponse<T>> & {
+  select: (columns?: string, options?: Record<string, unknown>) => DrawsDbQuery<T>;
+  insert: (payload: unknown, options?: Record<string, unknown>) => DrawsDbQuery<T>;
+  update: (payload: unknown, options?: Record<string, unknown>) => DrawsDbQuery<T>;
+  upsert: (payload: unknown, options?: Record<string, unknown>) => DrawsDbQuery<T>;
+  eq: (column: string, value: unknown) => DrawsDbQuery<T>;
+  gte: (column: string, value: unknown) => DrawsDbQuery<T>;
+  lte: (column: string, value: unknown) => DrawsDbQuery<T>;
+  order: (column: string, options?: Record<string, unknown>) => DrawsDbQuery<T>;
+  limit: (count: number) => DrawsDbQuery<T>;
+  range: (from: number, to: number) => DrawsDbQuery<T>;
+  single: () => Promise<DrawsDbResponse<T>>;
+  maybeSingle: () => Promise<DrawsDbResponse<T>>;
+};
+
+function fromDraws<T = unknown>(client: SupabaseClient, table: string): DrawsDbQuery<T> {
+  return client.from(table as never) as unknown as DrawsDbQuery<T>;
+}
+
+function rpcDraws<T = unknown>(
+  client: SupabaseClient,
+  fn: string,
+  args?: Record<string, unknown>,
+): Promise<DrawsDbResponse<T>> {
+  return client.rpc(fn as never, args as never) as unknown as Promise<DrawsDbResponse<T>>;
+}
+
+type SyncGameRow = { id: string; key: string; name: string };
+type DrawGameKeyRow = { id: string; key: string };
+type ImportRecordRow = { id: string };
+type SyncJobRow = { id: string; job_type?: string | null };
+type DrawResultSyncRow = {
+  id: string;
+  draw_system_id: number;
+  draw_date: string;
+  main_numbers?: number[] | null;
+  special_numbers?: number[] | null;
+  source_type?: string | null;
+  source_ref?: string | null;
+};
+type DrawDateRow = { draw_date: string | null };
+type DrawScheduleDayRow = { day_of_week: number };
+
 // ---- Handlers ----
 
-async function handleListDrawGames(
+async function _handleListDrawGames(
   _req: IncomingMessage,
   res: ServerResponse,
   _runtimeConfig: BootstrapRuntimeConfig,
@@ -85,7 +130,7 @@ async function handleListDrawGames(
   writeJson(_req, res, 200, { games: data });
 }
 
-async function handleListDrawResults(
+async function _handleListDrawResults(
   req: IncomingMessage,
   res: ServerResponse,
   _runtimeConfig: BootstrapRuntimeConfig,
@@ -112,7 +157,7 @@ async function handleListDrawResults(
   writeJson(req, res, 200, { results: data, total: count });
 }
 
-async function handleGetDrawStatistics(
+async function _handleGetDrawStatistics(
   req: IncomingMessage,
   res: ServerResponse,
   _runtimeConfig: BootstrapRuntimeConfig,
@@ -538,8 +583,7 @@ async function handleImportDraws(
   }
 
   // Validate game exists
-  const { data: game, error: gameErr } = await client
-    .from("draw_games" as any)
+  const { data: game, error: gameErr } = await fromDraws<DrawGameKeyRow>(client, "draw_games")
     .select("id,key")
     .eq("id", gameId)
     .maybeSingle();
@@ -551,7 +595,7 @@ async function handleImportDraws(
       : "csv_import";
 
   // Create import record
-  const { data: importRecord, error: importErr } = await (client.from("draw_imports" as any) as any)
+  const { data: importRecord, error: importErr } = await fromDraws<ImportRecordRow>(client, "draw_imports")
     .insert({
       user_id: userId,
       game_id: gameId,
@@ -564,8 +608,9 @@ async function handleImportDraws(
     .single();
 
   if (importErr) throw new ApiError(500, "validation_error", importErr.message);
+  if (!importRecord) throw new ApiError(500, "validation_error", "Nie udało się utworzyć importu.");
 
-  const importId = (importRecord as any).id as string;
+  const importId = importRecord.id;
   let created = 0;
   let skipped = 0;
   let errors = 0;
@@ -617,9 +662,9 @@ async function handleImportDraws(
       const rowSourceType =
         mapping.source_type !== undefined && row[mapping.source_type] ? row[mapping.source_type] : sourceType;
 
-      const dedupeKey = `${(game as any).key}-${sysId}`;
+      const dedupeKey = `${game.key}-${sysId}`;
 
-      const { error: insertErr } = await (client.from("draw_results" as any) as any).upsert(
+      const { error: insertErr } = await fromDraws(client, "draw_results").upsert(
         {
           game_id: gameId,
           draw_system_id: sysId,
@@ -640,14 +685,14 @@ async function handleImportDraws(
       } else {
         created++;
       }
-    } catch (e: any) {
+    } catch (error: unknown) {
       errors++;
-      errorDetails.push(`Wiersz ${i + 1}: ${e.message || "nieznany błąd"}`);
+      errorDetails.push(`Wiersz ${i + 1}: ${error instanceof Error ? error.message : "nieznany błąd"}`);
     }
   }
 
   // Update import record
-  await (client.from("draw_imports" as any) as any)
+  await fromDraws(client, "draw_imports")
     .update({
       status: "completed",
       processed_count: created,
@@ -664,7 +709,7 @@ async function handleImportDraws(
     .eq("id", importId);
 
   // Auto-compute statistics
-  await (client.rpc as any)("compute_draw_statistics", { p_game_id: gameId, p_snapshot_type: "frequency" });
+  await rpcDraws(client, "compute_draw_statistics", { p_game_id: gameId, p_snapshot_type: "frequency" });
 
   writeJson(req, res, 200, {
     import_id: importId,
@@ -678,6 +723,7 @@ async function handleImportDraws(
 // ---- Sync handler ----
 
 const DEFAULT_DRAW_SYNC_LOOKBACK_DAYS = 30;
+const DEFAULT_DRAW_SYNC_MAX_RANGE_DAYS = 31;
 
 function parseOptionalDate(value: unknown): Date | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -693,6 +739,54 @@ function addUtcDays(date: Date, days: number): Date {
   const next = new Date(date);
   next.setUTCDate(next.getUTCDate() + days);
   return next;
+}
+
+function getDrawSyncMaxRangeDays(): number {
+  const configured = Number(process.env.DRAW_SYNC_MAX_RANGE_DAYS);
+  if (Number.isInteger(configured) && configured > 0) {
+    return configured;
+  }
+  return DEFAULT_DRAW_SYNC_MAX_RANGE_DAYS;
+}
+
+function getInclusiveUtcDaySpan(start: Date, end: Date): number {
+  const startMs = toUtcNoon(start).getTime();
+  const endMs = toUtcNoon(end).getTime();
+  return Math.floor((endMs - startMs) / 86_400_000) + 1;
+}
+
+function assertValidSyncDateRange(params: {
+  body: Record<string, unknown>;
+  dateFrom: Date | null;
+  dateTo: Date | null;
+}): void {
+  if (params.body.date_from && !params.dateFrom) {
+    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_from.");
+  }
+
+  if (params.body.date_to && !params.dateTo) {
+    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_to.");
+  }
+
+  if (params.dateFrom && params.dateTo) {
+    assertSyncWindowWithinLimit(params.dateFrom, params.dateTo);
+  }
+}
+
+function assertSyncWindowWithinLimit(start: Date, end: Date): void {
+  if (start > end) {
+    throw new ApiError(400, "validation_error", "date_from nie może być późniejsze niż date_to.");
+  }
+
+  const maxDays = getDrawSyncMaxRangeDays();
+  const rangeDays = getInclusiveUtcDaySpan(start, end);
+  if (rangeDays > maxDays) {
+    throw new ApiError(
+      400,
+      "validation_error",
+      `Zakres synchronizacji jest zbyt szeroki (${rangeDays} dni). Maksimum: ${maxDays} dni.`,
+    );
+  }
 }
 
 function isSameNumberArray(left: number[] = [], right: number[] = []): boolean {
@@ -863,7 +957,7 @@ async function syncPrizeRowsForResult(params: {
   const tiers = await fetchPrizeRowsForGameType(params);
 
   for (const tier of tiers) {
-    const { error } = await (params.client.from("draw_result_tiers" as any) as any).upsert(
+    const { error } = await fromDraws(params.client, "draw_result_tiers").upsert(
       {
         draw_result_id: params.drawResultId,
         tier_code: tier.tierCode,
@@ -888,7 +982,7 @@ async function loadSyncGames(
   gameId?: string,
 ): Promise<Array<{ id: string; key: string; name: string }>> {
   if (gameId) {
-    const { data: game, error } = await (client.from("draw_games" as any) as any)
+    const { data: game, error } = await fromDraws<SyncGameRow>(client, "draw_games")
       .select("id,key,name")
       .eq("id", gameId)
       .maybeSingle();
@@ -901,10 +995,10 @@ async function loadSyncGames(
       throw new ApiError(404, "resource_not_found", "Gra nie istnieje.");
     }
 
-    return [game as { id: string; key: string; name: string }];
+    return [game];
   }
 
-  const { data: games, error } = await (client.from("draw_games" as any) as any)
+  const { data: games, error } = await fromDraws<SyncGameRow[]>(client, "draw_games")
     .select("id,key,name")
     .eq("is_active", true)
     .order("ui_order")
@@ -914,10 +1008,10 @@ async function loadSyncGames(
     throw new ApiError(500, "resource_not_found", error.message);
   }
 
-  return (games ?? []) as Array<{ id: string; key: string; name: string }>;
+  return games ?? [];
 }
 
-async function createAuxSyncJob(params: {
+async function _createAuxSyncJob(params: {
   client: SupabaseClient;
   gameId: string;
   jobType: string;
@@ -929,7 +1023,7 @@ async function createAuxSyncJob(params: {
   errorMessage?: string | null;
   logsJson?: unknown[];
 }) {
-  await (params.client.from("draw_sync_jobs" as any) as any).insert({
+  await fromDraws(params.client, "draw_sync_jobs").insert({
     game_id: params.gameId,
     job_type: params.jobType,
     trigger_type: "manual",
@@ -953,7 +1047,7 @@ async function createAggregateSyncJob(params: {
   dateFrom?: Date | null;
   dateTo?: Date | null;
 }) {
-  const { data, error } = await (params.client.from("draw_sync_jobs" as any) as any)
+  const { data, error } = await fromDraws<SyncJobRow>(params.client, "draw_sync_jobs")
     .insert({
       game_id: null,
       job_type: params.jobType,
@@ -971,7 +1065,7 @@ async function createAggregateSyncJob(params: {
     throw new ApiError(500, "validation_error", error?.message ?? "Nie udało się utworzyć joba sync.");
   }
 
-  return (data as { id: string }).id;
+  return data.id;
 }
 
 async function finishAggregateSyncJob(params: {
@@ -984,7 +1078,7 @@ async function finishAggregateSyncJob(params: {
   errorMessage?: string | null;
   logsJson?: unknown[];
 }) {
-  await (params.client.from("draw_sync_jobs" as any) as any)
+  await fromDraws(params.client, "draw_sync_jobs")
     .update({
       status: params.status,
       records_created: params.recordsCreated ?? 0,
@@ -1008,25 +1102,19 @@ async function handleSyncPrizes(
   const requestedDateFrom = parseOptionalDate(body.date_from);
   const requestedDateTo = parseOptionalDate(body.date_to);
 
-  if (body.date_from && !requestedDateFrom) {
-    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_from.");
-  }
+  assertValidSyncDateRange({ body, dateFrom: requestedDateFrom, dateTo: requestedDateTo });
 
-  if (body.date_to && !requestedDateTo) {
-    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_to.");
-  }
-
-  if (requestedDateFrom && requestedDateTo && requestedDateFrom > requestedDateTo) {
-    throw new ApiError(400, "validation_error", "date_from nie może być późniejsze niż date_to.");
-  }
+  const effectiveDateTo = toUtcNoon(requestedDateTo ?? new Date());
+  const effectiveDateFrom = toUtcNoon(requestedDateFrom ?? addUtcDays(effectiveDateTo, -DEFAULT_DRAW_SYNC_LOOKBACK_DAYS));
+  assertSyncWindowWithinLimit(effectiveDateFrom, effectiveDateTo);
 
   const games = await loadSyncGames(client, typeof body.game_id === "string" ? body.game_id : undefined);
   const { baseUrl, apiKey } = getLottoApiConfig();
   const jobId = await createAggregateSyncJob({
     client,
     jobType: "prizes_sync",
-    dateFrom: requestedDateFrom,
-    dateTo: requestedDateTo,
+    dateFrom: effectiveDateFrom,
+    dateTo: effectiveDateTo,
   });
 
   const totals = {
@@ -1045,11 +1133,11 @@ async function handleSyncPrizes(
         continue;
       }
 
-      const { data: results, error } = await (client.from("draw_results" as any) as any)
+      const { data: results, error } = await fromDraws<DrawResultSyncRow[]>(client, "draw_results")
         .select("id,draw_system_id,draw_date")
         .eq("game_id", game.id)
-        .gte("draw_date", requestedDateFrom?.toISOString() ?? "0001-01-01T00:00:00.000Z")
-        .lte("draw_date", requestedDateTo?.toISOString() ?? "9999-12-31T23:59:59.999Z")
+        .gte("draw_date", effectiveDateFrom.toISOString())
+        .lte("draw_date", effectiveDateTo.toISOString())
         .order("draw_date", { ascending: false });
 
       if (error) {
@@ -1059,7 +1147,7 @@ async function handleSyncPrizes(
       totals.games_processed += 1;
 
       for (const result of results ?? []) {
-        if (typeof (result as any).draw_system_id !== "number") {
+        if (typeof result.draw_system_id !== "number") {
           totals.results_skipped += 1;
           continue;
         }
@@ -1068,8 +1156,8 @@ async function handleSyncPrizes(
         totals.tier_rows_upserted += await syncPrizeRowsForResult({
           client,
           gameType,
-          drawResultId: (result as any).id as string,
-          drawSystemId: (result as any).draw_system_id as number,
+          drawResultId: result.id,
+          drawSystemId: result.draw_system_id,
           baseUrl,
           apiKey,
         });
@@ -1127,6 +1215,7 @@ async function handleSyncJackpots(
   const body = await readLimitedJsonBody(req);
   const requestedDateFrom = parseOptionalDate(body.date_from);
   const requestedDateTo = parseOptionalDate(body.date_to);
+  assertValidSyncDateRange({ body, dateFrom: requestedDateFrom, dateTo: requestedDateTo });
   const games = await loadSyncGames(client, typeof body.game_id === "string" ? body.game_id : undefined);
   const { baseUrl, apiKey } = getLottoApiConfig();
   const jobId = await createAggregateSyncJob({
@@ -1159,21 +1248,21 @@ async function handleSyncJackpots(
 
       try {
         info = await fetchLottoGameInfo({ baseUrl, apiKey, gameType });
-      } catch (err) {
+      } catch {
         // continue with info=null
       }
 
       if (supportsJackpot) {
         try {
           jackpot = await fetchLottoGameJackpot({ baseUrl, apiKey, gameType });
-        } catch (err) {
+        } catch {
           // continue with jackpot=null
         }
       }
 
       const snapshotAt = jackpot?.closestDraw ?? jackpot?.nextDrawDate ?? null;
 
-      const { error: gameInfoError } = await (client.from("draw_game_infos" as any) as any).upsert({
+      const { error: gameInfoError } = await fromDraws(client, "draw_game_infos").upsert({
         game_id: game.id,
         external_game_type: gameType,
         coupon_price_text: info?.couponPrice ?? null,
@@ -1195,7 +1284,7 @@ async function handleSyncJackpots(
       }
 
       if (snapshotAt || jackpot?.jackpotValue != null || jackpot?.jackpotPlusValue != null) {
-        const { error: jackpotError } = await (client.from("draw_jackpot_snapshots" as any) as any).upsert(
+        const { error: jackpotError } = await fromDraws(client, "draw_jackpot_snapshots").upsert(
           {
             game_id: game.id,
             snapshot_at: snapshotAt ?? nowIso,
@@ -1261,6 +1350,7 @@ async function handleSyncHighestWins(
   const body = await readLimitedJsonBody(req);
   const requestedDateFrom = parseOptionalDate(body.date_from);
   const requestedDateTo = parseOptionalDate(body.date_to);
+  assertValidSyncDateRange({ body, dateFrom: requestedDateFrom, dateTo: requestedDateTo });
   const games = await loadSyncGames(client, typeof body.game_id === "string" ? body.game_id : undefined);
   const gameTypeEntries = games
     .map((game) => ({ game, gameType: getLottoApiGameType(game.key) }))
@@ -1321,7 +1411,7 @@ async function handleSyncHighestWins(
         typeof item.address === "string" ? item.address : "no-address",
       ].join(":");
 
-      const { error } = await (client.from("draw_highest_wins" as any) as any).upsert(
+      const { error } = await fromDraws(client, "draw_highest_wins").upsert(
         {
           game_id: gameIdByType.get(externalGameType as LottoApiGameType) ?? null,
           external_game_type: externalGameType,
@@ -1388,20 +1478,20 @@ async function syncDrawGame(params: {
   const requestedDateFrom = params.dateFrom ?? null;
   const requestedDateTo = params.dateTo ?? null;
 
-  const { data: game } = await (client.from("draw_games" as any) as any)
+  const { data: game } = await fromDraws<SyncGameRow>(client, "draw_games")
     .select("id,name,key")
     .eq("id", gameId)
     .maybeSingle();
   if (!game) throw new ApiError(404, "resource_not_found", "Gra nie istnieje.");
 
-  const gameType = getLottoApiGameType((game as any).key as string);
+  const gameType = getLottoApiGameType(game.key);
   if (!gameType) {
     throw new ApiError(400, "validation_error", "Ta gra nie ma jeszcze mapowania do LOTTO OpenAPI.");
   }
 
   const { baseUrl, apiKey } = getLottoApiConfig();
 
-  const { data: latestDraw } = await (client.from("draw_results" as any) as any)
+  const { data: latestDraw } = await fromDraws<{ draw_date: string | null }>(client, "draw_results")
     .select("draw_date")
     .eq("game_id", gameId)
     .order("draw_date", { ascending: false })
@@ -1410,8 +1500,9 @@ async function syncDrawGame(params: {
 
   const latestDrawDate = typeof latestDraw?.draw_date === "string" ? latestDraw.draw_date : null;
   const { start, end } = deriveApiDateWindow(latestDrawDate, requestedDateFrom, requestedDateTo);
+  assertSyncWindowWithinLimit(start, end);
 
-  const { data: job, error: jobErr } = await (client.from("draw_sync_jobs" as any) as any)
+  const { data: job, error: jobErr } = await fromDraws<SyncJobRow>(client, "draw_sync_jobs")
     .insert({
       game_id: gameId,
       job_type: "results_sync",
@@ -1426,8 +1517,9 @@ async function syncDrawGame(params: {
     .single();
 
   if (jobErr) throw new ApiError(500, "validation_error", jobErr.message);
+  if (!job) throw new ApiError(500, "validation_error", "Nie udało się utworzyć joba sync.");
 
-  const jobId = (job as any).id as string;
+  const jobId = job.id;
   const nowIso = new Date().toISOString();
   let created = 0;
   let updated = 0;
@@ -1468,7 +1560,7 @@ async function syncDrawGame(params: {
             continue;
           }
 
-          const { data: existing } = await (client.from("draw_results" as any) as any)
+          const { data: existing } = await fromDraws<DrawResultSyncRow>(client, "draw_results")
             .select("id, main_numbers, special_numbers, draw_date, source_type, source_ref")
             .eq("game_id", gameId)
             .eq("draw_system_id", drawSystemId)
@@ -1493,7 +1585,7 @@ async function syncDrawGame(params: {
             synced_at: nowIso,
           };
 
-          const { data: saved, error: saveErr } = await (client.from("draw_results" as any) as any)
+          const { data: saved, error: saveErr } = await fromDraws<{ id: string }>(client, "draw_results")
             .upsert(payload, { onConflict: "game_id,draw_system_id" })
             .select("id")
             .single();
@@ -1525,7 +1617,7 @@ async function syncDrawGame(params: {
               await syncPrizeRowsForResult({
                 client,
                 gameType: prizeType,
-                drawResultId: (saved as any).id as string,
+                drawResultId: saved.id,
                 drawSystemId,
                 baseUrl,
                 apiKey,
@@ -1540,7 +1632,7 @@ async function syncDrawGame(params: {
       }
     }
 
-    await (client.from("draw_sync_jobs" as any) as any)
+    await fromDraws(client, "draw_sync_jobs")
       .update({
         status: "completed",
         records_created: created,
@@ -1563,10 +1655,10 @@ async function syncDrawGame(params: {
       })
       .eq("id", jobId);
 
-    await (client.rpc as any)("compute_draw_statistics", { p_game_id: gameId, p_snapshot_type: "frequency" });
+    await rpcDraws(client, "compute_draw_statistics", { p_game_id: gameId, p_snapshot_type: "frequency" });
   } catch (err: unknown) {
     errorMessage = err instanceof Error ? err.message : "Nieznany błąd sync";
-    await (client.from("draw_sync_jobs" as any) as any)
+    await fromDraws(client, "draw_sync_jobs")
       .update({
         status: "failed",
         error_message: errorMessage,
@@ -1609,7 +1701,7 @@ async function handleCheckGaps(
   client: SupabaseClient,
   _userId: string,
 ): Promise<void> {
-  const { data: games, error: gamesErr } = await (client.from("draw_games" as any) as any)
+  const { data: games, error: gamesErr } = await fromDraws<SyncGameRow[]>(client, "draw_games")
     .select("id,name,key")
     .eq("is_active", true)
     .order("name");
@@ -1627,16 +1719,16 @@ async function handleCheckGaps(
   }> = [];
 
   for (const game of games ?? []) {
-    const { data: draws, error: drawsErr } = await (client.from("draw_results" as any) as any)
+    const { data: draws, error: drawsErr } = await fromDraws<DrawDateRow[]>(client, "draw_results")
       .select("draw_date")
-      .eq("game_id", (game as any).id)
+      .eq("game_id", game.id)
       .order("draw_date", { ascending: true });
 
     if (drawsErr) continue;
 
     const drawDates = (draws ?? [])
-      .map((d: Record<string, unknown>) => {
-        const dateStr = typeof d.draw_date === "string" ? d.draw_date : "";
+      .map((d) => {
+        const dateStr = d.draw_date ?? "";
         return dateStr.slice(0, 10);
       })
       .filter(Boolean);
@@ -1646,12 +1738,12 @@ async function handleCheckGaps(
     const lastDate: string | null = uniqueDates.length > 0 ? (uniqueDates[uniqueDates.length - 1] as string) : null;
 
     // Count expected draws based on schedule
-    const { data: schedules } = await (client.from("draw_game_schedules" as any) as any)
+    const { data: schedules } = await fromDraws<DrawScheduleDayRow[]>(client, "draw_game_schedules")
       .select("day_of_week")
-      .eq("game_id", (game as any).id)
+      .eq("game_id", game.id)
       .eq("is_active", true);
 
-    const scheduleDays = new Set((schedules ?? []).map((s: any) => s.day_of_week));
+    const scheduleDays = new Set((schedules ?? []).map((s) => s.day_of_week));
 
     let expectedDraws = 0;
     if (firstDate && lastDate && scheduleDays.size > 0) {
@@ -1667,8 +1759,8 @@ async function handleCheckGaps(
     const gapDays = Math.max(0, expectedDraws - uniqueDates.length);
 
     results.push({
-      game_id: (game as any).id,
-      game_name: (game as any).name,
+      game_id: game.id,
+      game_name: game.name,
       first_date: firstDate,
       last_date: lastDate,
       total_draws: uniqueDates.length,
@@ -1694,7 +1786,7 @@ async function handleGapAnalysis(
     throw new ApiError(400, "validation_error", "Brak parametru game_id.");
   }
 
-  const { data: result, error } = await client.rpc("compute_draw_gaps", { p_game_id: gameId });
+  const { data: result, error } = await rpcDraws(client, "compute_draw_gaps", { p_game_id: gameId });
 
   if (error) throw new ApiError(500, "resource_not_found", error.message);
 
@@ -1712,19 +1804,9 @@ async function handleSyncCurrent(
   const requestedDateFrom = parseOptionalDate(body.date_from);
   const requestedDateTo = parseOptionalDate(body.date_to);
 
-  if (body.date_from && !requestedDateFrom) {
-    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_from.");
-  }
+  assertValidSyncDateRange({ body, dateFrom: requestedDateFrom, dateTo: requestedDateTo });
 
-  if (body.date_to && !requestedDateTo) {
-    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_to.");
-  }
-
-  if (requestedDateFrom && requestedDateTo && requestedDateFrom > requestedDateTo) {
-    throw new ApiError(400, "validation_error", "date_from nie może być późniejsze niż date_to.");
-  }
-
-  const { data: games, error } = await (client.from("draw_games" as any) as any)
+  const { data: games, error } = await fromDraws<SyncGameRow[]>(client, "draw_games")
     .select("id,name,key")
     .eq("is_active", true)
     .order("ui_order")
@@ -1739,7 +1821,7 @@ async function handleSyncCurrent(
     try {
       const result = await syncDrawGame({
         client,
-        gameId: (game as any).id as string,
+        gameId: game.id,
         dateFrom: requestedDateFrom,
         dateTo: requestedDateTo,
       });
@@ -1748,18 +1830,18 @@ async function handleSyncCurrent(
       totals.skipped += result.skipped;
       if (result.status === "failed") totals.failed += 1;
       results.push({
-        game_id: (game as any).id as string,
-        game_name: (game as any).name as string,
-        game_key: (game as any).key as string,
+        game_id: game.id,
+        game_name: game.name,
+        game_key: game.key,
         ...result,
       });
     } catch (syncError) {
       const message = syncError instanceof Error ? syncError.message : "Nieznany błąd sync";
       totals.failed += 1;
       results.push({
-        game_id: (game as any).id as string,
-        game_name: (game as any).name as string,
-        game_key: (game as any).key as string,
+        game_id: game.id,
+        game_name: game.name,
+        game_key: game.key,
         job_id: null,
         status: "failed",
         created: 0,
@@ -1793,17 +1875,7 @@ async function handleTriggerSync(
     throw new ApiError(400, "validation_error", "Brak parametru game_id.");
   }
 
-  if (body.date_from && !requestedDateFrom) {
-    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_from.");
-  }
-
-  if (body.date_to && !requestedDateTo) {
-    throw new ApiError(400, "validation_error", "Nieprawidłowa data date_to.");
-  }
-
-  if (requestedDateFrom && requestedDateTo && requestedDateFrom > requestedDateTo) {
-    throw new ApiError(400, "validation_error", "date_from nie może być późniejsze niż date_to.");
-  }
+  assertValidSyncDateRange({ body, dateFrom: requestedDateFrom, dateTo: requestedDateTo });
 
   const result = await syncDrawGame({
     client,
@@ -1915,8 +1987,7 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
 
     // Public read endpoints (anon client, RLS-enforced)
     if (req.method === "GET" && route === "/games") {
-      const { data, error } = await anonClient
-        .from("draw_games" as any)
+      const { data, error } = await fromDraws(anonClient, "draw_games")
         .select("*")
         .order("name");
       if (error) throw new ApiError(500, "resource_not_found", error.message);
@@ -1929,8 +2000,7 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
       const gameId = url.searchParams.get("game_id");
       const limit = Math.min(Number(url.searchParams.get("limit")) || 50, 200);
       const offset = Number(url.searchParams.get("offset")) || 0;
-      let query = anonClient
-        .from("draw_results" as any)
+      let query = fromDraws(anonClient, "draw_results")
         .select("*", { count: "exact" })
         .order("draw_date", { ascending: false })
         .range(offset, offset + limit - 1);
@@ -1946,8 +2016,7 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
       const gameId = url.searchParams.get("game_id");
       const type = url.searchParams.get("type") || "frequency";
       if (!gameId) throw new ApiError(400, "validation_error", "Brak parametru game_id.");
-      const { data, error } = await anonClient
-        .from("draw_stats_snapshots" as any)
+      const { data, error } = await fromDraws(anonClient, "draw_stats_snapshots")
         .select("*")
         .eq("game_id", gameId)
         .eq("snapshot_type", type)
@@ -2013,7 +2082,7 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
 
       if (!gameId) throw new ApiError(400, "validation_error", "Brak parametru game_id.");
 
-      const { error } = await serviceClient.rpc("compute_draw_statistics", {
+      const { error } = await rpcDraws(serviceClient, "compute_draw_statistics", {
         p_game_id: gameId,
         p_snapshot_type: "frequency",
       });
@@ -2042,7 +2111,7 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
     }
 
     if (req.method === "GET" && route === "/sync-health") {
-      const { data: jobs, error: jobsErr } = await (serviceClient.from("draw_sync_jobs" as any) as any)
+      const { data: jobs, error: jobsErr } = await fromDraws<SyncJobRow[]>(serviceClient, "draw_sync_jobs")
         .select("job_type,game_id,status,records_created,records_updated,started_at,finished_at,error_message")
         .order("created_at", { ascending: false })
         .limit(50);
@@ -2051,8 +2120,8 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
 
       const latestByType = new Map<string, unknown>();
       for (const job of jobs ?? []) {
-        const jt = (job as any).job_type as string;
-        if (!latestByType.has(jt)) latestByType.set(jt, job);
+        const jobType = job.job_type ?? "unknown";
+        if (!latestByType.has(jobType)) latestByType.set(jobType, job);
       }
 
       writeJson(req, res, 200, {

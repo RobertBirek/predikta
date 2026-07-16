@@ -226,10 +226,25 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
 
     if (table === "draw_sync_jobs") {
       return {
-        insert: vi.fn(async (payload: Record<string, unknown>) => {
-          state.syncJobs.push(payload);
-          return { data: payload, error: null };
+        insert: vi.fn((payload: Record<string, unknown>) => {
+          const row = { id: `sync-job-${state.syncJobs.length + 1}`, ...payload };
+          state.syncJobs.push(row);
+
+          return {
+            select: vi.fn(() => ({
+              single: vi.fn(async () => ({ data: { id: row.id }, error: null })),
+            })),
+          };
         }),
+        update: vi.fn((payload: Record<string, unknown>) => ({
+          eq: vi.fn(async (column: string, value: unknown) => {
+            if (column === "id") {
+              const job = state.syncJobs.find((syncJob) => syncJob.id === value);
+              if (job) Object.assign(job, payload);
+            }
+            return { data: null, error: null };
+          }),
+        })),
       };
     }
 

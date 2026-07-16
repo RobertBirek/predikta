@@ -150,6 +150,7 @@ export type AppRouteMeta = {
   breadcrumbs?: string[];
   requiresAdmin?: boolean;
   requiredPermissions?: AppPermission[];
+  matchable?: boolean;
 };
 
 export const CORE_APP_ROUTES: AppRouteMeta[] = [
@@ -1097,6 +1098,6 @@ export const CORE_APP_ROUTES: AppRouteMeta[] = [
 export const APP_ROUTES: AppRouteMeta[] = [...APP_EXTENSION_ROUTES, ...CORE_APP_ROUTES];
 
 export const getRouteMeta = (path: string) =>
-  APP_ROUTES.filter((route) => path === route.path || path.startsWith(`${route.path}/`)).sort(
-    (a, b) => b.path.length - a.path.length,
-  )[0];
+  APP_ROUTES.filter((route) => route.matchable !== false)
+    .filter((route) => path === route.path || path.startsWith(`${route.path}/`))
+    .sort((a, b) => b.path.length - a.path.length)[0];

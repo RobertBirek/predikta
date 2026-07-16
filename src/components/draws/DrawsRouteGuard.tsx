@@ -1,5 +1,5 @@
 import { Outlet } from "react-router-dom";
-import { useAgeGate } from "./AgeGate";
+import { useAgeGate } from "./useAgeGate";
 import AgeGate from "./AgeGate";
 import ComplianceFooter from "./ComplianceFooter";
 

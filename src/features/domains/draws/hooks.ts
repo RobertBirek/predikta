@@ -23,14 +23,60 @@ import type {
   DrawAiExplanationWithRelations,
 } from "./types";
 
+type DrawsQueryError = { message?: string } | null;
+type DrawsQueryResponse<T> = { data: T | null; error: DrawsQueryError; count?: number | null };
+type DrawsQuery<T = unknown> = PromiseLike<DrawsQueryResponse<T>> & {
+  select: (columns?: string, options?: Record<string, unknown>) => DrawsQuery<T>;
+  insert: (payload: unknown, options?: Record<string, unknown>) => DrawsQuery<T>;
+  update: (payload: unknown, options?: Record<string, unknown>) => DrawsQuery<T>;
+  upsert: (payload: unknown, options?: Record<string, unknown>) => DrawsQuery<T>;
+  delete: (options?: Record<string, unknown>) => DrawsQuery<T>;
+  order: (column: string, options?: Record<string, unknown>) => DrawsQuery<T>;
+  range: (from: number, to: number) => DrawsQuery<T>;
+  limit: (count: number) => DrawsQuery<T>;
+  eq: (column: string, value: unknown) => DrawsQuery<T>;
+  gte: (column: string, value: unknown) => DrawsQuery<T>;
+  lte: (column: string, value: unknown) => DrawsQuery<T>;
+  not: (column: string, operator: string, value: unknown) => DrawsQuery<T>;
+  single: () => Promise<DrawsQueryResponse<T>>;
+  maybeSingle: () => Promise<DrawsQueryResponse<T>>;
+};
+
+function fromDraws<T = unknown>(table: string): DrawsQuery<T> {
+  return supabase.from(table as never) as unknown as DrawsQuery<T>;
+}
+
+function rpcDraws<T = unknown>(fn: string, args?: Record<string, unknown>): Promise<DrawsQueryResponse<T>> {
+  return supabase.rpc(fn as never, args as never) as unknown as Promise<DrawsQueryResponse<T>>;
+}
+
+type SyncCurrentResponse = {
+  status: string;
+  totals: { created: number; updated: number; skipped: number; failed: number };
+  results: Array<{
+    game_id: string;
+    game_name: string;
+    game_key: string;
+    job_id: string | null;
+    status: string;
+    created: number;
+    updated: number;
+    skipped: number;
+    error: string | null;
+  }>;
+};
+
+type WalletJournalRow = { cost: number | null; win_amount: number | null };
+type WalletTransactionRow = { amount: number | null; category: string | null };
+
 // ---- Games ----
 export function useDrawGames() {
   return useQuery({
     queryKey: ["draws", "games"],
     queryFn: async () => {
-      const { data, error } = await (supabase.from("draw_games" as any) as any).select("*").order("name");
+      const { data, error } = await fromDraws<DrawGame[]>("draw_games").select("*").order("name");
       if (error) throw error;
-      return data as DrawGame[];
+      return data ?? [];
     },
   });
 }
@@ -46,7 +92,7 @@ export function useDrawResults(
   return useQuery({
     queryKey: ["draws", "results", gameId, limit, offset, dateFrom, dateTo],
     queryFn: async () => {
-      let q = (supabase.from("draw_results" as any) as any)
+      let q = fromDraws<DrawResult[]>("draw_results")
         .select("*, draw_result_tiers(*), draw_games(name)")
         .order("draw_date", { ascending: false })
         .range(offset, offset + limit - 1);
@@ -55,7 +101,7 @@ export function useDrawResults(
       if (dateTo) q = q.lte("draw_date", dateTo);
       const { data, error } = await q;
       if (error) throw error;
-      return { data: data as DrawResult[] };
+      return { data: data ?? [] };
     },
   });
 }
@@ -66,7 +112,7 @@ export function useDrawStatistics(gameId: string | null) {
     queryKey: ["draws", "statistics", gameId],
     queryFn: async () => {
       if (!gameId) return null;
-      const { data, error } = await (supabase.from("draw_stats_snapshots" as any) as any)
+      const { data, error } = await fromDraws<DrawStatsSnapshot>("draw_stats_snapshots")
         .select("*")
         .eq("game_id", gameId)
         .order("computed_at", { ascending: false })
@@ -84,12 +130,12 @@ export function useGeneratedSets(limit = 20) {
   return useQuery({
     queryKey: ["draws", "generated_sets", limit],
     queryFn: async () => {
-      const { data, error } = await (supabase.from("generated_sets" as any) as any)
+      const { data, error } = await fromDraws<GeneratedSet[]>("generated_sets")
         .select("*")
         .order("created_at", { ascending: false })
         .limit(limit);
       if (error) throw error;
-      return data as GeneratedSet[];
+      return data ?? [];
     },
   });
 }
@@ -98,7 +144,7 @@ export function useDeleteGeneratedSet() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await (supabase.from("generated_sets" as any) as any).delete().eq("id", id);
+      const { error } = await fromDraws("generated_sets").delete().eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["draws", "generated_sets"] }),
@@ -110,7 +156,7 @@ export function useGenerateSet() {
   return useMutation({
     mutationFn: async (params: { game_id: string; mode?: string; numbers: { main: number[]; special: number[] } }) => {
       const user = (await supabase.auth.getUser()).data.user;
-      const { data, error } = await (supabase.from("generated_sets" as any) as any)
+      const { data, error } = await fromDraws<GeneratedSet>("generated_sets")
         .insert({
           game_id: params.game_id,
           user_id: user!.id,
@@ -156,7 +202,7 @@ export function useDrawAiExplanations(gameId?: string | null, limit = 20) {
   return useQuery({
     queryKey: ["draws", "ai_explanations", gameId, limit],
     queryFn: async () => {
-      let q = (supabase.from("draw_ai_explanations" as any) as any)
+      let q = fromDraws<DrawAiExplanationWithRelations[]>("draw_ai_explanations")
         .select(
           "*, draw_games(name), draw_results(id, draw_date, draw_system_id, main_numbers, special_numbers), generated_sets(id, generation_mode, main_numbers, special_numbers)",
         )
@@ -167,7 +213,7 @@ export function useDrawAiExplanations(gameId?: string | null, limit = 20) {
 
       const { data, error } = await q;
       if (error) throw error;
-      return data as DrawAiExplanationWithRelations[];
+      return data ?? [];
     },
   });
 }
@@ -214,7 +260,7 @@ export function useUserJournal(gameId?: string | null, status?: string | null) {
   return useQuery({
     queryKey: ["draws", "journal", gameId, status],
     queryFn: async () => {
-      let q = (supabase.from("user_draw_journal" as any) as any)
+      let q = fromDraws<UserDrawJournalEntry[]>("user_draw_journal")
         .select("*")
         .order("play_date", { ascending: false })
         .order("created_at", { ascending: false });
@@ -222,7 +268,7 @@ export function useUserJournal(gameId?: string | null, status?: string | null) {
       if (status) q = q.eq("status", status);
       const { data, error } = await q;
       if (error) throw error;
-      return data as UserDrawJournalEntry[];
+      return data ?? [];
     },
   });
 }
@@ -242,7 +288,7 @@ export function useCreateJournalEntry() {
       notes?: string;
     }) => {
       const user = (await supabase.auth.getUser()).data.user;
-      const { data, error } = await (supabase.from("user_draw_journal" as any) as any)
+      const { data, error } = await fromDraws<UserDrawJournalEntry>("user_draw_journal")
         .insert({
           game_id: entry.game_id,
           user_id: user!.id,
@@ -269,7 +315,7 @@ export function useDeleteJournalEntry() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await (supabase.from("user_draw_journal" as any) as any).delete().eq("id", id);
+      const { error } = await fromDraws("user_draw_journal").delete().eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["draws", "journal"] }),
@@ -310,7 +356,7 @@ export function useComputeAllStatistics() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async () => {
-      const { error } = await (supabase.rpc as any)("compute_all_draw_statistics");
+      const { error } = await rpcDraws("compute_all_draw_statistics");
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["draws", "statistics"] }),
@@ -322,14 +368,14 @@ export function useDrawSyncJobs(gameId?: string | null) {
   return useQuery({
     queryKey: ["draws", "sync_jobs", gameId],
     queryFn: async () => {
-      let q = (supabase.from("draw_sync_jobs" as any) as any)
+      let q = fromDraws<DrawSyncJob[]>("draw_sync_jobs")
         .select("*")
         .order("created_at", { ascending: false })
         .limit(50);
       if (gameId) q = q.eq("game_id", gameId);
       const { data, error } = await q;
       if (error) throw error;
-      return data as DrawSyncJob[];
+      return data ?? [];
     },
   });
 }
@@ -339,14 +385,14 @@ export function useDrawLatestResults(gameId?: string | null, limit = 5) {
   return useQuery({
     queryKey: ["draws", "latest_results", gameId, limit],
     queryFn: async () => {
-      let q = (supabase.from("draw_results" as any) as any)
+      let q = fromDraws<(DrawResult & { draw_games?: { name: string } })[]>("draw_results")
         .select("*, draw_games(name), draw_result_tiers(*)")
         .order("draw_date", { ascending: false })
         .limit(limit);
       if (gameId) q = q.eq("game_id", gameId);
       const { data, error } = await q;
       if (error) throw error;
-      return data as (DrawResult & { draw_games?: { name: string } })[];
+      return data ?? [];
     },
   });
 }
@@ -356,7 +402,7 @@ export function useDrawSchedules(gameId?: string | null) {
   return useQuery({
     queryKey: ["draws", "schedules", gameId],
     queryFn: async () => {
-      let q = (supabase.from("draw_game_schedules" as any) as any)
+      let q = fromDraws<DrawGameSchedule[]>("draw_game_schedules")
         .select("*")
         .eq("is_active", true)
         .order("day_of_week")
@@ -364,7 +410,7 @@ export function useDrawSchedules(gameId?: string | null) {
       if (gameId) q = q.eq("game_id", gameId);
       const { data, error } = await q;
       if (error) throw error;
-      return data as DrawGameSchedule[];
+      return data ?? [];
     },
   });
 }
@@ -373,9 +419,9 @@ export function useDrawGameInfos() {
   return useQuery({
     queryKey: ["draws", "game_infos"],
     queryFn: async () => {
-      const { data, error } = await (supabase.from("draw_game_infos" as any) as any).select("*");
+      const { data, error } = await fromDraws<DrawGameInfo[]>("draw_game_infos").select("*");
       if (error) throw error;
-      return data as DrawGameInfo[];
+      return data ?? [];
     },
   });
 }
@@ -384,14 +430,14 @@ export function useDrawJackpotSnapshots(gameId?: string | null, limit = 20) {
   return useQuery({
     queryKey: ["draws", "jackpots", gameId, limit],
     queryFn: async () => {
-      let q = (supabase.from("draw_jackpot_snapshots" as any) as any)
+      let q = fromDraws<DrawJackpotSnapshot[]>("draw_jackpot_snapshots")
         .select("*")
         .order("snapshot_at", { ascending: false })
         .limit(limit);
       if (gameId) q = q.eq("game_id", gameId);
       const { data, error } = await q;
       if (error) throw error;
-      return data as DrawJackpotSnapshot[];
+      return data ?? [];
     },
   });
 }
@@ -400,7 +446,7 @@ export function useDrawHighestWins(gameId?: string | null, limit = 20) {
   return useQuery({
     queryKey: ["draws", "highest_wins", gameId, limit],
     queryFn: async () => {
-      let q = (supabase.from("draw_highest_wins" as any) as any)
+      let q = fromDraws<DrawHighestWin[]>("draw_highest_wins")
         .select("*")
         .order("amount_fixed", { ascending: false, nullsFirst: false })
         .order("win_date_utc", { ascending: false })
@@ -408,7 +454,7 @@ export function useDrawHighestWins(gameId?: string | null, limit = 20) {
       if (gameId) q = q.eq("game_id", gameId);
       const { data, error } = await q;
       if (error) throw error;
-      return data as DrawHighestWin[];
+      return data ?? [];
     },
   });
 }
@@ -418,12 +464,12 @@ export function useDrawImports(limit = 20) {
   return useQuery({
     queryKey: ["draws", "imports", limit],
     queryFn: async () => {
-      const { data, error } = await (supabase.from("draw_imports" as any) as any)
+      const { data, error } = await fromDraws<DrawImport[]>("draw_imports")
         .select("*")
         .order("created_at", { ascending: false })
         .limit(limit);
       if (error) throw error;
-      return data as DrawImport[];
+      return data ?? [];
     },
   });
 }
@@ -466,7 +512,7 @@ export function useTriggerSync() {
 export function useTriggerCurrentSync() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (params: { date_from?: string; date_to?: string } = {}): Promise<any> => {
+    mutationFn: async (params: { date_from?: string; date_to?: string } = {}): Promise<SyncCurrentResponse> => {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
       if (!token) {
@@ -483,21 +529,7 @@ export function useTriggerCurrentSync() {
       });
       const json = await resp.json();
       if (!resp.ok) throw new Error(json.error || "Błąd synchronizacji");
-      return json as {
-        status: string;
-        totals: { created: number; updated: number; skipped: number; failed: number };
-        results: Array<{
-          game_id: string;
-          game_name: string;
-          game_key: string;
-          job_id: string | null;
-          status: string;
-          created: number;
-          updated: number;
-          skipped: number;
-          error: string | null;
-        }>;
-      };
+      return json as SyncCurrentResponse;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["draws", "sync_jobs"] });
@@ -591,11 +623,13 @@ export function useUserFavorites() {
   return useQuery({
     queryKey: ["draws", "favorites"],
     queryFn: async () => {
-      const { data, error } = await (supabase.from("user_draw_favorites" as any) as any)
+      const { data, error } = await fromDraws<(UserDrawFavorite & { draw_games?: { name: string } })[]>(
+        "user_draw_favorites",
+      )
         .select("*, draw_games(name)")
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return data as (UserDrawFavorite & { draw_games?: { name: string } })[];
+      return data ?? [];
     },
   });
 }
@@ -610,7 +644,7 @@ export function useAddFavorite() {
       label?: string;
     }) => {
       const user = (await supabase.auth.getUser()).data.user;
-      const { data, error } = await (supabase.from("user_draw_favorites" as any) as any)
+      const { data, error } = await fromDraws<UserDrawFavorite>("user_draw_favorites")
         .insert({
           game_id: params.game_id,
           user_id: user!.id,
@@ -631,7 +665,7 @@ export function useDeleteFavorite() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await (supabase.from("user_draw_favorites" as any) as any).delete().eq("id", id);
+      const { error } = await fromDraws("user_draw_favorites").delete().eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["draws", "favorites"] }),
@@ -643,12 +677,12 @@ export function useUserTransactions(limit = 50) {
   return useQuery({
     queryKey: ["draws", "transactions", limit],
     queryFn: async () => {
-      const { data, error } = await (supabase.from("user_draw_transactions" as any) as any)
+      const { data, error } = await fromDraws<UserDrawTransaction[]>("user_draw_transactions")
         .select("*")
         .order("created_at", { ascending: false })
         .limit(limit);
       if (error) throw error;
-      return data as UserDrawTransaction[];
+      return data ?? [];
     },
   });
 }
@@ -663,7 +697,7 @@ export function useCreateUserTransaction() {
       description?: string;
     }) => {
       const user = (await supabase.auth.getUser()).data.user;
-      const { data, error } = await (supabase.from("user_draw_transactions" as any) as any)
+      const { data, error } = await fromDraws<UserDrawTransaction>("user_draw_transactions")
         .insert({
           user_id: user!.id,
           amount: params.amount,
@@ -688,7 +722,7 @@ export function useDeleteUserTransaction() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await (supabase.from("user_draw_transactions" as any) as any).delete().eq("id", id);
+      const { error } = await fromDraws("user_draw_transactions").delete().eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -730,31 +764,30 @@ export function useWalletSummary() {
   return useQuery({
     queryKey: ["draws", "wallet"],
     queryFn: async (): Promise<WalletSummary> => {
-      const { data: journals, error: journalErr } = await (supabase.from("user_draw_journal" as any) as any)
+      const { data: journals, error: journalErr } = await fromDraws<WalletJournalRow[]>("user_draw_journal")
         .select("cost,win_amount")
         .not("status", "eq", "draft");
       if (journalErr) throw journalErr;
 
-      const { data: transactions, error: txErr } = await (supabase.from("user_draw_transactions" as any) as any).select(
-        "amount,category",
-      );
+      const { data: transactions, error: txErr } =
+        await fromDraws<WalletTransactionRow[]>("user_draw_transactions").select("amount,category");
       if (txErr) throw txErr;
 
-      const totalCosts = (journals ?? []).reduce((sum: number, j: any) => sum + (j.cost ?? 0), 0);
-      const totalWinnings = (journals ?? []).reduce((sum: number, j: any) => sum + (j.win_amount ?? 0), 0);
+      const totalCosts = (journals ?? []).reduce((sum, journal) => sum + (journal.cost ?? 0), 0);
+      const totalWinnings = (journals ?? []).reduce((sum, journal) => sum + (journal.win_amount ?? 0), 0);
       const totalDeposits = (transactions ?? []).reduce(
-        (sum: number, t: any) => sum + (t.category === "deposit" ? t.amount : 0),
+        (sum, transaction) => sum + (transaction.category === "deposit" ? (transaction.amount ?? 0) : 0),
         0,
       );
       const totalWithdrawals = (transactions ?? []).reduce(
-        (sum: number, t: any) => sum + (t.category === "withdrawal" ? t.amount : 0),
+        (sum, transaction) => sum + (transaction.category === "withdrawal" ? (transaction.amount ?? 0) : 0),
         0,
       );
       const balance = totalDeposits - totalWithdrawals - totalCosts + totalWinnings;
       const netReturn = totalWinnings - totalCosts;
       const roi = totalCosts > 0 ? (netReturn / totalCosts) * 100 : null;
       const playedCount = (journals ?? []).length;
-      const wonCount = (journals ?? []).filter((j: any) => (j.win_amount ?? 0) > 0).length;
+      const wonCount = (journals ?? []).filter((journal) => (journal.win_amount ?? 0) > 0).length;
 
       return { totalDeposits, totalWithdrawals, totalCosts, totalWinnings, balance, roi, playedCount, wonCount };
     },
@@ -766,11 +799,11 @@ export function useDrawCatalog(type?: string | null) {
   return useQuery({
     queryKey: ["draws", "catalog", type],
     queryFn: async () => {
-      let q = (supabase.from("draw_catalog_items" as any) as any).select("*").order("name");
+      let q = fromDraws<DrawCatalogItem[]>("draw_catalog_items").select("*").order("name");
       if (type) q = q.eq("catalog_type", type);
       const { data, error } = await q;
       if (error) throw error;
-      return data as DrawCatalogItem[];
+      return data ?? [];
     },
   });
 }
@@ -779,11 +812,11 @@ export function useDrawLocations(city?: string | null) {
   return useQuery({
     queryKey: ["draws", "locations", city],
     queryFn: async () => {
-      let q = (supabase.from("draw_locations" as any) as any).select("*").order("city").order("name");
+      let q = fromDraws<DrawLocation[]>("draw_locations").select("*").order("city").order("name");
       if (city) q = q.eq("city", city);
       const { data, error } = await q;
       if (error) throw error;
-      return data as DrawLocation[];
+      return data ?? [];
     },
   });
 }
@@ -794,7 +827,7 @@ export function useDrawSubscription(gameId: string | null) {
     queryKey: ["draws", "subscription", gameId],
     queryFn: async () => {
       if (!gameId) return null;
-      const { data, error } = await (supabase.from("draw_user_subscriptions" as any) as any)
+      const { data, error } = await fromDraws<DrawUserSubscription>("draw_user_subscriptions")
         .select("*")
         .eq("game_id", gameId)
         .maybeSingle();
@@ -811,18 +844,18 @@ export function useToggleDrawSubscription() {
     mutationFn: async (params: { game_id: string; notify_new_results: boolean; notify_jackpots?: boolean }) => {
       const user = (await supabase.auth.getUser()).data.user;
       if (!user?.id) throw new Error("Brak zalogowanego użytkownika");
-      const existing = await (supabase.from("draw_user_subscriptions" as any) as any)
+      const existing = await fromDraws<{ id: string }>("draw_user_subscriptions")
         .select("id")
         .eq("user_id", user.id)
         .eq("game_id", params.game_id)
         .maybeSingle();
       if (existing?.data) {
-        const { error } = await (supabase.from("draw_user_subscriptions" as any) as any)
+        const { error } = await fromDraws("draw_user_subscriptions")
           .update({ notify_new_results: params.notify_new_results, notify_jackpots: params.notify_jackpots ?? false })
-          .eq("id", (existing.data as any).id);
+          .eq("id", existing.data.id);
         if (error) throw error;
       } else {
-        const { error } = await (supabase.from("draw_user_subscriptions" as any) as any).insert({
+        const { error } = await fromDraws("draw_user_subscriptions").insert({
           user_id: user.id,
           game_id: params.game_id,
           notify_new_results: params.notify_new_results,
