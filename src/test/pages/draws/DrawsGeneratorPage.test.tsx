@@ -79,9 +79,14 @@ describe("DrawsGeneratorPage", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Zapisz zestaw" }));
-    await waitFor(() => expect(generateSetMutate).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole("button", { name: "Wyjaśnij AI" }));
+    // Czekamy, aż przycisk "Wyjaśnij AI" faktycznie się pojawi — renderuje się
+    // dopiero po zakończeniu async `handleSave` (setSavedSetId). Inaczej test
+    // ma race condition i potrafi wisieć/timeout pod obciążeniem.
+    const explainButton = await screen.findByRole("button", { name: "Wyjaśnij AI" });
+    expect(generateSetMutate).toHaveBeenCalled();
+
+    fireEvent.click(explainButton);
 
     await waitFor(() => {
       expect(explainMutate).toHaveBeenCalledWith({ kind: "generated_set", source_id: "set-1", consent_given: true });

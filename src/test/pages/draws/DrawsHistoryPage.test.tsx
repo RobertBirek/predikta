@@ -82,7 +82,11 @@ describe("DrawsHistoryPage", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /26\.06\.2026/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Wyjaśnij AI" }));
+
+    // Czekamy na pojawienie się przycisku "Wyjaśnij AI" po rozwinięciu karty,
+    // zamiast klikać od razu — eliminuje race condition pod obciążeniem.
+    const explainButton = await screen.findByRole("button", { name: "Wyjaśnij AI" });
+    fireEvent.click(explainButton);
 
     await waitFor(() => {
       expect(mutateAsync).toHaveBeenCalledWith({ kind: "result", source_id: "result-1", consent_given: true });

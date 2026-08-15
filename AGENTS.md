@@ -135,7 +135,7 @@ Skrót lokalny:
 - `playwright.config.ts` requires `E2E_BASE_URL` env var — it does NOT have a default. Set it explicitly for any E2E run.
 - Local backup/restore from `npm run dev` needs `BACKUP_PG_DSN`. Compose stack exposes Postgres on `127.0.0.1:15433` by default.
 - Server rate limiting (`server/lib/rateLimit.ts`) degrades gracefully: if `claim_rate_limit` RPC is missing, requests proceed without limits rather than failing.
-- No CI workflows exist in `.github/`. The verification order above is a manual convention.
+- CI: `.github/workflows/ci.yml` egzekwuje `typecheck → lint → test → build` (+ `npm audit`) na PR i push do `main`, a na `main` dodatkowo `deploy` na self-hosted runnerze. Lokalnie trzymaj się tej samej kolejności ręcznie.
 - **`LOTTO_API_KEY` i `BOOTSTRAP_CONFIG_ENCRYPTION_KEY`** muszą być w `.env` (root) dla `npm run dev` — pochodzą z `deploy/.env`.
 - `root/.env` wymaga co najmniej: `LOTTO_API_KEY`, `BOOTSTRAP_CONFIG_ENCRYPTION_KEY`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_PROJECT_ID`.
 

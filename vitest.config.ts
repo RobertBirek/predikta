@@ -9,16 +9,13 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    // Domyślne 5000ms jest zbyt niskie dla ciężkich testów komponentów React
+    // (np. DrawsGeneratorPage) pod obciążeniem pełnego suita na maszynie 8-core.
+    testTimeout: 15000,
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
-      exclude: [
-        "src/**/*.test.*",
-        "src/**/*.spec.*",
-        "src/test/**",
-        "src/components/ui/**",
-        "src/**/*.d.ts",
-      ],
+      exclude: ["src/**/*.test.*", "src/**/*.spec.*", "src/test/**", "src/components/ui/**", "src/**/*.d.ts"],
       reporter: ["text", "html", "lcov"],
       thresholds: {
         branches: 8,

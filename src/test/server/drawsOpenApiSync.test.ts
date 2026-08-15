@@ -262,14 +262,20 @@ describe("draws OpenAPI sync routes", () => {
     process.env.LOTTO_API_KEY = "test-lotto-key";
     process.env.LOTTO_API_BASE_URL = "https://developers.lotto.pl";
 
+    // Daty dynamiczne względem `new Date()`, żeby wyniki zawsze mieściły się
+    // w domyślnym oknie syncu (30 dni wstecz) — inaczej test rotuje się w czasie.
+    const nowMs = Date.now();
+    const twoDaysAgoIso = new Date(nowMs - 2 * 86_400_000).toISOString();
+    const yesterdayIso = new Date(nowMs - 86_400_000).toISOString();
+
     state = {
       games: [
         { id: "game-1", key: "lotto", name: "Lotto", is_active: true, ui_order: 1 },
         { id: "game-2", key: "mini_lotto", name: "Mini Lotto", is_active: true, ui_order: 2 },
       ],
       results: [
-        { id: "result-1", game_id: "game-1", draw_system_id: 101, draw_date: "2026-06-27T20:00:00Z" },
-        { id: "result-2", game_id: "game-1", draw_system_id: 102, draw_date: "2026-06-28T20:00:00Z" },
+        { id: "result-1", game_id: "game-1", draw_system_id: 101, draw_date: twoDaysAgoIso },
+        { id: "result-2", game_id: "game-1", draw_system_id: 102, draw_date: yesterdayIso },
       ],
       tiers: [],
       gameInfos: [],
