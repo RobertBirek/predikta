@@ -32,5 +32,13 @@ deploy/compose.override.yaml
 *.sln
 *.sw?
 .runtime/
-.opencode/
+.opencode/*
+!.opencode/agent/
+!.opencode/command/
+!.opencode/skills/
+.opencode/skills/*
+!.opencode/skills/predikta-*/
+!.opencode/skillset.json
+!.opencode/skills-lock.json
+.playwright-mcp/
 .worktrees/

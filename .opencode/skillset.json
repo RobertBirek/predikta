@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "generatedBy": "skill-audit",
+  "registry": "/root/.config/opencode/skills-registry/registry.json",
+  "selected": [
+    "agents-md",
+    "anti-sycophancy",
+    "frontend-design",
+    "skill-creator",
+    "stop-slop",
+    "vercel-react-best-practices",
+    "webapp-testing"
+  ],
+  "required": [
+    "brainstorming",
+    "systematic-debugging",
+    "verification-before-completion",
+    "writing-plans"
+  ],
+  "blocked": [],
+  "overrides": {}
+}
