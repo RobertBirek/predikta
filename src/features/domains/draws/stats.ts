@@ -76,8 +76,8 @@ function logGamma(x: number): number {
 }
 
 export function runsTest(data: number[]): { z: number; pValue: number; runs: number; n1: number; n2: number } {
-  const median = data.reduce((s, v) => s + v, 0) / data.length;
-  const binary = data.map((v) => (v > median ? 1 : 0));
+  const mean = data.reduce((s, v) => s + v, 0) / data.length;
+  const binary = data.map((v) => (v > mean ? 1 : 0));
   const n1 = binary.filter((b) => b === 1).length;
   const n2 = binary.filter((b) => b === 0).length;
   if (n1 === 0 || n2 === 0) return { z: 0, pValue: 1, runs: 1, n1, n2 };

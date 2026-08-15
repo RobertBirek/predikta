@@ -30,5 +30,6 @@ Używaj tej checklisty przy każdej zmianie w domenie `draws`, żeby nie pominą
 
 ## Testy
 
-- Testy jednostkowe logiki czystej w `utils.ts`/`stats.ts` (blisko kodu, `*.test.ts`).
+- Testy jednostkowe logiki czystej w `utils.ts`/`stats.ts` — pliki testowe domeny draws leżą scentralizowane w `src/test/draws/` (NIE obok plików źródłowych).
+- Konwencja: importuj `describe`/`it`/`expect`/`vi` jawnie z `vitest` (mimo `globals: true` w `vitest.config.ts`).
 - Po zakończeniu: `npm run typecheck` → `npm run lint` → `npm run test` → `npm run build`.

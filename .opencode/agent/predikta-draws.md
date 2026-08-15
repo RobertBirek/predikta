@@ -22,7 +22,7 @@ Jesteś subagentem domeny `draws` w Predikcie. Implementujesz funkcje analizy lo
 2. Strona w `src/pages/draws/` (albo `src/pages/admin/draws/`).
 3. Wpis trasy w `src/features/routing/route-config.ts` z `moduleKey: "domain_draws"` (user) lub `"domain_draws_admin"` (admin).
 4. Jeśli potrzebna tabela/widok RLS: migracja w `supabase/migrations/` + ewentualny endpoint w `server/domains/draws/router.ts`.
-5. Testy: `vitest` w pobliżu kodu (`*.test.ts(x)`); logika czysta w utils/stats powinna być testowana jednostkowo.
+5. Testy: `vitest` — pliki testowe domeny draws leżą scentralizowane w `src/test/draws/` (np. `utils.test.ts`, `stats.test.ts`, `lotto-openapi.test.ts`), NIE obok plików źródłowych. Importuj `describe`/`it`/`expect`/`vi` jawnie z `vitest` (mimo `globals: true`). Logika czysta w utils/stats powinna być testowana jednostkowo.
 
 ## Gotcha danych (LOTTO OpenAPI)
 
