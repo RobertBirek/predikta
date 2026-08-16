@@ -117,6 +117,39 @@ COMPOSE_PROFILES=admin docker compose --env-file .env up -d --build
 - `scripts/backup-instance.sh` - wykonuje ostrożny backup opsowy
 - `scripts/restore-instance.sh` - wykonuje restore z archiwum backupu
 - `scripts/smoke-test.sh` - uruchamia podstawowe testy dostępności stacka
+- `scripts/check-stack-health.sh` - monitor zdrowia kontenerów (niezdrowe/restarty) i URL-i; alert przez `STACK_HEALTH_ALERT_URL`
+
+## Monitoring zdrowia stacka
+
+`check-stack-health.sh` wykrywa: niezdrowe/zatrzymane kontenery, nowe restarty od poprzedniego sprawdzenia (crash-loopy) i niedostępne URL-e. Stan trzyma w `volumes/logs/stack-health.state`, log w `volumes/logs/stack-health.log`.
+
+Uruchamianie z hosta (systemd timer co 5 minut):
+
+```bash
+cat > /etc/systemd/system/predikta-stack-health.service <<'EOF'
+[Unit]
+Description=Predikta stack health check
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/opt/predikta/deploy/scripts/check-stack-health.sh
+EOF
+cat > /etc/systemd/system/predikta-stack-health.timer <<'EOF'
+[Unit]
+Description=Predikta stack health check (co 5 minut)
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload && systemctl enable --now predikta-stack-health.timer
+```
+
+Alert (opcjonalnie): ustaw w `deploy/.env` `STACK_HEALTH_ALERT_URL` — URL webhooka przyjmującego POST JSON (ntfy.sh, gotify, Slack). Konfigurowalne: `STACK_HEALTH_RESTART_DELTA_THRESHOLD` (domyślnie 2) i `STACK_HEALTH_REALERT_SECONDS` (domyślnie 1800).
+
+Uwaga: `DATA_ROOT` z `deploy/.env` bywa względne ("./volumes") — skrypt rozwiązuje je względem katalogu `deploy/`, a nie CWD.
 
 ## Uwaga o URL-ach lokalnych
 

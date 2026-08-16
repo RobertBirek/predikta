@@ -64,7 +64,7 @@ services:
       BOOTSTRAP_ALLOW_LOCAL_SUPABASE_URLS: ${BOOTSTRAP_ALLOW_LOCAL_SUPABASE_URLS:-false}
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
       BACKUP_STORAGE_ROOT: /app/backups
-      BACKUP_PG_DSN: postgresql://postgres:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}?sslmode=require
+      BACKUP_PG_DSN: postgresql://postgres:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}?sslmode=no-verify
       BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:-}
       BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
       SUPABASE_INTERNAL_URL: http://kong:8000
@@ -444,7 +444,7 @@ services:
       SERVICE_KEY: ${SERVICE_ROLE_KEY}
       POSTGREST_URL: http://rest:3000
       AUTH_JWT_SECRET: ${JWT_SECRET}
-      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}?sslmode=require
+      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}?sslmode=no-verify
       STORAGE_PUBLIC_URL: ${VITE_SUPABASE_URL}
       REQUEST_ALLOW_X_FORWARDED_PATH: "true"
       FILE_SIZE_LIMIT: ${FILE_SIZE_LIMIT:-52428800}
