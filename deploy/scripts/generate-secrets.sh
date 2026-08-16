@@ -114,7 +114,10 @@ replace_placeholder '__GENERATE_DASHBOARD_PASSWORD__' "$(generate_base64 24)"
 
 if grep -q '__GENERATE_REALTIME_ENC_KEY__' "${ENV_FILE}"; then
   echo "[generate-secrets] generating realtime encryption key ..."
-  replace_placeholder '__GENERATE_REALTIME_ENC_KEY__' "$(generate_base64 32)"
+  # Realtime v2 (Realtime.Crypto.encrypt!/1) przekazuje DB_ENC_KEY BEZ dekodowania
+  # base64, wprost jako klucz :aes_128_ecb — musi mieć DOKŁADNIE 16 znaków (bajtów).
+  # generate_base64 16 (24 znaki) ani 32 bajty = "Bad key size" i crash loop realtime.
+  replace_placeholder '__GENERATE_REALTIME_ENC_KEY__' "$(generate_hex 8)"
 fi
 
 chmod 600 "${ENV_FILE}"
