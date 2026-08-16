@@ -1,18 +1,18 @@
-import { useState, useEffect } from 'react';
-import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
-import { Input } from '@/components/ui/input';
-import { Card } from '@/components/ui/card';
-import { MessageCircle, X, Send, Loader2 } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
-import { notify } from '@/features/shared/helpers/messages';
+import { useState, useEffect } from "react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { MessageCircle, X, Send, Loader2 } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { notify } from "@/features/shared/helpers/messages";
 
 type ChatSettings = {
   enabled: boolean;
-  position: 'left' | 'right';
+  position: "left" | "right";
   button_label: string;
   button_color: string;
-  mode: 'form' | 'link' | 'whatsapp';
+  mode: "form" | "link" | "whatsapp";
   link_url: string;
   whatsapp_number: string;
   form_title: string;
@@ -22,17 +22,21 @@ type ChatSettings = {
 export default function LiveChatWidget() {
   const [settings, setSettings] = useState<ChatSettings | null>(null);
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [message, setMessage] = useState('');
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
-    supabase.from('live_chat_settings').select('*').eq('id', true).single()
-      .then(({ data }) => {
+    const load = async () => {
+      try {
+        const { data } = await supabase.from("live_chat_settings").select("*").eq("id", true).single();
         if (data?.enabled) setSettings(data as unknown as ChatSettings);
-      })
-      .catch(() => {});
+      } catch {
+        // ignore
+      }
+    };
+    void load();
   }, []);
 
   if (!settings) return null;
@@ -41,28 +45,35 @@ export default function LiveChatWidget() {
     if (!message.trim()) return;
     setSending(true);
     try {
-      await supabase.from('contact_submissions').insert({ name: name || 'Live Chat', email: email || 'chat@example.com', subject: 'Wiadomość z czatu', message: message.trim() });
-      notify.success('Wiadomość wysłana');
+      await supabase
+        .from("contact_submissions")
+        .insert({
+          name: name || "Live Chat",
+          email: email || "chat@example.com",
+          subject: "Wiadomość z czatu",
+          message: message.trim(),
+        });
+      notify.success("Wiadomość wysłana");
       setOpen(false);
-      setMessage('');
+      setMessage("");
     } finally {
       setSending(false);
     }
   };
 
   const openLink = () => {
-    if (settings.mode === 'whatsapp') {
-      window.open(`https://wa.me/${settings.whatsapp_number}?text=${encodeURIComponent(message)}`, '_blank');
+    if (settings.mode === "whatsapp") {
+      window.open(`https://wa.me/${settings.whatsapp_number}?text=${encodeURIComponent(message)}`, "_blank");
     } else if (settings.link_url) {
-      window.open(settings.link_url, '_blank');
+      window.open(settings.link_url, "_blank");
     }
   };
 
-  const positionClass = settings.position === 'left' ? 'left-4' : 'right-4';
+  const positionClass = settings.position === "left" ? "left-4" : "right-4";
 
   return (
     <div className={`fixed bottom-4 z-50 ${positionClass} flex flex-col items-end gap-2`}>
-      {open && settings.mode === 'form' && (
+      {open && settings.mode === "form" && (
         <Card className="w-80 p-4 shadow-xl">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold">{settings.form_title}</h3>
@@ -87,11 +98,11 @@ export default function LiveChatWidget() {
         </Card>
       )}
 
-      {open && settings.mode !== 'form' && (
+      {open && settings.mode !== "form" && (
         <Card className="w-64 p-4 shadow-xl">
           <p className="text-sm mb-3">Kliknij aby przejść do kontaktu:</p>
           <Button className="w-full" size="sm" onClick={openLink}>
-            {settings.mode === 'whatsapp' ? 'WhatsApp' : 'Przejdź'}
+            {settings.mode === "whatsapp" ? "WhatsApp" : "Przejdź"}
           </Button>
         </Card>
       )}

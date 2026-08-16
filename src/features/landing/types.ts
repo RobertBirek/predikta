@@ -1,4 +1,4 @@
-export type SectionPage = 'home' | 'features' | 'pricing' | 'contact';
+export type SectionPage = "home" | "features" | "pricing" | "contact";
 
 export type LandingSectionRow = {
   id: string;
@@ -13,7 +13,7 @@ export type LandingSectionRow = {
   auth_visibility: string;
   publish_at: string | null;
   translations: Record<string, Record<string, unknown>>;
-  animation: string;
+  animation: string | null;
   animation_delay: number;
   password_hash: string;
   created_at: string;
@@ -46,7 +46,7 @@ export type LandingSectionTypeRow = {
   created_at: string;
 };
 
-export type FieldType = 'text' | 'textarea' | 'image' | 'color' | 'select' | 'repeater' | 'richtext';
+export type FieldType = "text" | "textarea" | "image" | "color" | "select" | "repeater" | "richtext";
 
 export type FieldDef = {
   type: FieldType;

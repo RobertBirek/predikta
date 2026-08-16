@@ -1,17 +1,17 @@
-import { useEffect, useRef, useMemo, useState } from 'react';
-import { renderSection } from '../utils/dynamicComponent';
-import type { LandingSectionRow } from '../types';
-import { trackSectionEvent } from '@/features/section-analytics/api';
-import { supabase } from '@/integrations/supabase/client';
-import AdSection from '../sections/AdSection';
+import { useEffect, useRef, useMemo, useState } from "react";
+import { renderSection } from "../utils/dynamicComponent";
+import type { LandingSectionRow } from "../types";
+import { trackSectionEvent } from "@/features/section-analytics/api";
+import { supabase } from "@/integrations/supabase/client";
+import AdSection from "../sections/AdSection";
 
 const ANIMATION_CLASSES: Record<string, string> = {
-  'fade-up': 'animate-fade-up',
-  'fade-down': 'animate-fade-down',
-  'fade-left': 'animate-fade-left',
-  'fade-right': 'animate-fade-right',
-  'scale-up': 'animate-scale-up',
-  'slide-up': 'animate-slide-up',
+  "fade-up": "animate-fade-up",
+  "fade-down": "animate-fade-down",
+  "fade-left": "animate-fade-left",
+  "fade-right": "animate-fade-right",
+  "scale-up": "animate-scale-up",
+  "slide-up": "animate-slide-up",
 };
 
 type SectionRendererProps = {
@@ -43,16 +43,21 @@ function SectionRendererInner({ sections }: { sections: LandingSectionRow[] }) {
   const [adInterval, setAdInterval] = useState(0);
 
   useEffect(() => {
-    supabase.from('ad_settings' as never).select('landing_injection_interval').limit(1).maybeSingle().then((res: { data: { landing_injection_interval: number } | null }) => {
-      if (res.data?.landing_injection_interval) setAdInterval(res.data.landing_injection_interval);
-    });
+    supabase
+      .from("ad_settings" as never)
+      .select("landing_injection_interval")
+      .limit(1)
+      .maybeSingle()
+      .then((res: { data: { landing_injection_interval: number } | null }) => {
+        if (res.data?.landing_injection_interval) setAdInterval(res.data.landing_injection_interval);
+      });
   }, []);
 
   const filtered = useMemo(() => {
     return sections.filter((s) => {
       if (s.password_hash) return false;
-      if (s.auth_visibility === 'logged_in') return !!userId;
-      if (s.auth_visibility === 'logged_out') return !userId;
+      if (s.auth_visibility === "logged_in") return !!userId;
+      if (s.auth_visibility === "logged_out") return !userId;
       return true;
     });
   }, [sections, userId]);
@@ -72,7 +77,7 @@ function SectionRendererInner({ sections }: { sections: LandingSectionRow[] }) {
   return (
     <>
       {withAds.map((item, idx) => {
-        if ('_isAd' in item) {
+        if ("_isAd" in item) {
           return <AdSection key={`ad-${idx}`} content={{}} />;
         }
         return <SectionRendererItem key={item.id} section={item} />;
@@ -88,29 +93,29 @@ function SectionRendererItem({ section }: { section: LandingSectionRow }) {
 
   useEffect(() => {
     if (tracked.current) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        tracked.current = true;
-        trackSectionEvent(section.id, 'view').catch(() => {});
-        observer.disconnect();
-      }
-    }, { threshold: 0.3 });
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          tracked.current = true;
+          trackSectionEvent(section.id, "view").catch(() => {});
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.3 },
+    );
     if (ref.current) observer.observe(ref.current);
     return () => observer.disconnect();
   }, [section.id]);
 
-  const animationClass = ANIMATION_CLASSES[section.animation] || '';
+  const animationClass = ANIMATION_CLASSES[section.animation ?? ""] || "";
 
-  const classes = [
-    sectionData.custom_css ? `section-${section.id}` : '',
-    animationClass,
-  ].filter(Boolean).join(' ');
+  const classes = [sectionData.custom_css ? `section-${section.id}` : "", animationClass].filter(Boolean).join(" ");
 
   return (
     <div
       ref={ref}
       className={classes}
-      style={{ animationDelay: `${section.animation_delay || 0}ms`, animationFillMode: 'both' }}
+      style={{ animationDelay: `${section.animation_delay || 0}ms`, animationFillMode: "both" }}
     >
       {sectionData.custom_css && <style>{sectionData.custom_css}</style>}
       {renderSection(sectionData)}

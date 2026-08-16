@@ -1,7 +1,7 @@
-import { useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { PageHeader } from '@/features/shared/ui/PageHeader';
-import { Button } from '@/components/ui/button';
+import { useState, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
+import { PageHeader } from "@/features/shared/ui/PageHeader";
+import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,14 +11,14 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { DataTable } from '@/features/shared/table/DataTable';
-import { StatusBadge } from '@/features/shared/ui/StatusBadge';
-import { Plus, Pencil, Trash2, ExternalLink } from 'lucide-react';
-import { useBlogPosts, useDeleteBlogPost } from '@/features/landing/hooks/useBlog';
-import { useBlogCategories } from '@/features/landing/hooks/useBlog';
-import { notify, confirmDeleteText } from '@/features/shared/helpers/messages';
-import type { BlogPostRow } from '@/features/landing/types';
+} from "@/components/ui/alert-dialog";
+import { DataTable } from "@/features/shared/table/DataTable";
+import { StatusBadge } from "@/features/shared/ui/StatusBadge";
+import { Plus, Pencil, Trash2, ExternalLink } from "lucide-react";
+import { useBlogPosts, useDeleteBlogPost } from "@/features/landing/hooks/useBlog";
+import { useBlogCategories } from "@/features/landing/hooks/useBlog";
+import { notify, confirmDeleteText } from "@/features/shared/helpers/messages";
+import type { BlogPostRow } from "@/features/landing/types";
 
 export default function BlogListPage() {
   const navigate = useNavigate();
@@ -33,18 +33,23 @@ export default function BlogListPage() {
     if (!deleteId) return;
     await deleteMutation.mutateAsync(deleteId);
     setDeleteId(null);
-    notify.success('Post usunięty');
+    notify.success("Post usunięty");
   }, [deleteId, deleteMutation]);
 
   const columns = [
     {
-      id: 'title',
-      header: 'Tytuł',
+      id: "title",
+      header: "Tytuł",
       cell: (row: BlogPostRow) => (
         <div className="flex items-center gap-2">
           <span className="font-medium">{row.title}</span>
           {row.is_published && (
-            <a href={`/blog/${row.slug}`} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground">
+            <a
+              href={`/blog/${row.slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-muted-foreground hover:text-foreground"
+            >
               <ExternalLink className="h-3 w-3" />
             </a>
           )}
@@ -52,29 +57,27 @@ export default function BlogListPage() {
       ),
     },
     {
-      id: 'slug',
-      header: 'Slug',
+      id: "slug",
+      header: "Slug",
       cell: (row: BlogPostRow) => <code className="text-xs text-muted-foreground">{row.slug}</code>,
     },
     {
-      id: 'category',
-      header: 'Kategoria',
-      cell: (row: BlogPostRow) => categoryMap.get(row.category_id ?? '') ?? '—',
+      id: "category",
+      header: "Kategoria",
+      cell: (row: BlogPostRow) => categoryMap.get(row.category_id ?? "") ?? "—",
     },
     {
-      id: 'status',
-      header: 'Status',
-      cell: (row: BlogPostRow) => (
-        <StatusBadge status={row.is_published ? 'active' : 'inactive'} />
-      ),
+      id: "status",
+      header: "Status",
+      cell: (row: BlogPostRow) => <StatusBadge status={row.is_published ? "active" : "inactive"} variant="account" />,
     },
     {
-      id: 'date',
-      header: 'Data',
+      id: "date",
+      header: "Data",
       cell: (row: BlogPostRow) =>
         row.published_at
-          ? new Date(row.published_at).toLocaleDateString('pl-PL')
-          : new Date(row.created_at).toLocaleDateString('pl-PL'),
+          ? new Date(row.published_at).toLocaleDateString("pl-PL")
+          : new Date(row.created_at).toLocaleDateString("pl-PL"),
     },
   ];
 
@@ -85,10 +88,10 @@ export default function BlogListPage() {
         description="Zarządzaj wpisami blogowymi"
         actions={
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => navigate('categories')}>
+            <Button variant="outline" onClick={() => navigate("categories")}>
               Kategorie
             </Button>
-            <Button onClick={() => navigate('new')}>
+            <Button onClick={() => navigate("new")}>
               <Plus className="mr-2 h-4 w-4" /> Nowy wpis
             </Button>
           </div>
@@ -108,7 +111,12 @@ export default function BlogListPage() {
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => navigate(row.id)}>
               <Pencil className="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => setDeleteId(row.id)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 text-destructive"
+              onClick={() => setDeleteId(row.id)}
+            >
               <Trash2 className="h-4 w-4" />
             </Button>
           </div>
@@ -119,7 +127,7 @@ export default function BlogListPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Potwierdź usunięcie</AlertDialogTitle>
-            <AlertDialogDescription>{confirmDeleteText('ten wpis')}</AlertDialogDescription>
+            <AlertDialogDescription>{confirmDeleteText("ten wpis")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Anuluj</AlertDialogCancel>

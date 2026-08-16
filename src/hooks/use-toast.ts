@@ -69,7 +69,7 @@ const addToRemoveQueue = (toastId: string) => {
 };
 
 export const reducer = (state: State, action: Action): State => {
-  switch (action.type as string) {
+  switch (action.type) {
     case "ADD_TOAST":
       return {
         ...state,

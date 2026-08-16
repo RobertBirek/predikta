@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { Boxes, ClipboardCopy, Code2, FileJson, FileText, Loader2, Palette, RefreshCw, Search, Star } from "lucide-react";
+import {
+  Boxes,
+  ClipboardCopy,
+  Code2,
+  FileJson,
+  FileText,
+  Loader2,
+  Palette,
+  RefreshCw,
+  Search,
+  Star,
+} from "lucide-react";
 import { notify } from "@/features/shared/helpers/messages";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -11,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
+import type { Json } from "@/integrations/supabase/types";
 import {
   exportedAssetToTheme,
   importedSectionToExportedAsset,
@@ -47,10 +59,12 @@ export default function WidgetLabLibraryPage() {
   const [activeThemeName, setActiveThemeName] = useState<string | null>(null);
 
   useEffect(() => {
-    listBrandingThemes().then((themes) => {
-      const active = themes.find((t) => t.is_default);
-      if (active) setActiveThemeName(active.name);
-    }).catch(() => {});
+    listBrandingThemes()
+      .then((themes) => {
+        const active = themes.find((t) => t.is_default);
+        if (active) setActiveThemeName(active.name);
+      })
+      .catch(() => {});
   }, []);
 
   async function load(pageToLoad = page) {
@@ -85,7 +99,7 @@ export default function WidgetLabLibraryPage() {
   const from = total === 0 ? 0 : page * PAGE_SIZE + 1;
   const to = Math.min(total, (page + 1) * PAGE_SIZE);
   const selectedPayload = useMemo(
-    () => selected ? JSON.stringify(selected.payload_json ?? {}, null, 2) : "",
+    () => (selected ? JSON.stringify(selected.payload_json ?? {}, null, 2) : ""),
     [selected],
   );
 
@@ -140,7 +154,7 @@ export default function WidgetLabLibraryPage() {
         page: applyPageTarget,
         section_type: String(s.section_type ?? "hero"),
         sort_order: i,
-        content: (s.content && typeof s.content === "object") ? s.content : {},
+        content: s.content && typeof s.content === "object" ? (s.content as Json) : {},
       }));
       const { error } = await supabase.from("landing_sections").insert(rows);
       if (error) throw error;
@@ -159,10 +173,13 @@ export default function WidgetLabLibraryPage() {
     try {
       const exported = importedSectionToExportedAsset(selected);
       const template = mapWidgetLabSectionToTemplate(exported);
-      const { error } = await supabase.from("landing_section_templates").upsert(template, {
-        onConflict: "source_widgetlab_asset_id",
-        ignoreDuplicates: false,
-      });
+      const { error } = await supabase.from("landing_section_templates").upsert(
+        { ...template, content: template.content as Json },
+        {
+          onConflict: "source_widgetlab_asset_id",
+          ignoreDuplicates: false,
+        },
+      );
       if (error) throw error;
       notify.success(`Sekcja "${template.name}" zastosowana jako szablon`);
       setSelected(null);
@@ -176,7 +193,11 @@ export default function WidgetLabLibraryPage() {
   async function handleReimport(item: ImportedWidgetLabAsset) {
     try {
       await importWidgetLabAsset({ asset_type: item.source_type, source_id: item.source_id });
-      setUpdatableIds((prev) => { const next = new Set(prev); next.delete(item.id); return next; });
+      setUpdatableIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
       notify.success(`Zaktualizowano "${item.name}"`);
       void load(page);
     } catch (e) {
@@ -187,7 +208,9 @@ export default function WidgetLabLibraryPage() {
   async function checkUpdates() {
     setCheckingUpdates(true);
     try {
-      const catalogItems = await listWidgetLabAssets({ asset_type: assetType === "all" ? undefined : assetType as WidgetLabAssetType });
+      const catalogItems = await listWidgetLabAssets({
+        asset_type: assetType === "all" ? undefined : (assetType as WidgetLabAssetType),
+      });
       const localBySource = new Map(items.map((i) => [`${i.source_type}:${i.source_id}`, i]));
       const updated = new Set<string>();
       for (const cat of catalogItems) {
@@ -207,12 +230,9 @@ export default function WidgetLabLibraryPage() {
     }
   }
 
-  const widgetCode = selected?.source_type === "widget"
-    ? stringFromPayload(selected.payload_json, "component_code")
-    : "";
-  const usageCode = selected?.source_type === "widget"
-    ? stringFromPayload(selected.payload_json, "usage_code")
-    : "";
+  const widgetCode =
+    selected?.source_type === "widget" ? stringFromPayload(selected.payload_json, "component_code") : "";
+  const usageCode = selected?.source_type === "widget" ? stringFromPayload(selected.payload_json, "usage_code") : "";
   const selectedThemeColors = selected?.source_type === "theme" ? themePreviewColors(selected) : [];
 
   return (
@@ -226,8 +246,8 @@ export default function WidgetLabLibraryPage() {
                 Biblioteka UI z WidgetLab
               </CardTitle>
               <CardDescription>
-                Lokalne snapshoty zaimportowanych widgetów, motywów, fontów i ikon. Kod traktuj jako wzorzec do kopiowania,
-                nie jako runtime plugin.
+                Lokalne snapshoty zaimportowanych widgetów, motywów, fontów i ikon. Kod traktuj jako wzorzec do
+                kopiowania, nie jako runtime plugin.
                 {activeThemeName && (
                   <span className="block mt-1 text-xs">
                     <Palette className="inline h-3 w-3 mr-1" />
@@ -236,8 +256,17 @@ export default function WidgetLabLibraryPage() {
                 )}
               </CardDescription>
             </div>
-            <Button type="button" variant="outline" onClick={checkUpdates} disabled={checkingUpdates || items.length === 0}>
-              {checkingUpdates ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={checkUpdates}
+              disabled={checkingUpdates || items.length === 0}
+            >
+              {checkingUpdates ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="mr-2 h-4 w-4" />
+              )}
               Sprawdź aktualizacje
             </Button>
             <Button type="button" variant="outline" onClick={() => load(page)} disabled={loading}>
@@ -315,11 +344,15 @@ export default function WidgetLabLibraryPage() {
                     <Badge variant="outline">{assetTypeLabel(item.source_type)}</Badge>
                     {item.status && <Badge variant="secondary">{item.status}</Badge>}
                     {activeThemeName && item.source_type === "theme" && item.name === activeThemeName && (
-                      <Badge variant="default" className="bg-green-600 text-white text-[10px]">aktywny</Badge>
+                      <Badge variant="default" className="bg-green-600 text-white text-[10px]">
+                        aktywny
+                      </Badge>
                     )}
                     {item.category && <span className="text-xs text-muted-foreground">{item.category}</span>}
                     {updatableIds.has(item.id) && (
-                      <Badge variant="default" className="bg-amber-500 hover:bg-amber-600 text-white text-[10px]">aktualizacja</Badge>
+                      <Badge variant="default" className="bg-amber-500 hover:bg-amber-600 text-white text-[10px]">
+                        aktualizacja
+                      </Badge>
                     )}
                   </div>
                   <div className="mt-3 space-y-1">
@@ -329,12 +362,8 @@ export default function WidgetLabLibraryPage() {
                       <p className="line-clamp-2 text-sm text-muted-foreground">{item.description}</p>
                     )}
                   </div>
-                  {item.source_type === "theme" && (
-                    <ThemeColorPreview colors={themePreviewColors(item)} />
-                  )}
-                  <div className="mt-3 text-xs text-muted-foreground">
-                    Import: {formatDate(item.imported_at)}
-                  </div>
+                  {item.source_type === "theme" && <ThemeColorPreview colors={themePreviewColors(item)} />}
+                  <div className="mt-3 text-xs text-muted-foreground">Import: {formatDate(item.imported_at)}</div>
                 </button>
               ))}
             </div>
@@ -433,7 +462,13 @@ export default function WidgetLabLibraryPage() {
                         <SelectItem value="contact">Kontakt</SelectItem>
                       </SelectContent>
                     </Select>
-                    <Button type="button" variant="default" size="sm" onClick={handleApplyPage} disabled={applyingPageId === selected.id}>
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      onClick={handleApplyPage}
+                      disabled={applyingPageId === selected.id}
+                    >
                       {applyingPageId === selected.id ? (
                         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                       ) : (
@@ -444,7 +479,13 @@ export default function WidgetLabLibraryPage() {
                   </>
                 )}
                 {selected.source_type === "section" && (
-                  <Button type="button" variant="default" size="sm" onClick={handleApplySection} disabled={applyingSectionId === selected.id}>
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="sm"
+                    onClick={handleApplySection}
+                    disabled={applyingSectionId === selected.id}
+                  >
                     {applyingSectionId === selected.id ? (
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     ) : (
@@ -455,39 +496,40 @@ export default function WidgetLabLibraryPage() {
                 )}
               </div>
 
-                {selected.source_type === "section" && (
-                  <div className="rounded-md border p-3">
-                    <div className="mb-2 flex items-center gap-2 text-sm font-medium">
-                      <Code2 className="h-4 w-4 text-muted-foreground" />
-                      Szczegóły sekcji
-                    </div>
-                    <div className="space-y-1 text-sm">
-                      <div>section_type: {stringFromPayload(selected.payload_json, "section_type") || "hero"}</div>
-                      <div>slug: {selected.source_slug}</div>
+              {selected.source_type === "section" && (
+                <div className="rounded-md border p-3">
+                  <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+                    <Code2 className="h-4 w-4 text-muted-foreground" />
+                    Szczegóły sekcji
+                  </div>
+                  <div className="space-y-1 text-sm">
+                    <div>section_type: {stringFromPayload(selected.payload_json, "section_type") || "hero"}</div>
+                    <div>slug: {selected.source_slug}</div>
+                  </div>
+                </div>
+              )}
+              {selected.source_type === "section" && selected.payload_json && (
+                <SectionPreview payload={selected.payload_json as Record<string, unknown>} />
+              )}
+              {selected.source_type === "page" && (
+                <div className="rounded-md border p-3">
+                  <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+                    <FileText className="h-4 w-4 text-muted-foreground" />
+                    Szczegóły strony
+                  </div>
+                  <div className="space-y-1 text-sm">
+                    <div>slug: {selected.source_slug}</div>
+                    <div>
+                      Liczba sekcji:{" "}
+                      {(() => {
+                        const s = selected.payload_json?.sections;
+                        return Array.isArray(s) ? s.length : 0;
+                      })()}
                     </div>
                   </div>
-                )}
-                {selected.source_type === "section" && selected.payload_json && (
-                  <SectionPreview payload={selected.payload_json as Record<string, unknown>} />
-                )}
-                {selected.source_type === "page" && (
-                  <div className="rounded-md border p-3">
-                    <div className="mb-2 flex items-center gap-2 text-sm font-medium">
-                      <FileText className="h-4 w-4 text-muted-foreground" />
-                      Szczegóły strony
-                    </div>
-                    <div className="space-y-1 text-sm">
-                      <div>slug: {selected.source_slug}</div>
-                      <div>
-                        Liczba sekcji: {(() => {
-                          const s = selected.payload_json?.sections;
-                          return Array.isArray(s) ? s.length : 0;
-                        })()}
-                      </div>
-                    </div>
-                  </div>
-                )}
-                {selected.source_type === "theme" && selectedThemeColors.length > 0 && (
+                </div>
+              )}
+              {selected.source_type === "theme" && selectedThemeColors.length > 0 && (
                 <div className="rounded-md border p-3">
                   <div className="mb-2 flex items-center gap-2 text-sm font-medium">
                     <Palette className="h-4 w-4 text-muted-foreground" />
@@ -536,7 +578,9 @@ function Paginator({
         <Button type="button" variant="outline" size="sm" onClick={onPrev} disabled={loading || page <= 0}>
           Poprzednia
         </Button>
-        <span>Strona {Math.min(page + 1, pageCount)} / {pageCount}</span>
+        <span>
+          Strona {Math.min(page + 1, pageCount)} / {pageCount}
+        </span>
         <Button type="button" variant="outline" size="sm" onClick={onNext} disabled={loading || page >= pageCount - 1}>
           Następna
         </Button>
@@ -588,17 +632,18 @@ function themePreviewColors(item: ImportedWidgetLabAsset): Array<{ key: string; 
   const colors = (tokens as Record<string, unknown>).colors;
   if (!colors || typeof colors !== "object" || Array.isArray(colors)) return [];
 
-  return ["primary", "secondary", "background", "foreground", "muted", "accent", "border", "destructive"]
-    .flatMap((key) => {
+  return ["primary", "secondary", "background", "foreground", "muted", "accent", "border", "destructive"].flatMap(
+    (key) => {
       const value = (colors as Record<string, unknown>)[key];
       return isColor(value) ? [{ key, value }] : [];
-    });
+    },
+  );
 }
 
 function isColor(value: unknown): value is string {
-  return typeof value === "string" && (
-    /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value.trim()) ||
-    /^(hsl|hsla|rgb|rgba)\s*\(/i.test(value.trim())
+  return (
+    typeof value === "string" &&
+    (/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value.trim()) || /^(hsl|hsla|rgb|rgba)\s*\(/i.test(value.trim()))
   );
 }
 

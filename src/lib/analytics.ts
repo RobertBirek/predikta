@@ -63,7 +63,7 @@ export async function initializeAnalytics() {
   try {
     const config = await fetchPublicAnalyticsConfig();
     if (!config.enabled) return;
-    injectGoogleTagManager(config.gtm_container_id);
+    injectGoogleTagManager(config.gtm_container_id ?? "");
   } catch {
     // Analytics must never block application bootstrap.
   }

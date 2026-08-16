@@ -81,10 +81,10 @@ export function planById(plans: PaymentPlan[]) {
 }
 
 export async function listPaymentProviders(): Promise<PaymentProvider[]> {
-  const { data, error } = await supabase
+  const { data, error } = (await supabase
     .from("payment_providers" as never)
     .select("*")
-    .order("name") as unknown as { data: PaymentProvider[] | null; error: { message: string } | null };
+    .order("name")) as unknown as { data: PaymentProvider[] | null; error: { message: string } | null };
   if (error) throw new Error(error.message);
   return data ?? [];
 }
@@ -96,47 +96,53 @@ export async function listPaymentPlans(includeInactive = false): Promise<Payment
     .order("sort_order", { ascending: true })
     .order("name", { ascending: true }) as never;
   if (!includeInactive) {
-    query = (query as never).eq("is_active", true) as never;
+    query = (query as unknown as { eq: (column: string, value: unknown) => unknown }).eq("is_active", true) as never;
   }
-  const { data, error } = await query as unknown as { data: PaymentPlan[] | null; error: { message: string } | null };
+  const { data, error } = (await query) as unknown as { data: PaymentPlan[] | null; error: { message: string } | null };
   if (error) throw new Error(error.message);
   return data ?? [];
 }
 
 export async function listPaymentMappings(): Promise<PaymentMapping[]> {
-  const { data, error } = await supabase
+  const { data, error } = (await supabase
     .from("payment_provider_plan_mappings" as never)
     .select("*")
-    .order("created_at", { ascending: false }) as unknown as { data: PaymentMapping[] | null; error: { message: string } | null };
+    .order("created_at", { ascending: false })) as unknown as {
+    data: PaymentMapping[] | null;
+    error: { message: string } | null;
+  };
   if (error) throw new Error(error.message);
   return data ?? [];
 }
 
 export async function listMyPaymentTransactions(): Promise<PaymentTransaction[]> {
-  const { data, error } = await supabase
+  const { data, error } = (await supabase
     .from("payment_transactions" as never)
     .select("id, provider_id, mapping_id, amount, currency, status, payer_email, occurred_at")
     .order("occurred_at", { ascending: false })
-    .limit(25) as unknown as { data: PaymentTransaction[] | null; error: { message: string } | null };
+    .limit(25)) as unknown as { data: PaymentTransaction[] | null; error: { message: string } | null };
   if (error) throw new Error(error.message);
   return data ?? [];
 }
 
 export async function listMyEntitlements(): Promise<UserPlanEntitlement[]> {
-  const { data, error } = await supabase
+  const { data, error } = (await supabase
     .from("user_plan_entitlements" as never)
     .select("id, plan_id, status, entitlement_keys, starts_at, expires_at, provider_key")
-    .order("created_at", { ascending: false }) as unknown as { data: UserPlanEntitlement[] | null; error: { message: string } | null };
+    .order("created_at", { ascending: false })) as unknown as {
+    data: UserPlanEntitlement[] | null;
+    error: { message: string } | null;
+  };
   if (error) throw new Error(error.message);
   return data ?? [];
 }
 
 export async function listPaymentEvents(): Promise<PaymentEvent[]> {
-  const { data, error } = await supabase
+  const { data, error } = (await supabase
     .from("payment_events" as never)
     .select("id, provider_key, external_event_id, event_type, status, created_at, processed_at, error_message")
     .order("created_at", { ascending: false })
-    .limit(50) as unknown as { data: PaymentEvent[] | null; error: { message: string } | null };
+    .limit(50)) as unknown as { data: PaymentEvent[] | null; error: { message: string } | null };
   if (error) throw new Error(error.message);
   return data ?? [];
 }
@@ -151,7 +157,7 @@ export async function createCheckoutSession(mappingId: string): Promise<{ checko
     },
     body: JSON.stringify({ mapping_id: mappingId }),
   });
-  const payload = await response.json() as { checkoutUrl?: string; sessionId?: string; error?: string };
+  const payload = (await response.json()) as { checkoutUrl?: string; sessionId?: string; error?: string };
   if (!response.ok || !payload.checkoutUrl || !payload.sessionId) {
     throw new Error(payload.error ?? "Nie udało się utworzyć checkoutu.");
   }
@@ -180,9 +186,7 @@ export async function upsertPaymentPlan(input: {
   is_active: boolean;
   sort_order: number;
 }): Promise<void> {
-  const { error } = await supabase
-    .from("payment_plans" as never)
-    .upsert(input as never, { onConflict: "id" });
+  const { error } = await supabase.from("payment_plans" as never).upsert(input as never, { onConflict: "id" });
   if (error) throw new Error(error.message);
 }
 
@@ -205,6 +209,8 @@ export async function upsertPaymentMapping(input: {
 }
 
 export function isActiveEntitlement(entitlement: UserPlanEntitlement) {
-  return entitlement.status === "active"
-    && (!entitlement.expires_at || new Date(entitlement.expires_at).getTime() > Date.now());
+  return (
+    entitlement.status === "active" &&
+    (!entitlement.expires_at || new Date(entitlement.expires_at).getTime() > Date.now())
+  );
 }

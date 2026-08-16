@@ -16,7 +16,7 @@ function formatHours(hours: LocationHour[] | null | undefined): string {
   return hours
     .map(
       (h) =>
-        `${["Nd", "Pn", "Wt", "Śr", "Cz", "Pt", "So"][h.day] ?? h.day}: ${h.openHour ?? "—"}–${h.closeHour ?? "—"}`,
+        `${["Nd", "Pn", "Wt", "Śr", "Cz", "Pt", "So"][h.day as number] ?? h.day}: ${h.openHour ?? "—"}–${h.closeHour ?? "—"}`,
     )
     .join(", ");
 }
@@ -116,7 +116,7 @@ export default function DrawsLocationsPage() {
               {loc.opening_hours?.length ? (
                 <div className="text-xs text-muted-foreground flex items-start gap-1">
                   <Clock className="h-3 w-3 mt-0.5 shrink-0" />
-                  <span>{formatHours(loc.opening_hours)}</span>
+                  <span>{formatHours(loc.opening_hours as LocationHour[] | null)}</span>
                 </div>
               ) : null}
             </div>

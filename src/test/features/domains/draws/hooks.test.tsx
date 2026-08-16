@@ -58,7 +58,7 @@ describe("useTriggerCurrentSync", () => {
 
     const { result } = renderHook(() => useTriggerCurrentSync(), { wrapper: createWrapper() });
 
-    await result.current.mutateAsync();
+    await result.current.mutateAsync({});
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/draws/sync-current",

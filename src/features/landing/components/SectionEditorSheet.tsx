@@ -1,51 +1,56 @@
-import { useState, useEffect } from 'react';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
-import { FormActions } from '@/features/shared/forms/FormActions';
-import DynamicField from './DynamicField';
-import MediaManagerSheet from '@/features/storage/MediaManagerSheet';
-import { Smartphone, Tablet, Monitor, Sparkles, Save, Languages } from 'lucide-react';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { getSectionType } from '../registry';
-import { notify } from '@/features/shared/helpers/messages';
-import { supabase } from '@/integrations/supabase/client';
-import type { LandingSectionRow } from '../types';
+import { useState, useEffect } from "react";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { FormActions } from "@/features/shared/forms/FormActions";
+import DynamicField from "./DynamicField";
+import MediaManagerSheet from "@/features/storage/MediaManagerSheet";
+import { Smartphone, Tablet, Monitor, Sparkles, Save, Languages } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { getSectionType } from "../registry";
+import { notify } from "@/features/shared/helpers/messages";
+import { supabase } from "@/integrations/supabase/client";
+import type { Json } from "@/integrations/supabase/types";
+import type { LandingSectionRow } from "../types";
 
 type SectionEditorSheetProps = {
   section: LandingSectionRow | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSave: (id: string, updates: Partial<Pick<LandingSectionRow, 'content' | 'is_published' | 'custom_css' | 'publish_at' | 'auth_visibility' | 'translations' | 'animation' | 'animation_delay'>>) => Promise<void>;
+  onSave: (
+    id: string,
+    updates: Partial<
+      Pick<
+        LandingSectionRow,
+        | "content"
+        | "is_published"
+        | "custom_css"
+        | "publish_at"
+        | "auth_visibility"
+        | "translations"
+        | "animation"
+        | "animation_delay"
+      >
+    >,
+  ) => Promise<void>;
 };
 
-export default function SectionEditorSheet({
-  section,
-  open,
-  onOpenChange,
-  onSave,
-}: SectionEditorSheetProps) {
+export default function SectionEditorSheet({ section, open, onOpenChange, onSave }: SectionEditorSheetProps) {
   const [content, setContent] = useState<Record<string, unknown>>({});
   const [isPublished, setIsPublished] = useState(true);
-  const [customCss, setCustomCss] = useState('');
-  const [publishAt, setPublishAt] = useState('');
-  const [authVisibility, setAuthVisibility] = useState('all');
-  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+  const [customCss, setCustomCss] = useState("");
+  const [publishAt, setPublishAt] = useState("");
+  const [authVisibility, setAuthVisibility] = useState("all");
+  const [previewDevice, setPreviewDevice] = useState<"desktop" | "tablet" | "mobile">("desktop");
   const [saving, setSaving] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [mediaFieldKey, setMediaFieldKey] = useState<string | null>(null);
   const [translations, setTranslations] = useState<Record<string, Record<string, unknown>>>({});
-  const [translateLang, setTranslateLang] = useState('en');
-  const [animation, setAnimation] = useState('');
+  const [translateLang, setTranslateLang] = useState("en");
+  const [animation, setAnimation] = useState("");
   const [animationDelay, setAnimationDelay] = useState(0);
   const [aiGenerating, setAiGenerating] = useState(false);
   const [savingBlock, setSavingBlock] = useState(false);
@@ -56,11 +61,11 @@ export default function SectionEditorSheet({
     if (section) {
       setContent(section.content ?? {});
       setIsPublished(section.is_published);
-      setCustomCss(section.custom_css ?? '');
-      setPublishAt(section.publish_at?.slice(0, 16) ?? '');
-      setAuthVisibility(section.auth_visibility ?? 'all');
+      setCustomCss(section.custom_css ?? "");
+      setPublishAt(section.publish_at?.slice(0, 16) ?? "");
+      setAuthVisibility(section.auth_visibility ?? "all");
       setTranslations(section.translations ?? {});
-      setAnimation(section.animation ?? '');
+      setAnimation(section.animation ?? "");
       setAnimationDelay(section.animation_delay ?? 0);
     }
   }, [section]);
@@ -74,9 +79,14 @@ export default function SectionEditorSheet({
     setSaving(true);
     try {
       await onSave(section.id, {
-        content, is_published: isPublished, custom_css: customCss || null,
-        publish_at: publishAt || null, auth_visibility: authVisibility,
-        translations, animation: animation || null, animation_delay: animationDelay,
+        content,
+        is_published: isPublished,
+        custom_css: customCss || null,
+        publish_at: publishAt || null,
+        auth_visibility: authVisibility,
+        translations,
+        animation: animation || null,
+        animation_delay: animationDelay,
       });
       onOpenChange(false);
     } finally {
@@ -88,24 +98,30 @@ export default function SectionEditorSheet({
     if (!section || !sectionType) return;
     setAiGenerating(true);
     try {
-      const schemaList = Object.entries(sectionType.schema).map(([k, v]) => `${k} (${v.type}, ${v.label})`).join(', ');
-      const { data, error } = await supabase.functions.invoke('ai-runtime', {
-        body: {
-          messages: [{
-            role: 'user',
-            content: `Wygeneruj zawartość JSON dla sekcji "${sectionType.label}" typu "${section.section_type}". Schema: ${schemaList}. Odpowiedz tylko JSON-em.`,
-          }],
-        },
-      }).catch(() => ({ data: null, error: new Error('AI runtime niedostępny') }));
+      const schemaList = Object.entries(sectionType.schema)
+        .map(([k, v]) => `${k} (${v.type}, ${v.label})`)
+        .join(", ");
+      const { data, error } = await supabase.functions
+        .invoke("ai-runtime", {
+          body: {
+            messages: [
+              {
+                role: "user",
+                content: `Wygeneruj zawartość JSON dla sekcji "${sectionType.label}" typu "${section.section_type}". Schema: ${schemaList}. Odpowiedz tylko JSON-em.`,
+              },
+            ],
+          },
+        })
+        .catch(() => ({ data: null, error: new Error("AI runtime niedostępny") }));
       if (error || !data) {
-        notify.error('Nie udało się wygenerować treści. Skonfiguruj provider AI w ustawieniach.');
+        notify.error("Nie udało się wygenerować treści. Skonfiguruj provider AI w ustawieniach.");
         return;
       }
-      const generated = typeof data === 'string' ? JSON.parse(data) : data;
+      const generated = typeof data === "string" ? JSON.parse(data) : data;
       setContent((prev) => ({ ...prev, ...generated }));
-      notify.success('Treść wygenerowana przez AI');
+      notify.success("Treść wygenerowana przez AI");
     } catch {
-      notify.error('Błąd generowania treści AI');
+      notify.error("Błąd generowania treści AI");
     } finally {
       setAiGenerating(false);
     }
@@ -115,16 +131,16 @@ export default function SectionEditorSheet({
     if (!section || !sectionType) return;
     setSavingBlock(true);
     try {
-      const name = window.prompt('Nazwa bloku:', sectionType.label);
+      const name = window.prompt("Nazwa bloku:", sectionType.label);
       if (!name) return;
-      await supabase.from('reusable_blocks').insert({
+      await supabase.from("reusable_blocks").insert({
         name,
         section_type: section.section_type,
-        content: content as Record<string, unknown>,
+        content: content as unknown as Json,
       });
-      notify.success('Blok zapisany');
+      notify.success("Blok zapisany");
     } catch {
-      notify.error('Błąd zapisu bloku');
+      notify.error("Błąd zapisu bloku");
     } finally {
       setSavingBlock(false);
     }
@@ -133,23 +149,27 @@ export default function SectionEditorSheet({
   const handleGenerateTranslation = async (lang: string) => {
     if (!section || !sectionType) return;
     try {
-      const currentLang = 'pl';
+      const currentLang = "pl";
       const currentContent = JSON.stringify(content);
-      const { data } = await supabase.functions.invoke('ai-runtime', {
-        body: {
-          messages: [{
-            role: 'user',
-            content: `Przetłumacz poniższą zawartość sekcji z ${currentLang} na ${lang}. Odpowiedz tylko JSON-em, zachowaj klucze.\n\n${currentContent}`,
-          }],
-        },
-      }).catch(() => ({ data: null }));
+      const { data } = await supabase.functions
+        .invoke("ai-runtime", {
+          body: {
+            messages: [
+              {
+                role: "user",
+                content: `Przetłumacz poniższą zawartość sekcji z ${currentLang} na ${lang}. Odpowiedz tylko JSON-em, zachowaj klucze.\n\n${currentContent}`,
+              },
+            ],
+          },
+        })
+        .catch(() => ({ data: null }));
       if (data) {
-        const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+        const parsed = typeof data === "string" ? JSON.parse(data) : data;
         setTranslations((prev) => ({ ...prev, [lang]: { ...prev[lang], ...parsed } }));
         notify.success(`Tłumaczenie na ${lang.toUpperCase()} wygenerowane`);
       }
     } catch {
-      notify.error('Błąd tłumaczenia');
+      notify.error("Błąd tłumaczenia");
     }
   };
 
@@ -173,19 +193,40 @@ export default function SectionEditorSheet({
           <div className="flex items-center justify-between pr-8">
             <SheetTitle>Edycja: {sectionType.label}</SheetTitle>
             <div className="flex items-center gap-1">
-              <button type="button" onClick={() => setPreviewDevice('desktop')} className={`p-1.5 rounded transition-colors ${previewDevice === 'desktop' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'}`} title="Desktop"><Monitor className="h-4 w-4" /></button>
-              <button type="button" onClick={() => setPreviewDevice('tablet')} className={`p-1.5 rounded transition-colors ${previewDevice === 'tablet' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'}`} title="Tablet"><Tablet className="h-4 w-4" /></button>
-              <button type="button" onClick={() => setPreviewDevice('mobile')} className={`p-1.5 rounded transition-colors ${previewDevice === 'mobile' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'}`} title="Mobile"><Smartphone className="h-4 w-4" /></button>
+              <button
+                type="button"
+                onClick={() => setPreviewDevice("desktop")}
+                className={`p-1.5 rounded transition-colors ${previewDevice === "desktop" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                title="Desktop"
+              >
+                <Monitor className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewDevice("tablet")}
+                className={`p-1.5 rounded transition-colors ${previewDevice === "tablet" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                title="Tablet"
+              >
+                <Tablet className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewDevice("mobile")}
+                className={`p-1.5 rounded transition-colors ${previewDevice === "mobile" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                title="Mobile"
+              >
+                <Smartphone className="h-4 w-4" />
+              </button>
             </div>
           </div>
-          <SheetDescription>
-            Edytuj treść sekcji. Wszystkie zmiany są zapisywane ręcznie.
-          </SheetDescription>
+          <SheetDescription>Edytuj treść sekcji. Wszystkie zmiany są zapisywane ręcznie.</SheetDescription>
         </SheetHeader>
 
-        <div className={`mt-6 space-y-4 transition-all ${previewDevice === 'mobile' ? 'max-w-[375px] mx-auto' : previewDevice === 'tablet' ? 'max-w-[768px] mx-auto' : ''}`}>
+        <div
+          className={`mt-6 space-y-4 transition-all ${previewDevice === "mobile" ? "max-w-[375px] mx-auto" : previewDevice === "tablet" ? "max-w-[768px] mx-auto" : ""}`}
+        >
           {Object.entries(sectionType.schema).map(([key, def]) => {
-            if (def.type === 'repeater') {
+            if (def.type === "repeater") {
               const items = (content[key] as Record<string, unknown>[]) ?? [];
               return (
                 <div key={key} className="space-y-3 rounded-lg border p-3">
@@ -198,7 +239,9 @@ export default function SectionEditorSheet({
                       onClick={() => {
                         const empty: Record<string, unknown> = {};
                         if (def.fields) {
-                          Object.keys(def.fields).forEach((k) => { empty[k] = ''; });
+                          Object.keys(def.fields).forEach((k) => {
+                            empty[k] = "";
+                          });
                         }
                         handleChange(key, [...items, empty]);
                       }}
@@ -223,20 +266,21 @@ export default function SectionEditorSheet({
                           Usuń
                         </Button>
                       </div>
-                      {def.fields && Object.entries(def.fields).map(([fk, fdef]) => (
-                        <DynamicField
-                          key={fk}
-                          fieldKey={fk}
-                          def={fdef}
-                          value={item[fk]}
-                          onChange={(_, val) => {
-                            const updated = [...items];
-                            updated[idx] = { ...updated[idx], [fk]: val };
-                            handleChange(key, updated);
-                          }}
-                          onOpenMedia={openMedia}
-                        />
-                      ))}
+                      {def.fields &&
+                        Object.entries(def.fields).map(([fk, fdef]) => (
+                          <DynamicField
+                            key={fk}
+                            fieldKey={fk}
+                            def={fdef}
+                            value={item[fk]}
+                            onChange={(_, val) => {
+                              const updated = [...items];
+                              updated[idx] = { ...updated[idx], [fk]: val };
+                              handleChange(key, updated);
+                            }}
+                            onOpenMedia={openMedia}
+                          />
+                        ))}
                     </div>
                   ))}
                   {items.length === 0 && (
@@ -259,7 +303,9 @@ export default function SectionEditorSheet({
           })}
 
           <div className="space-y-2">
-            <Label htmlFor="custom-css" className="text-sm">Własny CSS (klasa .section-{section.id})</Label>
+            <Label htmlFor="custom-css" className="text-sm">
+              Własny CSS (klasa .section-{section.id})
+            </Label>
             <Textarea
               id="custom-css"
               value={customCss}
@@ -271,11 +317,25 @@ export default function SectionEditorSheet({
           </div>
 
           <div className="flex gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={handleAiGenerate} disabled={aiGenerating} className="flex-1">
-              <Sparkles className="mr-2 h-4 w-4" /> {aiGenerating ? 'Generowanie...' : 'Generuj treść AI'}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleAiGenerate}
+              disabled={aiGenerating}
+              className="flex-1"
+            >
+              <Sparkles className="mr-2 h-4 w-4" /> {aiGenerating ? "Generowanie..." : "Generuj treść AI"}
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={handleSaveAsBlock} disabled={savingBlock} className="flex-1">
-              <Save className="mr-2 h-4 w-4" /> {savingBlock ? 'Zapisywanie...' : 'Zapisz jako blok'}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleSaveAsBlock}
+              disabled={savingBlock}
+              className="flex-1"
+            >
+              <Save className="mr-2 h-4 w-4" /> {savingBlock ? "Zapisywanie..." : "Zapisz jako blok"}
             </Button>
           </div>
 
@@ -297,19 +357,23 @@ export default function SectionEditorSheet({
                   <SelectItem value="uk">Ukraiński (UK)</SelectItem>
                 </SelectContent>
               </Select>
-              <Button type="button" variant="outline" size="sm" onClick={() => handleGenerateTranslation(translateLang)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleGenerateTranslation(translateLang)}
+              >
                 <Sparkles className="mr-2 h-4 w-4" /> Tłumacz AI
               </Button>
             </div>
             {Object.keys(translations).length > 0 && (
               <p className="text-xs text-muted-foreground">
-                Tłumaczenia: {Object.keys(translations).join(', ').toUpperCase()}
+                Tłumaczenia: {Object.keys(translations).join(", ").toUpperCase()}
               </p>
             )}
             {Object.entries(translations).map(([lang, trans]) => (
               <div key={lang} className="text-xs border rounded p-2">
-                <strong className="uppercase">{lang}:</strong>{' '}
-                {Object.keys(trans).length} pól przetłumaczonych
+                <strong className="uppercase">{lang}:</strong> {Object.keys(trans).length} pól przetłumaczonych
               </div>
             ))}
           </div>
@@ -347,18 +411,16 @@ export default function SectionEditorSheet({
           </div>
 
           <div className="flex items-center gap-2 pt-2">
-            <Switch
-              id="is-published"
-              checked={isPublished}
-              onCheckedChange={setIsPublished}
-            />
+            <Switch id="is-published" checked={isPublished} onCheckedChange={setIsPublished} />
             <Label htmlFor="is-published" className="text-sm">
-              {isPublished ? 'Opublikowana' : 'Szkic'}
+              {isPublished ? "Opublikowana" : "Szkic"}
             </Label>
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="publish-at" className="text-sm">Zaplanuj publikację</Label>
+            <Label htmlFor="publish-at" className="text-sm">
+              Zaplanuj publikację
+            </Label>
             <Input
               id="publish-at"
               type="datetime-local"
@@ -371,15 +433,15 @@ export default function SectionEditorSheet({
             <Label className="text-sm">Widoczność</Label>
             <div className="flex gap-2">
               {[
-                { value: 'all', label: 'Wszyscy' },
-                { value: 'logged_in', label: 'Zalogowani' },
-                { value: 'logged_out', label: 'Niezalogowani' },
+                { value: "all", label: "Wszyscy" },
+                { value: "logged_in", label: "Zalogowani" },
+                { value: "logged_out", label: "Niezalogowani" },
               ].map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
                   onClick={() => setAuthVisibility(opt.value)}
-                  className={`px-3 py-1.5 text-xs rounded-md border transition-colors ${authVisibility === opt.value ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted'}`}
+                  className={`px-3 py-1.5 text-xs rounded-md border transition-colors ${authVisibility === opt.value ? "bg-primary text-primary-foreground border-primary" : "bg-background hover:bg-muted"}`}
                 >
                   {opt.label}
                 </button>
@@ -397,11 +459,7 @@ export default function SectionEditorSheet({
         </div>
       </SheetContent>
 
-      <MediaManagerSheet
-        open={mediaOpen}
-        onOpenChange={setMediaOpen}
-        onSelect={handleMediaSelect}
-      />
+      <MediaManagerSheet open={mediaOpen} onOpenChange={setMediaOpen} onSelect={handleMediaSelect} />
     </Sheet>
   );
 }

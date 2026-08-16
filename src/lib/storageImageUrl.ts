@@ -1,16 +1,16 @@
-import { supabase } from '@/integrations/supabase/client';
-import { getSupabaseConfig } from '@/integrations/supabase/client';
+import { supabase } from "@/integrations/supabase/client";
+import { getSupabaseConfig } from "@/integrations/supabase/client";
 
 export type StorageImageTransform = {
   width?: number;
   height?: number;
-  resize?: 'cover' | 'contain' | 'fill';
+  resize?: "cover" | "contain" | "fill";
   quality?: number;
-  format?: 'origin' | 'webp' | 'avif';
+  format?: "origin";
 };
 
 function getUrlBase(): string {
-  return getSupabaseConfig().supabaseUrl.replace(/\/+$/, '');
+  return getSupabaseConfig().supabaseUrl.replace(/\/+$/, "");
 }
 
 function createUrlCandidate(input: string, base: string): URL | null {
@@ -37,7 +37,7 @@ function parseStorageObjectUrl(publicUrl: string): { bucket: string; path: strin
     return null;
   }
 
-  const prefix = '/storage/v1/object/public/';
+  const prefix = "/storage/v1/object/public/";
   const pathname = parsed.pathname;
 
   if (!pathname.startsWith(prefix)) {
@@ -45,22 +45,18 @@ function parseStorageObjectUrl(publicUrl: string): { bucket: string; path: strin
   }
 
   const objectPath = pathname.slice(prefix.length);
-  const [bucket, ...pathParts] = objectPath.split('/');
+  const [bucket, ...pathParts] = objectPath.split("/");
   if (!bucket || pathParts.length === 0) {
     return null;
   }
 
   return {
     bucket,
-    path: decodeURIComponent(pathParts.join('/')),
+    path: decodeURIComponent(pathParts.join("/")),
   };
 }
 
-export function getStorageImageUrl(
-  bucket: string,
-  path: string,
-  transform?: StorageImageTransform,
-): string {
+export function getStorageImageUrl(bucket: string, path: string, transform?: StorageImageTransform): string {
   const { data } = supabase.storage.from(bucket).getPublicUrl(path, transform ? { transform } : undefined);
   return data.publicUrl;
 }

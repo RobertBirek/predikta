@@ -607,7 +607,7 @@ async function handleImportDraws(
     .select()
     .single();
 
-  if (importErr) throw new ApiError(500, "validation_error", importErr.message);
+  if (importErr) throw new ApiError(500, "validation_error", importErr.message ?? "Nie udało się utworzyć importu.");
   if (!importRecord) throw new ApiError(500, "validation_error", "Nie udało się utworzyć importu.");
 
   const importId = importRecord.id;
@@ -988,7 +988,7 @@ async function loadSyncGames(
       .maybeSingle();
 
     if (error) {
-      throw new ApiError(500, "resource_not_found", error.message);
+      throw new ApiError(500, "resource_not_found", error.message ?? "Nie udało się pobrać gry.");
     }
 
     if (!game) {
@@ -1005,7 +1005,7 @@ async function loadSyncGames(
     .order("name");
 
   if (error) {
-    throw new ApiError(500, "resource_not_found", error.message);
+    throw new ApiError(500, "resource_not_found", error.message ?? "Nie udało się pobrać listy gier.");
   }
 
   return games ?? [];
@@ -1105,7 +1105,9 @@ async function handleSyncPrizes(
   assertValidSyncDateRange({ body, dateFrom: requestedDateFrom, dateTo: requestedDateTo });
 
   const effectiveDateTo = toUtcNoon(requestedDateTo ?? new Date());
-  const effectiveDateFrom = toUtcNoon(requestedDateFrom ?? addUtcDays(effectiveDateTo, -DEFAULT_DRAW_SYNC_LOOKBACK_DAYS));
+  const effectiveDateFrom = toUtcNoon(
+    requestedDateFrom ?? addUtcDays(effectiveDateTo, -DEFAULT_DRAW_SYNC_LOOKBACK_DAYS),
+  );
   assertSyncWindowWithinLimit(effectiveDateFrom, effectiveDateTo);
 
   const games = await loadSyncGames(client, typeof body.game_id === "string" ? body.game_id : undefined);
@@ -1141,7 +1143,7 @@ async function handleSyncPrizes(
         .order("draw_date", { ascending: false });
 
       if (error) {
-        throw new ApiError(500, "resource_not_found", error.message);
+        throw new ApiError(500, "resource_not_found", error.message ?? "Nie udało się pobrać wyników losowań.");
       }
 
       totals.games_processed += 1;
@@ -1516,7 +1518,7 @@ async function syncDrawGame(params: {
     .select()
     .single();
 
-  if (jobErr) throw new ApiError(500, "validation_error", jobErr.message);
+  if (jobErr) throw new ApiError(500, "validation_error", jobErr.message ?? "Nie udało się utworzyć joba sync.");
   if (!job) throw new ApiError(500, "validation_error", "Nie udało się utworzyć joba sync.");
 
   const jobId = job.id;
@@ -1706,7 +1708,7 @@ async function handleCheckGaps(
     .eq("is_active", true)
     .order("name");
 
-  if (gamesErr) throw new ApiError(500, "resource_not_found", gamesErr.message);
+  if (gamesErr) throw new ApiError(500, "resource_not_found", gamesErr.message ?? "Nie udało się pobrać listy gier.");
 
   const results: Array<{
     game_id: string;
@@ -1788,7 +1790,7 @@ async function handleGapAnalysis(
 
   const { data: result, error } = await rpcDraws(client, "compute_draw_gaps", { p_game_id: gameId });
 
-  if (error) throw new ApiError(500, "resource_not_found", error.message);
+  if (error) throw new ApiError(500, "resource_not_found", error.message ?? "Nie udało się wykonać analizy luk.");
 
   writeJson(req, res, 200, { gaps: result });
 }
@@ -1812,7 +1814,7 @@ async function handleSyncCurrent(
     .order("ui_order")
     .order("name");
 
-  if (error) throw new ApiError(500, "resource_not_found", error.message);
+  if (error) throw new ApiError(500, "resource_not_found", error.message ?? "Nie udało się pobrać listy gier.");
 
   const results: Array<SyncGameResult & { game_id: string; game_name: string; game_key: string }> = [];
   const totals = { created: 0, updated: 0, skipped: 0, failed: 0 };
@@ -1987,10 +1989,8 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
 
     // Public read endpoints (anon client, RLS-enforced)
     if (req.method === "GET" && route === "/games") {
-      const { data, error } = await fromDraws(anonClient, "draw_games")
-        .select("*")
-        .order("name");
-      if (error) throw new ApiError(500, "resource_not_found", error.message);
+      const { data, error } = await fromDraws(anonClient, "draw_games").select("*").order("name");
+      if (error) throw new ApiError(500, "resource_not_found", error.message ?? "Nie udało się pobrać listy gier.");
       writeJson(req, res, 200, { games: data });
       return true;
     }
@@ -2006,7 +2006,7 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
         .range(offset, offset + limit - 1);
       if (gameId) query = query.eq("game_id", gameId);
       const { data, error, count } = await query;
-      if (error) throw new ApiError(500, "resource_not_found", error.message);
+      if (error) throw new ApiError(500, "resource_not_found", error.message ?? "Nie udało się pobrać wyników.");
       writeJson(req, res, 200, { results: data, total: count });
       return true;
     }
@@ -2023,7 +2023,7 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
         .order("computed_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-      if (error) throw new ApiError(500, "resource_not_found", error.message);
+      if (error) throw new ApiError(500, "resource_not_found", error.message ?? "Nie udało się pobrać statystyk.");
       writeJson(req, res, 200, { snapshot: data });
       return true;
     }
@@ -2087,7 +2087,7 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
         p_snapshot_type: "frequency",
       });
 
-      if (error) throw new ApiError(500, "resource_not_found", error.message);
+      if (error) throw new ApiError(500, "resource_not_found", error.message ?? "Nie udało się obliczyć statystyk.");
       writeJson(req, res, 200, { ok: true, message: "Statystyki zostały obliczone." });
       return true;
     }
@@ -2116,7 +2116,7 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
         .order("created_at", { ascending: false })
         .limit(50);
 
-      if (jobsErr) throw new ApiError(500, "resource_not_found", jobsErr.message);
+      if (jobsErr) throw new ApiError(500, "resource_not_found", jobsErr.message ?? "Nie udało się pobrać jobów sync.");
 
       const latestByType = new Map<string, unknown>();
       for (const job of jobs ?? []) {

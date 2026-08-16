@@ -38,7 +38,7 @@
 - Local stack: `npm run dev:stack` (or `docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build`).
 - Fresh stack setup: `cp deploy/.env.example deploy/.env` → `./deploy/scripts/generate-secrets.sh` → `npm run dev:stack` → `deploy/scripts/apply-migrations.sh` → `deploy/scripts/smoke-test.sh`.
 - Verification (this order): `npm run typecheck` → `npm run lint` → `npm run test` → `npm run build`.
-  - `typecheck` = `tsc --noEmit` across all 4 tsconfig references (app, node, server, e2e). No single `tsconfig.json` include.
+  - `typecheck` = `tsc -b` — builduje (bez emisji) wszystkie 4 projekty z `references` (app, node, server, e2e). UWAGA: `tsc --noEmit` na korzeniowym tsconfig NIE sprawdza referencji (typecheckuje 0 plików).
   - `lint` = `eslint .` (flat config at `eslint.config.js`).
   - `test` = `vitest run` (jsdom, globals enabled, setup at `src/test/setup.ts`).
 - Focused: `npm run test -- src/path/file.test.ts`, `npm run lint -- src/...`.

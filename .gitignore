@@ -43,3 +43,4 @@ deploy/compose.override.yaml
 !.opencode/skills-lock.json
 .playwright-mcp/
 .worktrees/
+supabase/.temp/

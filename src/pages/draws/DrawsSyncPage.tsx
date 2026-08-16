@@ -160,7 +160,7 @@ export default function DrawsSyncPage() {
 
   const handleCurrentSync = async () => {
     setCurrentSyncResult(null);
-    const result = await triggerCurrentSync.mutateAsync();
+    const result = await triggerCurrentSync.mutateAsync({});
     setCurrentSyncResult(result);
     refetch();
   };

@@ -1,10 +1,10 @@
-import { useState, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { useState, useEffect } from "react";
+import { supabase } from "@/integrations/supabase/client";
 
 type AdSectionProps = { content: Record<string, unknown>; className?: string };
 
 export default function AdSection({ content }: AdSectionProps) {
-  const placementCode = (content.placementCode as string) || 'landing_section_ad';
+  const placementCode = (content.placementCode as string) || "landing_section_ad";
 
   return (
     <section className="py-8">
@@ -18,20 +18,24 @@ export default function AdSection({ content }: AdSectionProps) {
 }
 
 function AdBannerInline({ code }: { code: string }) {
-  const [html, setHtml] = useState('');
+  const [html, setHtml] = useState("");
 
   useEffect(() => {
     Promise.all([
-      supabase.from('ad_settings' as never).select('is_enabled, adsense_client, hide_for_entitlement').limit(1).maybeSingle() as unknown as { data: Record<string, unknown> | null },
-      supabase.from('ad_placements' as never).select('is_enabled, mode, adsense_slot, custom_html').eq('code', code).maybeSingle() as unknown as { data: Record<string, unknown> | null },
+      supabase.from("ad_settings").select("is_enabled, adsense_client, hide_for_entitlement").limit(1).maybeSingle(),
+      supabase
+        .from("ad_placements")
+        .select("is_enabled, mode, adsense_slot, custom_html")
+        .eq("code", code)
+        .maybeSingle(),
     ]).then(([sRes, pRes]) => {
       const s = sRes.data;
       const p = pRes.data;
       if (!s?.is_enabled || !p?.is_enabled) return;
 
-      if (p.mode === 'custom') {
+      if (p.mode === "custom") {
         setHtml(p.custom_html);
-      } else if (p.mode === 'adsense' && s.adsense_client) {
+      } else if (p.mode === "adsense" && s.adsense_client) {
         setHtml(`
           <ins class="adsbygoogle"
             style="display:block"

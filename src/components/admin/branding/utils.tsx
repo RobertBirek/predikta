@@ -12,11 +12,12 @@ export function TokenValue({ value }: { value: unknown }) {
       </span>
     );
   }
-  const text = value === null || value === undefined
-    ? "—"
-    : typeof value === "string" || typeof value === "number" || typeof value === "boolean"
-    ? String(value)
-    : JSON.stringify(value);
+  const text =
+    value === null || value === undefined
+      ? "—"
+      : typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+        ? String(value)
+        : JSON.stringify(value);
   return <code className="text-[11px] font-mono break-all">{text}</code>;
 }
 
@@ -28,7 +29,9 @@ export function ReadonlyTokenList({ data }: { data: Record<string, unknown> }) {
       {entries.map(([k, v]) => (
         <div key={k} className="flex items-start gap-2 min-w-0 py-0.5">
           <span className="text-[11px] text-muted-foreground font-mono shrink-0 break-all max-w-[55%]">{k}</span>
-          <span className="ml-auto min-w-0 break-all text-right"><TokenValue value={v} /></span>
+          <span className="ml-auto min-w-0 break-all text-right">
+            <TokenValue value={v} />
+          </span>
         </div>
       ))}
     </div>
@@ -54,23 +57,26 @@ export function ReadonlyOverrides({ data }: { data: Record<string, unknown> }) {
   );
 }
 
-export function ColorField({ label, field, defaultVal, branding, onUpdate }: {
+export function ColorField({
+  label,
+  field,
+  defaultVal,
+  branding,
+  onUpdate,
+}: {
   label: string;
   field: string;
   defaultVal: string;
-  branding: Record<string, string | null>;
+  branding: Record<string, string | null> | null;
   onUpdate: (field: string, value: string) => void;
 }) {
   return (
     <div className="space-y-2">
       <Label className="text-xs">{label}</Label>
       <div className="flex gap-2 items-center">
-        <ColorPicker
-          value={branding[field] || defaultVal}
-          onChange={(color) => onUpdate(field, color)}
-        />
+        <ColorPicker value={branding?.[field] || defaultVal} onChange={(color) => onUpdate(field, color)} />
         <Input
-          value={branding[field] || ""}
+          value={branding?.[field] || ""}
           onChange={(e) => onUpdate(field, e.target.value)}
           className="flex-1 h-9 text-xs"
           placeholder={defaultVal}

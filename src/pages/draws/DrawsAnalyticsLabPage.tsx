@@ -112,8 +112,8 @@ export default function DrawsAnalyticsLabPage() {
     if (!allDraws.length || selectedDrawIdx >= allDraws.length) return [];
     const draws = allDraws.map((d) => ({
       numbers: d.main_numbers,
-      date: d.draw_date,
-      drawSystemId: d.draw_system_id,
+      date: d.draw_date ?? undefined,
+      drawSystemId: typeof d.draw_system_id === "number" ? d.draw_system_id : undefined,
     }));
     return getTopSimilarDraws(draws, selectedDrawIdx, 10);
   }, [allDraws, selectedDrawIdx]);
@@ -124,7 +124,7 @@ export default function DrawsAnalyticsLabPage() {
   const moonData = useMemo(() => {
     const withDates = allDraws.map((d) => ({
       sum: d.main_numbers.reduce((a: number, b: number) => a + b, 0),
-      date: new Date(d.draw_date),
+      date: new Date(d.draw_date ?? ""),
     }));
     const phases = withDates.map((d) => moonPhase(d.date));
     const sums = withDates.map((d) => d.sum);
