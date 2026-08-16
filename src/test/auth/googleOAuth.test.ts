@@ -60,7 +60,7 @@ function makeProvidersMock(providers: Array<{ provider_name: string; is_enabled:
 async function renderLoginPage() {
   const result = render(createElement(
     MemoryRouter,
-    { future: { v7_startTransition: true, v7_relativeSplatPath: true } },
+    {},
     createElement(LoginPage),
   ));
   await act(async () => {

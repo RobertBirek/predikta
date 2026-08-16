@@ -41,7 +41,7 @@ vi.mock('@/lib/legalDocumentsApi', () => ({
 function renderRegisterPage() {
   return render(createElement(
     MemoryRouter,
-    { future: { v7_startTransition: true, v7_relativeSplatPath: true } },
+    {},
     createElement(RegisterPage),
   ));
 }

@@ -60,7 +60,7 @@ describe("AdminSidebar", () => {
 
   it("shows the draws area and its admin routes", () => {
     render(
-      <MemoryRouter initialEntries={["/admin"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter initialEntries={["/admin"]}>
         <SidebarProvider>
           <AdminSidebar />
         </SidebarProvider>

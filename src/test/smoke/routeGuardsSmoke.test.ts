@@ -117,7 +117,7 @@ function renderGuard(requireAdmin = false) {
   return render(
     createElement(
       MemoryRouter,
-      { future: { v7_startTransition: true, v7_relativeSplatPath: true } },
+      {},
       createElement(
         ProtectedRoute,
         { requireAdmin, children: createElement("div", { "data-testid": "guarded-content" }, "OK") } as never,

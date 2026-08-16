@@ -9,12 +9,7 @@ const mockUseSystemModules = vi.hoisted(() => vi.fn());
 const mockUsePermissions = vi.hoisted(() => vi.fn());
 const mockUseIsMobile = vi.hoisted(() => vi.fn());
 
-const memoryRouterProps = {
-  future: {
-    v7_startTransition: true,
-    v7_relativeSplatPath: true,
-  },
-};
+const memoryRouterProps = {};
 
 vi.mock("@/hooks/useBrandingLogo", () => ({
   useBrandingLogo: () => mockUseBrandingLogo(),
