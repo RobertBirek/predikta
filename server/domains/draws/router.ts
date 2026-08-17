@@ -863,6 +863,18 @@ function createTierLabel(tierCode: string): string {
 
 function extractPrizeTierRows(value: unknown, fallbackTierCode?: string): PrizeTierRow[] {
   if (!value || typeof value !== "object") {
+    // Format map równoległych (MultiMulti/Keno): { "1": liczba_wygranych, ... }
+    // — wartość liczbowa z kluczem stopnia to liczba wygranych (bez kwoty).
+    if (typeof value === "number" && fallbackTierCode) {
+      return [
+        {
+          tierCode: fallbackTierCode,
+          tierLabel: createTierLabel(fallbackTierCode),
+          winnersCount: value,
+          prizeAmount: null,
+        },
+      ];
+    }
     return [];
   }
 
@@ -886,6 +898,38 @@ function extractPrizeTierRows(value: unknown, fallbackTierCode?: string): PrizeT
   }
 
   return Object.entries(record).flatMap(([key, nestedValue]) => extractPrizeTierRows(nestedValue, key));
+}
+
+/**
+ * MultiMulti i Keno zwracają `prizes` jako mapę stopień → liczba wygranych
+ * (liczby, nie obiekty), a `prizesValues` (jeśli obecne) jako mapę stopień → kwota.
+ */
+function extractParallelPrizeTierRows(payload: unknown): PrizeTierRow[] {
+  const entries = Array.isArray(payload) ? payload : [];
+  const rows: PrizeTierRow[] = [];
+
+  for (const entry of entries) {
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    if (!record.prizes || typeof record.prizes !== "object") continue;
+
+    const prizes = record.prizes as Record<string, unknown>;
+    const values =
+      record.prizesValues && typeof record.prizesValues === "object"
+        ? (record.prizesValues as Record<string, unknown>)
+        : null;
+
+    for (const [tierCode, winners] of Object.entries(prizes)) {
+      rows.push({
+        tierCode,
+        tierLabel: createTierLabel(tierCode),
+        winnersCount: normalizeNullableNumber(winners),
+        prizeAmount: values ? normalizeNullableNumber(values[tierCode]) : null,
+      });
+    }
+  }
+
+  return rows;
 }
 
 async function fetchPrizeRowsForGameType(params: {
@@ -922,7 +966,7 @@ async function fetchPrizeRowsForGameType(params: {
       apiKey: params.apiKey,
       drawSystemId: params.drawSystemId,
     });
-    return extractPrizeTierRows(payload?.map((entry) => entry.prizes ?? entry));
+    return extractParallelPrizeTierRows(payload);
   }
 
   if (params.gameType === "Keno") {
@@ -931,7 +975,7 @@ async function fetchPrizeRowsForGameType(params: {
       apiKey: params.apiKey,
       drawSystemId: params.drawSystemId,
     });
-    return extractPrizeTierRows(payload?.map((entry) => entry.prizes ?? entry));
+    return extractParallelPrizeTierRows(payload);
   }
 
   if (params.gameType === "Szybkie600") {

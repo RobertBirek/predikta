@@ -56,7 +56,7 @@ describe("lotto-openapi helpers", () => {
 
   it("builds generic prize URLs for supported games", () => {
     const url = new URL(buildLottoGenericPrizesUrl("https://developers.lotto.pl", "MiniLotto", 12345));
-    expect(url.pathname).toBe("/api/open/v1/lotteries/draw-prizes/minilotto/12345");
+    expect(url.pathname).toBe("/api/open/v1/lotteries/draw-prizes/MiniLotto/12345");
   });
 
   it("builds jackpot and highest wins URLs", () => {

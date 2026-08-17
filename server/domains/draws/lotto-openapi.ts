@@ -223,7 +223,8 @@ export function buildLottoGenericPrizesUrl(
   drawType: Exclude<LottoApiGameType, "EuroJackpot" | "MultiMulti" | "Keno" | "Szybkie600">,
   drawSystemId: number,
 ): string {
-  return joinUrl(baseUrl, `/api/open/v1/lotteries/draw-prizes/${drawType.toLowerCase()}/${drawSystemId}`);
+  // API wymaga CamelCase w ścieżce (np. "Lotto", "MiniLotto") — lowercase zwraca [].
+  return joinUrl(baseUrl, `/api/open/v1/lotteries/draw-prizes/${drawType}/${drawSystemId}`);
 }
 
 export function buildLottoGameJackpotUrl(baseUrl: string, gameType: LottoApiGameType): string {

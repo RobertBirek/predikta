@@ -8,6 +8,8 @@ const fetchLottoGenericPrizesMock = vi.fn();
 const fetchLottoGameInfoMock = vi.fn();
 const fetchLottoGameJackpotMock = vi.fn();
 const fetchLottoHighestWinsMock = vi.fn();
+const fetchLottoMultiMultiPrizesMock = vi.fn();
+const fetchLottoKenoPrizesMock = vi.fn();
 
 vi.mock("../../../server/api/body", () => ({
   readLimitedJsonBody: (...args: unknown[]) => mockReadLimitedJsonBody(...args),
@@ -41,6 +43,8 @@ vi.mock("../../../server/domains/draws/lotto-openapi", async () => {
     fetchLottoGameInfo: (...args: unknown[]) => fetchLottoGameInfoMock(...args),
     fetchLottoGameJackpot: (...args: unknown[]) => fetchLottoGameJackpotMock(...args),
     fetchLottoHighestWins: (...args: unknown[]) => fetchLottoHighestWinsMock(...args),
+    fetchLottoMultiMultiPrizes: (...args: unknown[]) => fetchLottoMultiMultiPrizesMock(...args),
+    fetchLottoKenoPrizes: (...args: unknown[]) => fetchLottoKenoPrizesMock(...args),
   };
 });
 
@@ -394,6 +398,41 @@ describe("draws OpenAPI sync routes", () => {
 
     expect(res.statusCode).toBe(500);
     expect(JSON.parse(getBody())).toMatchObject({ code: "validation_error" });
+  });
+
+  it("parses MultiMulti parallel prize map (tier -> winners count)", async () => {
+    state.games.push({ id: "game-3", key: "multi_multi", name: "Multi Multi", is_active: true, ui_order: 4 });
+    state.results.push({
+      id: "result-3",
+      game_id: "game-3",
+      draw_system_id: 301,
+      draw_date: new Date(Date.now() - 86_400_000).toISOString(),
+    });
+    fetchLottoMultiMultiPrizesMock.mockResolvedValue([
+      { prizes: { "1": 45, "2": 60 }, prizesValues: null, drawSystemId: 301 },
+    ]);
+
+    const req = createJsonRequest(
+      "POST",
+      "/api/draws/sync-prizes",
+      { game_id: "game-3" },
+      { authorization: "Bearer token" },
+    );
+    const { res, getBody } = createResponseRecorder();
+
+    await handleDrawsApiRequest(req, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(state.tiers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ draw_result_id: "result-3", tier_code: "1", winners_count: 45, prize_amount: null }),
+        expect.objectContaining({ draw_result_id: "result-3", tier_code: "2", winners_count: 60, prize_amount: null }),
+      ]),
+    );
+    expect(JSON.parse(getBody())).toMatchObject({
+      status: "completed",
+      totals: { games_processed: 1, failed: 0, tier_rows_upserted: 2 },
+    });
   });
 
   it("returns 200 with totals for /api/draws/sync-jackpots", async () => {
