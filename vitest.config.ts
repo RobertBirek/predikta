@@ -5,13 +5,43 @@ import path from "path";
 export default defineConfig({
   plugins: [react()],
   test: {
-    environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    // Dwa projekty: testy czystej logiki (serwer, utils/stats draws) w środowisku
+    // node (znacznie tańszym niż jsdom), a testy komponentów w jsdom.
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "node",
+          environment: "node",
+          include: ["src/test/server/**", "src/test/draws/**"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "dom",
+          environment: "jsdom",
+          include: ["src/**/*.{test,spec}.{ts,tsx}"],
+          exclude: ["src/test/server/**", "src/test/draws/**"],
+        },
+      },
+    ],
     // Domyślne 5000ms jest zbyt niskie dla ciężkich testów komponentów React
     // (np. DrawsGeneratorPage) pod obciążeniem pełnego suita na maszynie 8-core.
     testTimeout: 15000,
+    // Pre-bundling zależności (esbuild) — znacząco skraca czas importu modułów
+    // w ~99 plikach testowych.
+    deps: {
+      optimizer: {
+        web: {
+          enabled: true,
+        },
+      },
+    },
+    // Brak importów CSS w testach — wyłączenie przetwarzania CSS skraca transform.
+    css: false,
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
