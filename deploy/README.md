@@ -151,6 +151,10 @@ Alert (opcjonalnie): ustaw w `deploy/.env` `STACK_HEALTH_ALERT_URL` — URL webh
 
 Uwaga: `DATA_ROOT` z `deploy/.env` bywa względne ("./volumes") — skrypt rozwiązuje je względem katalogu `deploy/`, a nie CWD.
 
+## Połączenia DB wewnątrz stacka
+
+Db (`supabase/postgres`) wystawia TLS z self-signed certem (snakeoil). Klienci Node (`pg` w storage-api i backupach admincore-api) **odrzucają** self-signed certy, więc ich DSN-y używają `sslmode=no-verify` — szyfrowanie zostaje, weryfikacja certyfikatu jest wyłączona. Ryzyko MITM ograniczone do wewnętrznej sieci Docker (db nie jest publikowany poza host). Gotrue/PostgREST pozostają przy `sslmode=require` — ich sterowniki nie weryfikują certyfikatów, więc zachowują się jak no-verify. Docelowo: własny CA + `verify-full`.
+
 ## Uwaga o URL-ach lokalnych
 
 Nie używaj `localhost` jako `VITE_SUPABASE_URL`, jeśli API ma wykonywać bootstrap/backup/migration wewnątrz Dockera. Domyślna konfiguracja używa `*.localhost`, które działa z przeglądarki i przez `extra_hosts` w kontenerze API.

@@ -17,11 +17,22 @@ if [ ! -f "${ENV_FILE}" ]; then
   exit 0
 fi
 
-set -a
-. "${ENV_FILE}"
-set +a
+# Selektywny odczyt zmiennych z deploy/.env — NIE source'ujemy całości,
+# żeby nie eksportować wszystkich sekretów stacka do środowiska procesu.
+read_env_keys() {
+  local pattern="$1"
+  sed -n "s/^\(${pattern}\)=\(.*\)$/\1=\2/p" "${ENV_FILE}" | tail -1
+}
+
+DATA_ROOT_VALUE="$(read_env_keys 'DATA_ROOT')"
+APP_BASE_URL_VALUE="$(read_env_keys 'APP_BASE_URL')"
+VITE_SUPABASE_URL_VALUE="$(read_env_keys 'VITE_SUPABASE_URL')"
+ALERT_URL_VALUE="$(read_env_keys 'STACK_HEALTH_ALERT_URL')"
+RESTART_THRESHOLD_VALUE="$(read_env_keys 'STACK_HEALTH_RESTART_DELTA_THRESHOLD')"
+REALERT_VALUE="$(read_env_keys 'STACK_HEALTH_REALERT_SECONDS')"
 
 # DATA_ROOT w deploy/.env bywa względne ("./volumes") — rozwiąż względem deploy/.
+DATA_ROOT="${DATA_ROOT_VALUE#DATA_ROOT=}"
 DATA_ROOT="${DATA_ROOT:-./volumes}"
 case "${DATA_ROOT}" in
   /*) ;;
@@ -30,11 +41,17 @@ esac
 STATE_DIR="${DATA_ROOT}/logs"
 STATE_FILE="${STATE_DIR}/stack-health.state"
 LOG_FILE="${STATE_DIR}/stack-health.log"
-ALERT_URL="${STACK_HEALTH_ALERT_URL:-}"
+ALERT_URL="${ALERT_URL_VALUE#STACK_HEALTH_ALERT_URL=}"
 # Restarty od poprzedniego sprawdzenia traktuj jako problem, gdy przybyło ich > tyle.
-RESTART_DELTA_THRESHOLD="${STACK_HEALTH_RESTART_DELTA_THRESHOLD:-2}"
+RESTART_DELTA_THRESHOLD="${RESTART_THRESHOLD_VALUE#STACK_HEALTH_RESTART_DELTA_THRESHOLD=}"
+RESTART_DELTA_THRESHOLD="${RESTART_DELTA_THRESHOLD:-2}"
 # Nie spamuj: ten sam problem alertuj nie częściej niż co N sekund.
-REALERT_SECONDS="${STACK_HEALTH_REALERT_SECONDS:-1800}"
+REALERT_SECONDS="${REALERT_VALUE#STACK_HEALTH_REALERT_SECONDS=}"
+REALERT_SECONDS="${REALERT_SECONDS:-1800}"
+
+# URL-e do sprawdzania (z deploy/.env).
+APP_BASE_URL="${APP_BASE_URL_VALUE#APP_BASE_URL=}"
+VITE_SUPABASE_URL="${VITE_SUPABASE_URL_VALUE#VITE_SUPABASE_URL=}"
 
 COMPOSE_CMD=(docker compose --env-file "${ENV_FILE}" -f "${DEPLOY_DIR}/compose.yaml")
 if [ -f "${DEPLOY_DIR}/compose.override.yaml" ]; then
@@ -49,12 +66,17 @@ ts() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
 log() { printf '%s %s\n' "$(ts)" "$*" >> "${LOG_FILE}"; }
 
 alert() {
-  local title="$1" message="$2"
+  local title="$1" message="$2" payload
   log "ALERT ${title}: ${message}"
   if [ -n "${ALERT_URL}" ]; then
-    curl -ksS --max-time 15 -X POST "${ALERT_URL}" \
+    # Bezpieczna serializacja JSON przez python3 (escapowanie znaków specjalnych).
+    payload="$(python3 -c '
+import json, sys
+print(json.dumps({"title": sys.argv[1], "message": sys.argv[2], "timestamp": sys.argv[3]}))
+' "${title}" "${message}" "$(ts)")"
+    curl -sS --max-time 15 -X POST "${ALERT_URL}" \
       -H "Content-Type: application/json" \
-      -d "{\"title\":\"${title}\",\"message\":\"${message}\",\"timestamp\":\"$(ts)\"}" \
+      -d "${payload}" \
       >> "${LOG_FILE}" 2>&1 || log "ALERT_SEND_FAILED"
   fi
 }
