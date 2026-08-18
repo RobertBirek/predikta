@@ -118,6 +118,21 @@ COMPOSE_PROFILES=admin docker compose --env-file .env up -d --build
 - `scripts/restore-instance.sh` - wykonuje restore z archiwum backupu
 - `scripts/smoke-test.sh` - uruchamia podstawowe testy dostępności stacka
 - `scripts/check-stack-health.sh` - monitor zdrowia kontenerów (niezdrowe/restarty) i URL-i; alert przez `STACK_HEALTH_ALERT_URL`
+- `scripts/backup-cron.sh` - nocny backup aplikacyjny (usługa `backup-nightly`, 02:30 CET) z retencją
+
+## Backupy nocne
+
+Usługa `backup-nightly` tworzy codziennie o 02:30 CET pełny backup aplikacyjny przez `POST /api/backups/create` i usuwa kopie starsze niż `BACKUP_RETENTION_DAYS` (domyślnie 14). Archiwa lądują w `volumes/backups/artifacts/` (zaszyfrowane AES-256-CBC kluczem `BACKUP_ENCRYPTION_KEY`, z `checksums.json` + `signature.json` HMAC-SHA256).
+
+Zmienne: `BACKUP_NIGHTLY_HOUR`, `BACKUP_NIGHTLY_MINUTE`, `BACKUP_CRON_TZ`, `BACKUP_RETENTION_DAYS`, `BACKUP_CRON_ONCE=true` (jednorazowy przebieg do testów), `BACKUP_INTERVAL_SECONDS` (tryb interwałowy).
+
+Weryfikacja backupu (deszyfracja + checksumy):
+
+```bash
+tar -tzf <archive>  # nie zadziała bez deszyfracji — archiwum jest zaszyfrowane
+# Deszyfracja: magic "Salted__" (8B) + salt (8B), PBKDF2-SHA256 200k iteracji
+# (48B: key 32B + iv 16B), AES-256-CBC — patrz server/backups/service.ts.
+```
 
 ## Monitoring zdrowia stacka
 

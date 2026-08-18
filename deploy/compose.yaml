@@ -64,7 +64,9 @@ services:
       BOOTSTRAP_ALLOW_LOCAL_SUPABASE_URLS: ${BOOTSTRAP_ALLOW_LOCAL_SUPABASE_URLS:-false}
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
       BACKUP_STORAGE_ROOT: /app/backups
-      BACKUP_PG_DSN: postgresql://postgres:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}?sslmode=no-verify
+      # sslmode=require: libpq (pg_dump) nie zna "no-verify"; require szyfruje bez
+      # weryfikacji certyfikatu (self-signed snakeoil), a node-pg też je akceptuje.
+      BACKUP_PG_DSN: postgresql://postgres:${POSTGRES_PASSWORD_URI}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}?sslmode=require
       BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:-}
       BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
       SUPABASE_INTERNAL_URL: http://kong:8000
@@ -90,15 +92,55 @@ services:
     networks:
       - internal
 
-  # ---- Sync crons ----
-  # Universal script: deploy/scripts/sync-draws-cron.sh
-  # Modes:
-  #   DRAW_SYNC_CRON_HOUR/MINUTE => time-of-day scheduling
-  #   DRAW_SYNC_INTERVAL_SECONDS => interval scheduling
-  #   DRAW_SYNC_GAME_KEYS => per-game triggers (comma-separated keys)
-  #   DRAW_SYNC_DO_PRIZES / DO_JACKPOTS / DO_HIGHEST_WINS => extra data
+    # ---- Sync crons ----
+    # Universal script: deploy/scripts/sync-draws-cron.sh
+    # Modes:
+    #   DRAW_SYNC_CRON_HOUR/MINUTE => time-of-day scheduling
+    #   DRAW_SYNC_INTERVAL_SECONDS => interval scheduling
+    #   DRAW_SYNC_GAME_KEYS => per-game triggers (comma-separated keys)
+    #   DRAW_SYNC_DO_PRIZES / DO_JACKPOTS / DO_HIGHEST_WINS => extra data
 
-  # Nightly: full sync all games + prizes + jackpots + highest-wins
+  # Nocny backup aplikacyjny (02:30 CET) + retencja BACKUP_RETENTION_DAYS dni.
+  backup-nightly:
+    image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
+    build:
+      context: ..
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    user: "node:node"
+    depends_on:
+      admincore-api:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 30s
+      timeout: 5s
+      retries: 1
+    environment:
+      ANON_KEY: ${ANON_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_PASSWORD_URI: ${POSTGRES_PASSWORD_URI}
+      BACKUP_CRON_HOUR: ${BACKUP_NIGHTLY_HOUR:-02}
+      BACKUP_CRON_MINUTE: ${BACKUP_NIGHTLY_MINUTE:-30}
+      BACKUP_CRON_TZ: ${BACKUP_CRON_TZ:-Europe/Warsaw}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_LOG_PREFIX: backup-nightly
+    command: ["bash", "/app/deploy/scripts/backup-cron.sh"]
+    volumes:
+      - ./scripts:/app/deploy/scripts:ro
+    networks:
+      - internal
+
+    # Nightly: full sync all games + prizes + jackpots + highest-wins
   draws-sync-nightly:
     image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
     build:
