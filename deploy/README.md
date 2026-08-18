@@ -126,6 +126,24 @@ Usługa `backup-nightly` tworzy codziennie o 02:30 CET pełny backup aplikacyjny
 
 Zmienne: `BACKUP_NIGHTLY_HOUR`, `BACKUP_NIGHTLY_MINUTE`, `BACKUP_CRON_TZ`, `BACKUP_RETENTION_DAYS`, `BACKUP_CRON_ONCE=true` (jednorazowy przebieg do testów), `BACKUP_INTERVAL_SECONDS` (tryb interwałowy).
 
+### Off-site na S3 (opcjonalnie)
+
+Po lokalnym backupie usługa synchronizuje archiwa do S3-compatible storage (np. Contabo Object Storage) przez `deploy/scripts/s3-backup-sync.mjs` (standalone SigV4, bez zależności). Archiwa są już zaszyfrowane AES-256-CBC lokalnie — do S3 trafiają wyłącznie zaszyfrowane pliki.
+
+Zmienne w `deploy/.env`:
+
+- `S3_BACKUP_ENDPOINT` (np. `https://eu2.contabostorage.com`),
+- `S3_BACKUP_BUCKET`,
+- `S3_BACKUP_ACCESS_KEY` / `S3_BACKUP_SECRET_KEY`,
+- `S3_BACKUP_RETENTION_DAYS` (domyślnie 30 — retencja off-site może być dłuższa niż lokalna),
+- opcjonalnie `S3_BACKUP_REGION` (domyślnie `us-east-1`).
+
+Test synchronizacji:
+
+```bash
+docker compose --env-file .env run --rm -e BACKUP_CRON_ONCE=true backup-nightly
+```
+
 Weryfikacja backupu (deszyfracja + checksumy):
 
 ```bash

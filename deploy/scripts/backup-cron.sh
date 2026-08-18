@@ -93,11 +93,21 @@ for item in items:
   done
 }
 
+run_s3_sync() {
+  if [ -z "${S3_BACKUP_ACCESS_KEY:-}" ] || [ -z "${S3_BACKUP_SECRET_KEY:-}" ]; then
+    log "s3: brak konfiguracji S3 — pomijam upload off-site"
+    return 0
+  fi
+  log "s3: synchronizacja off-site..."
+  node /app/deploy/scripts/s3-backup-sync.mjs
+}
+
 run_once() {
   local jwt
   jwt="$(mint_jwt "${JWT_SECRET}" "$(get_super_admin_id)")" || { log "błąd autoryzacji"; return 1; }
   run_backup "$jwt"
   prune_old_backups "$jwt"
+  run_s3_sync
 }
 
 sleep_until_next_run() {

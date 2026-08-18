@@ -134,9 +134,15 @@ services:
       BACKUP_CRON_TZ: ${BACKUP_CRON_TZ:-Europe/Warsaw}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
       BACKUP_LOG_PREFIX: backup-nightly
+      S3_BACKUP_ENDPOINT: ${S3_BACKUP_ENDPOINT:-}
+      S3_BACKUP_BUCKET: ${S3_BACKUP_BUCKET:-}
+      S3_BACKUP_ACCESS_KEY: ${S3_BACKUP_ACCESS_KEY:-}
+      S3_BACKUP_SECRET_KEY: ${S3_BACKUP_SECRET_KEY:-}
+      S3_BACKUP_RETENTION_DAYS: ${S3_BACKUP_RETENTION_DAYS:-30}
     command: ["bash", "/app/deploy/scripts/backup-cron.sh"]
     volumes:
       - ./scripts:/app/deploy/scripts:ro
+      - ${DATA_ROOT:-./volumes}/backups:/app/backups:ro
     networks:
       - internal
 
