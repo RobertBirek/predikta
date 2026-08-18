@@ -1,0 +1,20 @@
+version: 2
+updates:
+  # Zależności npm — cotygodniowo. CI ma npm audit --audit-level=moderate,
+  # więc automatyczne bumpy patch/minor trzymają gate zielony.
+  # Major bumps wyłączone: wymagają świadomej decyzji (np. react-router 6→7).
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    versioning-strategy: "increase"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # Akcje GitHub — miesięcznie.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
