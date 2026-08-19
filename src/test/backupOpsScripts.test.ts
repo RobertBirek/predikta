@@ -69,7 +69,7 @@ backup_health_set ${JSON.stringify(stateFile)} upload AKIAIOSFODNN7EXAMPLE`);
     const stateFile = join(directory, "backup-health.state");
     const writes = Array.from(
       { length: 16 },
-      (_, index) => `backup_health_set ${JSON.stringify(stateFile)} worker_${index} success &`,
+      (_, index) => `backup_health_set ${JSON.stringify(stateFile)} worker_${index}_last_result success &`,
     ).join("\n");
 
     try {
@@ -80,7 +80,7 @@ wait`);
       const entries = readFileSync(stateFile, "utf8").trim().split("\n");
       expect(entries).toHaveLength(16);
       expect(entries).toEqual(
-        expect.arrayContaining(Array.from({ length: 16 }, (_, index) => `worker_${index} success`)),
+        expect.arrayContaining(Array.from({ length: 16 }, (_, index) => `worker_${index}_last_result success`)),
       );
     } finally {
       rmSync(directory, { force: true, recursive: true });
@@ -108,9 +108,30 @@ if backup_health_is_stale 100 80 30; then echo stale; else echo fresh; fi
 if backup_health_is_stale 100 80 10; then echo stale; else echo fresh; fi
 if backup_health_is_stale 100 '' 10; then echo stale; else echo fresh; fi
 if backup_health_is_stale 100 invalid 10; then echo stale; else echo fresh; fi
-if backup_health_is_stale 100 080 10; then echo stale; else echo fresh; fi`);
+if backup_health_is_stale 100 080 10; then echo stale; else echo fresh; fi
+if backup_health_is_stale 9223372036854775808 80 10; then echo stale; else echo fresh; fi
+if backup_health_is_stale 100 9223372036854775808 10; then echo stale; else echo fresh; fi
+if backup_health_is_stale 100 80 9223372036854775808; then echo stale; else echo fresh; fi`);
 
-    expect(result).toBe("fresh\nstale\nstale\nstale\nstale\n");
+    expect(result).toBe("fresh\nstale\nstale\nstale\nstale\nstale\nstale\nstale\n");
+  });
+
+  it("redaguje numeryczną wartość etapu błędu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-backup-health-"));
+    const stateFile = join(directory, "backup-health.state");
+
+    try {
+      runBackupHealthScript(`source ${JSON.stringify(backupHealthLibrary)}
+backup_health_set ${JSON.stringify(stateFile)} local_last_error_stage 123456789
+backup_health_set ${JSON.stringify(stateFile)} local_last_result success
+backup_health_set ${JSON.stringify(stateFile)} drill_last_stage checksums`);
+
+      expect(readFileSync(stateFile, "utf8")).toBe(
+        "local_last_error_stage redacted\nlocal_last_result success\ndrill_last_stage checksums\n",
+      );
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
   });
 
   it("odrzuca klucze poza dozwolonym formatem", () => {

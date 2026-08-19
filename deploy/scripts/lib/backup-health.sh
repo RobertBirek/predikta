@@ -1,24 +1,52 @@
 backup_health_safe_value() {
-  local value
-  value="$(printf '%s' "${1:-}" | tr '\r\n' ' ' | tr -cd '[:alnum:] .,:_/@+-')"
+  local key="$1" value
+  value="$(printf '%s' "${2:-}" | tr '\r\n' ' ' | tr -cd '[:alnum:] .,:_/@+-')"
 
   if [[ "${value,,}" == *secret* ]] || [[ "$value" =~ (AKIA|ASIA)[A-Z0-9]{16} ]]; then
     printf '%s' redacted
     return
   fi
 
-  case "$value" in
-    success|failed|skipped|auth|create|prune|upload|unconfigured|redacted)
-      printf '%s' "$value"
-      ;;
-    *)
+  case "$key" in
+    *_at)
       if [[ "$value" =~ ^[0-9]+$ ]] || [[ "$value" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
         printf '%s' "$value"
       else
         printf '%s' redacted
       fi
       ;;
+    *_last_result)
+      case "$value" in
+        success|failed|skipped)
+          printf '%s' "$value"
+          ;;
+        *)
+          printf '%s' redacted
+          ;;
+      esac
+      ;;
+    *_last_error_stage|*_last_stage)
+      case "$value" in
+        auth|create|prune|upload|download|decrypt|signature|checksums|schema|data|verify|cleanup|unconfigured|unknown)
+          printf '%s' "$value"
+          ;;
+        *)
+          printf '%s' redacted
+          ;;
+      esac
+      ;;
+    *)
+      printf '%s' redacted
+      ;;
   esac
+}
+backup_health_is_bash_integer() {
+  local value="${1:-}"
+  [[ "$value" =~ ^(0|[1-9][0-9]*)$ ]] || return 1
+  if [ "${#value}" -lt 19 ]; then
+    return 0
+  fi
+  [ "${#value}" -eq 19 ] && [[ "$value" < "9223372036854775808" ]]
 }
 backup_health_valid_key() {
   [[ "${1:-}" =~ ^[a-z][a-z0-9_]*$ ]]
@@ -38,7 +66,7 @@ backup_health_set() {
     printf '%s\n' 'invalid backup health key' >&2
     return 1
   fi
-  value="$(backup_health_safe_value "${3:-}")"
+  value="$(backup_health_safe_value "$key" "${3:-}")"
   mkdir -p "$(dirname "$file")"
   (
     umask 077
@@ -62,8 +90,8 @@ backup_health_set() {
 }
 backup_health_is_stale() {
   local now="$1" last="$2" max_age="$3"
-  if ! [[ "$now" =~ ^[0-9]+$ ]] || ! [[ "$last" =~ ^[1-9][0-9]*$ ]] || ! [[ "$max_age" =~ ^[0-9]+$ ]]; then
+  if ! backup_health_is_bash_integer "$now" || ! backup_health_is_bash_integer "$last" || ! backup_health_is_bash_integer "$max_age"; then
     return 0
   fi
-  [ $((10#$now - 10#$last)) -gt $((10#$max_age)) ]
+  [ "$last" = "0" ] || [ $((10#$now - 10#$last)) -gt $((10#$max_age)) ]
 }
