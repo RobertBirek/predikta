@@ -56,6 +56,23 @@ describe("backup health script helpers", () => {
     expect(healthScript).toContain("backup_health_safe_value");
   });
 
+  it("pomija wyłącznie pomyślnie zakończony init stanu backupu", () => {
+    const healthScript = readFileSync(stackHealthScript, "utf8");
+
+    expect(healthScript).toContain("com.docker.compose.service");
+    expect(healthScript).toContain('${service_name}" = "backup-health-init"');
+    expect(healthScript).toContain('${exit_code}" = "0"');
+    expect(healthScript).toContain('state_set "alerted:${name}" "0"');
+    expect(healthScript).toContain("continue");
+  });
+
+  it("przekazuje region S3 do workera backupu", () => {
+    const compose = readFileSync(composeFile, "utf8");
+    const backupWorker = compose.slice(compose.indexOf("  backup-nightly:"), compose.indexOf("  draws-sync-nightly:"));
+
+    expect(backupWorker).toContain('S3_BACKUP_REGION: "${S3_BACKUP_REGION:-us-east-1}"');
+  });
+
   it("zapisuje stan atomowo przez plik tymczasowy", () => {
     const source = readFileSync(backupHealthLibrary, "utf8");
 

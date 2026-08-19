@@ -160,6 +160,12 @@ while IFS= read -r line; do
   problem=""
 
   if [ "${state}" != "running" ]; then
+    service_name="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.service" }}' "${name}" 2>/dev/null || true)"
+    exit_code="$(docker inspect -f '{{.State.ExitCode}}' "${name}" 2>/dev/null || printf '%s' unknown)"
+    if [ "${service_name}" = "backup-health-init" ] && [ "${exit_code}" = "0" ]; then
+      state_set "alerted:${name}" "0"
+      continue
+    fi
     problem="kontener ${name} nie działa (state=${state})"
   elif [ "${health}" != "healthy" ] && [ "${health}" != "" ] && [ "${health}" != "starting" ]; then
     problem="kontener ${name} niezdrowy (health=${health})"
