@@ -25,13 +25,13 @@ describe("selectLatestArchive", () => {
       const entry = selectLatestArchive([
         { key: "backup-older.tar.gz", lastModified: new Date("2026-08-01T00:00:00.000Z") },
         { key: "notes.txt", lastModified: new Date("2026-08-03T00:00:00.000Z") },
-        { key: "backup-newest.tar.gz", lastModified: new Date("2026-08-02T00:00:00.000Z") },
+        { key: "newest.tar.gz", lastModified: new Date("2026-08-02T00:00:00.000Z") },
         { key: "backup-invalid.tar.gz", lastModified: new Date("invalid") },
       ]);
-      console.log(entry.key);
+      console.log(entry);
     `);
 
-    expect(output).toBe("backup-newest.tar.gz\n");
+    expect(output).toBe("newest.tar.gz\n");
   });
 
   it("zgłasza błąd, gdy lista nie zawiera poprawnego archiwum .tar.gz", () => {

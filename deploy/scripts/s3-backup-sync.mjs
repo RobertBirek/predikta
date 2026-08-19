@@ -109,7 +109,7 @@ export function selectLatestArchive(entries) {
     .sort((left, right) => right.lastModified.getTime() - left.lastModified.getTime())[0];
 
   if (!archive) throw new Error("Brak archiwów .tar.gz w S3.");
-  return archive;
+  return archive.key;
 }
 
 async function main() {
@@ -133,7 +133,7 @@ async function main() {
   }
 
   if (process.argv.includes("--latest-key")) {
-    console.log(selectLatestArchive(await listObjects()).key);
+    console.log(selectLatestArchive(await listObjects()));
     return;
   }
 
