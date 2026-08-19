@@ -3,6 +3,10 @@
 # Tworzy pełny backup przez API i usuwa kopie starsze niż BACKUP_RETENTION_DAYS.
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Stan jest współdzielony z monitorem hosta przez mount /app/ops-logs.
+source "${SCRIPT_DIR}/lib/backup-health.sh"
+
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || { printf 'Brak wymaganej komendy: %s\n' "$1" >&2; exit 1; }
 }
@@ -13,6 +17,7 @@ require_cmd python3
 
 LOG_PREFIX="${BACKUP_LOG_PREFIX:-backup-cron}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
+BACKUP_HEALTH_FILE="${BACKUP_HEALTH_FILE:-/app/ops-logs/backup-health.state}"
 
 log() {
   printf '%s %s: %s\n' "$(date -Is)" "$LOG_PREFIX" "$*"
@@ -47,12 +52,14 @@ run_backup() {
   local jwt="$1" auth_url="${BASE_API_URL:-http://admincore-api:8787}"
   local response
   log "backup: tworzenie..."
-  response="$(curl -fsS -X POST "$auth_url/api/backups/create" \
+  if ! response="$(curl -fsS -X POST "$auth_url/api/backups/create" \
     -H "Authorization: Bearer ${jwt}" \
     -H "apikey: ${ANON_KEY}" \
     -H "Content-Type: application/json" \
-    -d "{\"label\":\"automatyczny backup nocny\",\"source_kind\":\"scheduled\"}")"
-  log "backup: $response"
+    -d "{\"label\":\"automatyczny backup nocny\",\"source_kind\":\"scheduled\"}")"; then
+    return 1
+  fi
+  log "backup: utworzono"
 }
 
 prune_old_backups() {
@@ -67,18 +74,20 @@ prune_old_backups() {
 
   # Lista ma postać {"backups":[{id, created_at, ...}]} — usuwamy starsze od cutoff.
   local ids
-  ids="$(printf '%s' "$backups" | python3 -c '
+  if ! ids="$(printf '%s' "$backups" | python3 -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
     items = data.get("backups", []) if isinstance(data, dict) else data
 except Exception:
-    items = []
+    raise SystemExit(1)
 cutoff = sys.argv[1]
 for item in items:
     if isinstance(item, dict) and item.get("created_at", "") < cutoff:
         print(item["id"])
-' "$cutoff")"
+' "$cutoff")"; then
+    return 1
+  fi
 
   if [ -z "$ids" ]; then
     log "prune: brak starych backupów do usunięcia"
@@ -89,7 +98,7 @@ for item in items:
     log "prune: usuwanie ${id}"
     curl -fsS -X DELETE "$auth_url/api/backups/${id}" \
       -H "Authorization: Bearer ${jwt}" \
-      -H "apikey: ${ANON_KEY}" > /dev/null || log "prune: błąd usuwania ${id}"
+      -H "apikey: ${ANON_KEY}" > /dev/null || return 1
   done
 }
 
@@ -103,11 +112,50 @@ run_s3_sync() {
 }
 
 run_once() {
-  local jwt
-  jwt="$(mint_jwt "${JWT_SECRET}" "$(get_super_admin_id)")" || { log "błąd autoryzacji"; return 1; }
-  run_backup "$jwt"
-  prune_old_backups "$jwt"
-  run_s3_sync
+  local jwt super_admin_id
+  if ! super_admin_id="$(get_super_admin_id)" || [ -z "${super_admin_id}" ]; then
+    backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result failed
+    backup_health_set "${BACKUP_HEALTH_FILE}" local_last_error_stage auth
+    log "błąd autoryzacji"
+    return 1
+  fi
+  if ! jwt="$(mint_jwt "${JWT_SECRET}" "${super_admin_id}")"; then
+    backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result failed
+    backup_health_set "${BACKUP_HEALTH_FILE}" local_last_error_stage auth
+    log "błąd autoryzacji"
+    return 1
+  fi
+  if ! run_backup "$jwt"; then
+    backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result failed
+    backup_health_set "${BACKUP_HEALTH_FILE}" local_last_error_stage create
+    log "backup: tworzenie nieudane"
+    return 1
+  fi
+  if ! prune_old_backups "$jwt"; then
+    backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result failed
+    backup_health_set "${BACKUP_HEALTH_FILE}" local_last_error_stage prune
+    log "prune: nieudane"
+    return 1
+  fi
+
+  backup_health_set "${BACKUP_HEALTH_FILE}" local_success_at "$(date +%s)" || return 1
+  backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result success || return 1
+
+  if [ -z "${S3_BACKUP_ACCESS_KEY:-}" ] || [ -z "${S3_BACKUP_SECRET_KEY:-}" ]; then
+    backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result skipped || return 1
+    backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_stage unconfigured || return 1
+    return 0
+  fi
+
+  if ! run_s3_sync; then
+    backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result failed
+    backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_error_stage upload
+    log "s3: synchronizacja off-site nieudana"
+    return 1
+  fi
+
+  backup_health_set "${BACKUP_HEALTH_FILE}" offsite_success_at "$(date +%s)" || return 1
+  backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result success || return 1
 }
 
 sleep_until_next_run() {

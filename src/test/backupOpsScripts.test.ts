@@ -5,12 +5,23 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const backupHealthLibrary = join(process.cwd(), "deploy/scripts/lib/backup-health.sh");
+const backupCronScript = join(process.cwd(), "deploy/scripts/backup-cron.sh");
+const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
 
 function runBackupHealthScript(source: string) {
   return execFileSync("bash", ["-ceu", source], { encoding: "utf8" });
 }
 
 describe("backup health script helpers", () => {
+  it("integruje stan backupu z cronem i monitoringiem stacka", () => {
+    expect(readFileSync(backupCronScript, "utf8")).toContain("backup_health_set");
+
+    const healthScript = readFileSync(stackHealthScript, "utf8");
+    expect(healthScript).toContain("BACKUP_MAX_AGE_SECONDS");
+    expect(healthScript).toContain("BACKUP_OFFSITE_MAX_AGE_SECONDS");
+    expect(healthScript).toContain("RESTORE_DRILL_MAX_AGE_SECONDS");
+  });
+
   it("zapisuje stan atomowo przez plik tymczasowy", () => {
     const source = readFileSync(backupHealthLibrary, "utf8");
 

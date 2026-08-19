@@ -143,6 +143,7 @@ services:
     volumes:
       - ./scripts:/app/deploy/scripts:ro
       - ${DATA_ROOT:-./volumes}/backups:/app/backups:ro
+      - ${DATA_ROOT:-./volumes}/logs:/app/ops-logs
     networks:
       - internal
 

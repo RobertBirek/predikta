@@ -10,6 +10,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 ENV_FILE="${DEPLOY_DIR}/.env"
+source "${SCRIPT_DIR}/lib/backup-health.sh"
 
 # Bez deploy/.env nie ma czego monitorować.
 if [ ! -f "${ENV_FILE}" ]; then
@@ -30,6 +31,10 @@ VITE_SUPABASE_URL_VALUE="$(read_env_keys 'VITE_SUPABASE_URL')"
 ALERT_URL_VALUE="$(read_env_keys 'STACK_HEALTH_ALERT_URL')"
 RESTART_THRESHOLD_VALUE="$(read_env_keys 'STACK_HEALTH_RESTART_DELTA_THRESHOLD')"
 REALERT_VALUE="$(read_env_keys 'STACK_HEALTH_REALERT_SECONDS')"
+BACKUP_MAX_AGE_VALUE="$(read_env_keys 'BACKUP_MAX_AGE_SECONDS')"
+BACKUP_OFFSITE_MAX_AGE_VALUE="$(read_env_keys 'BACKUP_OFFSITE_MAX_AGE_SECONDS')"
+RESTORE_DRILL_MAX_AGE_VALUE="$(read_env_keys 'RESTORE_DRILL_MAX_AGE_SECONDS')"
+RESTORE_DRILL_ENABLED_VALUE="$(read_env_keys 'RESTORE_DRILL_ENABLED')"
 
 # DATA_ROOT w deploy/.env bywa względne ("./volumes") — rozwiąż względem deploy/.
 DATA_ROOT="${DATA_ROOT_VALUE#DATA_ROOT=}"
@@ -41,6 +46,7 @@ esac
 STATE_DIR="${DATA_ROOT}/logs"
 STATE_FILE="${STATE_DIR}/stack-health.state"
 LOG_FILE="${STATE_DIR}/stack-health.log"
+BACKUP_HEALTH_FILE="${STATE_DIR}/backup-health.state"
 ALERT_URL="${ALERT_URL_VALUE#STACK_HEALTH_ALERT_URL=}"
 # Restarty od poprzedniego sprawdzenia traktuj jako problem, gdy przybyło ich > tyle.
 RESTART_DELTA_THRESHOLD="${RESTART_THRESHOLD_VALUE#STACK_HEALTH_RESTART_DELTA_THRESHOLD=}"
@@ -48,6 +54,13 @@ RESTART_DELTA_THRESHOLD="${RESTART_DELTA_THRESHOLD:-2}"
 # Nie spamuj: ten sam problem alertuj nie częściej niż co N sekund.
 REALERT_SECONDS="${REALERT_VALUE#STACK_HEALTH_REALERT_SECONDS=}"
 REALERT_SECONDS="${REALERT_SECONDS:-1800}"
+BACKUP_MAX_AGE_SECONDS="${BACKUP_MAX_AGE_VALUE#BACKUP_MAX_AGE_SECONDS=}"
+BACKUP_MAX_AGE_SECONDS="${BACKUP_MAX_AGE_SECONDS:-108000}"
+BACKUP_OFFSITE_MAX_AGE_SECONDS="${BACKUP_OFFSITE_MAX_AGE_VALUE#BACKUP_OFFSITE_MAX_AGE_SECONDS=}"
+BACKUP_OFFSITE_MAX_AGE_SECONDS="${BACKUP_OFFSITE_MAX_AGE_SECONDS:-108000}"
+RESTORE_DRILL_MAX_AGE_SECONDS="${RESTORE_DRILL_MAX_AGE_VALUE#RESTORE_DRILL_MAX_AGE_SECONDS=}"
+RESTORE_DRILL_MAX_AGE_SECONDS="${RESTORE_DRILL_MAX_AGE_SECONDS:-3024000}"
+RESTORE_DRILL_ENABLED="${RESTORE_DRILL_ENABLED_VALUE#RESTORE_DRILL_ENABLED=}"
 
 # URL-e do sprawdzania (z deploy/.env).
 APP_BASE_URL="${APP_BASE_URL_VALUE#APP_BASE_URL=}"
@@ -91,6 +104,25 @@ state_set() {
   grep -vE "^${key} " "${STATE_FILE}" > "${STATE_FILE}.tmp" 2>/dev/null || true
   printf '%s %s\n' "${key}" "${value}" >> "${STATE_FILE}.tmp"
   mv "${STATE_FILE}.tmp" "${STATE_FILE}"
+}
+
+check_backup_freshness() {
+  local kind="$1" max_age="$2" success_at throttle_key last_alert
+  success_at="$(backup_health_get "${BACKUP_HEALTH_FILE}" "${kind}_success_at")"
+  throttle_key="alerted:backup-${kind}"
+
+  if backup_health_is_stale "${now}" "${success_at}" "${max_age}"; then
+    problems=$((problems + 1))
+    last_alert="$(state_get "${throttle_key}")"
+    if [ -z "${last_alert}" ] || [ $((now - last_alert)) -ge "${REALERT_SECONDS}" ]; then
+      alert "Predikta stack: kopia przeterminowana" "${kind}: brak aktualnego sukcesu backupu"
+      state_set "${throttle_key}" "${now}"
+    else
+      log "PROBLEM (throttled) ${kind}: brak aktualnego sukcesu backupu"
+    fi
+  else
+    state_set "${throttle_key}" "0"
+  fi
 }
 
 # ---- Kontenery ----
@@ -138,6 +170,17 @@ while IFS= read -r line; do
     state_set "alerted:${name}" "0"
   fi
 done < <("${COMPOSE_CMD[@]}" ps -a --format '{{.Name}}|{{.State}}|{{.Health}}' 2>/dev/null || true)
+
+# ---- Świeżość backupów ----
+check_backup_freshness local "${BACKUP_MAX_AGE_SECONDS}"
+if [ "$(backup_health_get "${BACKUP_HEALTH_FILE}" offsite_last_result)" != "skipped" ]; then
+  check_backup_freshness offsite "${BACKUP_OFFSITE_MAX_AGE_SECONDS}"
+else
+  state_set "alerted:backup-offsite" "0"
+fi
+if [ "${RESTORE_DRILL_ENABLED}" = "true" ]; then
+  check_backup_freshness drill "${RESTORE_DRILL_MAX_AGE_SECONDS}"
+fi
 
 # ---- URL-e ----
 if [ -n "${APP_BASE_URL:-}" ]; then
