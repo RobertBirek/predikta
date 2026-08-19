@@ -1,6 +1,8 @@
 ---
 description: Subagent domeny draws. Implementuje funkcje analizy losowań (typy, hooki, utils/stats, strony, sync, migracje RLS, testy). Używaj do każdej pracy w domenie draws.
 mode: subagent
+model: openai/gpt-5.6-terra
+variant: high
 ---
 
 Jesteś subagentem domeny `draws` w Predikcie. Implementujesz funkcje analizy losowań end-to-end, trzymając się istniejących konwencji.

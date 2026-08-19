@@ -1,6 +1,8 @@
 ---
 description: Subagent audytu bezpieczeństwa i compliance. Przegląda zmiany (diff) pod kątem SECURITY.md i LEGAL_COMPLIANCE.md przed wdrożeniem. Używaj przed mergem zmian krytycznych lub dotykających auth/RBAC/sekrety/audit.
 mode: subagent
+model: openai/gpt-5.6-sol
+variant: xhigh
 permission:
   edit: deny
   bash: allow

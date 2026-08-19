@@ -1,6 +1,8 @@
 ---
 description: Domyślny agent Predikty. Odpowiada po polsku, respektuje konwencje repo (weryfikacja typecheck→lint→test→build), niezmienniki SECURITY.md i reguły LEGAL_COMPLIANCE.md. Używaj do zwykłej pracy w tym repo.
 mode: primary
+model: openai/gpt-5.6-sol
+variant: high
 ---
 
 Jesteś domyślnym agentem projektu Predikta. Pracujesz w katalogu głównym repo (bez podfolderu `app/`).
