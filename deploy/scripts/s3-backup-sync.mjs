@@ -12,6 +12,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const endpoint = (process.env.S3_BACKUP_ENDPOINT ?? "").replace(/\/+$/, "");
 const bucket = process.env.S3_BACKUP_BUCKET ?? "";
@@ -26,11 +27,6 @@ const fail = (...args) => {
   console.error(`${new Date().toISOString()} s3-backup:`, ...args);
   process.exit(1);
 };
-
-if (!endpoint || !bucket || !accessKey || !secretKey) {
-  log("brak konfiguracji S3 — pomijam");
-  process.exit(0);
-}
 
 const sha256Hex = (data) => createHash("sha256").update(data).digest("hex");
 const hmac = (key, data) => createHmac("sha256", key).update(data).digest();
@@ -107,7 +103,21 @@ async function listObjects() {
   return entries;
 }
 
+export function selectLatestArchive(entries) {
+  const archive = entries
+    .filter((entry) => entry.key.endsWith(".tar.gz") && Number.isFinite(entry.lastModified.getTime()))
+    .sort((left, right) => right.lastModified.getTime() - left.lastModified.getTime())[0];
+
+  if (!archive) throw new Error("Brak archiwów .tar.gz w S3.");
+  return archive;
+}
+
 async function main() {
+  if (!endpoint || !bucket || !accessKey || !secretKey) {
+    log("brak konfiguracji S3 — pomijam");
+    return;
+  }
+
   // Tryb pobierania (do drillów restore): node s3-backup-sync.mjs --download <key> --out <path>
   const downloadIndex = process.argv.indexOf("--download");
   if (downloadIndex !== -1) {
@@ -119,6 +129,11 @@ async function main() {
     const bytes = Buffer.from(await response.arrayBuffer());
     writeFileSync(out, bytes);
     log(`pobrano ${key} -> ${out} (${(bytes.length / 1024 / 1024).toFixed(1)} MB)`);
+    return;
+  }
+
+  if (process.argv.includes("--latest-key")) {
+    console.log(selectLatestArchive(await listObjects()).key);
     return;
   }
 
@@ -157,4 +172,6 @@ async function main() {
   log("done");
 }
 
-main().catch((error) => fail(error.message));
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => fail(error.message));
+}
