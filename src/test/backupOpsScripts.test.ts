@@ -9,6 +9,7 @@ const backupHealthLibrary = join(process.cwd(), "deploy/scripts/lib/backup-healt
 const backupCronScript = join(process.cwd(), "deploy/scripts/backup-cron.sh");
 const restoreDrillGuardsLibrary = join(process.cwd(), "deploy/scripts/lib/restore-drill-guards.sh");
 const restoreDrillCronScript = join(process.cwd(), "deploy/scripts/restore-drill-cron.sh");
+const backupAuthLibrary = join(process.cwd(), "deploy/scripts/lib/backup-auth.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
 const composeFile = join(process.cwd(), "deploy/compose.yaml");
 
@@ -24,7 +25,8 @@ function createRestoreFixture(
   for (const file of ["roles.sql", "schema.sql", "data.sql"]) {
     writeFileSync(join(directory, file), `-- ${file}\n`, "utf8");
   }
-  const files = ["roles.sql", "schema.sql", "data.sql"].map((path) => ({
+  writeFileSync(join(directory, "manifest.json"), JSON.stringify({ record_counts: recordCounts ?? {} }), "utf8");
+  const files = ["manifest.json", "roles.sql", "schema.sql", "data.sql"].map((path) => ({
     path,
     sha256: createHash("sha256")
       .update(readFileSync(join(directory, path)))
@@ -41,9 +43,6 @@ function createRestoreFixture(
     }),
     "utf8",
   );
-  if (recordCounts) {
-    writeFileSync(join(directory, "manifest.json"), JSON.stringify({ record_counts: recordCounts }), "utf8");
-  }
 }
 
 describe("backup health script helpers", () => {
@@ -70,7 +69,7 @@ for stage in cleanup unsafe; do restore_drill_stage "$stage"; done`);
       runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
 restore_drill_require_backup_files ${JSON.stringify(directory)}
 restore_drill_validate_signature ${JSON.stringify(directory)} test-signing-key
-restore_drill_validate_checksums ${JSON.stringify(directory)}`);
+restore_drill_validate_restore_payload ${JSON.stringify(directory)}`);
 
       rmSync(join(directory, "data.sql"));
       const missingSql = spawnSync(
@@ -86,6 +85,76 @@ restore_drill_require_backup_files ${JSON.stringify(directory)}`,
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
+  });
+
+  it("odrzuca manifest pominięty lub zdublowany w checksums restore drillu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-"));
+
+    try {
+      createRestoreFixture(directory);
+      rmSync(join(directory, "manifest.json"));
+      const missingManifest = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_validate_restore_payload ${JSON.stringify(directory)}`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(missingManifest.status).not.toBe(0);
+
+      createRestoreFixture(directory);
+      const checksums = JSON.parse(readFileSync(join(directory, "checksums.json"), "utf8"));
+      checksums.files.push(checksums.files.find((entry: { path: string }) => entry.path === "roles.sql"));
+      writeFileSync(join(directory, "checksums.json"), JSON.stringify(checksums), "utf8");
+      const duplicateSql = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_validate_restore_payload ${JSON.stringify(directory)}`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(duplicateSql.status).not.toBe(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("waliduje miesięczny harmonogram restore drillu i tryb pojedynczy", () => {
+    const result = runBackupHealthScript(`source ${JSON.stringify(restoreDrillCronScript)}
+restore_drill_validate_schedule 15 03 05 Europe/Warsaw`);
+    const invalid = spawnSync(
+      "bash",
+      [
+        "-ceu",
+        `source ${JSON.stringify(restoreDrillCronScript)}
+restore_drill_validate_schedule 15 24 05 Europe/Warsaw`,
+      ],
+      { encoding: "utf8" },
+    );
+    const source = readFileSync(restoreDrillCronScript, "utf8");
+
+    expect(result).toBe("");
+    expect(invalid.status).not.toBe(0);
+    expect(source).toContain('RESTORE_DRILL_ONCE:-false}" = "true"');
+    expect(source).toContain('"$0" --run-once');
+  });
+
+  it("uruchamia miesięczny scheduler restore drillu w Compose", () => {
+    const compose = readFileSync(composeFile, "utf8");
+    const worker = compose.slice(compose.indexOf("  restore-drill:"), compose.indexOf("  draws-sync-nightly:"));
+
+    expect(worker).toContain("restart: unless-stopped");
+    expect(worker).toContain("RESTORE_DRILL_DAY:");
+    expect(worker).toContain("RESTORE_DRILL_HOUR:");
+    expect(worker).toContain("RESTORE_DRILL_MINUTE:");
+    expect(worker).toContain("RESTORE_DRILL_CRON_TZ:");
+    expect(worker).toContain("RESTORE_DRILL_ONCE:");
+    expect(worker).toContain("JWT_SECRET:");
+    expect(worker).toContain('command: ["bash", "/app/deploy/scripts/restore-drill-cron.sh"]');
   });
 
   it("odrzuca fixture restore drillu z uszkodzonym HMAC", () => {
@@ -179,7 +248,7 @@ curl() {
     shift
   done
 }
-JWT=test-jwt ANON_KEY=test-anon BASE_API_URL=http://api.test report_http succeeded verify 42 backup-2026.tar.gz`,
+REPORT_ENABLED=true JWT=test-jwt ANON_KEY=test-anon BASE_API_URL=http://api.test report_http succeeded verify 42 backup-2026.tar.gz`,
         ],
         { encoding: "utf8" },
       );
@@ -234,12 +303,41 @@ cleanup`,
     }
   });
 
+  it("oznacza drill jako nieudany, gdy raport audytowy nie zostanie dostarczony", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-audit-"));
+    const stateFile = join(directory, "backup-health.state");
+
+    try {
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+BACKUP_HEALTH_FILE=${JSON.stringify(stateFile)}
+REPORT_ENABLED=true
+JWT=test-jwt
+ANON_KEY=test-anon
+curl() { return 1; }
+true
+cleanup`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).not.toBe(0);
+      expect(readFileSync(stateFile, "utf8")).toContain("drill_audit_last_result failed");
+      expect(readFileSync(stateFile, "utf8")).toContain("drill_last_result failed");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("wymaga jawnego opt-in i pełnej weryfikacji archiwum restore drillu", () => {
     const source = readFileSync(restoreDrillCronScript, "utf8");
     const guardSource = readFileSync(restoreDrillGuardsLibrary, "utf8");
 
-    expect(source).toContain('${RESTORE_DRILL_ENABLED:-false}" != "true"');
-    expect(source).toContain("trap cleanup EXIT INT TERM");
+    expect(source).toContain('${RESTORE_DRILL_ENABLED:-false}" = "true"');
+    expect(source).toContain("trap 'cleanup");
     expect(source).toContain("DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE)");
     expect(source).toContain("drill_last_attempt_at");
     expect(source).toContain("report_http");
@@ -247,7 +345,18 @@ cleanup`,
     expect(source).not.toContain("RESTORE_DRILL_REPORT_ENDPOINT");
     expect(source).toContain("information_schema.tables");
     expect(source).toContain("restore_drill_record_counts");
-    for (const requiredFile of ["signature.json", "checksums.json", "roles.sql", "schema.sql", "data.sql"]) {
+    expect(source).toContain("backup_auth_mint_jwt");
+    expect(source).toContain("drill_audit_last_result");
+    expect(source).toContain("handle_signal");
+    expect(readFileSync(backupAuthLibrary, "utf8")).toContain("backup_auth_get_super_admin_id");
+    for (const requiredFile of [
+      "manifest.json",
+      "signature.json",
+      "checksums.json",
+      "roles.sql",
+      "schema.sql",
+      "data.sql",
+    ]) {
       expect(guardSource).toContain(requiredFile);
     }
     expect(source).toContain("--latest-key");

@@ -169,6 +169,60 @@ services:
     networks:
       - internal
 
+  # Miesięczny drill restore: odtwarza wyłącznie literalną bazę scratch.
+  restore-drill:
+    image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
+    build:
+      context: ..
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    user: "node:node"
+    depends_on:
+      backup-health-init:
+        condition: service_completed_successfully
+      admincore-api:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 30s
+      timeout: 5s
+      retries: 1
+    environment:
+      ANON_KEY: ${ANON_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD_URI: ${POSTGRES_PASSWORD_URI}
+      BASE_API_URL: http://admincore-api:8787
+      RESTORE_DRILL_ENABLED: ${RESTORE_DRILL_ENABLED:-false}
+      RESTORE_DRILL_DAY: ${RESTORE_DRILL_DAY:-01}
+      RESTORE_DRILL_HOUR: ${RESTORE_DRILL_HOUR:-04}
+      RESTORE_DRILL_MINUTE: ${RESTORE_DRILL_MINUTE:-00}
+      RESTORE_DRILL_CRON_TZ: ${RESTORE_DRILL_CRON_TZ:-Europe/Warsaw}
+      RESTORE_DRILL_ONCE: ${RESTORE_DRILL_ONCE:-false}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+      BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:-}
+      BOOTSTRAP_CONFIG_ENCRYPTION_KEY: ${BOOTSTRAP_CONFIG_ENCRYPTION_KEY}
+      S3_BACKUP_ENDPOINT: ${S3_BACKUP_ENDPOINT:-}
+      S3_BACKUP_BUCKET: ${S3_BACKUP_BUCKET:-}
+      S3_BACKUP_REGION: "${S3_BACKUP_REGION:-us-east-1}"
+      S3_BACKUP_ACCESS_KEY: ${S3_BACKUP_ACCESS_KEY:-}
+      S3_BACKUP_SECRET_KEY: ${S3_BACKUP_SECRET_KEY:-}
+    command: ["bash", "/app/deploy/scripts/restore-drill-cron.sh"]
+    volumes:
+      - ./scripts:/app/deploy/scripts:ro
+      - ${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs
+    networks:
+      - internal
+
     # Nightly: full sync all games + prizes + jackpots + highest-wins
   draws-sync-nightly:
     image: ${ADMINCORE_API_IMAGE:-admincore-api:local}

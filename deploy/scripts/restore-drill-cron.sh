@@ -4,15 +4,19 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/backup-health.sh"
+source "${SCRIPT_DIR}/lib/backup-auth.sh"
 source "${SCRIPT_DIR}/lib/restore-drill-guards.sh"
 
 BACKUP_HEALTH_FILE="${BACKUP_HEALTH_FILE:-/app/ops-logs/backup-health.state}"
 TMP_DIR=""
 DATABASE_CREATED=false
+CLEANUP_RAN=false
 CURRENT_STAGE=unknown
 LATEST_KEY=""
 STARTED_AT=0
 STARTED_AT_MS=0
+JWT=""
+REPORT_ENABLED=false
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -28,7 +32,7 @@ log() {
 drill_health_set() {
   local key="$1" value="${2:-}"
   case "$key" in
-    drill_last_result|drill_cleanup_last_result)
+    drill_last_result|drill_cleanup_last_result|drill_audit_last_result)
       case "$value" in success|failed|skipped) ;; *) return 1 ;; esac
       ;;
     drill_success_at|drill_last_attempt_at)
@@ -56,10 +60,42 @@ psql_scratch() {
     psql -h "${POSTGRES_HOST:-db}" -p "${POSTGRES_PORT:-5432}" -U postgres -d predikta_restore_drill -v ON_ERROR_STOP=1 "$@"
 }
 
+restore_drill_validate_schedule() {
+  local day="$1" hour="$2" minute="$3" timezone="$4"
+  [[ "$day" =~ ^(0?[1-9]|[12][0-9]|3[01])$ ]] || return 1
+  [[ "$hour" =~ ^([01][0-9]|2[0-3])$ ]] || return 1
+  [[ "$minute" =~ ^[0-5][0-9]$ ]] || return 1
+  [[ "$timezone" =~ ^[A-Za-z0-9_+/-]+$ ]] && [ -f "/usr/share/zoneinfo/$timezone" ]
+}
+
+sleep_until_next_run() {
+  local day="$1" hour="$2" minute="$3" timezone="$4" now target
+  now="$(date +%s)"
+  target="$(TZ="$timezone" date -d "$(TZ="$timezone" date +%Y-%m)-${day} ${hour}:${minute}" +%s 2>/dev/null || printf '%s' 0)"
+  if [ "$target" -le "$now" ]; then
+    target="$(TZ="$timezone" date -d "$(TZ="$timezone" date -d 'next month' +%Y-%m)-${day} ${hour}:${minute}" +%s 2>/dev/null || printf '%s' 0)"
+  fi
+  [ "$target" -gt "$now" ] || return 1
+  sleep $((target - now))
+}
+
+prepare_report_credentials() {
+  local super_admin_id
+  if [ -z "${ANON_KEY:-}" ]; then
+    REPORT_ENABLED=false
+    return 0
+  fi
+  REPORT_ENABLED=true
+  super_admin_id="$(backup_auth_get_super_admin_id)" || return 1
+  [ -n "$super_admin_id" ] || return 1
+  JWT="$(backup_auth_mint_jwt "${JWT_SECRET:?JWT_SECRET is required}" "$super_admin_id")" || return 1
+  [ -n "$JWT" ]
+}
+
 report_http() {
   local result="$1" stage="$2" duration="$3" archive_key="$4" endpoint payload
+  [ "$REPORT_ENABLED" = true ] || return 0
   endpoint="${BASE_API_URL:-http://admincore-api:8787}/api/backups/drills/report"
-  [ -n "${JWT:-}" ] && [ -n "${ANON_KEY:-}" ] || return 0
   payload="$(RESTORE_DRILL_RESULT="$result" RESTORE_DRILL_STAGE="$stage" RESTORE_DRILL_DURATION="$duration" RESTORE_DRILL_ARCHIVE_KEY="$archive_key" node --input-type=module - <<'NODE'
 const duration = Number(process.env.RESTORE_DRILL_DURATION);
 process.stdout.write(JSON.stringify({
@@ -74,11 +110,13 @@ NODE
     -H "Authorization: Bearer ${JWT}" \
     -H "apikey: ${ANON_KEY}" \
     -H "Content-Type: application/json" \
-    -d "$payload" >/dev/null 2>&1 || true
+    -d "$payload" >/dev/null 2>&1
 }
 
 cleanup() {
-  local primary_exit_code=$? cleanup_failed=false report_result report_stage now duration
+  local primary_exit_code="${1:-$?}" cleanup_failed=false audit_failed=false report_result report_stage now duration
+  [ "$CLEANUP_RAN" = false ] || return 0
+  CLEANUP_RAN=true
   set +e
 
   if [ "$DATABASE_CREATED" = true ]; then
@@ -92,7 +130,6 @@ cleanup() {
   if [ -n "$TMP_DIR" ] && ! rm -rf "$TMP_DIR"; then
     cleanup_failed=true
   fi
-
   if [ "$cleanup_failed" = true ]; then
     drill_health_set drill_cleanup_last_result failed
     drill_health_set drill_cleanup_last_error_stage cleanup
@@ -125,13 +162,30 @@ cleanup() {
   if [[ "$STARTED_AT_MS" =~ ^[1-9][0-9]*$ ]] && [ "$now" -ge "$STARTED_AT_MS" ]; then
     duration=$((10#$now - 10#$STARTED_AT_MS))
   fi
-  report_http "$report_result" "$report_stage" "$duration" "$LATEST_KEY"
+  if ! report_http "$report_result" "$report_stage" "$duration" "$LATEST_KEY"; then
+    audit_failed=true
+    drill_health_set drill_audit_last_result failed
+    drill_health_set drill_last_result failed
+    drill_health_set drill_last_error_stage unknown
+    log "restore drill nieudany (etap=unknown)"
+  elif [ "$REPORT_ENABLED" = true ]; then
+    drill_health_set drill_audit_last_result success
+  else
+    drill_health_set drill_audit_last_result skipped
+  fi
 
-  # A cleanup failure must not replace the operation's original failure code.
+  # Cleanup or audit failures never replace a pre-existing restore failure.
   if [ "$primary_exit_code" -ne 0 ]; then
     return "$primary_exit_code"
   fi
-  [ "$cleanup_failed" = false ] || return 1
+  [ "$cleanup_failed" = false ] && [ "$audit_failed" = false ] || return 1
+}
+
+handle_signal() {
+  local exit_code="$1"
+  cleanup "$exit_code" || true
+  trap - EXIT
+  exit "$exit_code"
 }
 
 restore_drill_verify_record_counts() {
@@ -144,22 +198,29 @@ restore_drill_verify_record_counts() {
   done < "$record_counts_file"
 }
 
-main() {
-  if [ "${RESTORE_DRILL_ENABLED:-false}" != "true" ]; then
-    return 0
-  fi
-
-  for command in curl openssl tar sha256sum psql node; do
+run_restore() {
+  for command in curl openssl tar sha256sum psql node python3; do
     require_cmd "$command"
   done
-
-  trap cleanup EXIT INT TERM
+  CLEANUP_RAN=false
+  DATABASE_CREATED=false
+  CURRENT_STAGE=unknown
+  LATEST_KEY=""
+  STARTED_AT=0
+  STARTED_AT_MS=0
+  trap 'cleanup "$?"' EXIT
+  trap 'handle_signal 130' INT
+  trap 'handle_signal 143' TERM
   TMP_DIR="$(mktemp -d)"
   ARCHIVE_PATH="$TMP_DIR/backup.tar.gz.enc"
   DECRYPTED_ARCHIVE_PATH="$TMP_DIR/backup.tar.gz"
   RESTORE_DIR="$TMP_DIR/restore"
   mkdir -p "$RESTORE_DIR"
 
+  if ! prepare_report_credentials; then
+    drill_health_set drill_audit_last_result failed
+    return 1
+  fi
   BACKUP_DECRYPTION_KEY="${BACKUP_ENCRYPTION_KEY:-${BACKUP_SIGNING_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}}"
   BACKUP_VERIFICATION_KEY="${BACKUP_SIGNING_KEY:-${BACKUP_ENCRYPTION_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}}"
   [ -n "$BACKUP_DECRYPTION_KEY" ] && [ -n "$BACKUP_VERIFICATION_KEY" ] || return 1
@@ -174,28 +235,23 @@ main() {
 
   CURRENT_STAGE=decrypt
   BACKUP_ENCRYPTION_KEY="$BACKUP_DECRYPTION_KEY" openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
-    -pass env:BACKUP_ENCRYPTION_KEY \
-    -in "$ARCHIVE_PATH" \
-    -out "$DECRYPTED_ARCHIVE_PATH" >/dev/null 2>&1
+    -pass env:BACKUP_ENCRYPTION_KEY -in "$ARCHIVE_PATH" -out "$DECRYPTED_ARCHIVE_PATH" >/dev/null 2>&1
   tar -xzf "$DECRYPTED_ARCHIVE_PATH" -C "$RESTORE_DIR" >/dev/null 2>&1
   restore_drill_require_backup_files "$RESTORE_DIR"
-
   CURRENT_STAGE=signature
   restore_drill_validate_signature "$RESTORE_DIR" "$BACKUP_VERIFICATION_KEY" >/dev/null 2>&1
   CURRENT_STAGE=checksums
-  restore_drill_validate_checksums "$RESTORE_DIR" >/dev/null 2>&1
+  restore_drill_validate_restore_payload "$RESTORE_DIR" >/dev/null 2>&1
 
   restore_drill_assert_database "$RESTORE_DRILL_DATABASE"
   psql_admin -c "DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE);" >/dev/null
   psql_admin -c "CREATE DATABASE predikta_restore_drill;" >/dev/null
   DATABASE_CREATED=true
-
   CURRENT_STAGE=schema
   psql_scratch < "$RESTORE_DIR/roles.sql" >/dev/null 2>&1
   psql_scratch < "$RESTORE_DIR/schema.sql" >/dev/null 2>&1
   CURRENT_STAGE=data
   psql_scratch < "$RESTORE_DIR/data.sql" >/dev/null 2>&1
-
   CURRENT_STAGE=verify
   for schema in public auth storage _realtime; do
     psql_scratch -tAc "SELECT 1 FROM pg_namespace WHERE nspname = '$schema';" 2>/dev/null | grep -qx 1
@@ -205,6 +261,20 @@ main() {
   done
   restore_drill_verify_record_counts "$RESTORE_DIR"
   log "restore drill zakończony"
+}
+
+main() {
+  [ "${RESTORE_DRILL_ENABLED:-false}" = "true" ] || return 0
+  if [ "${1:-}" = "--run-once" ] || [ "${RESTORE_DRILL_ONCE:-false}" = "true" ]; then
+    run_restore
+    return
+  fi
+  local day="${RESTORE_DRILL_DAY:-01}" hour="${RESTORE_DRILL_HOUR:-04}" minute="${RESTORE_DRILL_MINUTE:-00}" timezone="${RESTORE_DRILL_CRON_TZ:-Europe/Warsaw}"
+  restore_drill_validate_schedule "$day" "$hour" "$minute" "$timezone" || return 1
+  while true; do
+    sleep_until_next_run "$day" "$hour" "$minute" "$timezone" || return 1
+    "$0" --run-once || true
+  done
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

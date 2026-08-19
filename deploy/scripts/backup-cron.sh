@@ -6,6 +6,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Stan jest współdzielony z monitorem hosta przez mount /app/ops-logs.
 source "${SCRIPT_DIR}/lib/backup-health.sh"
+source "${SCRIPT_DIR}/lib/backup-auth.sh"
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || { printf 'Brak wymaganej komendy: %s\n' "$1" >&2; exit 1; }
@@ -21,31 +22,6 @@ BACKUP_HEALTH_FILE="${BACKUP_HEALTH_FILE:-/app/ops-logs/backup-health.state}"
 
 log() {
   printf '%s %s: %s\n' "$(date -Is)" "$LOG_PREFIX" "$*"
-}
-
-get_dsn() {
-  printf 'postgresql://postgres:%s@%s:%s/%s?sslmode=require' \
-    "${POSTGRES_PASSWORD_URI}" \
-    "${POSTGRES_HOST:-db}" \
-    "${POSTGRES_PORT:-5432}" \
-    "${POSTGRES_DB:-postgres}"
-}
-
-mint_jwt() {
-  local jwt_secret="$1" super_admin_id="$2"
-  JWT_SECRET_FOR_SIGN="$jwt_secret" SUPER_ADMIN_ID_FOR_SIGN="$super_admin_id" python3 - <<'PY'
-import base64, hashlib, hmac, json, os, time
-secret = os.environ["JWT_SECRET_FOR_SIGN"]; sub = os.environ["SUPER_ADMIN_ID_FOR_SIGN"]
-def b64(d): return base64.urlsafe_b64encode(d).rstrip(b"=")
-h = json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode()
-p = json.dumps({"sub": sub, "role": "authenticated", "aud": "authenticated", "iss": "supabase", "iat": int(time.time()), "exp": int(time.time()) + 3600}, separators=(",", ":")).encode()
-si = b".".join([b64(h), b64(p)])
-print((si + b"." + b64(hmac.new(secret.encode(), si, hashlib.sha256).digest())).decode())
-PY
-}
-
-get_super_admin_id() {
-  psql "$(get_dsn)" -tA -c "SELECT user_id FROM public.user_roles WHERE role='super_admin' ORDER BY user_id LIMIT 1;" | tr -d '[:space:]'
 }
 
 run_backup() {
@@ -126,13 +102,13 @@ s3_configuration_state() {
 
 run_once() {
   local jwt super_admin_id s3_state
-  if ! super_admin_id="$(get_super_admin_id)" || [ -z "${super_admin_id}" ]; then
+  if ! super_admin_id="$(backup_auth_get_super_admin_id)" || [ -z "${super_admin_id}" ]; then
     backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result failed
     backup_health_set "${BACKUP_HEALTH_FILE}" local_last_error_stage auth
     log "błąd autoryzacji"
     return 1
   fi
-  if ! jwt="$(mint_jwt "${JWT_SECRET}" "${super_admin_id}")"; then
+  if ! jwt="$(backup_auth_mint_jwt "${JWT_SECRET}" "${super_admin_id}")"; then
     backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result failed
     backup_health_set "${BACKUP_HEALTH_FILE}" local_last_error_stage auth
     log "błąd autoryzacji"

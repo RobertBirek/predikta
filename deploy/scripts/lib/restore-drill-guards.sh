@@ -24,7 +24,7 @@ restore_drill_stage() {
 
 restore_drill_require_backup_files() {
   local directory="$1" required_file
-  for required_file in signature.json checksums.json roles.sql schema.sql data.sql; do
+  for required_file in manifest.json signature.json checksums.json roles.sql schema.sql data.sql; do
     [ -f "$directory/$required_file" ] || return 1
   done
 }
@@ -56,7 +56,7 @@ restore_drill_validate_checksums() {
   local directory="$1"
   RESTORE_DRILL_DIRECTORY="$directory" node --input-type=module - <<'NODE'
 import { createHash, timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
 const directory = resolve(process.env.RESTORE_DRILL_DIRECTORY);
@@ -69,10 +69,29 @@ for (const entry of checksums.files) {
   const path = resolve(directory, entry.path);
   const pathFromDirectory = relative(directory, path);
   if (!pathFromDirectory || pathFromDirectory.startsWith("..") || pathFromDirectory.includes("/../")) process.exit(1);
+  if (!lstatSync(path).isFile()) process.exit(1);
   const actual = createHash("sha256").update(readFileSync(path)).digest("hex");
   if (!timingSafeEqual(Buffer.from(actual, "hex"), Buffer.from(entry.sha256, "hex"))) process.exit(1);
 }
 NODE
+}
+
+restore_drill_validate_restore_payload() {
+  local directory="$1"
+  RESTORE_DRILL_DIRECTORY="$directory" node --input-type=module - <<'NODE'
+import { lstatSync, readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
+
+const directory = resolve(process.env.RESTORE_DRILL_DIRECTORY);
+const checksums = JSON.parse(readFileSync(resolve(directory, "checksums.json"), "utf8"));
+for (const required of ["manifest.json", "roles.sql", "schema.sql", "data.sql"]) {
+  const path = resolve(directory, required);
+  const fromDirectory = relative(directory, path);
+  if (!fromDirectory || fromDirectory.startsWith("..") || !lstatSync(path).isFile()) process.exit(1);
+  if ((checksums.files ?? []).filter((entry) => entry?.path === required).length !== 1) process.exit(1);
+}
+NODE
+  restore_drill_validate_checksums "$directory"
 }
 
 restore_drill_record_counts() {
