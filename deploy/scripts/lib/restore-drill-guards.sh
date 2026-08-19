@@ -21,3 +21,56 @@ restore_drill_stage() {
       ;;
   esac
 }
+
+restore_drill_require_backup_files() {
+  local directory="$1" required_file
+  for required_file in signature.json checksums.json roles.sql schema.sql data.sql; do
+    [ -f "$directory/$required_file" ] || return 1
+  done
+}
+
+restore_drill_validate_signature() {
+  local directory="$1" verification_key="$2"
+  RESTORE_DRILL_DIRECTORY="$directory" RESTORE_DRILL_VERIFICATION_KEY="$verification_key" node --input-type=module - <<'NODE'
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const directory = process.env.RESTORE_DRILL_DIRECTORY;
+const checksums = readFileSync(join(directory, "checksums.json"), "utf8");
+const signature = JSON.parse(readFileSync(join(directory, "signature.json"), "utf8"));
+const expected = createHmac("sha256", process.env.RESTORE_DRILL_VERIFICATION_KEY).update(checksums).digest("hex");
+const actual = typeof signature.hmac_sha256 === "string" ? signature.hmac_sha256 : "";
+if (
+  signature.algorithm !== "hmac-sha256" ||
+  signature.signed_file !== "checksums.json" ||
+  !/^[a-f0-9]{64}$/i.test(actual) ||
+  !timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(actual, "hex"))
+) {
+  process.exit(1);
+}
+NODE
+}
+
+restore_drill_validate_checksums() {
+  local directory="$1"
+  RESTORE_DRILL_DIRECTORY="$directory" node --input-type=module - <<'NODE'
+import { createHash, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
+
+const directory = resolve(process.env.RESTORE_DRILL_DIRECTORY);
+const checksums = JSON.parse(readFileSync(resolve(directory, "checksums.json"), "utf8"));
+if (!Array.isArray(checksums.files) || checksums.files.length === 0) process.exit(1);
+for (const entry of checksums.files) {
+  if (!entry || typeof entry.path !== "string" || typeof entry.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(entry.sha256)) {
+    process.exit(1);
+  }
+  const path = resolve(directory, entry.path);
+  const pathFromDirectory = relative(directory, path);
+  if (!pathFromDirectory || pathFromDirectory.startsWith("..") || pathFromDirectory.includes("/../")) process.exit(1);
+  const actual = createHash("sha256").update(readFileSync(path)).digest("hex");
+  if (!timingSafeEqual(Buffer.from(actual, "hex"), Buffer.from(entry.sha256, "hex"))) process.exit(1);
+}
+NODE
+}

@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createHash, createHmac } from "node:crypto";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -13,6 +14,29 @@ const composeFile = join(process.cwd(), "deploy/compose.yaml");
 
 function runBackupHealthScript(source: string) {
   return execFileSync("bash", ["-ceu", source], { encoding: "utf8" });
+}
+
+function createRestoreFixture(directory: string, signingKey = "test-signing-key") {
+  for (const file of ["roles.sql", "schema.sql", "data.sql"]) {
+    writeFileSync(join(directory, file), `-- ${file}\n`, "utf8");
+  }
+  const files = ["roles.sql", "schema.sql", "data.sql"].map((path) => ({
+    path,
+    sha256: createHash("sha256")
+      .update(readFileSync(join(directory, path)))
+      .digest("hex"),
+  }));
+  const checksums = JSON.stringify({ algorithm: "sha256", files });
+  writeFileSync(join(directory, "checksums.json"), checksums, "utf8");
+  writeFileSync(
+    join(directory, "signature.json"),
+    JSON.stringify({
+      algorithm: "hmac-sha256",
+      signed_file: "checksums.json",
+      hmac_sha256: createHmac("sha256", signingKey).update(checksums).digest("hex"),
+    }),
+    "utf8",
+  );
 }
 
 describe("backup health script helpers", () => {
@@ -31,14 +55,103 @@ for stage in cleanup unsafe; do restore_drill_stage "$stage"; done`);
     expect(result).toBe("accepted\nrejected\nrejected\ncleanup\nunknown\n");
   });
 
+  it("waliduje podpis, sumy i wymagane SQL restore drillu na fixture", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-"));
+
+    try {
+      createRestoreFixture(directory);
+      runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_require_backup_files ${JSON.stringify(directory)}
+restore_drill_validate_signature ${JSON.stringify(directory)} test-signing-key
+restore_drill_validate_checksums ${JSON.stringify(directory)}`);
+
+      rmSync(join(directory, "data.sql"));
+      const missingSql = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_require_backup_files ${JSON.stringify(directory)}`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(missingSql.status).not.toBe(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("odrzuca fixture restore drillu z uszkodzonym HMAC", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-"));
+
+    try {
+      createRestoreFixture(directory);
+      writeFileSync(join(directory, "signature.json"), '{"hmac_sha256":"0"}', "utf8");
+
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_validate_signature ${JSON.stringify(directory)} test-signing-key`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(result.status).not.toBe(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("sprząta wyłącznie literalną bazę scratch z FORCE i zachowuje pierwotny błąd", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-cleanup-"));
+    const stateFile = join(directory, "backup-health.state");
+    const commandLog = join(directory, "psql.log");
+
+    try {
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+psql_admin() { printf '%s\\n' "$*" >> ${JSON.stringify(commandLog)}; return 1; }
+BACKUP_HEALTH_FILE=${JSON.stringify(stateFile)}
+DATABASE_CREATED=true
+TMP_DIR=${JSON.stringify(join(directory, "plaintext"))}
+mkdir -p "$TMP_DIR"
+CURRENT_STAGE=signature
+set +e
+false
+cleanup`,
+        ],
+        { encoding: "utf8", env: { ...process.env, RESTORE_DRILL_ENABLED: "false" } },
+      );
+
+      expect(result.status).not.toBe(0);
+      expect(readFileSync(commandLog, "utf8")).toContain(
+        "DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE);",
+      );
+      expect(existsSync(join(directory, "plaintext"))).toBe(false);
+      const state = readFileSync(stateFile, "utf8");
+      expect(state).toContain("drill_last_error_stage signature");
+      expect(state).toContain("drill_cleanup_last_error_stage cleanup");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("wymaga jawnego opt-in i pełnej weryfikacji archiwum restore drillu", () => {
     const source = readFileSync(restoreDrillCronScript, "utf8");
+    const guardSource = readFileSync(restoreDrillGuardsLibrary, "utf8");
 
     expect(source).toContain('${RESTORE_DRILL_ENABLED:-false}" != "true"');
     expect(source).toContain("trap cleanup EXIT INT TERM");
-    expect(source).toContain("DROP DATABASE IF EXISTS predikta_restore_drill");
+    expect(source).toContain("DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE)");
+    expect(source).toContain("drill_last_attempt_at");
+    expect(source).toContain("report_http");
+    expect(source).toContain("information_schema.tables");
     for (const requiredFile of ["signature.json", "checksums.json", "roles.sql", "schema.sql", "data.sql"]) {
-      expect(source).toContain(requiredFile);
+      expect(guardSource).toContain(requiredFile);
     }
     expect(source).toContain("--latest-key");
     expect(source).toContain("--download");
