@@ -10,7 +10,7 @@
 //   S3_BACKUP_RETENTION_DAYS  domyślnie 30
 //   S3_BACKUP_LOCAL_DIR   domyślnie /app/backups/artifacts
 import { createHash, createHmac } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const endpoint = (process.env.S3_BACKUP_ENDPOINT ?? "").replace(/\/+$/, "");
@@ -108,6 +108,20 @@ async function listObjects() {
 }
 
 async function main() {
+  // Tryb pobierania (do drillów restore): node s3-backup-sync.mjs --download <key> --out <path>
+  const downloadIndex = process.argv.indexOf("--download");
+  if (downloadIndex !== -1) {
+    const key = process.argv[downloadIndex + 1];
+    const outIndex = process.argv.indexOf("--out");
+    const out = outIndex !== -1 ? process.argv[outIndex + 1] : key.split("/").pop();
+    if (!key) fail("użycie: s3-backup-sync.mjs --download <key> [--out <path>]");
+    const response = await s3Request("GET", key, { expectStatus: [200] });
+    const bytes = Buffer.from(await response.arrayBuffer());
+    writeFileSync(out, bytes);
+    log(`pobrano ${key} -> ${out} (${(bytes.length / 1024 / 1024).toFixed(1)} MB)`);
+    return;
+  }
+
   let localFiles = [];
   try {
     localFiles = readdirSync(localDir).filter((f) => f.endsWith(".tar.gz"));

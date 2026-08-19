@@ -152,6 +152,30 @@ tar -tzf <archive>  # nie zadziała bez deszyfracji — archiwum jest zaszyfrowa
 # (48B: key 32B + iv 16B), AES-256-CBC — patrz server/backups/service.ts.
 ```
 
+### Drill restore z S3 do scratch DB
+
+Wykonuj okresowo, nigdy na bazie produkcyjnej bez zatwierdzonego planu. Procedura używa kopii pobranej z off-site, następnie odtwarza ją do tymczasowej bazy na tym samym, prywatnym Postgresie:
+
+1. Pobierz konkretny obiekt z S3 (tryb `--download` nie zapisuje sekretów w repo):
+   ```bash
+   set -a && source deploy/.env && set +a
+   node deploy/scripts/s3-backup-sync.mjs \
+     --download "<backup-key>.tar.gz" \
+     --out /tmp/predikta-backup.enc
+   ```
+2. Odszyfruj archiwum zgodnie z `deriveBackupEncryptionMaterial()` w `server/backups/service.ts` (AES-256-CBC, PBKDF2-SHA256, 200 000 iteracji, `BACKUP_ENCRYPTION_KEY`) i rozpakuj je do katalogu tymczasowego.
+3. Zweryfikuj `signature.json` (HMAC-SHA256) oraz wszystkie wpisy `checksums.json` **przed** restore.
+4. Utwórz scratch DB i odtwórz kolejno `schema.sql`, `roles.sql` oraz `data.sql` jako superuser. W świeżej bazie można pominąć nieszkodliwe błędy `DROP ...` oraz usunąć z wejścia `\\restrict` i `CREATE PUBLICATION supabase_realtime` (publication jest obiektem instancji, nie bazy).
+5. Porównaj kluczowe liczniki z manifestem/źródłem, np. `draw_results`, `draw_result_tiers`, `profiles`, `draw_games`; sprawdź także obecność schematów `public`, `auth`, `storage` i `_realtime`.
+6. **Usuń scratch DB i pliki odszyfrowane** po weryfikacji:
+   ```bash
+   docker compose --env-file deploy/.env -f deploy/compose.yaml exec -T db \
+     psql -U postgres -d postgres -c "DROP DATABASE predikta_restore_drill;"
+   rm -rf /tmp/predikta-backup.enc /tmp/predikta-backup.tar.gz /tmp/predikta-backup-extract
+   ```
+
+Nigdy nie commituj kluczy S3, `BACKUP_ENCRYPTION_KEY` ani odszyfrowanych artefaktów. Backupy lokalne i off-site pozostają zaszyfrowane.
+
 ## Monitoring zdrowia stacka
 
 `check-stack-health.sh` wykrywa: niezdrowe/zatrzymane kontenery, nowe restarty od poprzedniego sprawdzenia (crash-loopy) i niedostępne URL-e. Stan trzyma w `volumes/logs/stack-health.state`, log w `volumes/logs/stack-health.log`.
