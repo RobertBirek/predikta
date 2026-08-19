@@ -11,6 +11,13 @@ function runBackupHealthScript(source: string) {
 }
 
 describe("backup health script helpers", () => {
+  it("zapisuje stan atomowo przez plik tymczasowy", () => {
+    const source = readFileSync(backupHealthLibrary, "utf8");
+
+    expect(source).toContain('tmp="${file}.tmp.$$"');
+    expect(source).toContain('mv "$tmp" "$file"');
+  });
+
   it("zapisuje czas lokalnego sukcesu", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-backup-health-"));
     const stateFile = join(directory, "backup-health.state");
