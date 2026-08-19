@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const scriptUrl = pathToFileURL(resolve(process.cwd(), "deploy/scripts/s3-backup-sync.mjs")).href;
+const scriptPath = resolve(process.cwd(), "deploy/scripts/s3-backup-sync.mjs");
+const scriptUrl = pathToFileURL(scriptPath).href;
 
 function runModule(source: string) {
   const env = { ...process.env };
@@ -45,5 +47,13 @@ describe("selectLatestArchive", () => {
     `);
 
     expect(output).toBe("Brak archiwów .tar.gz w S3.\n");
+  });
+
+  it("obsługuje --latest-key przed --download", () => {
+    const script = readFileSync(scriptPath, "utf8");
+
+    expect(script.indexOf('process.argv.includes("--latest-key")')).toBeLessThan(
+      script.indexOf('const downloadIndex = process.argv.indexOf("--download");'),
+    );
   });
 });

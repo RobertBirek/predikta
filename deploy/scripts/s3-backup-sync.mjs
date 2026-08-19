@@ -118,6 +118,11 @@ async function main() {
     return;
   }
 
+  if (process.argv.includes("--latest-key")) {
+    console.log(selectLatestArchive(await listObjects()));
+    return;
+  }
+
   // Tryb pobierania (do drillów restore): node s3-backup-sync.mjs --download <key> --out <path>
   const downloadIndex = process.argv.indexOf("--download");
   if (downloadIndex !== -1) {
@@ -129,11 +134,6 @@ async function main() {
     const bytes = Buffer.from(await response.arrayBuffer());
     writeFileSync(out, bytes);
     log(`pobrano ${key} -> ${out} (${(bytes.length / 1024 / 1024).toFixed(1)} MB)`);
-    return;
-  }
-
-  if (process.argv.includes("--latest-key")) {
-    console.log(selectLatestArchive(await listObjects()));
     return;
   }
 
