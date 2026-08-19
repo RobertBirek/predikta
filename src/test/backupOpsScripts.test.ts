@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -14,7 +14,8 @@ describe("backup health script helpers", () => {
   it("zapisuje stan atomowo przez plik tymczasowy", () => {
     const source = readFileSync(backupHealthLibrary, "utf8");
 
-    expect(source).toContain('tmp="${file}.tmp.$$"');
+    expect(source).toContain('flock -x "$lock_fd"');
+    expect(source).toContain('mktemp "$(dirname "$file")/.${file##*/}.tmp.XXXXXX"');
     expect(source).toContain('mv "$tmp" "$file"');
   });
 
@@ -40,17 +41,89 @@ backup_health_set ${JSON.stringify(stateFile)} local_success_at 2026-08-19T02:30
       runBackupHealthScript(`source ${JSON.stringify(backupHealthLibrary)}
 backup_health_set ${JSON.stringify(stateFile)} upload $'upload\\nsecret'`);
 
-      expect(readFileSync(stateFile, "utf8")).toBe("upload upload secret\n");
+      expect(readFileSync(stateFile, "utf8")).toBe("upload redacted\n");
+      expect(readFileSync(stateFile, "utf8")).not.toContain("secret");
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
   });
 
-  it("wskazuje stan przeterminowany tylko po przekroczeniu maksymalnego wieku", () => {
+  it("redaguje identyfikator dostępu AWS", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-backup-health-"));
+    const stateFile = join(directory, "backup-health.state");
+
+    try {
+      runBackupHealthScript(`source ${JSON.stringify(backupHealthLibrary)}
+backup_health_set ${JSON.stringify(stateFile)} upload AKIAIOSFODNN7EXAMPLE`);
+
+      const state = readFileSync(stateFile, "utf8");
+      expect(state).toBe("upload redacted\n");
+      expect(state).not.toContain("AKIA");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("zachowuje wszystkie klucze podczas równoległych zapisów", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-backup-health-"));
+    const stateFile = join(directory, "backup-health.state");
+    const writes = Array.from(
+      { length: 16 },
+      (_, index) => `backup_health_set ${JSON.stringify(stateFile)} worker_${index} success &`,
+    ).join("\n");
+
+    try {
+      runBackupHealthScript(`source ${JSON.stringify(backupHealthLibrary)}
+${writes}
+wait`);
+
+      const entries = readFileSync(stateFile, "utf8").trim().split("\n");
+      expect(entries).toHaveLength(16);
+      expect(entries).toEqual(
+        expect.arrayContaining(Array.from({ length: 16 }, (_, index) => `worker_${index} success`)),
+      );
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("tworzy stan i plik blokady z trybem 0600", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-backup-health-"));
+    const stateFile = join(directory, "backup-health.state");
+
+    try {
+      runBackupHealthScript(`source ${JSON.stringify(backupHealthLibrary)}
+backup_health_set ${JSON.stringify(stateFile)} local_success_at 2026-08-19T02:30:00Z`);
+
+      expect(statSync(stateFile).mode & 0o777).toBe(0o600);
+      expect(statSync(`${stateFile}.lock`).mode & 0o777).toBe(0o600);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("wskazuje stan przeterminowany dla nieprawidłowych timestampów", () => {
     const result = runBackupHealthScript(`source ${JSON.stringify(backupHealthLibrary)}
 if backup_health_is_stale 100 80 30; then echo stale; else echo fresh; fi
-if backup_health_is_stale 100 80 10; then echo stale; else echo fresh; fi`);
+if backup_health_is_stale 100 80 10; then echo stale; else echo fresh; fi
+if backup_health_is_stale 100 '' 10; then echo stale; else echo fresh; fi
+if backup_health_is_stale 100 invalid 10; then echo stale; else echo fresh; fi
+if backup_health_is_stale 100 080 10; then echo stale; else echo fresh; fi`);
 
-    expect(result).toBe("fresh\nstale\n");
+    expect(result).toBe("fresh\nstale\nstale\nstale\nstale\n");
+  });
+
+  it("odrzuca klucze poza dozwolonym formatem", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-backup-health-"));
+    const stateFile = join(directory, "backup-health.state");
+
+    try {
+      const result = runBackupHealthScript(`source ${JSON.stringify(backupHealthLibrary)}
+if backup_health_set ${JSON.stringify(stateFile)} '.*' success 2>/dev/null; then echo accepted; else echo rejected; fi`);
+
+      expect(result).toBe("rejected\n");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
   });
 });
