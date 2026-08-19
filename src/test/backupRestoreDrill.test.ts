@@ -1,9 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { BackupsService } from "../../server/backups/service";
 
-function createAuditClient() {
+function createAuditClient(auditError: { message: string } | null = null) {
   const inserts: Array<Record<string, unknown>> = [];
 
   return {
@@ -14,7 +14,7 @@ function createAuditClient() {
         return {
           insert: async (payload: Record<string, unknown>) => {
             inserts.push(payload);
-            return { error: null };
+            return { error: auditError };
           },
         };
       },
@@ -50,6 +50,41 @@ describe("restore drill reports", () => {
         ip_address: null,
       },
     ]);
+  });
+
+  it("redaguje błąd Supabase podczas zapisu audytu", async () => {
+    const secret = "postgres://admin:secret-password@db.internal:5432/postgres";
+    const { client } = createAuditClient({ message: `insert failed: ${secret}` });
+    const service = new BackupsService(".runtime/backups-test");
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    try {
+      await expect(
+        service.reportRestoreDrill({
+          actorUserId: "admin-1",
+          status: "failed",
+          archiveKey: "daily/backup-2026-08-19.tar.gz.enc",
+          stage: "signature",
+          durationMs: 42_000,
+          serviceClient: client,
+        }),
+      ).rejects.toMatchObject({
+        status: 500,
+        code: "audit_write_failed",
+        message: "Nie udało się zapisać raportu restore drill w audycie.",
+      });
+
+      expect(consoleError).toHaveBeenCalledWith("restore drill audit write failed", {
+        status: "failed",
+        stage: "signature",
+        duration_ms: 42_000,
+        archive_key_length: 34,
+        error_code: "audit_write_failed",
+      });
+      expect(consoleError.mock.calls.flat().join(" ")).not.toContain(secret);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it("odrzuca nieprawidłowy etap przed insertem audytu", async () => {

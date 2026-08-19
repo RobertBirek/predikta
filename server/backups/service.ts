@@ -980,19 +980,30 @@ export class BackupsService {
       throw new ApiError(400, "invalid_restore_drill_report", "Nieprawidłowy raport restore drill.");
     }
 
-    await writeAuditLog({
-      serviceClient: input.serviceClient,
-      actorUserId: input.actorUserId,
-      action: input.status === "succeeded" ? "backup.restore_drill_succeeded" : "backup.restore_drill_failed",
-      entityType: "backup_restore_drill",
-      entityId: null,
-      details: {
-        archive_key: input.archiveKey,
+    try {
+      await writeAuditLog({
+        serviceClient: input.serviceClient,
+        actorUserId: input.actorUserId,
+        action: input.status === "succeeded" ? "backup.restore_drill_succeeded" : "backup.restore_drill_failed",
+        entityType: "backup_restore_drill",
+        entityId: null,
+        details: {
+          archive_key: input.archiveKey,
+          stage: input.stage,
+          duration_ms: input.durationMs,
+        },
+        includeRequestMetadata: false,
+      });
+    } catch (error: unknown) {
+      console.error("restore drill audit write failed", {
+        status: input.status,
         stage: input.stage,
         duration_ms: input.durationMs,
-      },
-      includeRequestMetadata: false,
-    });
+        archive_key_length: input.archiveKey.length,
+        error_code: error instanceof ApiError ? error.code : "unexpected_error",
+      });
+      throw new ApiError(500, "audit_write_failed", "Nie udało się zapisać raportu restore drill w audycie.");
+    }
   }
 
   async createBackup(input: CreateBackupInput, req?: IncomingMessage): Promise<{ backup: BackupCatalogRow }> {
