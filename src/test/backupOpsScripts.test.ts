@@ -60,6 +60,7 @@ describe("backup health script helpers", () => {
     const healthScript = readFileSync(stackHealthScript, "utf8");
 
     expect(healthScript).toContain("com.docker.compose.service");
+    expect(healthScript).toContain('${state}" = "exited"');
     expect(healthScript).toContain('${service_name}" = "backup-health-init"');
     expect(healthScript).toContain('${exit_code}" = "0"');
     expect(healthScript).toContain('state_set "alerted:${name}" "0"');

@@ -162,7 +162,7 @@ while IFS= read -r line; do
   if [ "${state}" != "running" ]; then
     service_name="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.service" }}' "${name}" 2>/dev/null || true)"
     exit_code="$(docker inspect -f '{{.State.ExitCode}}' "${name}" 2>/dev/null || printf '%s' unknown)"
-    if [ "${service_name}" = "backup-health-init" ] && [ "${exit_code}" = "0" ]; then
+    if [ "${state}" = "exited" ] && [ "${service_name}" = "backup-health-init" ] && [ "${exit_code}" = "0" ]; then
       state_set "alerted:${name}" "0"
       continue
     fi
