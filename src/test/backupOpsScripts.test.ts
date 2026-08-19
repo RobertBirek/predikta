@@ -182,6 +182,35 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(source.indexOf("if ! report_http")).toBeLessThan(source.indexOf('drill_success_at "$(date +%s)"'));
     expect(source).toContain("run_scheduled_restore");
     expect(source).toContain("SCHEDULED_CHILD");
+    expect(source).toContain("require_cmd setsid");
+    expect(source).toContain('setsid bash "$0" --run-once');
+    expect(source).toContain('kill -TERM -- "-$SCHEDULED_CHILD"');
+  });
+
+  it("fail-closed oznacza brak poświadczeń lub wyłączony raport audytowy", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-report-required-"));
+    const stateFile = join(directory, "backup-health.state");
+
+    try {
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+BACKUP_HEALTH_FILE=${JSON.stringify(stateFile)}
+REPORT_ENABLED=false
+true
+cleanup`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).not.toBe(0);
+      expect(readFileSync(stateFile, "utf8")).toContain("drill_audit_last_result failed");
+      expect(readFileSync(stateFile, "utf8")).toContain("drill_last_result failed");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
   });
 
   it("stosuje osobne kolejności kluczy podpisu i szyfrowania", () => {

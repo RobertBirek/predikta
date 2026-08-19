@@ -92,7 +92,8 @@ prepare_report_credentials() {
 
 report_http() {
   local result="$1" stage="$2" duration="$3" archive_key="$4" endpoint payload
-  [ "$REPORT_ENABLED" = true ] || return 0
+  [ "$REPORT_ENABLED" = true ] || return 1
+  [ -n "$JWT" ] && [ -n "${ANON_KEY:-}" ] || return 1
   endpoint="${BASE_API_URL:-http://admincore-api:8787}/api/backups/drills/report"
   payload="$(RESTORE_DRILL_RESULT="$result" RESTORE_DRILL_STAGE="$stage" RESTORE_DRILL_DURATION="$duration" RESTORE_DRILL_ARCHIVE_KEY="$archive_key" node --input-type=module - <<'NODE'
 const duration = Number(process.env.RESTORE_DRILL_DURATION);
@@ -162,7 +163,9 @@ cleanup() {
     audit_failed=true
     drill_health_set drill_audit_last_result failed
     drill_health_set drill_last_result failed
-    drill_health_set drill_last_error_stage unknown
+    if [ "$primary_exit_code" -eq 0 ]; then
+      drill_health_set drill_last_error_stage unknown
+    fi
     log "restore drill nieudany (etap=unknown)"
   else
     drill_health_set drill_audit_last_result success
@@ -187,7 +190,7 @@ handle_signal() {
 }
 
 run_scheduled_restore() {
-  (run_restore) &
+  setsid bash "$0" --run-once &
   SCHEDULED_CHILD="$!"
   wait "$SCHEDULED_CHILD"
   local exit_code=$?
@@ -198,7 +201,7 @@ run_scheduled_restore() {
 handle_scheduler_signal() {
   local exit_code="$1"
   if [ -n "$SCHEDULED_CHILD" ]; then
-    kill -TERM "$SCHEDULED_CHILD" 2>/dev/null || true
+    kill -TERM -- "-$SCHEDULED_CHILD" 2>/dev/null || true
     wait "$SCHEDULED_CHILD" || true
   fi
   exit "$exit_code"
@@ -292,6 +295,7 @@ main() {
   fi
   local day="${RESTORE_DRILL_DAY:-01}" hour="${RESTORE_DRILL_HOUR:-04}" minute="${RESTORE_DRILL_MINUTE:-00}" timezone="${RESTORE_DRILL_CRON_TZ:-Europe/Warsaw}"
   restore_drill_validate_schedule "$day" "$hour" "$minute" "$timezone" || return 1
+  require_cmd setsid
   trap 'handle_scheduler_signal 130' INT
   trap 'handle_scheduler_signal 143' TERM
   while true; do
