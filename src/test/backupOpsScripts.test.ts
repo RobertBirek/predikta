@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 
 const backupHealthLibrary = join(process.cwd(), "deploy/scripts/lib/backup-health.sh");
 const backupCronScript = join(process.cwd(), "deploy/scripts/backup-cron.sh");
+const restoreDrillGuardsLibrary = join(process.cwd(), "deploy/scripts/lib/restore-drill-guards.sh");
+const restoreDrillCronScript = join(process.cwd(), "deploy/scripts/restore-drill-cron.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
 const composeFile = join(process.cwd(), "deploy/compose.yaml");
 
@@ -14,6 +16,34 @@ function runBackupHealthScript(source: string) {
 }
 
 describe("backup health script helpers", () => {
+  it("blokuje restore drill poza literalną bazą scratch", () => {
+    const source = readFileSync(restoreDrillGuardsLibrary, "utf8");
+
+    expect(source).toContain('RESTORE_DRILL_DATABASE="predikta_restore_drill"');
+
+    const result = runBackupHealthScript(`export RESTORE_DRILL_DATABASE=postgres
+source ${JSON.stringify(restoreDrillGuardsLibrary)}
+for database in predikta_restore_drill postgres ''; do
+  if restore_drill_assert_database "$database" >/dev/null 2>&1; then echo accepted; else echo rejected; fi
+done
+for stage in cleanup unsafe; do restore_drill_stage "$stage"; done`);
+
+    expect(result).toBe("accepted\nrejected\nrejected\ncleanup\nunknown\n");
+  });
+
+  it("wymaga jawnego opt-in i pełnej weryfikacji archiwum restore drillu", () => {
+    const source = readFileSync(restoreDrillCronScript, "utf8");
+
+    expect(source).toContain('${RESTORE_DRILL_ENABLED:-false}" != "true"');
+    expect(source).toContain("trap cleanup EXIT INT TERM");
+    expect(source).toContain("DROP DATABASE IF EXISTS predikta_restore_drill");
+    for (const requiredFile of ["signature.json", "checksums.json", "roles.sql", "schema.sql", "data.sql"]) {
+      expect(source).toContain(requiredFile);
+    }
+    expect(source).toContain("--latest-key");
+    expect(source).toContain("--download");
+  });
+
   it("integruje stan backupu z cronem i monitoringiem stacka", () => {
     expect(readFileSync(backupCronScript, "utf8")).toContain("backup_health_set");
 
