@@ -59,6 +59,31 @@ function parseLimit(req: IncomingMessage, fallback = 10): number {
   return Math.min(Math.floor(raw), 50);
 }
 
+function parseRestoreDrillReport(body: unknown): {
+  status: unknown;
+  archiveKey: unknown;
+  stage: unknown;
+  durationMs: unknown;
+} {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new ApiError(400, "invalid_restore_drill_report", "Nieprawidłowy raport restore drill.");
+  }
+
+  const record = body as Record<string, unknown>;
+  const allowedKeys = new Set(["status", "archive_key", "stage", "duration_ms"]);
+  const keys = Object.keys(record);
+  if (keys.length !== allowedKeys.size || keys.some((key) => !allowedKeys.has(key))) {
+    throw new ApiError(400, "invalid_restore_drill_report", "Nieprawidłowy raport restore drill.");
+  }
+
+  return {
+    status: record.status,
+    archiveKey: record.archive_key,
+    stage: record.stage,
+    durationMs: record.duration_ms,
+  };
+}
+
 async function readRawBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let totalBytes = 0;
@@ -92,6 +117,23 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
 
   try {
     const auth = await requireAdminContext(req);
+
+    if (req.method === "POST" && path === "/api/backups/drills/report") {
+      if (!(await enforceBackupRateLimit(req, res, auth, "backups.drill_report"))) {
+        return true;
+      }
+      const report = parseRestoreDrillReport(await readLimitedJsonBody(req));
+      await backupsService.reportRestoreDrill({
+        actorUserId: auth.userId,
+        status: report.status as string,
+        archiveKey: report.archiveKey as string,
+        stage: report.stage as string,
+        durationMs: report.durationMs as number,
+        serviceClient: auth.serviceClient,
+      });
+      writeJson(req, res, 200, { success: true });
+      return true;
+    }
 
     if (req.method === "POST" && path === "/api/backups/create") {
       if (!(await enforceBackupRateLimit(req, res, auth, "backups.create"))) {
@@ -146,9 +188,10 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
       if (!(await enforceBackupRateLimit(req, res, auth, "backups.upload"))) {
         return true;
       }
-      const fileName = typeof req.headers["x-backup-file-name"] === "string"
-        ? req.headers["x-backup-file-name"]
-        : "uploaded-backup.tar.gz";
+      const fileName =
+        typeof req.headers["x-backup-file-name"] === "string"
+          ? req.headers["x-backup-file-name"]
+          : "uploaded-backup.tar.gz";
 
       const uploadLimit = Math.min(getBackupUploadMaxBytes(), getBackupUploadHardLimitBytes());
       const archiveBuffer = await readRawBody(req, uploadLimit);

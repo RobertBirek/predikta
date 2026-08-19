@@ -1,4 +1,12 @@
-﻿import { createDecipheriv, createCipheriv, createHmac, pbkdf2Sync, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+﻿import {
+  createDecipheriv,
+  createCipheriv,
+  createHmac,
+  pbkdf2Sync,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
 import { access, copyFile, mkdtemp, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -123,6 +131,15 @@ type UploadArchiveInput = {
   serviceClient: SupabaseClient;
 };
 
+type RestoreDrillReportInput = {
+  actorUserId: string;
+  status: string;
+  archiveKey: string;
+  stage: string;
+  durationMs: number;
+  serviceClient: SupabaseClient;
+};
+
 type PreflightContext = {
   appVersion: string;
   currentSchemaVersion: string | null;
@@ -148,9 +165,7 @@ type BackupSignature = {
 };
 
 function getBackupSigningKey(): string | null {
-  return process.env.BACKUP_SIGNING_KEY?.trim()
-    || process.env.BOOTSTRAP_CONFIG_ENCRYPTION_KEY?.trim()
-    || null;
+  return process.env.BACKUP_SIGNING_KEY?.trim() || process.env.BOOTSTRAP_CONFIG_ENCRYPTION_KEY?.trim() || null;
 }
 
 function signBackupChecksums(rawChecksums: string, signingKey: string): string {
@@ -163,10 +178,12 @@ const BACKUP_ENCRYPTION_ITERATIONS = 200000;
 const BACKUP_ENCRYPTION_KEY_BYTES = 48;
 
 function getBackupEncryptionKey(): string | null {
-  return process.env.BACKUP_ENCRYPTION_KEY?.trim()
-    || process.env.BACKUP_SIGNING_KEY?.trim()
-    || process.env.BOOTSTRAP_CONFIG_ENCRYPTION_KEY?.trim()
-    || null;
+  return (
+    process.env.BACKUP_ENCRYPTION_KEY?.trim() ||
+    process.env.BACKUP_SIGNING_KEY?.trim() ||
+    process.env.BOOTSTRAP_CONFIG_ENCRYPTION_KEY?.trim() ||
+    null
+  );
 }
 
 function deriveBackupEncryptionMaterial(passphrase: string, salt: Buffer): { key: Buffer; iv: Buffer } {
@@ -194,11 +211,7 @@ async function encryptArchiveFile(sourcePath: string, targetPath: string, passph
   const output = createWriteStream(targetPath, { flags: "w" });
   output.write(BACKUP_ENCRYPTION_MAGIC);
   output.write(salt);
-  await pipeline(
-    createReadStream(sourcePath),
-    createCipheriv("aes-256-cbc", key, iv),
-    output,
-  );
+  await pipeline(createReadStream(sourcePath), createCipheriv("aes-256-cbc", key, iv), output);
 }
 
 async function decryptArchiveFile(sourcePath: string, targetPath: string, passphrase: string): Promise<void> {
@@ -206,7 +219,10 @@ async function decryptArchiveFile(sourcePath: string, targetPath: string, passph
   try {
     const header = Buffer.alloc(BACKUP_ENCRYPTION_MAGIC.length + BACKUP_ENCRYPTION_SALT_BYTES);
     const { bytesRead } = await handle.read(header, 0, header.length, 0);
-    if (bytesRead !== header.length || !header.subarray(0, BACKUP_ENCRYPTION_MAGIC.length).equals(BACKUP_ENCRYPTION_MAGIC)) {
+    if (
+      bytesRead !== header.length ||
+      !header.subarray(0, BACKUP_ENCRYPTION_MAGIC.length).equals(BACKUP_ENCRYPTION_MAGIC)
+    ) {
       throw new Error("Backup nie ma oczekiwanego nagłówka szyfrowania.");
     }
 
@@ -407,7 +423,10 @@ async function createMigrationHistorySnapshot(outputRoot: string): Promise<{ cou
   };
 }
 
-async function listBucketObjects(serviceClient: SupabaseClient, bucket: string): Promise<StorageManifest["buckets"][number]["objects"]> {
+async function listBucketObjects(
+  serviceClient: SupabaseClient,
+  bucket: string,
+): Promise<StorageManifest["buckets"][number]["objects"]> {
   const discovered: StorageManifest["buckets"][number]["objects"] = [];
   const queue: string[] = [""];
 
@@ -423,7 +442,11 @@ async function listBucketObjects(serviceClient: SupabaseClient, bucket: string):
       });
 
       if (error) {
-        throw new ApiError(500, "storage_list_failed", `Nie udało się pobrać listy obiektów ${bucket}/${prefix}: ${error.message}`);
+        throw new ApiError(
+          500,
+          "storage_list_failed",
+          `Nie udało się pobrać listy obiektów ${bucket}/${prefix}: ${error.message}`,
+        );
       }
 
       const items = (data ?? []) as unknown as Array<Record<string, unknown>>;
@@ -476,7 +499,11 @@ async function exportStorageObjects(serviceClient: SupabaseClient, outputRoot: s
 
   const { data: buckets, error: bucketsError } = await serviceClient.storage.listBuckets();
   if (bucketsError) {
-    throw new ApiError(500, "storage_list_buckets_failed", `Nie udało się pobrać listy bucketów: ${bucketsError.message}`);
+    throw new ApiError(
+      500,
+      "storage_list_buckets_failed",
+      `Nie udało się pobrać listy bucketów: ${bucketsError.message}`,
+    );
   }
 
   const availableBuckets = (buckets ?? [])
@@ -487,9 +514,7 @@ async function exportStorageObjects(serviceClient: SupabaseClient, outputRoot: s
     .filter((bucket): bucket is { name: string; public: boolean } => Boolean(bucket.name))
     .sort((left, right) => left.name.localeCompare(right.name));
 
-  const bucketsToExport = availableBuckets
-    .filter((bucket) => bucket.name !== "backups")
-    .map((bucket) => bucket);
+  const bucketsToExport = availableBuckets.filter((bucket) => bucket.name !== "backups").map((bucket) => bucket);
 
   const manifest: StorageManifest = {
     buckets: [],
@@ -505,7 +530,9 @@ async function exportStorageObjects(serviceClient: SupabaseClient, outputRoot: s
       const localPath = resolve(bucketFolder, objectInfo.path);
       await ensureDir(dirname(localPath));
 
-      const { data: fileBlob, error: downloadError } = await serviceClient.storage.from(bucketInfo.name).download(objectInfo.path);
+      const { data: fileBlob, error: downloadError } = await serviceClient.storage
+        .from(bucketInfo.name)
+        .download(objectInfo.path);
       if (downloadError) {
         throw new ApiError(
           500,
@@ -541,9 +568,7 @@ async function exportStorageObjects(serviceClient: SupabaseClient, outputRoot: s
   };
 }
 
-async function createBackupArtifact(
-  input: CreateBackupInput & { backupsRoot: string },
-): Promise<BackupArtifact> {
+async function createBackupArtifact(input: CreateBackupInput & { backupsRoot: string }): Promise<BackupArtifact> {
   const backupKey = generateBackupKey(input.label);
   const root = resolve(input.backupsRoot);
   const artifactsRoot = getArtifactsRoot(root);
@@ -561,11 +586,7 @@ async function createBackupArtifact(
     const dataPath = resolve(payloadDir, "data.sql");
     const excludeTableArgs = LIVE_RESTORE_EXCLUDED_TABLES.flatMap((table) => [`--exclude-table=${table}`]);
 
-    await writeFile(
-      rolesPath,
-      "-- Roles are intentionally excluded from runtime live restore backups.\n",
-      "utf8",
-    );
+    await writeFile(rolesPath, "-- Roles are intentionally excluded from runtime live restore backups.\n", "utf8");
 
     await runCommand({
       command: "pg_dump",
@@ -733,9 +754,8 @@ async function runBackupPreflight(archivePath: string, context: PreflightContext
         preflight.backup_schema_version = manifest.db_schema_version;
 
         preflight.app_version_compatible = manifest.app_version === context.appVersion;
-        preflight.schema_version_compatible = context.currentSchemaVersion !== null
-          ? manifest.db_schema_version === context.currentSchemaVersion
-          : false;
+        preflight.schema_version_compatible =
+          context.currentSchemaVersion !== null ? manifest.db_schema_version === context.currentSchemaVersion : false;
 
         if (!preflight.app_version_compatible) {
           preflight.errors.push(
@@ -791,9 +811,9 @@ async function runBackupPreflight(archivePath: string, context: PreflightContext
           const signature = await readJsonFile<BackupSignature>(signaturePath);
           const actualSignature = signBackupChecksums(checksumsRaw, signingKey);
           if (
-            signature.algorithm !== "hmac-sha256"
-            || signature.signed_file !== CHECKSUMS_FILE
-            || !timingSafeHexEqual(actualSignature, signature.hmac_sha256)
+            signature.algorithm !== "hmac-sha256" ||
+            signature.signed_file !== CHECKSUMS_FILE ||
+            !timingSafeHexEqual(actualSignature, signature.hmac_sha256)
           ) {
             preflight.checksums_valid = false;
             preflight.checksum_errors.push("Nieprawidłowy podpis backupu.");
@@ -855,6 +875,7 @@ async function writeAuditLog(input: {
   entityId: string | null;
   details: Record<string, unknown>;
   req?: IncomingMessage;
+  includeRequestMetadata?: boolean;
 }): Promise<void> {
   const ipAddress = typeof input.req?.socket?.remoteAddress === "string" ? input.req.socket.remoteAddress : null;
   const userAgent = typeof input.req?.headers["user-agent"] === "string" ? input.req.headers["user-agent"] : null;
@@ -864,10 +885,7 @@ async function writeAuditLog(input: {
     action: input.action,
     entity_type: input.entityType,
     entity_id: input.entityId,
-    details: {
-      ...input.details,
-      user_agent: userAgent,
-    },
+    details: input.includeRequestMetadata === false ? input.details : { ...input.details, user_agent: userAgent },
     ip_address: ipAddress,
   });
 
@@ -876,10 +894,13 @@ async function writeAuditLog(input: {
   }
 }
 
-async function ensureAppRelease(serviceClient: SupabaseClient, release: {
-  appVersion: string;
-  dbSchemaVersion: string;
-}): Promise<void> {
+async function ensureAppRelease(
+  serviceClient: SupabaseClient,
+  release: {
+    appVersion: string;
+    dbSchemaVersion: string;
+  },
+): Promise<void> {
   const { data: existing, error: existingError } = await serviceClient
     .from("app_releases")
     .select("id")
@@ -909,11 +930,7 @@ async function ensureAppRelease(serviceClient: SupabaseClient, release: {
 }
 
 async function fetchCatalogRow(serviceClient: SupabaseClient, backupId: string): Promise<BackupCatalogRow> {
-  const { data, error } = await serviceClient
-    .from("backup_catalog")
-    .select("*")
-    .eq("id", backupId)
-    .maybeSingle();
+  const { data, error } = await serviceClient.from("backup_catalog").select("*").eq("id", backupId).maybeSingle();
 
   if (error) {
     throw new ApiError(500, "backup_catalog_read_failed", `Nie udało się odczytać backup_catalog: ${error.message}`);
@@ -940,11 +957,53 @@ export class BackupsService {
     await ensureDir(getUploadsRoot(this.backupsRoot));
   }
 
+  async reportRestoreDrill(input: RestoreDrillReportInput): Promise<void> {
+    const validStatuses = new Set(["succeeded", "failed"]);
+    const validStages = new Set([
+      "download",
+      "decrypt",
+      "signature",
+      "checksums",
+      "schema",
+      "data",
+      "verify",
+      "cleanup",
+    ]);
+    const validArchiveKey =
+      typeof input.archiveKey === "string" &&
+      input.archiveKey.length >= 1 &&
+      input.archiveKey.length <= 512 &&
+      !/[\p{Cc}]/u.test(input.archiveKey);
+    const validDuration = Number.isInteger(input.durationMs) && input.durationMs >= 0 && input.durationMs <= 14_400_000;
+
+    if (!validStatuses.has(input.status) || !validArchiveKey || !validStages.has(input.stage) || !validDuration) {
+      throw new ApiError(400, "invalid_restore_drill_report", "Nieprawidłowy raport restore drill.");
+    }
+
+    await writeAuditLog({
+      serviceClient: input.serviceClient,
+      actorUserId: input.actorUserId,
+      action: input.status === "succeeded" ? "backup.restore_drill_succeeded" : "backup.restore_drill_failed",
+      entityType: "backup_restore_drill",
+      entityId: null,
+      details: {
+        archive_key: input.archiveKey,
+        stage: input.stage,
+        duration_ms: input.durationMs,
+      },
+      includeRequestMetadata: false,
+    });
+  }
+
   async createBackup(input: CreateBackupInput, req?: IncomingMessage): Promise<{ backup: BackupCatalogRow }> {
     await this.ensureRoots();
 
     if (!input.currentSchemaVersion) {
-      throw new ApiError(409, "schema_version_missing", "Brak aktywnej db_schema_version. Nie można utworzyć wersjonowanego backupu.");
+      throw new ApiError(
+        409,
+        "schema_version_missing",
+        "Brak aktywnej db_schema_version. Nie można utworzyć wersjonowanego backupu.",
+      );
     }
 
     const artifact = await createBackupArtifact({
@@ -1024,22 +1083,22 @@ export class BackupsService {
         is_default_template: mapped.is_default_template,
         app_version: mapped.app_version,
         db_schema_version: mapped.db_schema_version,
-        compatibility: (
+        compatibility:
           isExactVersionCompatible(mapped.app_version, mapped.db_schema_version, {
             appVersion: input.appVersion,
             currentSchemaVersion: input.currentSchemaVersion,
-          })
-          && isRuntimeLiveRestoreSafe(mapped.manifest_json)
-        )
-          ? "compatible"
-          : "incompatible",
+          }) && isRuntimeLiveRestoreSafe(mapped.manifest_json)
+            ? "compatible"
+            : "incompatible",
       };
     });
 
     return { backups };
   }
 
-  async getBackupDetails(input: BackupDetailsInput): Promise<{ backup: BackupCatalogRow; preflight: BackupPreflightResult }> {
+  async getBackupDetails(
+    input: BackupDetailsInput,
+  ): Promise<{ backup: BackupCatalogRow; preflight: BackupPreflightResult }> {
     const backup = await fetchCatalogRow(input.serviceClient, input.backupId);
     const archivePath = resolveWithinRoot(this.backupsRoot, backup.storage_path);
 
@@ -1058,13 +1117,14 @@ export class BackupsService {
     const backup = await fetchCatalogRow(input.serviceClient, input.backupId);
     const archivePath = resolveWithinRoot(this.backupsRoot, backup.storage_path);
 
-    const { error } = await input.serviceClient
-      .from("backup_catalog")
-      .delete()
-      .eq("id", backup.id);
+    const { error } = await input.serviceClient.from("backup_catalog").delete().eq("id", backup.id);
 
     if (error) {
-      throw new ApiError(500, "backup_catalog_delete_failed", `Nie udało się usunąć backupu z katalogu: ${error.message}`);
+      throw new ApiError(
+        500,
+        "backup_catalog_delete_failed",
+        `Nie udało się usunąć backupu z katalogu: ${error.message}`,
+      );
     }
 
     await safeRm(archivePath);
@@ -1123,15 +1183,21 @@ export class BackupsService {
 
   async setDefaultTemplate(input: SetDefaultInput, req?: IncomingMessage): Promise<{ backup: BackupCatalogRow }> {
     if (!input.currentSchemaVersion) {
-      throw new ApiError(409, "schema_version_missing", "Brak aktywnej db_schema_version. Nie można ustawić domyślnego template backupu.");
+      throw new ApiError(
+        409,
+        "schema_version_missing",
+        "Brak aktywnej db_schema_version. Nie można ustawić domyślnego template backupu.",
+      );
     }
 
     const backup = await fetchCatalogRow(input.serviceClient, input.backupId);
 
-    if (!isExactVersionCompatible(backup.app_version, backup.db_schema_version, {
-      appVersion: input.appVersion,
-      currentSchemaVersion: input.currentSchemaVersion,
-    })) {
+    if (
+      !isExactVersionCompatible(backup.app_version, backup.db_schema_version, {
+        appVersion: input.appVersion,
+        currentSchemaVersion: input.currentSchemaVersion,
+      })
+    ) {
       throw new ApiError(
         409,
         "backup_version_incompatible",
@@ -1146,7 +1212,11 @@ export class BackupsService {
       .eq("db_schema_version", backup.db_schema_version);
 
     if (clearError) {
-      throw new ApiError(500, "backup_default_clear_failed", `Nie udało się wyczyścić domyślnych template: ${clearError.message}`);
+      throw new ApiError(
+        500,
+        "backup_default_clear_failed",
+        `Nie udało się wyczyścić domyślnych template: ${clearError.message}`,
+      );
     }
 
     const { data, error } = await input.serviceClient
@@ -1157,7 +1227,11 @@ export class BackupsService {
       .single();
 
     if (error) {
-      throw new ApiError(500, "backup_default_set_failed", `Nie udało się ustawić domyślnego template: ${error.message}`);
+      throw new ApiError(
+        500,
+        "backup_default_set_failed",
+        `Nie udało się ustawić domyślnego template: ${error.message}`,
+      );
     }
 
     const updated = mapCatalogRow(data as Record<string, unknown>);
@@ -1179,7 +1253,10 @@ export class BackupsService {
     return { backup: updated };
   }
 
-  async requestRestore(input: RestoreRequestInput, req?: IncomingMessage): Promise<{ job: RestoreJobRow; preflight: BackupPreflightResult }> {
+  async requestRestore(
+    input: RestoreRequestInput,
+    req?: IncomingMessage,
+  ): Promise<{ job: RestoreJobRow; preflight: BackupPreflightResult }> {
     if (!input.confirmDestructive) {
       throw new ApiError(400, "destructive_confirm_required", "Restore wymaga confirm_destructive=true.");
     }
@@ -1286,7 +1363,11 @@ export class BackupsService {
         .in("id", backupIds);
 
       if (backupsError) {
-        throw new ApiError(500, "restore_jobs_backup_meta_failed", `Nie udało się odczytać metadanych backupów: ${backupsError.message}`);
+        throw new ApiError(
+          500,
+          "restore_jobs_backup_meta_failed",
+          `Nie udało się odczytać metadanych backupów: ${backupsError.message}`,
+        );
       }
 
       for (const backup of backups ?? []) {
@@ -1326,7 +1407,10 @@ export class BackupsService {
     await writeFile(rawArchivePath, input.archiveBuffer);
 
     try {
-      if (encryptionKey && !input.archiveBuffer.subarray(0, BACKUP_ENCRYPTION_MAGIC.length).equals(BACKUP_ENCRYPTION_MAGIC)) {
+      if (
+        encryptionKey &&
+        !input.archiveBuffer.subarray(0, BACKUP_ENCRYPTION_MAGIC.length).equals(BACKUP_ENCRYPTION_MAGIC)
+      ) {
         await encryptArchiveFile(rawArchivePath, archivePath, encryptionKey);
       } else {
         await rename(rawArchivePath, archivePath);
@@ -1370,7 +1454,11 @@ export class BackupsService {
         .single();
 
       if (error) {
-        throw new ApiError(500, "upload_catalog_insert_failed", `Nie udało się zapisać uploadu w backup_catalog: ${error.message}`);
+        throw new ApiError(
+          500,
+          "upload_catalog_insert_failed",
+          `Nie udało się zapisać uploadu w backup_catalog: ${error.message}`,
+        );
       }
 
       backupId = String((data as { id: string }).id);
@@ -1391,7 +1479,10 @@ export class BackupsService {
     return { upload: metadata };
   }
 
-  async requestRestoreFromUpload(input: RestoreUploadRequestInput, req?: IncomingMessage): Promise<{ job: RestoreJobRow; preflight: BackupPreflightResult }> {
+  async requestRestoreFromUpload(
+    input: RestoreUploadRequestInput,
+    req?: IncomingMessage,
+  ): Promise<{ job: RestoreJobRow; preflight: BackupPreflightResult }> {
     if (!input.confirmDestructive) {
       throw new ApiError(400, "destructive_confirm_required", "Restore wymaga confirm_destructive=true.");
     }
@@ -1429,14 +1520,21 @@ export class BackupsService {
         preflight_result_json: inspection.preflight,
         result_json: inspection.preflight.compatible
           ? { logs: ["Job dodany do kolejki restore (upload)."] }
-          : { logs: ["Restore z uploadu zablokowany przez preflight."], error: inspection.preflight.errors.join(" | ") },
+          : {
+              logs: ["Restore z uploadu zablokowany przez preflight."],
+              error: inspection.preflight.errors.join(" | "),
+            },
         requested_by: input.actorUserId,
       })
       .select("*")
       .single();
 
     if (error) {
-      throw new ApiError(500, "restore_upload_job_insert_failed", `Nie udało się utworzyć joba restore z uploadu: ${error.message}`);
+      throw new ApiError(
+        500,
+        "restore_upload_job_insert_failed",
+        `Nie udało się utworzyć joba restore z uploadu: ${error.message}`,
+      );
     }
 
     const job = mapRestoreJobRow(data as Record<string, unknown>);
@@ -1487,10 +1585,18 @@ export class BackupsService {
     this.runningJobs.set(input.jobId, execution);
   }
 
-  private async updateRestoreJob(serviceClient: SupabaseClient, jobId: string, payload: Record<string, unknown>): Promise<void> {
+  private async updateRestoreJob(
+    serviceClient: SupabaseClient,
+    jobId: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
     const { error } = await serviceClient.from("restore_jobs").update(payload).eq("id", jobId);
     if (error) {
-      throw new ApiError(500, "restore_job_update_failed", `Nie udało się zaktualizować restore joba: ${error.message}`);
+      throw new ApiError(
+        500,
+        "restore_job_update_failed",
+        `Nie udało się zaktualizować restore joba: ${error.message}`,
+      );
     }
   }
 
@@ -1593,7 +1699,11 @@ export class BackupsService {
 
     const { data: existingBuckets, error: bucketsError } = await serviceClient.storage.listBuckets();
     if (bucketsError) {
-      throw new ApiError(500, "restore_storage_buckets_failed", `Nie udało się pobrać bucketów: ${bucketsError.message}`);
+      throw new ApiError(
+        500,
+        "restore_storage_buckets_failed",
+        `Nie udało się pobrać bucketów: ${bucketsError.message}`,
+      );
     }
 
     const currentBuckets: StorageBucketSnapshot[] = [];
@@ -1614,7 +1724,9 @@ export class BackupsService {
     const plan = buildStorageRestorePlan(manifest, currentBuckets);
 
     for (const bucketToCreate of plan.bucketsToCreate) {
-      const { error: createError } = await serviceClient.storage.createBucket(bucketToCreate.bucket, { public: bucketToCreate.public });
+      const { error: createError } = await serviceClient.storage.createBucket(bucketToCreate.bucket, {
+        public: bucketToCreate.public,
+      });
       if (createError && !createError.message.toLowerCase().includes("already exists")) {
         throw new ApiError(
           500,
@@ -1658,10 +1770,12 @@ export class BackupsService {
         }
 
         const content = await readFile(sourcePath);
-        const { error: uploadError } = await serviceClient.storage.from(bucketData.bucket).upload(objectInfo.path, content, {
-          upsert: true,
-          contentType: objectInfo.mime_type ?? undefined,
-        });
+        const { error: uploadError } = await serviceClient.storage
+          .from(bucketData.bucket)
+          .upload(objectInfo.path, content, {
+            upsert: true,
+            contentType: objectInfo.mime_type ?? undefined,
+          });
 
         if (uploadError) {
           throw new ApiError(
