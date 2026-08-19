@@ -46,7 +46,7 @@ esac
 STATE_DIR="${DATA_ROOT}/logs"
 STATE_FILE="${STATE_DIR}/stack-health.state"
 LOG_FILE="${STATE_DIR}/stack-health.log"
-BACKUP_HEALTH_FILE="${STATE_DIR}/backup-health.state"
+BACKUP_HEALTH_FILE="${DATA_ROOT}/backup-health/backup-health.state"
 ALERT_URL="${ALERT_URL_VALUE#STACK_HEALTH_ALERT_URL=}"
 # Restarty od poprzedniego sprawdzenia traktuj jako problem, gdy przybyło ich > tyle.
 RESTART_DELTA_THRESHOLD="${RESTART_THRESHOLD_VALUE#STACK_HEALTH_RESTART_DELTA_THRESHOLD=}"
@@ -125,6 +125,27 @@ check_backup_freshness() {
   fi
 }
 
+check_backup_failure() {
+  local kind="$1" result stage throttle_key last_alert
+  result="$(backup_health_get "${BACKUP_HEALTH_FILE}" "${kind}_last_result")"
+  throttle_key="alerted:backup-${kind}-failed"
+
+  if [ "${result}" != "failed" ]; then
+    state_set "${throttle_key}" "0"
+    return
+  fi
+
+  stage="$(backup_health_safe_value "${kind}_last_error_stage" "$(backup_health_get "${BACKUP_HEALTH_FILE}" "${kind}_last_error_stage")")"
+  problems=$((problems + 1))
+  last_alert="$(state_get "${throttle_key}")"
+  if [ -z "${last_alert}" ] || [ $((now - last_alert)) -ge "${REALERT_SECONDS}" ]; then
+    alert "Predikta stack: backup nieudany" "${kind}: bieżący backup nieudany (etap=${stage})"
+    state_set "${throttle_key}" "${now}"
+  else
+    log "PROBLEM (throttled) ${kind}: bieżący backup nieudany (etap=${stage})"
+  fi
+}
+
 # ---- Kontenery ----
 problems=0
 now="$(date +%s)"
@@ -172,12 +193,23 @@ while IFS= read -r line; do
 done < <("${COMPOSE_CMD[@]}" ps -a --format '{{.Name}}|{{.State}}|{{.Health}}' 2>/dev/null || true)
 
 # ---- Świeżość backupów ----
+check_backup_failure local
 check_backup_freshness local "${BACKUP_MAX_AGE_SECONDS}"
-if [ "$(backup_health_get "${BACKUP_HEALTH_FILE}" offsite_last_result)" != "skipped" ]; then
-  check_backup_freshness offsite "${BACKUP_OFFSITE_MAX_AGE_SECONDS}"
-else
-  state_set "alerted:backup-offsite" "0"
-fi
+offsite_result="$(backup_health_get "${BACKUP_HEALTH_FILE}" offsite_last_result)"
+case "${offsite_result}" in
+  success)
+    state_set "alerted:backup-offsite-failed" "0"
+    check_backup_freshness offsite "${BACKUP_OFFSITE_MAX_AGE_SECONDS}"
+    ;;
+  failed)
+    check_backup_failure offsite
+    check_backup_freshness offsite "${BACKUP_OFFSITE_MAX_AGE_SECONDS}"
+    ;;
+  *)
+    state_set "alerted:backup-offsite" "0"
+    state_set "alerted:backup-offsite-failed" "0"
+    ;;
+esac
 if [ "${RESTORE_DRILL_ENABLED}" = "true" ]; then
   check_backup_freshness drill "${RESTORE_DRILL_MAX_AGE_SECONDS}"
 fi

@@ -100,6 +100,25 @@ services:
     #   DRAW_SYNC_GAME_KEYS => per-game triggers (comma-separated keys)
     #   DRAW_SYNC_DO_PRIZES / DO_JACKPOTS / DO_HIGHEST_WINS => extra data
 
+  # Inicjalizuje wyłącznie katalog stanu backupu dla workera node:node.
+  backup-health-init:
+    image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
+    build:
+      context: ..
+      dockerfile: Dockerfile.api
+    restart: "no"
+    cap_drop:
+      - ALL
+    # Jedyna capability konieczna do przekazania własności katalogu workerowi.
+    cap_add:
+      - CHOWN
+    security_opt:
+      - "no-new-privileges:true"
+    user: "0:0"
+    command: ["sh", "-ceu", "mkdir -p /app/ops-logs && chown 1000:1000 /app/ops-logs"]
+    volumes:
+      - ${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs
+
   # Nocny backup aplikacyjny (02:30 CET) + retencja BACKUP_RETENTION_DAYS dni.
   backup-nightly:
     image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
@@ -113,6 +132,8 @@ services:
       - "no-new-privileges:true"
     user: "node:node"
     depends_on:
+      backup-health-init:
+        condition: service_completed_successfully
       admincore-api:
         condition: service_healthy
       db:
@@ -143,7 +164,7 @@ services:
     volumes:
       - ./scripts:/app/deploy/scripts:ro
       - ${DATA_ROOT:-./volumes}/backups:/app/backups:ro
-      - ${DATA_ROOT:-./volumes}/logs:/app/ops-logs
+      - ${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs
     networks:
       - internal
 

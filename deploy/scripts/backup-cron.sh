@@ -103,16 +103,29 @@ for item in items:
 }
 
 run_s3_sync() {
-  if [ -z "${S3_BACKUP_ACCESS_KEY:-}" ] || [ -z "${S3_BACKUP_SECRET_KEY:-}" ]; then
-    log "s3: brak konfiguracji S3 — pomijam upload off-site"
-    return 0
-  fi
   log "s3: synchronizacja off-site..."
   node /app/deploy/scripts/s3-backup-sync.mjs
 }
 
+s3_configuration_state() {
+  local configured=0 value
+  for value in \
+    "${S3_BACKUP_ENDPOINT:-}" \
+    "${S3_BACKUP_BUCKET:-}" \
+    "${S3_BACKUP_ACCESS_KEY:-}" \
+    "${S3_BACKUP_SECRET_KEY:-}"; do
+    [ -n "${value}" ] && configured=$((configured + 1))
+  done
+
+  case "${configured}" in
+    0) printf '%s\n' unconfigured ;;
+    4) printf '%s\n' configured ;;
+    *) printf '%s\n' partial ;;
+  esac
+}
+
 run_once() {
-  local jwt super_admin_id
+  local jwt super_admin_id s3_state
   if ! super_admin_id="$(get_super_admin_id)" || [ -z "${super_admin_id}" ]; then
     backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result failed
     backup_health_set "${BACKUP_HEALTH_FILE}" local_last_error_stage auth
@@ -141,21 +154,31 @@ run_once() {
   backup_health_set "${BACKUP_HEALTH_FILE}" local_success_at "$(date +%s)" || return 1
   backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result success || return 1
 
-  if [ -z "${S3_BACKUP_ACCESS_KEY:-}" ] || [ -z "${S3_BACKUP_SECRET_KEY:-}" ]; then
-    backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result skipped || return 1
-    backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_stage unconfigured || return 1
-    return 0
-  fi
+  s3_state="$(s3_configuration_state)"
+  case "${s3_state}" in
+    unconfigured)
+      backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result skipped || return 1
+      backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_stage unconfigured || return 1
+      return 0
+      ;;
+    partial)
+      backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result failed || return 1
+      backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_error_stage unknown || return 1
+      log "s3: niepełna konfiguracja off-site"
+      return 1
+      ;;
+    configured)
+      if ! run_s3_sync; then
+        backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result failed
+        backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_error_stage upload
+        log "s3: synchronizacja off-site nieudana"
+        return 1
+      fi
 
-  if ! run_s3_sync; then
-    backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result failed
-    backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_error_stage upload
-    log "s3: synchronizacja off-site nieudana"
-    return 1
-  fi
-
-  backup_health_set "${BACKUP_HEALTH_FILE}" offsite_success_at "$(date +%s)" || return 1
-  backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result success || return 1
+      backup_health_set "${BACKUP_HEALTH_FILE}" offsite_success_at "$(date +%s)" || return 1
+      backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result success || return 1
+      ;;
+  esac
 }
 
 sleep_until_next_run() {

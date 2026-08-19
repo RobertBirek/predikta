@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 const backupHealthLibrary = join(process.cwd(), "deploy/scripts/lib/backup-health.sh");
 const backupCronScript = join(process.cwd(), "deploy/scripts/backup-cron.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
+const composeFile = join(process.cwd(), "deploy/compose.yaml");
 
 function runBackupHealthScript(source: string) {
   return execFileSync("bash", ["-ceu", source], { encoding: "utf8" });
@@ -20,6 +21,39 @@ describe("backup health script helpers", () => {
     expect(healthScript).toContain("BACKUP_MAX_AGE_SECONDS");
     expect(healthScript).toContain("BACKUP_OFFSITE_MAX_AGE_SECONDS");
     expect(healthScript).toContain("RESTORE_DRILL_MAX_AGE_SECONDS");
+  });
+
+  it("inicjalizuje dedykowany katalog stanu backupu dla UID i GID node", () => {
+    const compose = readFileSync(composeFile, "utf8");
+    const initService = compose.slice(compose.indexOf("  backup-health-init:"), compose.indexOf("  backup-nightly:"));
+    const backupWorker = compose.slice(compose.indexOf("  backup-nightly:"), compose.indexOf("  draws-sync-nightly:"));
+
+    expect(initService).toContain('user: "0:0"');
+    expect(initService).toContain("cap_drop:");
+    expect(initService).toContain("chown 1000:1000 /app/ops-logs");
+    expect(initService).toContain("${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs");
+    expect(backupWorker).toContain("condition: service_completed_successfully");
+    expect(backupWorker).toContain("${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs");
+    expect(backupWorker).not.toContain("${DATA_ROOT:-./volumes}/logs:/app/ops-logs");
+  });
+
+  it("odrzuca częściową konfigurację S3 bez zapisu sukcesu off-site", () => {
+    const backupScript = readFileSync(backupCronScript, "utf8");
+
+    expect(backupScript).toContain("s3_configuration_state");
+    expect(backupScript).toContain("S3_BACKUP_ENDPOINT");
+    expect(backupScript).toContain("S3_BACKUP_BUCKET");
+    expect(backupScript).toContain("partial)");
+    expect(backupScript).toContain("offsite_last_error_stage unknown");
+  });
+
+  it("pomija kontrolę off-site bez jego statusu i alarmuje osobno o bieżącym błędzie", () => {
+    const healthScript = readFileSync(stackHealthScript, "utf8");
+
+    expect(healthScript).toMatch(/success\)[\s\S]*failed\)/);
+    expect(healthScript).toContain("check_backup_failure");
+    expect(healthScript).toContain('throttle_key="alerted:backup-${kind}-failed"');
+    expect(healthScript).toContain("backup_health_safe_value");
   });
 
   it("zapisuje stan atomowo przez plik tymczasowy", () => {
