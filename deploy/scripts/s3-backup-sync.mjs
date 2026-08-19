@@ -82,8 +82,7 @@ async function s3Request(method, key, { body, expectStatus = [200] } = {}) {
   const url = `${endpoint}${canonicalPath}`;
   const response = await fetch(url, { method, headers, body: body ?? undefined });
   if (!expectStatus.includes(response.status)) {
-    const text = await response.text().catch(() => "");
-    throw new Error(`S3 ${method} ${canonicalPath} -> HTTP ${response.status}: ${text.slice(0, 300)}`);
+    throw new Error(`S3 ${method} ${canonicalPath} -> HTTP ${response.status}`);
   }
   return response;
 }

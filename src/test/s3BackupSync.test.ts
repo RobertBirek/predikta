@@ -56,4 +56,17 @@ describe("selectLatestArchive", () => {
       script.indexOf('const downloadIndex = process.argv.indexOf("--download");'),
     );
   });
+
+  it("nie interpoluje treści odpowiedzi S3 w błędzie", () => {
+    const script = readFileSync(scriptPath, "utf8");
+    const s3Request = script.slice(
+      script.indexOf("async function s3Request"),
+      script.indexOf("async function listObjects"),
+    );
+    const errorMessage = s3Request.match(/throw new Error\(([\s\S]*?)\);/)?.[1] ?? "";
+
+    expect(errorMessage).toBe("`S3 ${method} ${canonicalPath} -> HTTP ${response.status}`");
+    expect(errorMessage).not.toContain("text.slice");
+    expect(errorMessage).not.toMatch(/\$\{(?:text|body)(?:\.|\})/);
+  });
 });
