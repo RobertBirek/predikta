@@ -12,6 +12,7 @@ DATABASE_CREATED=false
 CURRENT_STAGE=unknown
 LATEST_KEY=""
 STARTED_AT=0
+STARTED_AT_MS=0
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -57,15 +58,15 @@ psql_scratch() {
 
 report_http() {
   local result="$1" stage="$2" duration="$3" archive_key="$4" endpoint payload
-  endpoint="${RESTORE_DRILL_REPORT_ENDPOINT:-}"
-  [ -n "${JWT:-}" ] && [ -n "${ANON_KEY:-}" ] && [ -n "$endpoint" ] || return 0
+  endpoint="${BASE_API_URL:-http://admincore-api:8787}/api/backups/drills/report"
+  [ -n "${JWT:-}" ] && [ -n "${ANON_KEY:-}" ] || return 0
   payload="$(RESTORE_DRILL_RESULT="$result" RESTORE_DRILL_STAGE="$stage" RESTORE_DRILL_DURATION="$duration" RESTORE_DRILL_ARCHIVE_KEY="$archive_key" node --input-type=module - <<'NODE'
 const duration = Number(process.env.RESTORE_DRILL_DURATION);
 process.stdout.write(JSON.stringify({
-  result: process.env.RESTORE_DRILL_RESULT,
-  stage: process.env.RESTORE_DRILL_STAGE,
-  duration_seconds: Number.isSafeInteger(duration) && duration >= 0 ? duration : 0,
+  status: process.env.RESTORE_DRILL_RESULT,
   archive_key: process.env.RESTORE_DRILL_ARCHIVE_KEY || null,
+  stage: process.env.RESTORE_DRILL_STAGE,
+  duration_ms: Number.isSafeInteger(duration) && duration >= 0 ? duration : 0,
 }));
 NODE
 )"
@@ -112,17 +113,17 @@ cleanup() {
     drill_health_set drill_last_error_stage cleanup
     log "restore drill nieudany (etap=cleanup)"
   else
-    report_result=success
+    report_result=succeeded
     report_stage=cleanup
     drill_health_set drill_success_at "$(date +%s)"
     drill_health_set drill_last_result success
   fi
   drill_health_set drill_last_stage cleanup
 
-  now="$(date +%s)"
+  now="$(date +%s%3N)"
   duration=0
-  if [[ "$STARTED_AT" =~ ^[1-9][0-9]*$ ]] && [ "$now" -ge "$STARTED_AT" ]; then
-    duration=$((now - STARTED_AT))
+  if [[ "$STARTED_AT_MS" =~ ^[1-9][0-9]*$ ]] && [ "$now" -ge "$STARTED_AT_MS" ]; then
+    duration=$((10#$now - 10#$STARTED_AT_MS))
   fi
   report_http "$report_result" "$report_stage" "$duration" "$LATEST_KEY"
 
@@ -131,6 +132,16 @@ cleanup() {
     return "$primary_exit_code"
   fi
   [ "$cleanup_failed" = false ] || return 1
+}
+
+restore_drill_verify_record_counts() {
+  local restore_directory="$1" record_counts_file table expected actual
+  record_counts_file="$TMP_DIR/record-counts"
+  restore_drill_record_counts "$restore_directory" > "$record_counts_file"
+  while IFS=$'\t' read -r table expected; do
+    actual="$(psql_scratch -tAc "SELECT count(*) FROM public.$table;" 2>/dev/null)"
+    [ "$actual" = "$expected" ] || return 1
+  done < "$record_counts_file"
 }
 
 main() {
@@ -154,6 +165,7 @@ main() {
   [ -n "$BACKUP_DECRYPTION_KEY" ] && [ -n "$BACKUP_VERIFICATION_KEY" ] || return 1
 
   STARTED_AT="$(date +%s)"
+  STARTED_AT_MS="$(date +%s%3N)"
   drill_health_set drill_last_attempt_at "$STARTED_AT"
   CURRENT_STAGE=download
   LATEST_KEY="$(node "${SCRIPT_DIR}/s3-backup-sync.mjs" --latest-key 2>/dev/null)"
@@ -191,6 +203,7 @@ main() {
   for table in draw_results draw_result_tiers profiles draw_games; do
     psql_scratch -tAc "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = '$table';" 2>/dev/null | grep -qx 1
   done
+  restore_drill_verify_record_counts "$RESTORE_DIR"
   log "restore drill zakończony"
 }
 

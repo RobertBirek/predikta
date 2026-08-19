@@ -16,7 +16,11 @@ function runBackupHealthScript(source: string) {
   return execFileSync("bash", ["-ceu", source], { encoding: "utf8" });
 }
 
-function createRestoreFixture(directory: string, signingKey = "test-signing-key") {
+function createRestoreFixture(
+  directory: string,
+  signingKey = "test-signing-key",
+  recordCounts?: Partial<Record<"draw_results" | "draw_result_tiers" | "profiles" | "draw_games", number>>,
+) {
   for (const file of ["roles.sql", "schema.sql", "data.sql"]) {
     writeFileSync(join(directory, file), `-- ${file}\n`, "utf8");
   }
@@ -37,6 +41,9 @@ function createRestoreFixture(directory: string, signingKey = "test-signing-key"
     }),
     "utf8",
   );
+  if (recordCounts) {
+    writeFileSync(join(directory, "manifest.json"), JSON.stringify({ record_counts: recordCounts }), "utf8");
+  }
 }
 
 describe("backup health script helpers", () => {
@@ -103,6 +110,93 @@ restore_drill_validate_signature ${JSON.stringify(directory)} test-signing-key`,
     }
   });
 
+  it("odczytuje tylko dozwolone record_counts z manifestu restore drillu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-"));
+
+    try {
+      createRestoreFixture(directory, "test-signing-key", { draw_results: 12, profiles: 3 });
+
+      const result = runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_record_counts ${JSON.stringify(directory)}`);
+
+      expect(result).toBe("draw_results\t12\nprofiles\t3\n");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("odrzuca restore drill, gdy record_counts manifestu nie zgadzają się ze scratch DB", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-"));
+
+    try {
+      createRestoreFixture(directory, "test-signing-key", { draw_results: 12, profiles: 3 });
+      runBackupHealthScript(`source ${JSON.stringify(restoreDrillCronScript)}
+TMP_DIR=${JSON.stringify(join(directory, "tmp"))}
+mkdir -p "$TMP_DIR"
+psql_scratch() {
+  case "$*" in
+    *draw_results*) printf '%s\\n' 12 ;;
+    *profiles*) printf '%s\\n' 3 ;;
+  esac
+}
+restore_drill_verify_record_counts ${JSON.stringify(directory)}`);
+
+      const mismatch = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+TMP_DIR=${JSON.stringify(join(directory, "tmp"))}
+mkdir -p "$TMP_DIR"
+psql_scratch() { printf '%s\\n' 0; }
+restore_drill_verify_record_counts ${JSON.stringify(directory)}`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(mismatch.status).not.toBe(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("raportuje status, archive key, etap i czas do domyślnego endpointu backendu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-report-"));
+    const bodyFile = join(directory, "body.json");
+    const urlFile = join(directory, "url.txt");
+
+    try {
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+curl() {
+  for argument in "$@"; do
+    case "$argument" in http://*|https://*) printf '%s' "$argument" > ${JSON.stringify(urlFile)} ;; esac
+  done
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = -d ]; then printf '%s' "$2" > ${JSON.stringify(bodyFile)}; return 0; fi
+    shift
+  done
+}
+JWT=test-jwt ANON_KEY=test-anon BASE_API_URL=http://api.test report_http succeeded verify 42 backup-2026.tar.gz`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).toBe(0);
+      expect(readFileSync(urlFile, "utf8")).toBe("http://api.test/api/backups/drills/report");
+      expect(JSON.parse(readFileSync(bodyFile, "utf8"))).toEqual({
+        status: "succeeded",
+        archive_key: "backup-2026.tar.gz",
+        stage: "verify",
+        duration_ms: 42,
+      });
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("sprząta wyłącznie literalną bazę scratch z FORCE i zachowuje pierwotny błąd", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-cleanup-"));
     const stateFile = join(directory, "backup-health.state");
@@ -149,7 +243,10 @@ cleanup`,
     expect(source).toContain("DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE)");
     expect(source).toContain("drill_last_attempt_at");
     expect(source).toContain("report_http");
+    expect(source).toContain("${BASE_API_URL:-http://admincore-api:8787}/api/backups/drills/report");
+    expect(source).not.toContain("RESTORE_DRILL_REPORT_ENDPOINT");
     expect(source).toContain("information_schema.tables");
+    expect(source).toContain("restore_drill_record_counts");
     for (const requiredFile of ["signature.json", "checksums.json", "roles.sql", "schema.sql", "data.sql"]) {
       expect(guardSource).toContain(requiredFile);
     }

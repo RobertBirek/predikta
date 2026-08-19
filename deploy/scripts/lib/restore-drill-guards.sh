@@ -74,3 +74,23 @@ for (const entry of checksums.files) {
 }
 NODE
 }
+
+restore_drill_record_counts() {
+  local directory="$1"
+  RESTORE_DRILL_DIRECTORY="$directory" node --input-type=module - <<'NODE'
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const manifestPath = join(process.env.RESTORE_DRILL_DIRECTORY, "manifest.json");
+if (!existsSync(manifestPath)) process.exit(0);
+const recordCounts = JSON.parse(readFileSync(manifestPath, "utf8")).record_counts;
+if (recordCounts === undefined) process.exit(0);
+if (!recordCounts || typeof recordCounts !== "object" || Array.isArray(recordCounts)) process.exit(1);
+for (const table of ["draw_results", "draw_result_tiers", "profiles", "draw_games"]) {
+  if (!Object.hasOwn(recordCounts, table)) continue;
+  const count = recordCounts[table];
+  if (!Number.isSafeInteger(count) || count < 0) process.exit(1);
+  process.stdout.write(`${table}\t${count}\n`);
+}
+NODE
+}
