@@ -118,6 +118,24 @@ restore_drill_validate_restore_payload ${JSON.stringify(directory)}`,
         { encoding: "utf8" },
       );
       expect(duplicateSql.status).not.toBe(0);
+
+      createRestoreFixture(directory);
+      const aliased = JSON.parse(readFileSync(join(directory, "checksums.json"), "utf8"));
+      aliased.files.push({
+        ...aliased.files.find((entry: { path: string }) => entry.path === "roles.sql"),
+        path: "./roles.sql",
+      });
+      writeFileSync(join(directory, "checksums.json"), JSON.stringify(aliased), "utf8");
+      const aliasedSql = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_validate_restore_payload ${JSON.stringify(directory)}`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(aliasedSql.status).not.toBe(0);
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
@@ -131,7 +149,7 @@ restore_drill_validate_schedule 15 03 05 Europe/Warsaw`);
       [
         "-ceu",
         `source ${JSON.stringify(restoreDrillCronScript)}
-restore_drill_validate_schedule 15 24 05 Europe/Warsaw`,
+restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
       ],
       { encoding: "utf8" },
     );
@@ -140,14 +158,14 @@ restore_drill_validate_schedule 15 24 05 Europe/Warsaw`,
     expect(result).toBe("");
     expect(invalid.status).not.toBe(0);
     expect(source).toContain('RESTORE_DRILL_ONCE:-false}" = "true"');
-    expect(source).toContain('"$0" --run-once');
+    expect(source).toContain("run_scheduled_restore || true");
   });
 
   it("uruchamia miesięczny scheduler restore drillu w Compose", () => {
     const compose = readFileSync(composeFile, "utf8");
     const worker = compose.slice(compose.indexOf("  restore-drill:"), compose.indexOf("  draws-sync-nightly:"));
 
-    expect(worker).toContain("restart: unless-stopped");
+    expect(worker).toContain("restart: on-failure");
     expect(worker).toContain("RESTORE_DRILL_DAY:");
     expect(worker).toContain("RESTORE_DRILL_HOUR:");
     expect(worker).toContain("RESTORE_DRILL_MINUTE:");
@@ -155,6 +173,24 @@ restore_drill_validate_schedule 15 24 05 Europe/Warsaw`,
     expect(worker).toContain("RESTORE_DRILL_ONCE:");
     expect(worker).toContain("JWT_SECRET:");
     expect(worker).toContain('command: ["bash", "/app/deploy/scripts/restore-drill-cron.sh"]');
+  });
+
+  it("wymaga poświadczeń audytu i zachowuje sukces dopiero po raporcie", () => {
+    const source = readFileSync(restoreDrillCronScript, "utf8");
+
+    expect(source).toContain('[ -n "${ANON_KEY:-}" ] || return 1');
+    expect(source.indexOf("if ! report_http")).toBeLessThan(source.indexOf('drill_success_at "$(date +%s)"'));
+    expect(source).toContain("run_scheduled_restore");
+    expect(source).toContain("SCHEDULED_CHILD");
+  });
+
+  it("stosuje osobne kolejności kluczy podpisu i szyfrowania", () => {
+    const source = readFileSync(restoreDrillCronScript, "utf8");
+
+    expect(source).toContain('BACKUP_VERIFICATION_KEY="${BACKUP_SIGNING_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}"');
+    expect(source).toContain(
+      'BACKUP_DECRYPTION_KEY="${BACKUP_ENCRYPTION_KEY:-${BACKUP_SIGNING_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}}"',
+    );
   });
 
   it("odrzuca fixture restore drillu z uszkodzonym HMAC", () => {
@@ -336,7 +372,7 @@ cleanup`,
     const source = readFileSync(restoreDrillCronScript, "utf8");
     const guardSource = readFileSync(restoreDrillGuardsLibrary, "utf8");
 
-    expect(source).toContain('${RESTORE_DRILL_ENABLED:-false}" = "true"');
+    expect(source).toContain('${RESTORE_DRILL_ENABLED:-false}" != "true"');
     expect(source).toContain("trap 'cleanup");
     expect(source).toContain("DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE)");
     expect(source).toContain("drill_last_attempt_at");

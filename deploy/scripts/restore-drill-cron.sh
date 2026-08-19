@@ -17,6 +17,7 @@ STARTED_AT=0
 STARTED_AT_MS=0
 JWT=""
 REPORT_ENABLED=false
+SCHEDULED_CHILD=""
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -62,7 +63,7 @@ psql_scratch() {
 
 restore_drill_validate_schedule() {
   local day="$1" hour="$2" minute="$3" timezone="$4"
-  [[ "$day" =~ ^(0?[1-9]|[12][0-9]|3[01])$ ]] || return 1
+  [[ "$day" =~ ^(0?[1-9]|1[0-9]|2[0-8])$ ]] || return 1
   [[ "$hour" =~ ^([01][0-9]|2[0-3])$ ]] || return 1
   [[ "$minute" =~ ^[0-5][0-9]$ ]] || return 1
   [[ "$timezone" =~ ^[A-Za-z0-9_+/-]+$ ]] && [ -f "/usr/share/zoneinfo/$timezone" ]
@@ -81,10 +82,7 @@ sleep_until_next_run() {
 
 prepare_report_credentials() {
   local super_admin_id
-  if [ -z "${ANON_KEY:-}" ]; then
-    REPORT_ENABLED=false
-    return 0
-  fi
+  [ -n "${ANON_KEY:-}" ] || return 1
   REPORT_ENABLED=true
   super_admin_id="$(backup_auth_get_super_admin_id)" || return 1
   [ -n "$super_admin_id" ] || return 1
@@ -152,8 +150,6 @@ cleanup() {
   else
     report_result=succeeded
     report_stage=cleanup
-    drill_health_set drill_success_at "$(date +%s)"
-    drill_health_set drill_last_result success
   fi
   drill_health_set drill_last_stage cleanup
 
@@ -168,10 +164,12 @@ cleanup() {
     drill_health_set drill_last_result failed
     drill_health_set drill_last_error_stage unknown
     log "restore drill nieudany (etap=unknown)"
-  elif [ "$REPORT_ENABLED" = true ]; then
-    drill_health_set drill_audit_last_result success
   else
-    drill_health_set drill_audit_last_result skipped
+    drill_health_set drill_audit_last_result success
+    if [ "$report_result" = succeeded ]; then
+      drill_health_set drill_success_at "$(date +%s)"
+      drill_health_set drill_last_result success
+    fi
   fi
 
   # Cleanup or audit failures never replace a pre-existing restore failure.
@@ -185,6 +183,24 @@ handle_signal() {
   local exit_code="$1"
   cleanup "$exit_code" || true
   trap - EXIT
+  exit "$exit_code"
+}
+
+run_scheduled_restore() {
+  (run_restore) &
+  SCHEDULED_CHILD="$!"
+  wait "$SCHEDULED_CHILD"
+  local exit_code=$?
+  SCHEDULED_CHILD=""
+  return "$exit_code"
+}
+
+handle_scheduler_signal() {
+  local exit_code="$1"
+  if [ -n "$SCHEDULED_CHILD" ]; then
+    kill -TERM "$SCHEDULED_CHILD" 2>/dev/null || true
+    wait "$SCHEDULED_CHILD" || true
+  fi
   exit "$exit_code"
 }
 
@@ -208,6 +224,8 @@ run_restore() {
   LATEST_KEY=""
   STARTED_AT=0
   STARTED_AT_MS=0
+  JWT=""
+  REPORT_ENABLED=false
   trap 'cleanup "$?"' EXIT
   trap 'handle_signal 130' INT
   trap 'handle_signal 143' TERM
@@ -222,7 +240,7 @@ run_restore() {
     return 1
   fi
   BACKUP_DECRYPTION_KEY="${BACKUP_ENCRYPTION_KEY:-${BACKUP_SIGNING_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}}"
-  BACKUP_VERIFICATION_KEY="${BACKUP_SIGNING_KEY:-${BACKUP_ENCRYPTION_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}}"
+  BACKUP_VERIFICATION_KEY="${BACKUP_SIGNING_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}"
   [ -n "$BACKUP_DECRYPTION_KEY" ] && [ -n "$BACKUP_VERIFICATION_KEY" ] || return 1
 
   STARTED_AT="$(date +%s)"
@@ -264,16 +282,21 @@ run_restore() {
 }
 
 main() {
-  [ "${RESTORE_DRILL_ENABLED:-false}" = "true" ] || return 0
+  if [ "${RESTORE_DRILL_ENABLED:-false}" != "true" ]; then
+    trap 'exit 0' INT TERM
+    while true; do sleep 86400 & wait "$!"; done
+  fi
   if [ "${1:-}" = "--run-once" ] || [ "${RESTORE_DRILL_ONCE:-false}" = "true" ]; then
     run_restore
     return
   fi
   local day="${RESTORE_DRILL_DAY:-01}" hour="${RESTORE_DRILL_HOUR:-04}" minute="${RESTORE_DRILL_MINUTE:-00}" timezone="${RESTORE_DRILL_CRON_TZ:-Europe/Warsaw}"
   restore_drill_validate_schedule "$day" "$hour" "$minute" "$timezone" || return 1
+  trap 'handle_scheduler_signal 130' INT
+  trap 'handle_scheduler_signal 143' TERM
   while true; do
     sleep_until_next_run "$day" "$hour" "$minute" "$timezone" || return 1
-    "$0" --run-once || true
+    run_scheduled_restore || true
   done
 }
 

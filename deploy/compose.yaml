@@ -175,7 +175,7 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile.api
-    restart: unless-stopped
+    restart: on-failure
     cap_drop:
       - ALL
     security_opt:

@@ -23,10 +23,18 @@ restore_drill_stage() {
 }
 
 restore_drill_require_backup_files() {
-  local directory="$1" required_file
-  for required_file in manifest.json signature.json checksums.json roles.sql schema.sql data.sql; do
-    [ -f "$directory/$required_file" ] || return 1
-  done
+  local directory="$1"
+  RESTORE_DRILL_DIRECTORY="$directory" node --input-type=module - <<'NODE'
+import { lstatSync } from "node:fs";
+import { relative, resolve } from "node:path";
+
+const directory = resolve(process.env.RESTORE_DRILL_DIRECTORY);
+for (const required of ["manifest.json", "signature.json", "checksums.json", "roles.sql", "schema.sql", "data.sql"]) {
+  const path = resolve(directory, required);
+  const fromDirectory = relative(directory, path);
+  if (!fromDirectory || fromDirectory.startsWith("..") || !lstatSync(path).isFile()) process.exit(1);
+}
+NODE
 }
 
 restore_drill_validate_signature() {
@@ -57,7 +65,7 @@ restore_drill_validate_checksums() {
   RESTORE_DRILL_DIRECTORY="$directory" node --input-type=module - <<'NODE'
 import { createHash, timingSafeEqual } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { posix, relative, resolve } from "node:path";
 
 const directory = resolve(process.env.RESTORE_DRILL_DIRECTORY);
 const checksums = JSON.parse(readFileSync(resolve(directory, "checksums.json"), "utf8"));
@@ -66,6 +74,7 @@ for (const entry of checksums.files) {
   if (!entry || typeof entry.path !== "string" || typeof entry.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(entry.sha256)) {
     process.exit(1);
   }
+  if (posix.normalize(entry.path) !== entry.path) process.exit(1);
   const path = resolve(directory, entry.path);
   const pathFromDirectory = relative(directory, path);
   if (!pathFromDirectory || pathFromDirectory.startsWith("..") || pathFromDirectory.includes("/../")) process.exit(1);
@@ -84,11 +93,11 @@ import { relative, resolve } from "node:path";
 
 const directory = resolve(process.env.RESTORE_DRILL_DIRECTORY);
 const checksums = JSON.parse(readFileSync(resolve(directory, "checksums.json"), "utf8"));
-for (const required of ["manifest.json", "roles.sql", "schema.sql", "data.sql"]) {
+for (const required of ["manifest.json", "signature.json", "checksums.json", "roles.sql", "schema.sql", "data.sql"]) {
   const path = resolve(directory, required);
   const fromDirectory = relative(directory, path);
   if (!fromDirectory || fromDirectory.startsWith("..") || !lstatSync(path).isFile()) process.exit(1);
-  if ((checksums.files ?? []).filter((entry) => entry?.path === required).length !== 1) process.exit(1);
+  if (["manifest.json", "roles.sql", "schema.sql", "data.sql"].includes(required) && (checksums.files ?? []).filter((entry) => entry?.path === required).length !== 1) process.exit(1);
 }
 NODE
   restore_drill_validate_checksums "$directory"
