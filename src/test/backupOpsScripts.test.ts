@@ -496,12 +496,53 @@ cat "\${BACKUP_HEALTH_FILE}.restore-diagnostic"`,
 
       expect(result.status).toBe(0);
       expect(result.stdout).toBe(
-        "restore drill SQL failed (stage=schema sqlstate=28P01 psql_line=17 message=redacted)\n" +
-          "stage=schema sqlstate=28P01 psql_line=17 message=redacted\n",
+        "restore drill SQL failed (stage=schema sqlstate=28P01 psql_line=17 statement_kind=OTHER message=redacted)\n" +
+          "stage=schema sqlstate=28P01 psql_line=17 statement_kind=OTHER message=redacted\n",
       );
       expect(result.stdout).not.toContain(password);
       expect(result.stdout).not.toContain(archiveUrl);
       expect(existsSync(join(directory, "private", "psql-stderr"))).toBe(false);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("klasyfikuje polecenie z błędnego wiersza schema.sql bez ujawniania jego treści", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-statement-kind-"));
+    const stateFile = join(directory, "backup-health.state");
+    const secret = "top-secret-schema-value";
+    const url = "https://private.example.test/restore?token=top-secret-schema-value";
+
+    try {
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+BACKUP_HEALTH_FILE=${JSON.stringify(stateFile)}
+TMP_DIR=${JSON.stringify(join(directory, "private"))}
+mkdir -p "$TMP_DIR"
+for line in $(seq 1 16); do printf '%s\\n' "-- padding $line"; done > "$TMP_DIR/schema.sql"
+printf '%s\\n' ${JSON.stringify(`ALTER TABLE private.restore_secrets SET (note = '${secret}', endpoint = '${url}');`)} >> "$TMP_DIR/schema.sql"
+log() { printf '%s\\n' "$*"; }
+psql_scratch() {
+  printf '%s\\n' "psql:$TMP_DIR/schema.sql:17: ERROR:  3F000: schema missing" >&2
+  return 3
+}
+if restore_drill_run_sql schema "$TMP_DIR/schema.sql"; then exit 1; fi
+cat "\${BACKUP_HEALTH_FILE}.restore-diagnostic"`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe(
+        "restore drill SQL failed (stage=schema sqlstate=3F000 psql_line=17 statement_kind=ALTER message=redacted)\n" +
+          "stage=schema sqlstate=3F000 psql_line=17 statement_kind=ALTER message=redacted\n",
+      );
+      expect(result.stdout).not.toContain(secret);
+      expect(result.stdout).not.toContain(url);
+      expect(result.stdout).not.toContain("private.restore_secrets");
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }

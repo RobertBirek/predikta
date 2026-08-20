@@ -134,7 +134,7 @@ Domyślny harmonogram to pierwszy dzień miesiąca o 04:30 w `Europe/Warsaw`; zm
 
 Przed włączeniem zapewnij na prywatnym wolumenie Postgresa co najmniej dwukrotności rozmiaru największego backupu: jedna kopia jest rozpakowywana do bazy scratch, a produkcyjna baza pozostaje nienaruszona. `RESTORE_DRILL_REPORT_TOKEN` jest generowany przez `generate-secrets.sh` i przekazywany wyłącznie do `admincore-api` oraz workera restore drillu.
 
-Po błędzie odtworzenia SQL worker zapisuje zredagowaną diagnostykę w `${DATA_ROOT}/backup-health/backup-health.state.restore-diagnostic`. Zawiera etap oraz, gdy `psql` je poda, SQLSTATE i numer linii; treść błędu ma stałą wartość `redacted`.
+Po błędzie odtworzenia SQL worker zapisuje zredagowaną diagnostykę w `${DATA_ROOT}/backup-health/backup-health.state.restore-diagnostic`. Zawiera etap oraz, gdy `psql` je poda, SQLSTATE, numer linii i bezpieczny rodzaj polecenia; treść błędu ma stałą wartość `redacted`.
 
 Jednorazowy przebieg operatorski:
 

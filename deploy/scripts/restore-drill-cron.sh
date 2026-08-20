@@ -77,8 +77,26 @@ restore_drill_store_diagnostic() {
   )
 }
 
+restore_drill_statement_kind() {
+  local sql_file="$1" psql_line="$2" source_line keyword
+  [ "$(basename "$sql_file")" = "schema.sql" ] || return 0
+  [[ "$psql_line" =~ ^[1-9][0-9]*$ ]] || return 0
+
+  source_line="$(sed -n "${psql_line}p" -- "$sql_file")" || return 0
+  if [[ "$source_line" =~ ^[[:space:]]*([[:alpha:]]+) ]]; then
+    keyword="${BASH_REMATCH[1]^^}"
+  else
+    keyword=OTHER
+  fi
+
+  case "$keyword" in
+    DROP|CREATE|ALTER|SET|COMMENT|GRANT|REVOKE) printf '%s\n' "$keyword" ;;
+    *) printf '%s\n' OTHER ;;
+  esac
+}
+
 restore_drill_sql_diagnostic() {
-  local stage="$1" stderr_file="$2" stderr_line sqlstate="" psql_line="" diagnostic
+  local stage="$1" stderr_file="$2" sql_file="$3" stderr_line sqlstate="" psql_line="" statement_kind="" diagnostic
   while IFS= read -r stderr_line; do
     if [[ "$stderr_line" =~ :([1-9][0-9]*):\ ERROR:\ +([0-9A-Z]{5}): ]]; then
       psql_line="${BASH_REMATCH[1]}"
@@ -97,7 +115,11 @@ restore_drill_sql_diagnostic() {
 
   diagnostic="stage=$(restore_drill_stage "$stage")"
   [ -z "$sqlstate" ] || diagnostic+=" sqlstate=$sqlstate"
-  [ -z "$psql_line" ] || diagnostic+=" psql_line=$psql_line"
+  if [ -n "$psql_line" ]; then
+    diagnostic+=" psql_line=$psql_line"
+    statement_kind="$(restore_drill_statement_kind "$sql_file" "$psql_line")"
+    [ -z "$statement_kind" ] || diagnostic+=" statement_kind=$statement_kind"
+  fi
   printf '%s message=redacted\n' "$diagnostic"
 }
 
@@ -213,7 +235,7 @@ restore_drill_run_sql() {
     return 0
   fi
 
-  diagnostic="$(restore_drill_sql_diagnostic "$CURRENT_STAGE" "$stderr_file")"
+  diagnostic="$(restore_drill_sql_diagnostic "$CURRENT_STAGE" "$stderr_file" "$sql_file")"
   rm -f "$stderr_file"
   restore_drill_store_diagnostic "$diagnostic" || true
   log "restore drill SQL failed ($diagnostic)"
