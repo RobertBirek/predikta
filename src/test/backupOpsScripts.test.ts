@@ -18,6 +18,7 @@ const backupHealthLibrary = join(process.cwd(), "deploy/scripts/lib/backup-healt
 const backupCronScript = join(process.cwd(), "deploy/scripts/backup-cron.sh");
 const restoreDrillGuardsLibrary = join(process.cwd(), "deploy/scripts/lib/restore-drill-guards.sh");
 const restoreDrillCronScript = join(process.cwd(), "deploy/scripts/restore-drill-cron.sh");
+const inspectRestoreSchemaFailureScript = join(process.cwd(), "deploy/scripts/inspect-restore-schema-failure.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
 const generateSecretsScript = join(process.cwd(), "deploy/scripts/generate-secrets.sh");
 const composeFile = join(process.cwd(), "deploy/compose.yaml");
@@ -102,6 +103,68 @@ done
 for stage in cleanup unsafe; do restore_drill_stage "$stage"; done`);
 
     expect(result).toBe("accepted\nrejected\nrejected\ncleanup\nunknown\n");
+  });
+
+  it("wymaga jawnego --confirm-scratch przed inspekcją schematu", () => {
+    const secret = "inspect-confirmation-secret";
+    const result = spawnSync("bash", [inspectRestoreSchemaFailureScript], {
+      encoding: "utf8",
+      env: { ...process.env, S3_BACKUP_SECRET_KEY: secret },
+    });
+
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toBe("usage: inspect-restore-schema-failure.sh --confirm-scratch\n");
+    expect(result.stderr).not.toContain(secret);
+  });
+
+  it("dopuszcza wyłącznie literalną bazę scratch w inspektorze schematu", () => {
+    const result = runBackupHealthScript(`source ${JSON.stringify(inspectRestoreSchemaFailureScript)}
+for database in predikta_restore_drill postgres ''; do
+  if inspect_schema_assert_scratch "$database" >/dev/null 2>&1; then echo accepted; else echo rejected; fi
+done`);
+
+    expect(result).toBe("accepted\nrejected\nrejected\n");
+  });
+
+  it("redaguje stderr i źródło SQL, emitując tylko pierwszy błąd schematu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-schema-inspector-"));
+    const schemaFile = join(directory, "schema.sql");
+    const stderrFile = join(directory, "psql.stderr");
+    const secret = "top-secret-schema-value";
+    const url = "https://private.example.test/restore?token=top-secret-schema-value";
+    const sourceLine = `ALTER TABLE private.restore_secrets SET (note = '${secret}', endpoint = '${url}');`;
+
+    try {
+      writeFileSync(
+        schemaFile,
+        `${Array.from({ length: 16 }, (_, index) => `-- padding ${index + 1}`).join("\n")}\n${sourceLine}\n`,
+        "utf8",
+      );
+      writeFileSync(
+        stderrFile,
+        `psql:${schemaFile}:17: ERROR:  3F000: schema missing while connecting to ${url} with ${secret}\n`,
+        "utf8",
+      );
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(inspectRestoreSchemaFailureScript)}
+inspect_schema_diagnostic 3 ${JSON.stringify(stderrFile)} ${JSON.stringify(schemaFile)}`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe("psql_exit=3 sqlstate=3F000 line=17 statement_kind=ALTER\n");
+      expect(result.stdout).not.toContain(secret);
+      expect(result.stdout).not.toContain(url);
+      expect(result.stdout).not.toContain(sourceLine);
+      expect(result.stderr).toBe("");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
   });
 
   it("waliduje podpis, sumy i wymagane SQL restore drillu na fixture", () => {
