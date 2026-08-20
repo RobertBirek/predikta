@@ -13,7 +13,7 @@ restore_drill_assert_database() {
 
 restore_drill_stage() {
   case "${1:-}" in
-    download|decrypt|signature|checksums|schema|data|verify|cleanup)
+    download|decrypt|signature|checksums|roles|schema|data|verify|cleanup)
       printf '%s\n' "$1"
       ;;
     *)

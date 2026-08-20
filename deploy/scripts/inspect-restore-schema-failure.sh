@@ -31,6 +31,10 @@ inspect_schema_psql_scratch() {
     psql -h "${POSTGRES_HOST:-db}" -p "${POSTGRES_PORT:-5432}" -U postgres -d predikta_restore_drill -v ON_ERROR_STOP=1 "$@"
 }
 
+inspect_schema_extract_archive() {
+  tar --no-same-owner --no-same-permissions -xzf "$1" -C "$2"
+}
+
 inspect_schema_statement_kind() {
   local sql_file="$1" psql_line="$2" source_line keyword
   [[ "$psql_line" =~ ^[1-9][0-9]*$ ]] || {
@@ -113,8 +117,7 @@ main() {
   node "${SCRIPT_DIR}/s3-backup-sync.mjs" --download "$archive_key" --out "$archive_path" >"$tool_log" 2>&1
   BACKUP_ENCRYPTION_KEY="$backup_decryption_key" openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
     -pass env:BACKUP_ENCRYPTION_KEY -in "$archive_path" -out "$decrypted_archive" >"$tool_log" 2>&1
-  tar --no-same-owner --no-same-permissions -xzf "$decrypted_archive" -C "$restore_dir" \
-    manifest.json signature.json checksums.json roles.sql schema.sql data.sql >"$tool_log" 2>&1
+  inspect_schema_extract_archive "$decrypted_archive" "$restore_dir" >"$tool_log" 2>&1
   restore_drill_require_backup_files "$restore_dir" >"$tool_log" 2>&1
   restore_drill_validate_signature "$restore_dir" "$backup_verification_key" >"$tool_log" 2>&1
   restore_drill_validate_restore_payload "$restore_dir" >"$tool_log" 2>&1
@@ -123,7 +126,7 @@ main() {
   inspect_schema_psql_admin -c 'DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE);' >"$tool_log" 2>&1
   inspect_schema_psql_admin -c 'CREATE DATABASE predikta_restore_drill;' >"$tool_log" 2>&1
 
-  inspect_schema_psql_scratch -v ON_ERROR_STOP=1 -v VERBOSITY=verbose < "$restore_dir/schema.sql" >"$tool_log" 2>"$psql_stderr" || psql_exit=$?
+  inspect_schema_psql_scratch -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$restore_dir/schema.sql" >"$tool_log" 2>"$psql_stderr" || psql_exit=$?
   if [ "$psql_exit" -ne 0 ]; then
     inspect_schema_diagnostic "$psql_exit" "$psql_stderr" "$restore_dir/schema.sql"
     return "$psql_exit"

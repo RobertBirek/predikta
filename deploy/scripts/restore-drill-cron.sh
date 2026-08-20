@@ -223,10 +223,10 @@ restore_drill_run_sql() {
   local stage="$1" sql_file="$2" stderr_file diagnostic psql_exit=0
   CURRENT_STAGE="$(restore_drill_stage "$stage")"
   stderr_file="$(mktemp "$TMP_DIR/psql-stderr.XXXXXX")"
-  if [ "$CURRENT_STAGE" = data ]; then
-    psql_scratch -v ON_ERROR_STOP=1 -v VERBOSITY=verbose < "$sql_file" >/dev/null 2> "$stderr_file" || psql_exit=$?
+  if [ "$CURRENT_STAGE" = data ] || [ "$CURRENT_STAGE" = roles ]; then
+    psql_scratch -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$sql_file" >/dev/null 2> "$stderr_file" || psql_exit=$?
   else
-    psql_scratch -v ON_ERROR_STOP=0 -v VERBOSITY=verbose < "$sql_file" >/dev/null 2> "$stderr_file" || psql_exit=$?
+    psql_scratch -v ON_ERROR_STOP=0 -v VERBOSITY=verbose -f "$sql_file" >/dev/null 2> "$stderr_file" || psql_exit=$?
   fi
 
   if [ "$psql_exit" -eq 0 ] && restore_drill_clean_sql_errors_are_allowed \
@@ -470,6 +470,7 @@ run_restore() {
   psql_admin -c "DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE);" >/dev/null
   psql_admin -c "CREATE DATABASE predikta_restore_drill;" >/dev/null
   DATABASE_CREATED=true
+  restore_drill_run_sql roles "$RESTORE_DIR/roles.sql"
   restore_drill_run_sql schema "$RESTORE_DIR/schema.sql"
   restore_drill_run_sql data "$RESTORE_DIR/data.sql"
   CURRENT_STAGE=verify

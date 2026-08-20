@@ -127,6 +127,41 @@ done`);
     expect(result).toBe("accepted\nrejected\nrejected\n");
   });
 
+  it("rozpakowuje pełne archiwum inspektora z członkami ./ po potwierdzeniu scratch", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-schema-inspector-archive-"));
+    const fixtureDirectory = join(directory, "fixture");
+    const restoreDirectory = join(directory, "restore");
+    const archive = join(directory, "backup.tar.gz");
+
+    try {
+      mkdirSync(fixtureDirectory);
+      mkdirSync(restoreDirectory);
+      for (const file of ["manifest.json", "signature.json", "checksums.json", "roles.sql", "schema.sql", "data.sql"]) {
+        writeFileSync(join(fixtureDirectory, file), file, "utf8");
+      }
+      execFileSync("tar", ["-czf", archive, "-C", fixtureDirectory, "."]);
+
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(inspectRestoreSchemaFailureScript)}
+inspect_schema_extract_archive ${JSON.stringify(archive)} ${JSON.stringify(restoreDirectory)}
+test -f ${JSON.stringify(join(restoreDirectory, "schema.sql"))}`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe("");
+      expect(readFileSync(inspectRestoreSchemaFailureScript, "utf8")).toContain(
+        'inspect_schema_psql_scratch -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$restore_dir/schema.sql"',
+      );
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("redaguje stderr i źródło SQL, emitując tylko pierwszy błąd schematu", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-schema-inspector-"));
     const schemaFile = join(directory, "schema.sql");
@@ -699,6 +734,42 @@ restore_drill_run_sql schema "$TMP_DIR/schema.sql"`,
     }
   });
 
+  it("uruchamia schema.sql, roles.sql i data.sql przez psql -f z ich właściwymi zasadami zatrzymania", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-psql-file-"));
+    const commandLog = join(directory, "psql.log");
+    const schemaFile = join(directory, "schema.sql");
+    const rolesFile = join(directory, "roles.sql");
+    const dataFile = join(directory, "data.sql");
+
+    try {
+      writeFileSync(schemaFile, 'DROP SCHEMA "auth";\n', "utf8");
+      writeFileSync(rolesFile, "CREATE ROLE restore_drill_test;\n", "utf8");
+      writeFileSync(dataFile, "INSERT INTO public.example VALUES (1);\n", "utf8");
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+TMP_DIR=${JSON.stringify(directory)}
+psql_scratch() { printf '%s\\n' "$*" >> ${JSON.stringify(commandLog)}; }
+restore_drill_run_sql schema ${JSON.stringify(schemaFile)}
+restore_drill_run_sql roles ${JSON.stringify(rolesFile)}
+restore_drill_run_sql data ${JSON.stringify(dataFile)}`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).toBe(0);
+      expect(readFileSync(commandLog, "utf8")).toBe(
+        `-v ON_ERROR_STOP=0 -v VERBOSITY=verbose -f ${schemaFile}\n` +
+          `-v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f ${rolesFile}\n` +
+          `-v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f ${dataFile}\n`,
+      );
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("zawsze zatrzymuje data.sql na błędzie SQL", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-data-error-"));
 
@@ -864,12 +935,12 @@ cleanup`,
     expect(source).toContain("--download");
   });
 
-  it("waliduje roles.sql bez przekierowania go do psql scratch DB", () => {
+  it("odtwarza zweryfikowany roles.sql w scratch DB", () => {
     const source = readFileSync(restoreDrillCronScript, "utf8");
     const guardSource = readFileSync(restoreDrillGuardsLibrary, "utf8");
 
     expect(guardSource).toContain('"roles.sql"');
-    expect(source).not.toContain('restore_drill_run_sql schema "$RESTORE_DIR/roles.sql"');
+    expect(source).toContain('restore_drill_run_sql roles "$RESTORE_DIR/roles.sql"');
     expect(source).toContain('restore_drill_run_sql schema "$RESTORE_DIR/schema.sql"');
     expect(source).toContain('restore_drill_run_sql data "$RESTORE_DIR/data.sql"');
   });
