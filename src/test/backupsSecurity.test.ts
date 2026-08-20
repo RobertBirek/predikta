@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { BackupsService } from "../../server/backups/service";
+import * as backupsAuth from "../../server/backups/auth";
 import { hasSuperAdminRole } from "../../server/backups/auth";
 import { appendChunkWithinLimit } from "../../server/backups/uploadLimits";
 
@@ -9,6 +10,31 @@ describe("backups security helpers", () => {
     expect(hasSuperAdminRole(["super_admin"])).toBe(true);
     expect(hasSuperAdminRole(["admin"])).toBe(false);
     expect(hasSuperAdminRole(["user", "admin"])).toBe(false);
+  });
+
+  it("odrzuca brakujący i nieprawidłowy token restore drillu", () => {
+    const verifyToken = (
+      backupsAuth as typeof backupsAuth & {
+        hasValidRestoreDrillReportToken?: (token: string | undefined) => boolean;
+      }
+    ).hasValidRestoreDrillReportToken;
+
+    expect(verifyToken).toBeTypeOf("function");
+    if (!verifyToken) return;
+
+    const previousToken = process.env.RESTORE_DRILL_REPORT_TOKEN;
+    process.env.RESTORE_DRILL_REPORT_TOKEN = "restore-drill-test-token";
+    try {
+      expect(verifyToken(undefined)).toBe(false);
+      expect(verifyToken("wrong-token")).toBe(false);
+      expect(verifyToken("restore-drill-test-token")).toBe(true);
+    } finally {
+      if (previousToken === undefined) {
+        delete process.env.RESTORE_DRILL_REPORT_TOKEN;
+      } else {
+        process.env.RESTORE_DRILL_REPORT_TOKEN = previousToken;
+      }
+    }
   });
 
   it("blokuje upload po przekroczeniu limitu", () => {

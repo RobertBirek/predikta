@@ -28,7 +28,6 @@ describe("restore drill reports", () => {
     const service = new BackupsService(".runtime/backups-test");
 
     await service.reportRestoreDrill({
-      actorUserId: "admin-1",
       status: "succeeded",
       archiveKey: "daily/backup-2026-08-19.tar.gz.enc",
       stage: "verify",
@@ -38,11 +37,12 @@ describe("restore drill reports", () => {
 
     expect(inserts).toEqual([
       {
-        user_id: "admin-1",
+        user_id: null,
         action: "backup.restore_drill_succeeded",
         entity_type: "backup_restore_drill",
         entity_id: null,
         details: {
+          actor_kind: "restore_drill_worker",
           archive_key: "daily/backup-2026-08-19.tar.gz.enc",
           stage: "verify",
           duration_ms: 42_000,
@@ -61,7 +61,6 @@ describe("restore drill reports", () => {
     try {
       await expect(
         service.reportRestoreDrill({
-          actorUserId: "admin-1",
           status: "failed",
           archiveKey: "daily/backup-2026-08-19.tar.gz.enc",
           stage: "signature",
@@ -93,7 +92,6 @@ describe("restore drill reports", () => {
 
     await expect(
       service.reportRestoreDrill({
-        actorUserId: "admin-1",
         status: "failed",
         archiveKey: "daily/backup.tar.gz.enc",
         stage: "restore",
@@ -118,7 +116,6 @@ describe("restore drill reports", () => {
 
     await expect(
       service.reportRestoreDrill({
-        actorUserId: "admin-1",
         status: "failed",
         archiveKey: "daily/backup.tar.gz.enc",
         stage: "cleanup",

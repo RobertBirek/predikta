@@ -132,7 +132,6 @@ type UploadArchiveInput = {
 };
 
 type RestoreDrillReportInput = {
-  actorUserId: string;
   status: string;
   archiveKey: string;
   stage: string;
@@ -869,7 +868,7 @@ async function runBackupPreflight(archivePath: string, context: PreflightContext
 
 async function writeAuditLog(input: {
   serviceClient: SupabaseClient;
-  actorUserId: string;
+  actorUserId: string | null;
   action: string;
   entityType: string;
   entityId: string | null;
@@ -983,11 +982,12 @@ export class BackupsService {
     try {
       await writeAuditLog({
         serviceClient: input.serviceClient,
-        actorUserId: input.actorUserId,
+        actorUserId: null,
         action: input.status === "succeeded" ? "backup.restore_drill_succeeded" : "backup.restore_drill_failed",
         entityType: "backup_restore_drill",
         entityId: null,
         details: {
+          actor_kind: "restore_drill_worker",
           archive_key: input.archiveKey,
           stage: input.stage,
           duration_ms: input.durationMs,

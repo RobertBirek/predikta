@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { readLimitedJsonBody } from "../api/body";
 import { applyCorsHeaders } from "../bootstrap/cors";
-import { requireAdminContext } from "./auth";
+import { requireAdminContext, requireRestoreDrillWorkerContext } from "./auth";
 import { ApiError, toApiError } from "./errors";
 import { BackupsService } from "./service";
 import { appendChunkWithinLimit, getBackupUploadHardLimitBytes, getBackupUploadMaxBytes } from "./uploadLimits";
@@ -116,15 +116,10 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
   }
 
   try {
-    const auth = await requireAdminContext(req);
-
     if (req.method === "POST" && path === "/api/backups/drills/report") {
-      if (!(await enforceBackupRateLimit(req, res, auth, "backups.drill_report"))) {
-        return true;
-      }
+      const auth = await requireRestoreDrillWorkerContext(req);
       const report = parseRestoreDrillReport(await readLimitedJsonBody(req));
       await backupsService.reportRestoreDrill({
-        actorUserId: auth.userId,
         status: report.status as string,
         archiveKey: report.archiveKey as string,
         stage: report.stage as string,
@@ -134,6 +129,8 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
       writeJson(req, res, 200, { success: true });
       return true;
     }
+
+    const auth = await requireAdminContext(req);
 
     if (req.method === "POST" && path === "/api/backups/create") {
       if (!(await enforceBackupRateLimit(req, res, auth, "backups.create"))) {

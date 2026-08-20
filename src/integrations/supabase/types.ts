@@ -1007,7 +1007,7 @@ export type Database = {
           entity_type: string | null
           id: string
           ip_address: unknown
-          user_id: string
+          user_id: string | null
         }
         Insert: {
           action: string
@@ -1017,7 +1017,7 @@ export type Database = {
           entity_type?: string | null
           id?: string
           ip_address?: unknown
-          user_id: string
+          user_id?: string | null
         }
         Update: {
           action?: string
@@ -1027,7 +1027,7 @@ export type Database = {
           entity_type?: string | null
           id?: string
           ip_address?: unknown
-          user_id?: string
+          user_id?: string | null
         }
         Relationships: []
       }

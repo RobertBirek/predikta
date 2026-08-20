@@ -13,7 +13,7 @@ import { DataTable } from "@/features/shared/table/DataTable";
 
 type AuditLog = {
   id: string;
-  user_id: string;
+  user_id: string | null;
   action: string;
   entity_type: string | null;
   entity_id: string | null;
@@ -69,7 +69,7 @@ export default function AdminAuditLogPage() {
       if (!error && data) {
         setLogs(data as AuditLog[]);
 
-        const userIds = [...new Set(data.map((l) => l.user_id))];
+        const userIds = [...new Set(data.map((l) => l.user_id).filter((userId): userId is string => userId !== null))];
         if (userIds.length > 0) {
           const { data: profiles } = await supabase
             .from("profiles")
@@ -103,7 +103,8 @@ export default function AdminAuditLogPage() {
     return actionFilter === "all" ? logs : logs.filter((log) => log.action === actionFilter);
   }, [logs, actionFilter]);
 
-  const userNameText = (userId: string) => {
+  const userNameText = (userId: string | null) => {
+    if (!userId) return "System";
     const u = userMap[userId];
     if (!u) return `${userId.slice(0, 8)}…`;
     return `${u.first_name} ${u.last_name}`.trim() || `${userId.slice(0, 8)}…`;
@@ -115,7 +116,8 @@ export default function AdminAuditLogPage() {
     return <Badge variant={variant}>{label}</Badge>;
   };
 
-  const getUserName = (userId: string) => {
+  const getUserName = (userId: string | null) => {
+    if (!userId) return <span className="text-muted-foreground text-xs">System</span>;
     const u = userMap[userId];
     if (!u) return <span className="text-muted-foreground text-xs font-mono">{userId.slice(0, 8)}…</span>;
     const name = `${u.first_name} ${u.last_name}`.trim();

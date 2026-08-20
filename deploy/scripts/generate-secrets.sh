@@ -104,6 +104,7 @@ replace_placeholder '__GENERATE_POSTGRES_PASSWORD__' "${POSTGRES_PASSWORD_VALUE}
 replace_placeholder '__GENERATE_POSTGRES_PASSWORD_URI__' "${POSTGRES_PASSWORD_URI_VALUE}"
 replace_placeholder '__GENERATE_BOOTSTRAP_CONFIG_ENCRYPTION_KEY__' "$(generate_base64 32)"
 replace_placeholder '__GENERATE_BACKUP_ENCRYPTION_KEY__' "$(generate_base64 32)"
+replace_placeholder '__GENERATE_RESTORE_DRILL_REPORT_TOKEN__' "$(generate_base64 32)"
 replace_placeholder '__GENERATE_BOOTSTRAP_SETUP_TOKEN__' "$(generate_hex 24)"
 replace_placeholder '__GENERATE_BACKUP_SIGNING_KEY__' "$(generate_base64 32)"
 replace_placeholder '__GENERATE_PG_META_CRYPTO_KEY__' "$(generate_base64 32)"

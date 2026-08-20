@@ -4,7 +4,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/backup-health.sh"
-source "${SCRIPT_DIR}/lib/backup-auth.sh"
 source "${SCRIPT_DIR}/lib/restore-drill-guards.sh"
 
 BACKUP_HEALTH_FILE="${BACKUP_HEALTH_FILE:-/app/ops-logs/backup-health.state}"
@@ -15,7 +14,6 @@ CURRENT_STAGE=unknown
 LATEST_KEY=""
 STARTED_AT=0
 STARTED_AT_MS=0
-JWT=""
 REPORT_ENABLED=false
 SCHEDULED_CHILD=""
 
@@ -81,19 +79,14 @@ sleep_until_next_run() {
 }
 
 prepare_report_credentials() {
-  local super_admin_id
-  [ -n "${ANON_KEY:-}" ] || return 1
+  [ -n "${RESTORE_DRILL_REPORT_TOKEN:-}" ] || return 1
   REPORT_ENABLED=true
-  super_admin_id="$(backup_auth_get_super_admin_id)" || return 1
-  [ -n "$super_admin_id" ] || return 1
-  JWT="$(backup_auth_mint_jwt "${JWT_SECRET:?JWT_SECRET is required}" "$super_admin_id")" || return 1
-  [ -n "$JWT" ]
 }
 
 report_http() {
   local result="$1" stage="$2" duration="$3" archive_key="$4" endpoint payload
   [ "$REPORT_ENABLED" = true ] || return 1
-  [ -n "$JWT" ] && [ -n "${ANON_KEY:-}" ] || return 1
+  [ -n "${RESTORE_DRILL_REPORT_TOKEN:-}" ] || return 1
   endpoint="${BASE_API_URL:-http://admincore-api:8787}/api/backups/drills/report"
   payload="$(RESTORE_DRILL_RESULT="$result" RESTORE_DRILL_STAGE="$stage" RESTORE_DRILL_DURATION="$duration" RESTORE_DRILL_ARCHIVE_KEY="$archive_key" node --input-type=module - <<'NODE'
 const duration = Number(process.env.RESTORE_DRILL_DURATION);
@@ -106,8 +99,7 @@ process.stdout.write(JSON.stringify({
 NODE
 )"
   curl -fsS --max-time 15 -X POST "$endpoint" \
-    -H "Authorization: Bearer ${JWT}" \
-    -H "apikey: ${ANON_KEY}" \
+    -H "X-Restore-Drill-Token: ${RESTORE_DRILL_REPORT_TOKEN}" \
     -H "Content-Type: application/json" \
     -d "$payload" >/dev/null 2>&1
 }
@@ -227,7 +219,6 @@ run_restore() {
   LATEST_KEY=""
   STARTED_AT=0
   STARTED_AT_MS=0
-  JWT=""
   REPORT_ENABLED=false
   trap 'cleanup "$?"' EXIT
   trap 'handle_signal 130' INT
@@ -289,8 +280,15 @@ main() {
     trap 'exit 0' INT TERM
     while true; do sleep 86400 & wait "$!"; done
   fi
-  if [ "${1:-}" = "--run-once" ] || [ "${RESTORE_DRILL_ONCE:-false}" = "true" ]; then
+  if [ "${1:-}" = "--run-once" ]; then
     run_restore
+    return
+  fi
+  if [ "${RESTORE_DRILL_ONCE:-false}" = "true" ]; then
+    require_cmd setsid
+    trap 'handle_scheduler_signal 130' INT
+    trap 'handle_scheduler_signal 143' TERM
+    run_scheduled_restore
     return
   fi
   local day="${RESTORE_DRILL_DAY:-01}" hour="${RESTORE_DRILL_HOUR:-04}" minute="${RESTORE_DRILL_MINUTE:-00}" timezone="${RESTORE_DRILL_CRON_TZ:-Europe/Warsaw}"

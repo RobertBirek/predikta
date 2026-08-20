@@ -1,4 +1,5 @@
 ﻿import type { IncomingMessage } from "node:http";
+import { timingSafeEqual } from "node:crypto";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
@@ -55,6 +56,34 @@ async function getCurrentSchemaVersion(serviceClient: SupabaseClient): Promise<s
 
 export function hasSuperAdminRole(roles: string[]): boolean {
   return roles.includes("super_admin");
+}
+
+export function hasValidRestoreDrillReportToken(providedToken: string | undefined): boolean {
+  const expectedToken = process.env.RESTORE_DRILL_REPORT_TOKEN?.trim();
+  if (!expectedToken || !providedToken) {
+    return false;
+  }
+
+  const expected = Buffer.from(expectedToken, "utf8");
+  const provided = Buffer.from(providedToken, "utf8");
+  return expected.length === provided.length && timingSafeEqual(expected, provided);
+}
+
+export async function requireRestoreDrillWorkerContext(
+  req: IncomingMessage,
+): Promise<{ serviceClient: SupabaseClient }> {
+  const providedToken =
+    typeof req.headers["x-restore-drill-token"] === "string" ? req.headers["x-restore-drill-token"] : undefined;
+  if (!hasValidRestoreDrillReportToken(providedToken)) {
+    throw new ApiError(401, "unauthorized", "Nieprawidłowy token restore drill.");
+  }
+
+  const runtimeConfig = await new RuntimeConfigStore().load();
+  if (!runtimeConfig) {
+    throw new ApiError(503, "missing_runtime_config", "Brak aktywnej konfiguracji runtime dla managera backupów.");
+  }
+
+  return { serviceClient: createServiceClient(runtimeConfig) };
 }
 
 export async function requireAdminContext(req: IncomingMessage): Promise<AuthContext> {

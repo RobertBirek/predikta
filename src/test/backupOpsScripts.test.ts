@@ -9,7 +9,6 @@ const backupHealthLibrary = join(process.cwd(), "deploy/scripts/lib/backup-healt
 const backupCronScript = join(process.cwd(), "deploy/scripts/backup-cron.sh");
 const restoreDrillGuardsLibrary = join(process.cwd(), "deploy/scripts/lib/restore-drill-guards.sh");
 const restoreDrillCronScript = join(process.cwd(), "deploy/scripts/restore-drill-cron.sh");
-const backupAuthLibrary = join(process.cwd(), "deploy/scripts/lib/backup-auth.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
 const composeFile = join(process.cwd(), "deploy/compose.yaml");
 
@@ -171,19 +170,21 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(worker).toContain("RESTORE_DRILL_MINUTE:");
     expect(worker).toContain("RESTORE_DRILL_CRON_TZ:");
     expect(worker).toContain("RESTORE_DRILL_ONCE:");
-    expect(worker).toContain("JWT_SECRET:");
+    expect(worker).toContain("RESTORE_DRILL_REPORT_TOKEN:");
+    expect(worker).not.toContain("JWT_SECRET:");
     expect(worker).toContain('command: ["bash", "/app/deploy/scripts/restore-drill-cron.sh"]');
   });
 
   it("wymaga poświadczeń audytu i zachowuje sukces dopiero po raporcie", () => {
     const source = readFileSync(restoreDrillCronScript, "utf8");
 
-    expect(source).toContain('[ -n "${ANON_KEY:-}" ] || return 1');
+    expect(source).toContain('[ -n "${RESTORE_DRILL_REPORT_TOKEN:-}" ] || return 1');
     expect(source.indexOf("if ! report_http")).toBeLessThan(source.indexOf('drill_success_at "$(date +%s)"'));
     expect(source).toContain("run_scheduled_restore");
     expect(source).toContain("SCHEDULED_CHILD");
     expect(source).toContain("require_cmd setsid");
     expect(source).toContain('setsid bash "$0" --run-once');
+    expect(source).toContain('if [ "${RESTORE_DRILL_ONCE:-false}" = "true" ]; then');
     expect(source).toContain('kill -TERM -- "-$SCHEDULED_CHILD"');
   });
 
@@ -296,6 +297,7 @@ restore_drill_verify_record_counts ${JSON.stringify(directory)}`,
   it("raportuje status, archive key, etap i czas do domyślnego endpointu backendu", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-report-"));
     const bodyFile = join(directory, "body.json");
+    const headersFile = join(directory, "headers.txt");
     const urlFile = join(directory, "url.txt");
 
     try {
@@ -309,17 +311,19 @@ curl() {
     case "$argument" in http://*|https://*) printf '%s' "$argument" > ${JSON.stringify(urlFile)} ;; esac
   done
   while [ "$#" -gt 0 ]; do
+    if [ "$1" = -H ]; then printf '%s\n' "$2" >> ${JSON.stringify(headersFile)}; fi
     if [ "$1" = -d ]; then printf '%s' "$2" > ${JSON.stringify(bodyFile)}; return 0; fi
     shift
   done
 }
-REPORT_ENABLED=true JWT=test-jwt ANON_KEY=test-anon BASE_API_URL=http://api.test report_http succeeded verify 42 backup-2026.tar.gz`,
+REPORT_ENABLED=true RESTORE_DRILL_REPORT_TOKEN=test-token BASE_API_URL=http://api.test report_http succeeded verify 42 backup-2026.tar.gz`,
         ],
         { encoding: "utf8" },
       );
 
       expect(result.status).toBe(0);
       expect(readFileSync(urlFile, "utf8")).toBe("http://api.test/api/backups/drills/report");
+      expect(readFileSync(headersFile, "utf8")).toContain("X-Restore-Drill-Token: test-token");
       expect(JSON.parse(readFileSync(bodyFile, "utf8"))).toEqual({
         status: "succeeded",
         archive_key: "backup-2026.tar.gz",
@@ -380,8 +384,7 @@ cleanup`,
           `source ${JSON.stringify(restoreDrillCronScript)}
 BACKUP_HEALTH_FILE=${JSON.stringify(stateFile)}
 REPORT_ENABLED=true
-JWT=test-jwt
-ANON_KEY=test-anon
+RESTORE_DRILL_REPORT_TOKEN=test-token
 curl() { return 1; }
 true
 cleanup`,
@@ -410,10 +413,9 @@ cleanup`,
     expect(source).not.toContain("RESTORE_DRILL_REPORT_ENDPOINT");
     expect(source).toContain("information_schema.tables");
     expect(source).toContain("restore_drill_record_counts");
-    expect(source).toContain("backup_auth_mint_jwt");
+    expect(source).not.toContain("backup_auth_mint_jwt");
     expect(source).toContain("drill_audit_last_result");
     expect(source).toContain("handle_signal");
-    expect(readFileSync(backupAuthLibrary, "utf8")).toContain("backup_auth_get_super_admin_id");
     for (const requiredFile of [
       "manifest.json",
       "signature.json",

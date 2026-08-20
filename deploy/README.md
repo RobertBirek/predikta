@@ -126,6 +126,8 @@ Usługa `backup-nightly` tworzy codziennie o 02:30 CET pełny backup aplikacyjny
 
 Zmienne: `BACKUP_NIGHTLY_HOUR`, `BACKUP_NIGHTLY_MINUTE`, `BACKUP_CRON_TZ`, `BACKUP_RETENTION_DAYS`, `BACKUP_CRON_ONCE=true` (jednorazowy przebieg do testów), `BACKUP_INTERVAL_SECONDS` (tryb interwałowy).
 
+Miesięczny `restore-drill` wymaga `RESTORE_DRILL_REPORT_TOKEN`; sekret jest przekazywany wyłącznie do `admincore-api` i workera restore drillu.
+
 ### Off-site na S3 (opcjonalnie)
 
 Po lokalnym backupie usługa synchronizuje archiwa do S3-compatible storage (np. Contabo Object Storage) przez `deploy/scripts/s3-backup-sync.mjs` (standalone SigV4, bez zależności). Archiwa są już zaszyfrowane AES-256-CBC lokalnie — do S3 trafiają wyłącznie zaszyfrowane pliki.

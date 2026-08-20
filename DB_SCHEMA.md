@@ -181,7 +181,7 @@ RLS: self-view + admin-manage.
 ### audit_logs
 
 - id uuid pk
-- user_id uuid not null (aktor — DB_SCHEMA mówił `actor_user_id`)
+- user_id uuid nullable (aktor; `NULL` dla zaufanych workerów systemowych)
 - action text not null
 - entity_type text
 - entity_id text
