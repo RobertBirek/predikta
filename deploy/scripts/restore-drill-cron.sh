@@ -60,6 +60,63 @@ psql_scratch() {
     psql -h "${POSTGRES_HOST:-db}" -p "${POSTGRES_PORT:-5432}" -U postgres -d predikta_restore_drill -v ON_ERROR_STOP=1 "$@"
 }
 
+restore_drill_store_diagnostic() {
+  local diagnostic="$1" diagnostic_file tmp
+  diagnostic_file="${BACKUP_HEALTH_FILE}.restore-diagnostic"
+  (
+    umask 077
+    mkdir -p "$(dirname "$diagnostic_file")" || exit 1
+    tmp="$(mktemp "${diagnostic_file}.tmp.XXXXXX")" || exit 1
+    trap 'rm -f "$tmp"' EXIT
+    printf '%s\n' "$diagnostic" > "$tmp" || exit 1
+    chmod 600 "$tmp" || exit 1
+    mv "$tmp" "$diagnostic_file" || exit 1
+    chmod 600 "$diagnostic_file" || exit 1
+    tmp=""
+    trap - EXIT
+  )
+}
+
+restore_drill_sql_diagnostic() {
+  local stage="$1" stderr_file="$2" stderr_line sqlstate="" psql_line="" diagnostic
+  while IFS= read -r stderr_line; do
+    if [[ "$stderr_line" =~ :([1-9][0-9]*):\ ERROR:\ +([0-9A-Z]{5}): ]]; then
+      psql_line="${BASH_REMATCH[1]}"
+      sqlstate="${BASH_REMATCH[2]}"
+      break
+    fi
+    if [[ "$stderr_line" =~ :([1-9][0-9]*):\ ERROR: ]]; then
+      psql_line="${BASH_REMATCH[1]}"
+      break
+    fi
+    if [[ "$stderr_line" =~ ^ERROR:\ +([0-9A-Z]{5}): ]]; then
+      sqlstate="${BASH_REMATCH[1]}"
+      break
+    fi
+  done < "$stderr_file"
+
+  diagnostic="stage=$(restore_drill_stage "$stage")"
+  [ -z "$sqlstate" ] || diagnostic+=" sqlstate=$sqlstate"
+  [ -z "$psql_line" ] || diagnostic+=" psql_line=$psql_line"
+  printf '%s message=redacted\n' "$diagnostic"
+}
+
+restore_drill_run_sql() {
+  local stage="$1" sql_file="$2" stderr_file diagnostic
+  CURRENT_STAGE="$(restore_drill_stage "$stage")"
+  stderr_file="$(mktemp "$TMP_DIR/psql-stderr.XXXXXX")"
+  if psql_scratch -v VERBOSITY=verbose < "$sql_file" >/dev/null 2> "$stderr_file"; then
+    rm -f "$stderr_file"
+    return 0
+  fi
+
+  diagnostic="$(restore_drill_sql_diagnostic "$CURRENT_STAGE" "$stderr_file")"
+  rm -f "$stderr_file"
+  restore_drill_store_diagnostic "$diagnostic" || true
+  log "restore drill SQL failed ($diagnostic)"
+  return 1
+}
+
 restore_drill_validate_schedule() {
   local day="$1" hour="$2" minute="$3" timezone="$4"
   [[ "$day" =~ ^(0?[1-9]|1[0-9]|2[0-8])$ ]] || return 1
@@ -252,6 +309,7 @@ run_restore() {
   trap 'handle_signal 130' INT
   trap 'handle_signal 143' TERM
   TMP_DIR="$(mktemp -d)"
+  rm -f "${BACKUP_HEALTH_FILE}.restore-diagnostic"
   ARCHIVE_PATH="$TMP_DIR/backup.tar.gz.enc"
   DECRYPTED_ARCHIVE_PATH="$TMP_DIR/backup.tar.gz"
   RESTORE_DIR="$TMP_DIR/restore"
@@ -287,11 +345,9 @@ run_restore() {
   psql_admin -c "DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE);" >/dev/null
   psql_admin -c "CREATE DATABASE predikta_restore_drill;" >/dev/null
   DATABASE_CREATED=true
-  CURRENT_STAGE=schema
-  psql_scratch < "$RESTORE_DIR/roles.sql" >/dev/null 2>&1
-  psql_scratch < "$RESTORE_DIR/schema.sql" >/dev/null 2>&1
-  CURRENT_STAGE=data
-  psql_scratch < "$RESTORE_DIR/data.sql" >/dev/null 2>&1
+  restore_drill_run_sql schema "$RESTORE_DIR/roles.sql"
+  restore_drill_run_sql schema "$RESTORE_DIR/schema.sql"
+  restore_drill_run_sql data "$RESTORE_DIR/data.sql"
   CURRENT_STAGE=verify
   for schema in public auth storage _realtime; do
     psql_scratch -tAc "SELECT 1 FROM pg_namespace WHERE nspname = '$schema';" 2>/dev/null | grep -qx 1

@@ -467,6 +467,46 @@ restore_drill_verify_record_counts ${JSON.stringify(directory)}`,
     }
   });
 
+  it("emituje i zapisuje zredagowaną diagnostykę błędu psql restore drillu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-diagnostic-"));
+    const stateFile = join(directory, "backup-health.state");
+    const archiveUrl = "postgresql://postgres:top-secret@db.internal:5432/postgres";
+    const password = "top-secret";
+
+    try {
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+BACKUP_HEALTH_FILE=${JSON.stringify(stateFile)}
+TMP_DIR=${JSON.stringify(join(directory, "private"))}
+mkdir -p "$TMP_DIR"
+: > "$TMP_DIR/schema.sql"
+log() { printf '%s\\n' "$*"; }
+psql_scratch() {
+  printf '%s\\n' ${JSON.stringify(`psql:/private/archive/schema.sql:17: ERROR:  28P01: password ${password} failed for ${archiveUrl}`)} >&2
+  return 3
+}
+if restore_drill_run_sql schema "$TMP_DIR/schema.sql"; then exit 1; fi
+cat "\${BACKUP_HEALTH_FILE}.restore-diagnostic"`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe(
+        "restore drill SQL failed (stage=schema sqlstate=28P01 psql_line=17 message=redacted)\n" +
+          "stage=schema sqlstate=28P01 psql_line=17 message=redacted\n",
+      );
+      expect(result.stdout).not.toContain(password);
+      expect(result.stdout).not.toContain(archiveUrl);
+      expect(existsSync(join(directory, "private", "psql-stderr"))).toBe(false);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("raportuje status, archive key, etap i czas do domyślnego endpointu backendu", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-report-"));
     const bodyFile = join(directory, "body.json");
