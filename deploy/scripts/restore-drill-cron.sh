@@ -101,11 +101,114 @@ restore_drill_sql_diagnostic() {
   printf '%s message=redacted\n' "$diagnostic"
 }
 
+restore_drill_clean_sql_errors_are_allowed() {
+  local sql_file="$1" stderr_file="$2" allow_clean_errors="$3"
+  RESTORE_DRILL_SQL_FILE="$sql_file" RESTORE_DRILL_SQL_STDERR="$stderr_file" RESTORE_DRILL_ALLOW_CLEAN_ERRORS="$allow_clean_errors" node --input-type=module - <<'NODE'
+import { readFileSync } from "node:fs";
+
+const sql = readFileSync(process.env.RESTORE_DRILL_SQL_FILE, "utf8");
+const stderr = readFileSync(process.env.RESTORE_DRILL_SQL_STDERR, "utf8");
+const statements = [];
+let start = 1;
+let startOffset = 0;
+let line = 1;
+let state = "normal";
+let dollarTag = "";
+
+for (let index = 0; index < sql.length; index += 1) {
+  const character = sql[index];
+  const next = sql[index + 1];
+
+  if (state === "line-comment") {
+    if (character === "\n") state = "normal";
+  } else if (state === "block-comment") {
+    if (character === "*" && next === "/") {
+      state = "normal";
+      index += 1;
+    }
+  } else if (state === "single-quote") {
+    if (character === "'" && next === "'") {
+      index += 1;
+    } else if (character === "'") {
+      state = "normal";
+    }
+  } else if (state === "double-quote") {
+    if (character === '"' && next === '"') {
+      index += 1;
+    } else if (character === '"') {
+      state = "normal";
+    }
+  } else if (state === "dollar-quote") {
+    if (sql.startsWith(dollarTag, index)) {
+      state = "normal";
+      index += dollarTag.length - 1;
+    }
+  } else if (character === "-" && next === "-") {
+    state = "line-comment";
+    index += 1;
+  } else if (character === "/" && next === "*") {
+    state = "block-comment";
+    index += 1;
+  } else if (character === "'") {
+    state = "single-quote";
+  } else if (character === '"') {
+    state = "double-quote";
+  } else if (character === "$") {
+    const tag = sql.slice(index).match(/^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/)?.[0];
+    if (tag) {
+      dollarTag = tag;
+      state = "dollar-quote";
+      index += tag.length - 1;
+    }
+  } else if (character === ";") {
+    statements.push({ start, end: line, text: sql.slice(startOffset, index + 1) });
+    start = line;
+    startOffset = index + 1;
+  }
+
+  if (character === "\n") line += 1;
+}
+
+const diagnosticErrors = [];
+for (const diagnosticLine of stderr.split("\n")) {
+  const match = diagnosticLine.match(/:([1-9][0-9]*): ERROR:\s+([0-9A-Z]{5}):/);
+  if (match) {
+    diagnosticErrors.push({ line: Number(match[1]), sqlstate: match[2] });
+  } else if (diagnosticLine.includes("ERROR:")) {
+    process.exit(1);
+  }
+}
+
+if (diagnosticErrors.length === 0) process.exit(0);
+
+if (process.env.RESTORE_DRILL_ALLOW_CLEAN_ERRORS !== "true") process.exit(1);
+
+// A fresh scratch restore only tolerates the confirmed pg_dump --clean schema miss.
+const allowedSqlstates = new Set(["3F000"]);
+for (const error of diagnosticErrors) {
+  const candidates = statements.filter((candidate) => error.line >= candidate.start && error.line <= candidate.end);
+  if (candidates.length !== 1) process.exit(1);
+  const [statement] = candidates;
+  const command = statement?.text
+    .replace(/^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/, "")
+    .trimStart();
+  if (!allowedSqlstates.has(error.sqlstate) || !/^DROP\s+/i.test(command)) process.exit(1);
+}
+NODE
+}
+
 restore_drill_run_sql() {
-  local stage="$1" sql_file="$2" stderr_file diagnostic
+  local stage="$1" sql_file="$2" stderr_file diagnostic psql_exit=0
   CURRENT_STAGE="$(restore_drill_stage "$stage")"
   stderr_file="$(mktemp "$TMP_DIR/psql-stderr.XXXXXX")"
-  if psql_scratch -v VERBOSITY=verbose < "$sql_file" >/dev/null 2> "$stderr_file"; then
+  if [ "$CURRENT_STAGE" = data ]; then
+    psql_scratch -v ON_ERROR_STOP=1 -v VERBOSITY=verbose < "$sql_file" >/dev/null 2> "$stderr_file" || psql_exit=$?
+  else
+    psql_scratch -v ON_ERROR_STOP=0 -v VERBOSITY=verbose < "$sql_file" >/dev/null 2> "$stderr_file" || psql_exit=$?
+  fi
+
+  if [ "$psql_exit" -eq 0 ] && restore_drill_clean_sql_errors_are_allowed \
+    "$sql_file" "$stderr_file" "$([ "$CURRENT_STAGE" = schema ] && printf true || printf false)"; then
     rm -f "$stderr_file"
     return 0
   fi

@@ -507,6 +507,123 @@ cat "\${BACKUP_HEALTH_FILE}.restore-diagnostic"`,
     }
   });
 
+  it("akceptuje wyłącznie błąd 3F000 z DROP podczas odtwarzania schematu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-clean-error-"));
+
+    try {
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+TMP_DIR=${JSON.stringify(join(directory, "private"))}
+mkdir -p "$TMP_DIR"
+printf '%s\\n' 'DROP SCHEMA "auth";' > "$TMP_DIR/schema.sql"
+log() { :; }
+psql_scratch() {
+  printf '%s\\n' "psql:$TMP_DIR/schema.sql:1: ERROR:  3F000: schema auth does not exist" >&2
+  case " $* " in *" ON_ERROR_STOP=0 "*) return 0 ;; *) return 3 ;; esac
+}
+restore_drill_run_sql schema "$TMP_DIR/schema.sql"`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).not.toContain('DROP SCHEMA "auth"');
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("odrzuca błąd 3F000, gdy wskazane polecenie nie jest DROP", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-non-clean-error-"));
+
+    try {
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+TMP_DIR=${JSON.stringify(join(directory, "private"))}
+mkdir -p "$TMP_DIR"
+printf '%s\\n' 'CREATE TABLE auth.example (id integer);' > "$TMP_DIR/schema.sql"
+log() { :; }
+psql_scratch() {
+  printf '%s\\n' "psql:$TMP_DIR/schema.sql:1: ERROR:  3F000: schema auth does not exist" >&2
+  case " $* " in *" ON_ERROR_STOP=0 "*) return 0 ;; *) return 3 ;; esac
+}
+restore_drill_run_sql schema "$TMP_DIR/schema.sql"`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).not.toContain("CREATE TABLE auth.example");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("odrzuca niejednoznaczne przypisanie błędu do poleceń z jednego wiersza", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-ambiguous-error-"));
+
+    try {
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+TMP_DIR=${JSON.stringify(join(directory, "private"))}
+mkdir -p "$TMP_DIR"
+printf '%s\\n' 'DROP SCHEMA "auth"; CREATE TABLE auth.example (id integer);' > "$TMP_DIR/schema.sql"
+log() { :; }
+psql_scratch() {
+  printf '%s\\n' "psql:$TMP_DIR/schema.sql:1: ERROR:  3F000: schema auth does not exist" >&2
+  case " $* " in *" ON_ERROR_STOP=0 "*) return 0 ;; *) return 3 ;; esac
+}
+restore_drill_run_sql schema "$TMP_DIR/schema.sql"`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).not.toContain('DROP SCHEMA "auth"');
+      expect(result.stdout).not.toContain("CREATE TABLE auth.example");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("zawsze zatrzymuje data.sql na błędzie SQL", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-data-error-"));
+
+    try {
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+TMP_DIR=${JSON.stringify(join(directory, "private"))}
+mkdir -p "$TMP_DIR"
+printf '%s\\n' 'INSERT INTO public.example VALUES (1);' > "$TMP_DIR/data.sql"
+log() { :; }
+psql_scratch() {
+  printf '%s\\n' "psql:$TMP_DIR/data.sql:1: ERROR:  3F000: schema public does not exist" >&2
+  case " $* " in *" ON_ERROR_STOP=1 "*) return 3 ;; *) return 0 ;; esac
+}
+restore_drill_run_sql data "$TMP_DIR/data.sql"`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).not.toContain("INSERT INTO public.example");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("raportuje status, archive key, etap i czas do domyślnego endpointu backendu", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-report-"));
     const bodyFile = join(directory, "body.json");
