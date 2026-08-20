@@ -171,12 +171,12 @@ services:
       - internal
 
   # Miesięczny drill restore: odtwarza wyłącznie literalną bazę scratch.
-  restore-drill:
+  restore-drill-monthly:
     image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
     build:
       context: ..
       dockerfile: Dockerfile.api
-    restart: on-failure
+    restart: unless-stopped
     cap_drop:
       - ALL
     security_opt:
@@ -210,7 +210,6 @@ services:
       RESTORE_DRILL_REPORT_TOKEN: ${RESTORE_DRILL_REPORT_TOKEN:-}
       BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
       BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:-}
-      BOOTSTRAP_CONFIG_ENCRYPTION_KEY: ${BOOTSTRAP_CONFIG_ENCRYPTION_KEY}
       S3_BACKUP_ENDPOINT: ${S3_BACKUP_ENDPOINT:-}
       S3_BACKUP_BUCKET: ${S3_BACKUP_BUCKET:-}
       S3_BACKUP_REGION: "${S3_BACKUP_REGION:-us-east-1}"

@@ -11,6 +11,9 @@ const restoreDrillGuardsLibrary = join(process.cwd(), "deploy/scripts/lib/restor
 const restoreDrillCronScript = join(process.cwd(), "deploy/scripts/restore-drill-cron.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
 const composeFile = join(process.cwd(), "deploy/compose.yaml");
+const envExampleFile = join(process.cwd(), "deploy/.env.example");
+const envTemplateFile = join(process.cwd(), "deploy/.env.template");
+const deployReadmeFile = join(process.cwd(), "deploy/README.md");
 
 function runBackupHealthScript(source: string) {
   return execFileSync("bash", ["-ceu", source], { encoding: "utf8" });
@@ -160,19 +163,55 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(source).toContain("run_scheduled_restore || true");
   });
 
-  it("uruchamia miesięczny scheduler restore drillu w Compose", () => {
+  it("konfiguruje izolowany, opt-in miesięczny worker restore drillu", () => {
     const compose = readFileSync(composeFile, "utf8");
-    const worker = compose.slice(compose.indexOf("  restore-drill:"), compose.indexOf("  draws-sync-nightly:"));
+    const api = compose.slice(compose.indexOf("  admincore-api:"), compose.indexOf("  backup-health-init:"));
+    const worker = compose.slice(compose.indexOf("  restore-drill-monthly:"), compose.indexOf("  draws-sync-nightly:"));
+    const envExample = readFileSync(envExampleFile, "utf8");
+    const envTemplate = readFileSync(envTemplateFile, "utf8");
+    const readme = readFileSync(deployReadmeFile, "utf8");
 
-    expect(worker).toContain("restart: on-failure");
+    expect(worker).toContain("restart: unless-stopped");
+    expect(worker).toContain("backup-health-init:");
+    expect(worker).toContain("condition: service_completed_successfully");
+    expect(worker).toContain("admincore-api:");
+    expect(worker).toContain("condition: service_healthy");
+    expect(worker).toContain("db:");
+    expect(worker).toContain('user: "node:node"');
+    expect(worker).toContain("cap_drop:");
+    expect(worker).toContain("- ALL");
+    expect(worker).toContain('"no-new-privileges:true"');
     expect(worker).toContain("RESTORE_DRILL_DAY:");
     expect(worker).toContain("RESTORE_DRILL_HOUR:");
     expect(worker).toContain("RESTORE_DRILL_MINUTE:");
     expect(worker).toContain("RESTORE_DRILL_CRON_TZ:");
     expect(worker).toContain("RESTORE_DRILL_ONCE:");
     expect(worker).toContain("RESTORE_DRILL_REPORT_TOKEN:");
+    expect(worker).toContain("BACKUP_ENCRYPTION_KEY:");
+    expect(worker).toContain("BACKUP_SIGNING_KEY:");
+    expect(worker).toContain("S3_BACKUP_SECRET_KEY:");
+    expect(worker).toContain("./scripts:/app/deploy/scripts:ro");
+    expect(worker).toContain("/backup-health:/app/ops-logs");
     expect(worker).not.toContain("JWT_SECRET:");
+    expect(worker).not.toContain("BOOTSTRAP_CONFIG_ENCRYPTION_KEY:");
+    expect(api).toContain("RESTORE_DRILL_REPORT_TOKEN:");
     expect(worker).toContain('command: ["bash", "/app/deploy/scripts/restore-drill-cron.sh"]');
+    expect(envExample).toContain("RESTORE_DRILL_ENABLED=false");
+    expect(envExample).toContain("RESTORE_DRILL_MAX_AGE_SECONDS=3024000");
+    expect(envExample).toContain("RESTORE_DRILL_DAY=1");
+    expect(envExample).toContain("RESTORE_DRILL_HOUR=04");
+    expect(envExample).toContain("RESTORE_DRILL_MINUTE=30");
+    expect(envExample).toContain("RESTORE_DRILL_CRON_TZ=Europe/Warsaw");
+    expect(envExample).toContain("RESTORE_DRILL_ONCE=false");
+    expect(envTemplate).toContain("RESTORE_DRILL_ENABLED=false");
+    expect(envTemplate).toContain("RESTORE_DRILL_MAX_AGE_SECONDS=3024000");
+    expect(envTemplate).toContain("RESTORE_DRILL_REPORT_TOKEN=__GENERATE_RESTORE_DRILL_REPORT_TOKEN__");
+    expect(readme).toContain("RESTORE_DRILL_ENABLED=true");
+    expect(readme).toContain("04:30");
+    expect(readme).toContain("co najmniej dwukrotności rozmiaru");
+    expect(readme).toContain(
+      "RESTORE_DRILL_ONCE=true docker compose --env-file deploy/.env -f deploy/compose.yaml run --rm restore-drill-monthly",
+    );
   });
 
   it("wymaga poświadczeń audytu i zachowuje sukces dopiero po raporcie", () => {

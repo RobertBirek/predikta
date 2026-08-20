@@ -126,7 +126,19 @@ Usługa `backup-nightly` tworzy codziennie o 02:30 CET pełny backup aplikacyjny
 
 Zmienne: `BACKUP_NIGHTLY_HOUR`, `BACKUP_NIGHTLY_MINUTE`, `BACKUP_CRON_TZ`, `BACKUP_RETENTION_DAYS`, `BACKUP_CRON_ONCE=true` (jednorazowy przebieg do testów), `BACKUP_INTERVAL_SECONDS` (tryb interwałowy).
 
-Miesięczny `restore-drill` wymaga `RESTORE_DRILL_REPORT_TOKEN`; sekret jest przekazywany wyłącznie do `admincore-api` i workera restore drillu.
+### Miesięczny restore drill
+
+Usługa `restore-drill-monthly` pobiera najnowszy zaszyfrowany backup off-site, weryfikuje jego podpis i checksumy, a następnie odtwarza go wyłącznie do prywatnej bazy scratch. Jest domyślnie wyłączona: ustaw `RESTORE_DRILL_ENABLED=true` dopiero po skonfigurowaniu backupu S3 i zweryfikowaniu połączenia z bazą.
+
+Domyślny harmonogram to pierwszy dzień miesiąca o 04:30 w `Europe/Warsaw`; zmienne `RESTORE_DRILL_DAY`, `RESTORE_DRILL_HOUR`, `RESTORE_DRILL_MINUTE` i `RESTORE_DRILL_CRON_TZ` pozwalają go zmienić. Monitoring uznaje drill za nieświeży po `RESTORE_DRILL_MAX_AGE_SECONDS` (domyślnie 35 dni).
+
+Przed włączeniem zapewnij na prywatnym wolumenie Postgresa co najmniej dwukrotności rozmiaru największego backupu: jedna kopia jest rozpakowywana do bazy scratch, a produkcyjna baza pozostaje nienaruszona. `RESTORE_DRILL_REPORT_TOKEN` jest generowany przez `generate-secrets.sh` i przekazywany wyłącznie do `admincore-api` oraz workera restore drillu.
+
+Jednorazowy przebieg operatorski:
+
+```bash
+RESTORE_DRILL_ONCE=true docker compose --env-file deploy/.env -f deploy/compose.yaml run --rm restore-drill-monthly
+```
 
 ### Off-site na S3 (opcjonalnie)
 
