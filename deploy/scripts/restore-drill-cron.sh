@@ -470,7 +470,6 @@ run_restore() {
   psql_admin -c "DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE);" >/dev/null
   psql_admin -c "CREATE DATABASE predikta_restore_drill;" >/dev/null
   DATABASE_CREATED=true
-  restore_drill_run_sql schema "$RESTORE_DIR/roles.sql"
   restore_drill_run_sql schema "$RESTORE_DIR/schema.sql"
   restore_drill_run_sql data "$RESTORE_DIR/data.sql"
   CURRENT_STAGE=verify

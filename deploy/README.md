@@ -181,7 +181,7 @@ Wykonuj okresowo, nigdy na bazie produkcyjnej bez zatwierdzonego planu. Procedur
    ```
 2. Odszyfruj archiwum zgodnie z `deriveBackupEncryptionMaterial()` w `server/backups/service.ts` (AES-256-CBC, PBKDF2-SHA256, 200 000 iteracji, `BACKUP_ENCRYPTION_KEY`) i rozpakuj je do katalogu tymczasowego.
 3. Zweryfikuj `signature.json` (HMAC-SHA256) oraz wszystkie wpisy `checksums.json` **przed** restore.
-4. Utwórz scratch DB i odtwórz kolejno `schema.sql`, `roles.sql` oraz `data.sql` jako superuser. W świeżej bazie można pominąć nieszkodliwe błędy `DROP ...` oraz usunąć z wejścia `\\restrict` i `CREATE PUBLICATION supabase_realtime` (publication jest obiektem instancji, nie bazy).
+4. Utwórz scratch DB i odtwórz kolejno `schema.sql` oraz `data.sql` jako superuser. Nadal zweryfikuj obecność, podpis i checksum `roles.sql`, ale nie wykonuj go: role PostgreSQL są zasobami klastra. W świeżej bazie można pominąć nieszkodliwe błędy `DROP ...` oraz usunąć z wejścia `\\restrict` i `CREATE PUBLICATION supabase_realtime` (publication jest obiektem instancji, nie bazy).
 5. Porównaj kluczowe liczniki z manifestem/źródłem, np. `draw_results`, `draw_result_tiers`, `profiles`, `draw_games`; sprawdź także obecność schematów `public`, `auth`, `storage` i `_realtime`.
 6. **Usuń scratch DB i pliki odszyfrowane** po weryfikacji:
    ```bash

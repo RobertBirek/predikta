@@ -864,6 +864,16 @@ cleanup`,
     expect(source).toContain("--download");
   });
 
+  it("waliduje roles.sql bez przekierowania go do psql scratch DB", () => {
+    const source = readFileSync(restoreDrillCronScript, "utf8");
+    const guardSource = readFileSync(restoreDrillGuardsLibrary, "utf8");
+
+    expect(guardSource).toContain('"roles.sql"');
+    expect(source).not.toContain('restore_drill_run_sql schema "$RESTORE_DIR/roles.sql"');
+    expect(source).toContain('restore_drill_run_sql schema "$RESTORE_DIR/schema.sql"');
+    expect(source).toContain('restore_drill_run_sql data "$RESTORE_DIR/data.sql"');
+  });
+
   it("integruje stan backupu z cronem i monitoringiem stacka", () => {
     expect(readFileSync(backupCronScript, "utf8")).toContain("backup_health_set");
 
