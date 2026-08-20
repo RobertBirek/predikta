@@ -68,11 +68,7 @@ describe("backup health script helpers", () => {
     try {
       mkdirSync(scriptsDirectory, { recursive: true });
       copyFileSync(generateSecretsScript, join(scriptsDirectory, "generate-secrets.sh"));
-      writeFileSync(
-        envFile,
-        `DATA_ROOT=./runtime\nJWT_SECRET=${jwtSecret}\nANON_KEY=\nRESTORE_DRILL_REPORT_TOKEN=\n`,
-        "utf8",
-      );
+      writeFileSync(envFile, `DATA_ROOT=./runtime\nJWT_SECRET=${jwtSecret}\nANON_KEY=\n`, "utf8");
 
       const output = execFileSync("bash", [join(scriptsDirectory, "generate-secrets.sh")], { encoding: "utf8" });
       const values = Object.fromEntries(
@@ -84,7 +80,7 @@ describe("backup health script helpers", () => {
 
       expect(values.JWT_SECRET).toBe(jwtSecret);
       expect(values.ANON_KEY).toMatch(/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/);
-      expect(values.RESTORE_DRILL_REPORT_TOKEN).not.toBe("");
+      expect(values.RESTORE_DRILL_REPORT_TOKEN).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
       expect(output).not.toContain(jwtSecret);
       expect(output).not.toContain(values.ANON_KEY);
       expect(output).not.toContain(values.RESTORE_DRILL_REPORT_TOKEN);

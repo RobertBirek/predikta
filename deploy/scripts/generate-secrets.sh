@@ -35,7 +35,7 @@ for line in path.read_text().splitlines():
     if line.startswith(f"{key}="):
         value = line[len(key) + 1:]
 
-sys.exit(0 if value is not None and not value.strip() else 1)
+sys.exit(0 if value is None or not value.strip() else 1)
 PY
 }
 
@@ -66,12 +66,22 @@ path = Path(sys.argv[1])
 key = sys.argv[2]
 value = sys.argv[3]
 lines = path.read_text().splitlines(keepends=True)
-path.write_text("".join(
-    f"{key}={value}" + ("\n" if line.endswith("\n") else "")
-    if line.startswith(f"{key}=") and not line[len(key) + 1:].strip()
-    else line
-    for line in lines
-))
+found = False
+updated = []
+for line in lines:
+    if line.startswith(f"{key}="):
+        found = True
+        if not line[len(key) + 1:].strip():
+            updated.append(f"{key}={value}" + ("\n" if line.endswith("\n") else ""))
+            continue
+    updated.append(line)
+
+if not found:
+    if updated and not updated[-1].endswith("\n"):
+        updated.append("\n")
+    updated.append(f"{key}={value}\n")
+
+path.write_text("".join(updated))
 PY
 }
 
