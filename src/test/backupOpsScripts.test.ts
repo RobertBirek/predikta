@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -222,6 +222,63 @@ wait "$SCHEDULED_CHILD"`,
     expect(result.error).toBeUndefined();
     expect(result.signal).toBeNull();
     expect(result.status).toBe(143);
+  });
+
+  it("kończy scheduler po TERM podczas odległego oczekiwania bez osieroconego sleep", async () => {
+    const now = new Date();
+    const day = now.getUTCDate() < 14 ? "28" : "14";
+    const scheduler = spawn("bash", [restoreDrillCronScript], {
+      env: {
+        ...process.env,
+        RESTORE_DRILL_ENABLED: "true",
+        RESTORE_DRILL_DAY: day,
+        RESTORE_DRILL_HOUR: "00",
+        RESTORE_DRILL_MINUTE: "00",
+        RESTORE_DRILL_CRON_TZ: "UTC",
+      },
+      stdio: "ignore",
+    });
+    const schedulerPid = scheduler.pid;
+    let sleepPid: number | undefined;
+
+    try {
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        const result = spawnSync("ps", ["-o", "pid=", "--ppid", String(schedulerPid)], { encoding: "utf8" });
+        const pid = Number(result.stdout.trim());
+        if (Number.isSafeInteger(pid) && pid > 0) {
+          sleepPid = pid;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+
+      expect(sleepPid).toBeDefined();
+      const startedAt = Date.now();
+      scheduler.kill("SIGTERM");
+      const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null } | null>((resolve) => {
+        const timeout = setTimeout(() => resolve(null), 1_500);
+        scheduler.once("exit", (code, signal) => {
+          clearTimeout(timeout);
+          resolve({ code, signal });
+        });
+      });
+
+      expect(Date.now() - startedAt).toBeLessThan(1_000);
+      expect(exit).toEqual({ code: 143, signal: null });
+      expect(() => process.kill(sleepPid!, 0)).toThrow();
+    } finally {
+      if (scheduler.exitCode === null && scheduler.signalCode === null) {
+        scheduler.kill("SIGTERM");
+        if (sleepPid) {
+          try {
+            process.kill(sleepPid, "SIGTERM");
+          } catch {
+            // Proces sleep mógł już zakończyć się razem ze schedulerem.
+          }
+        }
+        await new Promise((resolve) => scheduler.once("exit", resolve));
+      }
+    }
   });
 
   it("fail-closed oznacza brak poświadczeń lub wyłączony raport audytowy", () => {

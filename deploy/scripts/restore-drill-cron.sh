@@ -16,6 +16,7 @@ STARTED_AT=0
 STARTED_AT_MS=0
 REPORT_ENABLED=false
 SCHEDULED_CHILD=""
+SCHEDULED_SLEEP=""
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -68,14 +69,22 @@ restore_drill_validate_schedule() {
 }
 
 sleep_until_next_run() {
-  local day="$1" hour="$2" minute="$3" timezone="$4" now target
+  local day="$1" hour="$2" minute="$3" timezone="$4" now target exit_code
   now="$(date +%s)"
   target="$(TZ="$timezone" date -d "$(TZ="$timezone" date +%Y-%m)-${day} ${hour}:${minute}" +%s 2>/dev/null || printf '%s' 0)"
   if [ "$target" -le "$now" ]; then
     target="$(TZ="$timezone" date -d "$(TZ="$timezone" date -d 'next month' +%Y-%m)-${day} ${hour}:${minute}" +%s 2>/dev/null || printf '%s' 0)"
   fi
   [ "$target" -gt "$now" ] || return 1
-  sleep $((target - now))
+  sleep $((target - now)) &
+  SCHEDULED_SLEEP="$!"
+  if wait "$SCHEDULED_SLEEP"; then
+    exit_code=0
+  else
+    exit_code=$?
+  fi
+  SCHEDULED_SLEEP=""
+  return "$exit_code"
 }
 
 prepare_report_credentials() {
@@ -206,6 +215,11 @@ run_scheduled_restore() {
 
 handle_scheduler_signal() {
   local exit_code="$1"
+  if [ -n "$SCHEDULED_SLEEP" ]; then
+    kill -TERM "$SCHEDULED_SLEEP" 2>/dev/null || true
+    wait "$SCHEDULED_SLEEP" || true
+    SCHEDULED_SLEEP=""
+  fi
   if [ -n "$SCHEDULED_CHILD" ]; then
     kill -TERM -- "-$SCHEDULED_CHILD" 2>/dev/null || true
     wait "$SCHEDULED_CHILD" || true
