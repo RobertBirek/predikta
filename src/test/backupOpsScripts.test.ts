@@ -675,6 +675,30 @@ restore_drill_run_sql schema "$TMP_DIR/schema.sql"`,
     }
   });
 
+  it("przypisuje błąd z wiersza kończącego DROP tylko do tego polecenia", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-drop-line-"));
+    const schemaFile = join(directory, "schema.sql");
+    const stderrFile = join(directory, "psql.stderr");
+
+    try {
+      writeFileSync(schemaFile, 'DROP SCHEMA "auth";\nCREATE SCHEMA auth;\n', "utf8");
+      writeFileSync(stderrFile, `psql:${schemaFile}:1: ERROR:  3F000: schema auth does not exist\n`, "utf8");
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+restore_drill_clean_sql_errors_are_allowed ${JSON.stringify(schemaFile)} ${JSON.stringify(stderrFile)} true`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).toBe(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("odrzuca błąd 3F000, gdy wskazane polecenie nie jest DROP", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-non-clean-error-"));
 

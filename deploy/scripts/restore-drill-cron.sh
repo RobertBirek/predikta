@@ -184,7 +184,9 @@ for (let index = 0; index < sql.length; index += 1) {
     }
   } else if (character === ";") {
     statements.push({ start, end: line, text: sql.slice(startOffset, index + 1) });
-    start = line;
+    const nextLineEnd = sql.indexOf("\n", index + 1);
+    const remainingOnLine = sql.slice(index + 1, nextLineEnd === -1 ? sql.length : nextLineEnd).replace(/--.*$/, "").trim();
+    start = remainingOnLine ? line : line + 1;
     startOffset = index + 1;
   }
 
