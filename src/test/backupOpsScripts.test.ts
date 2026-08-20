@@ -188,6 +188,42 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(source).toContain('kill -TERM -- "-$SCHEDULED_CHILD"');
   });
 
+  it("propaguje błąd cleanup przez jawną pułapkę EXIT", () => {
+    const result = spawnSync(
+      "bash",
+      [
+        "-ceu",
+        `source ${JSON.stringify(restoreDrillCronScript)}
+cleanup() { return 1; }
+trap 'on_exit' EXIT
+exit 0`,
+      ],
+      { encoding: "utf8" },
+    );
+
+    expect(result.status).toBe(1);
+  });
+
+  it("przekazuje TERM do grupy restore drillu podczas oczekiwania schedulera", () => {
+    const result = spawnSync(
+      "bash",
+      [
+        "-ceu",
+        `source ${JSON.stringify(restoreDrillCronScript)}
+setsid bash -c 'trap "exit 0" TERM; sleep 30' &
+SCHEDULED_CHILD="$!"
+trap 'handle_scheduler_signal 143' TERM
+(sleep 0.1; kill -TERM "$$") &
+wait "$SCHEDULED_CHILD"`,
+      ],
+      { encoding: "utf8", timeout: 3_000 },
+    );
+
+    expect(result.error).toBeUndefined();
+    expect(result.signal).toBeNull();
+    expect(result.status).toBe(143);
+  });
+
   it("fail-closed oznacza brak poświadczeń lub wyłączony raport audytowy", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-report-required-"));
     const stateFile = join(directory, "backup-health.state");
@@ -405,7 +441,7 @@ cleanup`,
     const guardSource = readFileSync(restoreDrillGuardsLibrary, "utf8");
 
     expect(source).toContain('${RESTORE_DRILL_ENABLED:-false}" != "true"');
-    expect(source).toContain("trap 'cleanup");
+    expect(source).toContain("trap on_exit EXIT");
     expect(source).toContain("DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE)");
     expect(source).toContain("drill_last_attempt_at");
     expect(source).toContain("report_http");

@@ -86,6 +86,55 @@ describe("restore drill reports", () => {
     }
   });
 
+  it("zapisuje nieudany raport przed wyborem archiwum", async () => {
+    const { client, inserts } = createAuditClient();
+    const service = new BackupsService(".runtime/backups-test");
+
+    await service.reportRestoreDrill({
+      status: "failed",
+      archiveKey: null,
+      stage: "unknown",
+      durationMs: 0,
+      serviceClient: client,
+    });
+
+    expect(inserts).toEqual([
+      {
+        user_id: null,
+        action: "backup.restore_drill_failed",
+        entity_type: "backup_restore_drill",
+        entity_id: null,
+        details: {
+          actor_kind: "restore_drill_worker",
+          archive_key: null,
+          stage: "unknown",
+          duration_ms: 0,
+        },
+        ip_address: null,
+      },
+    ]);
+  });
+
+  it("nadal wymaga archiwum i znanego etapu dla udanego raportu", async () => {
+    const { client, inserts } = createAuditClient();
+    const service = new BackupsService(".runtime/backups-test");
+
+    await expect(
+      service.reportRestoreDrill({
+        status: "succeeded",
+        archiveKey: null,
+        stage: "unknown",
+        durationMs: 0,
+        serviceClient: client,
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "invalid_restore_drill_report",
+    });
+
+    expect(inserts).toEqual([]);
+  });
+
   it("odrzuca nieprawidłowy etap przed insertem audytu", async () => {
     const { client, inserts } = createAuditClient();
     const service = new BackupsService(".runtime/backups-test");

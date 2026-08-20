@@ -121,7 +121,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
       const report = parseRestoreDrillReport(await readLimitedJsonBody(req));
       await backupsService.reportRestoreDrill({
         status: report.status as string,
-        archiveKey: report.archiveKey as string,
+        archiveKey: report.archiveKey as string | null,
         stage: report.stage as string,
         durationMs: report.durationMs as number,
         serviceClient: auth.serviceClient,

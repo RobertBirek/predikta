@@ -174,11 +174,25 @@ cleanup() {
   [ "$cleanup_failed" = false ] && [ "$audit_failed" = false ] || return 1
 }
 
-handle_signal() {
-  local exit_code="$1"
-  cleanup "$exit_code" || true
+on_exit() {
+  local primary_exit_code="$?" cleanup_exit_code
   trap - EXIT
-  exit "$exit_code"
+
+  if cleanup "$primary_exit_code"; then
+    cleanup_exit_code=0
+  else
+    cleanup_exit_code=$?
+  fi
+
+  if [ "$primary_exit_code" -ne 0 ]; then
+    return "$primary_exit_code"
+  fi
+  return "$cleanup_exit_code"
+}
+
+handle_signal() {
+  trap - INT TERM
+  exit "$1"
 }
 
 run_scheduled_restore() {
@@ -220,7 +234,7 @@ run_restore() {
   STARTED_AT=0
   STARTED_AT_MS=0
   REPORT_ENABLED=false
-  trap 'cleanup "$?"' EXIT
+  trap on_exit EXIT
   trap 'handle_signal 130' INT
   trap 'handle_signal 143' TERM
   TMP_DIR="$(mktemp -d)"

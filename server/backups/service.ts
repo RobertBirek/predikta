@@ -133,7 +133,7 @@ type UploadArchiveInput = {
 
 type RestoreDrillReportInput = {
   status: string;
-  archiveKey: string;
+  archiveKey: string | null;
   stage: string;
   durationMs: number;
   serviceClient: SupabaseClient;
@@ -973,9 +973,12 @@ export class BackupsService {
       input.archiveKey.length >= 1 &&
       input.archiveKey.length <= 512 &&
       !/[\p{Cc}]/u.test(input.archiveKey);
+    const isFailedReport = input.status === "failed";
+    const validStage = validStages.has(input.stage) || (isFailedReport && input.stage === "unknown");
+    const validReportArchiveKey = validArchiveKey || (isFailedReport && input.archiveKey === null);
     const validDuration = Number.isInteger(input.durationMs) && input.durationMs >= 0 && input.durationMs <= 14_400_000;
 
-    if (!validStatuses.has(input.status) || !validArchiveKey || !validStages.has(input.stage) || !validDuration) {
+    if (!validStatuses.has(input.status) || !validReportArchiveKey || !validStage || !validDuration) {
       throw new ApiError(400, "invalid_restore_drill_report", "Nieprawidłowy raport restore drill.");
     }
 
@@ -999,7 +1002,7 @@ export class BackupsService {
         status: input.status,
         stage: input.stage,
         duration_ms: input.durationMs,
-        archive_key_length: input.archiveKey.length,
+        archive_key_length: input.archiveKey?.length ?? 0,
         error_code: error instanceof ApiError ? error.code : "unexpected_error",
       });
       throw new ApiError(500, "audit_write_failed", "Nie udało się zapisać raportu restore drill w audycie.");
