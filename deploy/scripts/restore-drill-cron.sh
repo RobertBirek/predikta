@@ -124,8 +124,8 @@ restore_drill_sql_diagnostic() {
 }
 
 restore_drill_clean_sql_errors_are_allowed() {
-  local sql_file="$1" stderr_file="$2" allow_clean_errors="$3"
-  RESTORE_DRILL_SQL_FILE="$sql_file" RESTORE_DRILL_SQL_STDERR="$stderr_file" RESTORE_DRILL_ALLOW_CLEAN_ERRORS="$allow_clean_errors" node --input-type=module - <<'NODE'
+  local sql_file="$1" stderr_file="$2" allow_clean_errors="$3" require_clean_errors="${4:-false}"
+  RESTORE_DRILL_SQL_FILE="$sql_file" RESTORE_DRILL_SQL_STDERR="$stderr_file" RESTORE_DRILL_ALLOW_CLEAN_ERRORS="$allow_clean_errors" RESTORE_DRILL_REQUIRE_CLEAN_ERRORS="$require_clean_errors" node --input-type=module - <<'NODE'
 import { readFileSync } from "node:fs";
 
 const sql = readFileSync(process.env.RESTORE_DRILL_SQL_FILE, "utf8");
@@ -203,7 +203,7 @@ for (const diagnosticLine of stderr.split("\n")) {
   }
 }
 
-if (diagnosticErrors.length === 0) process.exit(0);
+if (diagnosticErrors.length === 0) process.exit(process.env.RESTORE_DRILL_REQUIRE_CLEAN_ERRORS === "true" ? 1 : 0);
 
 if (process.env.RESTORE_DRILL_ALLOW_CLEAN_ERRORS !== "true") process.exit(1);
 
@@ -231,8 +231,9 @@ restore_drill_run_sql() {
     psql_scratch -v ON_ERROR_STOP=0 -v VERBOSITY=verbose -f "$sql_file" >/dev/null 2> "$stderr_file" || psql_exit=$?
   fi
 
-  if [ "$psql_exit" -eq 0 ] && restore_drill_clean_sql_errors_are_allowed \
-    "$sql_file" "$stderr_file" "$([ "$CURRENT_STAGE" = schema ] && printf true || printf false)"; then
+  if restore_drill_clean_sql_errors_are_allowed \
+    "$sql_file" "$stderr_file" "$([ "$CURRENT_STAGE" = schema ] && printf true || printf false)" \
+    "$([ "$psql_exit" -ne 0 ] && printf true || printf false)"; then
     rm -f "$stderr_file"
     return 0
   fi
