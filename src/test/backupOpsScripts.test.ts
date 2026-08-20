@@ -1,6 +1,15 @@
 import { createHash, createHmac } from "node:crypto";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -10,6 +19,7 @@ const backupCronScript = join(process.cwd(), "deploy/scripts/backup-cron.sh");
 const restoreDrillGuardsLibrary = join(process.cwd(), "deploy/scripts/lib/restore-drill-guards.sh");
 const restoreDrillCronScript = join(process.cwd(), "deploy/scripts/restore-drill-cron.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
+const generateSecretsScript = join(process.cwd(), "deploy/scripts/generate-secrets.sh");
 const composeFile = join(process.cwd(), "deploy/compose.yaml");
 const envExampleFile = join(process.cwd(), "deploy/.env.example");
 const envTemplateFile = join(process.cwd(), "deploy/.env.template");
@@ -48,6 +58,41 @@ function createRestoreFixture(
 }
 
 describe("backup health script helpers", () => {
+  it("uzupełnia brakujący klucz anon i token raportu bez rotacji JWT ani ujawniania sekretów", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-generate-secrets-"));
+    const deployDirectory = join(directory, "deploy");
+    const scriptsDirectory = join(deployDirectory, "scripts");
+    const envFile = join(deployDirectory, ".env");
+    const jwtSecret = "existing-test-jwt-secret";
+
+    try {
+      mkdirSync(scriptsDirectory, { recursive: true });
+      copyFileSync(generateSecretsScript, join(scriptsDirectory, "generate-secrets.sh"));
+      writeFileSync(
+        envFile,
+        `DATA_ROOT=./runtime\nJWT_SECRET=${jwtSecret}\nANON_KEY=\nRESTORE_DRILL_REPORT_TOKEN=\n`,
+        "utf8",
+      );
+
+      const output = execFileSync("bash", [join(scriptsDirectory, "generate-secrets.sh")], { encoding: "utf8" });
+      const values = Object.fromEntries(
+        readFileSync(envFile, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => line.split("=", 2)),
+      );
+
+      expect(values.JWT_SECRET).toBe(jwtSecret);
+      expect(values.ANON_KEY).toMatch(/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/);
+      expect(values.RESTORE_DRILL_REPORT_TOKEN).not.toBe("");
+      expect(output).not.toContain(jwtSecret);
+      expect(output).not.toContain(values.ANON_KEY);
+      expect(output).not.toContain(values.RESTORE_DRILL_REPORT_TOKEN);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("blokuje restore drill poza literalną bazą scratch", () => {
     const source = readFileSync(restoreDrillGuardsLibrary, "utf8");
 

@@ -22,7 +22,69 @@ if [ ! -f "${ENV_FILE}" ]; then
   cp "${TEMPLATE_FILE}" "${ENV_FILE}"
 fi
 
-if [ -f "${ENV_FILE}" ] && [ "${1:-}" != "--force" ] && ! grep -q '__GENERATE_' "${ENV_FILE}"; then
+env_value_is_empty() {
+  local key="$1"
+  python3 - "${ENV_FILE}" "$key" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+key = sys.argv[2]
+value = None
+for line in path.read_text().splitlines():
+    if line.startswith(f"{key}="):
+        value = line[len(key) + 1:]
+
+sys.exit(0 if value is not None and not value.strip() else 1)
+PY
+}
+
+env_value() {
+  local key="$1"
+  python3 - "${ENV_FILE}" "$key" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+key = sys.argv[2]
+value = ""
+for line in path.read_text().splitlines():
+    if line.startswith(f"{key}="):
+        value = line[len(key) + 1:]
+print(value)
+PY
+}
+
+replace_empty_value() {
+  local key="$1"
+  local value="$2"
+  python3 - "${ENV_FILE}" "$key" "$value" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+key = sys.argv[2]
+value = sys.argv[3]
+lines = path.read_text().splitlines(keepends=True)
+path.write_text("".join(
+    f"{key}={value}" + ("\n" if line.endswith("\n") else "")
+    if line.startswith(f"{key}=") and not line[len(key) + 1:].strip()
+    else line
+    for line in lines
+))
+PY
+}
+
+ANON_KEY_IS_EMPTY=false
+RESTORE_DRILL_REPORT_TOKEN_IS_EMPTY=false
+if env_value_is_empty ANON_KEY; then
+  ANON_KEY_IS_EMPTY=true
+fi
+if env_value_is_empty RESTORE_DRILL_REPORT_TOKEN; then
+  RESTORE_DRILL_REPORT_TOKEN_IS_EMPTY=true
+fi
+
+if [ -f "${ENV_FILE}" ] && [ "${1:-}" != "--force" ] && ! grep -q '__GENERATE_' "${ENV_FILE}" && [ "${ANON_KEY_IS_EMPTY}" = false ] && [ "${RESTORE_DRILL_REPORT_TOKEN_IS_EMPTY}" = false ]; then
   printf 'Plik %s nie zawiera placeholderów __GENERATE_*. Nic nie zmieniono. Użyj --force tylko po ręcznej weryfikacji.\n' "${ENV_FILE}" >&2
   exit 0
 fi
@@ -112,6 +174,19 @@ replace_placeholder '__GENERATE_SECRET_KEY_BASE__' "$(generate_base64 48)"
 replace_placeholder '__GENERATE_LOGFLARE_PUBLIC_ACCESS_TOKEN__' "$(generate_hex 24)"
 replace_placeholder '__GENERATE_LOGFLARE_PRIVATE_ACCESS_TOKEN__' "$(generate_hex 24)"
 replace_placeholder '__GENERATE_DASHBOARD_PASSWORD__' "$(generate_base64 24)"
+
+if [ "${ANON_KEY_IS_EMPTY}" = true ]; then
+  EXISTING_JWT_SECRET_VALUE="$(env_value JWT_SECRET)"
+  if [ -z "${EXISTING_JWT_SECRET_VALUE}" ]; then
+    printf 'Nie można wygenerować ANON_KEY: JWT_SECRET jest pusty.\n' >&2
+    exit 1
+  fi
+  replace_empty_value ANON_KEY "$(generate_jwt anon "${EXISTING_JWT_SECRET_VALUE}")"
+fi
+
+if [ "${RESTORE_DRILL_REPORT_TOKEN_IS_EMPTY}" = true ]; then
+  replace_empty_value RESTORE_DRILL_REPORT_TOKEN "$(generate_base64 32)"
+fi
 
 if grep -q '__GENERATE_REALTIME_ENC_KEY__' "${ENV_FILE}"; then
   echo "[generate-secrets] generating realtime encryption key ..."
