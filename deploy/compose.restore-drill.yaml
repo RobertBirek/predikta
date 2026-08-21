@@ -69,6 +69,7 @@ services:
       POSTGRES_HOST: restore-drill-db
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
       POSTGRES_PASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD:?}
+      RESTORE_DRILL_ISOLATED_CONTAINER: "true"
       BASE_API_URL: http://restore-drill-api:8787
       BACKUP_HEALTH_FILE: /app/ops-logs/backup-health.state
       RESTORE_DRILL_ENABLED: "true"

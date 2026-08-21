@@ -73,7 +73,8 @@ if (new Set(normalizedNames).size !== normalizedNames.length) process.exit(1);
 let totalBytes = 0;
 for (let index = 0; index < names.length; index += 1) {
   const name = normalizedNames[index];
-  if (!expectedFiles.has(name) && !expectedDirectories.has(name)) process.exit(1);
+  const isMigrationSql = /^migration-history\/[^/]+\.sql$/.test(name);
+  if (!expectedFiles.has(name) && !expectedDirectories.has(name) && !isMigrationSql) process.exit(1);
 
   const fields = verbose[index].trim().split(/\s+/);
   if (!/^[\-d]/.test(verbose[index]) || fields.length < 4 || !/^\d+\/\d+$/.test(fields[1])) process.exit(1);
@@ -163,7 +164,7 @@ import { join } from "node:path";
 
 const manifest = JSON.parse(readFileSync(join(process.env.RESTORE_DRILL_DIRECTORY, "manifest.json"), "utf8"));
 const maxAgeSeconds = Number(process.env.RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS);
-const requiredFiles = ["manifest.json", "signature.json", "checksums.json", "roles.sql", "schema.sql", "data.sql"];
+const requiredFiles = ["manifest.json", "signature.json", "checksums.json", "roles.sql", "schema.sql", "data.sql", "migration-history/index.json"];
 const countedTables = ["draw_results", "draw_result_tiers", "profiles", "draw_games"];
 const excludedTables = [
   "public.app_releases", "public.audit_logs", "public.backup_catalog", "public.connection_profiles_meta",
@@ -187,6 +188,8 @@ if (
   manifest.storage?.archive_file !== "storage.tar.gz" ||
   manifest.storage?.manifest_file !== "storage-manifest.json" ||
   manifest.migration_history?.index_file !== "migration-history/index.json" ||
+  !Number.isSafeInteger(manifest.migration_history?.count) ||
+  manifest.migration_history.count < 0 ||
   !hasExactMembers(manifest.excluded_tables, excludedTables) ||
   !Array.isArray(manifest.required_files) ||
   requiredFiles.some((file) => !manifest.required_files.includes(file))
@@ -199,6 +202,51 @@ if (!manifest.record_counts || typeof manifest.record_counts !== "object" || Arr
 for (const table of countedTables) {
   if (!Number.isSafeInteger(manifest.record_counts[table]) || manifest.record_counts[table] < 0) process.exit(1);
 }
+NODE
+}
+
+restore_drill_validate_migration_history() {
+  local directory="$1" max_archive_files="${2:-4096}"
+  RESTORE_DRILL_DIRECTORY="$directory" RESTORE_DRILL_MAX_ARCHIVE_FILES="$max_archive_files" node --input-type=module - <<'NODE'
+import { createHash, timingSafeEqual } from "node:crypto";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+
+const directory = resolve(process.env.RESTORE_DRILL_DIRECTORY);
+const maxArchiveFiles = Number(process.env.RESTORE_DRILL_MAX_ARCHIVE_FILES);
+const migrationDirectory = resolve(directory, "migration-history");
+const migrationDirectoryRelative = relative(directory, migrationDirectory);
+if (!Number.isSafeInteger(maxArchiveFiles) || maxArchiveFiles < 11 || migrationDirectoryRelative !== "migration-history" || !lstatSync(migrationDirectory).isDirectory()) process.exit(1);
+
+const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+const expectedCount = manifest?.migration_history?.count;
+if (!Number.isSafeInteger(expectedCount) || expectedCount < 0 || expectedCount + 11 > maxArchiveFiles) process.exit(1);
+
+const checksums = JSON.parse(readFileSync(join(directory, "checksums.json"), "utf8"));
+if ((checksums.files ?? []).filter((entry) => entry?.path === "migration-history/index.json").length !== 1) process.exit(1);
+
+const index = JSON.parse(readFileSync(join(migrationDirectory, "index.json"), "utf8"));
+if (
+  typeof index?.created_at !== "string" ||
+  !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(index.created_at) ||
+  !Array.isArray(index.migrations) ||
+  index.migrations.length !== expectedCount
+) process.exit(1);
+const migrationFiles = readdirSync(migrationDirectory, { withFileTypes: true });
+if (migrationFiles.some((entry) => !entry.isFile() || (entry.name !== "index.json" && !/^[^/]+\.sql$/.test(entry.name)))) process.exit(1);
+const actualFiles = migrationFiles.filter((entry) => entry.name.endsWith(".sql")).map((entry) => entry.name).sort();
+const indexedFiles = new Set();
+
+for (const entry of index.migrations) {
+  if (!entry || typeof entry.file !== "string" || !/^[^/]+\.sql$/.test(entry.file) || typeof entry.checksum_sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(entry.checksum_sha256) || indexedFiles.has(entry.file)) process.exit(1);
+  indexedFiles.add(entry.file);
+  const path = resolve(migrationDirectory, entry.file);
+  if (relative(migrationDirectory, path) !== entry.file || !lstatSync(path).isFile()) process.exit(1);
+  const actual = createHash("sha256").update(readFileSync(path)).digest("hex");
+  if (!timingSafeEqual(Buffer.from(actual, "hex"), Buffer.from(entry.checksum_sha256, "hex"))) process.exit(1);
+}
+
+if (actualFiles.length !== indexedFiles.size || actualFiles.some((file) => !indexedFiles.has(file))) process.exit(1);
 NODE
 }
 

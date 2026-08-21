@@ -60,12 +60,21 @@ function createRestoreFixture(
         "public.restore_jobs",
       ],
       storage_bucket_scope: "all_except_backups",
-      required_files: ["manifest.json", "roles.sql", "schema.sql", "data.sql", "checksums.json", "signature.json"],
+      required_files: [
+        "manifest.json",
+        "roles.sql",
+        "schema.sql",
+        "data.sql",
+        "checksums.json",
+        "signature.json",
+        "migration-history/index.json",
+      ],
       checksums: {
         file: "checksums.json",
         algorithm: "sha256",
       },
       migration_history: {
+        count: 0,
         index_file: "migration-history/index.json",
       },
       storage: {
@@ -82,12 +91,20 @@ function createRestoreFixture(
     }),
     "utf8",
   );
-  const files = ["manifest.json", "roles.sql", "schema.sql", "data.sql"].map((path) => ({
-    path,
-    sha256: createHash("sha256")
-      .update(readFileSync(join(directory, path)))
-      .digest("hex"),
-  }));
+  mkdirSync(join(directory, "migration-history"), { recursive: true });
+  writeFileSync(
+    join(directory, "migration-history", "index.json"),
+    JSON.stringify({ created_at: new Date().toISOString(), migrations: [] }),
+    "utf8",
+  );
+  const files = ["manifest.json", "roles.sql", "schema.sql", "data.sql", "migration-history/index.json"].map(
+    (path) => ({
+      path,
+      sha256: createHash("sha256")
+        .update(readFileSync(join(directory, path)))
+        .digest("hex"),
+    }),
+  );
   const checksums = JSON.stringify({ algorithm: "sha256", files });
   writeFileSync(join(directory, "checksums.json"), checksums, "utf8");
   writeFileSync(
@@ -99,6 +116,50 @@ function createRestoreFixture(
     }),
     "utf8",
   );
+}
+
+function createProducerMigrationHistory(directory: string, signingKey = "test-signing-key") {
+  const migrationDirectory = join(directory, "migration-history");
+  const migrations = ["20260101000000_first.sql", "20260102000000_second.sql"];
+  for (const migration of migrations) {
+    writeFileSync(join(migrationDirectory, migration), `-- ${migration}\n`, "utf8");
+  }
+  const migrationIndex = {
+    created_at: new Date().toISOString(),
+    migrations: migrations.map((file) => ({
+      file,
+      checksum_sha256: createHash("sha256")
+        .update(readFileSync(join(migrationDirectory, file)))
+        .digest("hex"),
+    })),
+  };
+  writeFileSync(join(migrationDirectory, "index.json"), JSON.stringify(migrationIndex), "utf8");
+
+  const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+  manifest.migration_history = { count: migrations.length, index_file: "migration-history/index.json" };
+  writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest), "utf8");
+
+  const files = ["manifest.json", "roles.sql", "schema.sql", "data.sql", "migration-history/index.json"].map(
+    (path) => ({
+      path,
+      sha256: createHash("sha256")
+        .update(readFileSync(join(directory, path)))
+        .digest("hex"),
+    }),
+  );
+  const checksums = JSON.stringify({ algorithm: "sha256", files });
+  writeFileSync(join(directory, "checksums.json"), checksums, "utf8");
+  writeFileSync(
+    join(directory, "signature.json"),
+    JSON.stringify({
+      algorithm: "hmac-sha256",
+      signed_file: "checksums.json",
+      hmac_sha256: createHmac("sha256", signingKey).update(checksums).digest("hex"),
+    }),
+    "utf8",
+  );
+
+  return migrations;
 }
 
 describe("backup health script helpers", () => {
@@ -168,6 +229,30 @@ for database in predikta_restore_drill postgres ''; do
 done`);
 
     expect(result).toBe("accepted\nrejected\nrejected\n");
+  });
+
+  it("odmawia inspektorowi hosta db i uruchomienia poza izolowanym kontenerem", () => {
+    const source = readFileSync(inspectRestoreSchemaFailureScript, "utf8");
+    const compose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
+    const result = spawnSync(
+      "bash",
+      [
+        "-ceu",
+        `source ${JSON.stringify(inspectRestoreSchemaFailureScript)}
+for configuration in 'db:true' 'restore-drill-db:false'; do
+  IFS=: read -r POSTGRES_HOST RESTORE_DRILL_ISOLATED_CONTAINER <<< "$configuration"
+  if inspect_schema_assert_isolated >/dev/null 2>&1; then echo accepted; else echo rejected; fi
+done`,
+      ],
+      { encoding: "utf8" },
+    );
+
+    expect(source).toContain('INSPECT_SCHEMA_RESTORE_DRILL_HOST="restore-drill-db"');
+    expect(source).toContain('if [ "$DATABASE_CREATED" = true ]; then');
+    expect(compose).toContain('RESTORE_DRILL_ISOLATED_CONTAINER: "true"');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("rejected\nrejected\n");
+    expect(result.stderr).toBe("");
   });
 
   it("rozpakowuje pełne archiwum inspektora z członkami ./ po potwierdzeniu scratch", () => {
@@ -465,6 +550,40 @@ restore_drill_validate_archive ${JSON.stringify(archive)} 1024 16`);
       );
       expect(result.status).not.toBe(0);
     } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("akceptuje i weryfikuje podpisaną historię migracji producenta API", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-migrations-"));
+    const archive = join(tmpdir(), `predikta-restore-drill-migrations-${Date.now()}.tar.gz`);
+
+    try {
+      createRestoreFixture(directory);
+      const migrations = createProducerMigrationHistory(directory);
+      writeFileSync(join(directory, "storage.tar.gz"), "storage", "utf8");
+      writeFileSync(join(directory, "storage-manifest.json"), "{}", "utf8");
+      execFileSync("tar", ["-czf", archive, "-C", directory, "."]);
+
+      runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_validate_archive ${JSON.stringify(archive)} 4096 64
+restore_drill_validate_signature ${JSON.stringify(directory)} test-signing-key
+restore_drill_validate_restore_payload ${JSON.stringify(directory)}
+restore_drill_validate_manifest ${JSON.stringify(directory)} 60
+restore_drill_validate_migration_history ${JSON.stringify(directory)}`);
+
+      writeFileSync(join(directory, "migration-history", migrations[0]), "-- modified\n", "utf8");
+      const mismatch = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}\nrestore_drill_validate_migration_history ${JSON.stringify(directory)}`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(mismatch.status).not.toBe(0);
+    } finally {
+      rmSync(archive, { force: true });
       rmSync(directory, { force: true, recursive: true });
     }
   });
