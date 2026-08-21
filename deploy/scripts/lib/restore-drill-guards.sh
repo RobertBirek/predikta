@@ -62,13 +62,17 @@ const expectedFiles = new Set([
 const expectedDirectories = new Set(["", "migration-history"]);
 
 if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || !Number.isSafeInteger(maxFiles) || maxFiles < 1) process.exit(1);
-if (names.length === 0 || names.length > maxFiles || names.length !== verbose.length || new Set(names).size !== names.length) process.exit(1);
+if (names.length === 0 || names.length > maxFiles || names.length !== verbose.length) process.exit(1);
+const normalizedNames = names.map((rawName) => {
+  const name = rawName.replace(/^(?:\.\/)+/, "").replace(/\/$/, "");
+  if (rawName.startsWith("/") || rawName.includes("\0") || name.split("/").includes("..")) process.exit(1);
+  return name;
+});
+if (new Set(normalizedNames).size !== normalizedNames.length) process.exit(1);
 
 let totalBytes = 0;
 for (let index = 0; index < names.length; index += 1) {
-  const rawName = names[index];
-  const name = rawName.replace(/^(?:\.\/)+/, "").replace(/\/$/, "");
-  if (rawName.startsWith("/") || rawName.includes("\0") || name.split("/").includes("..")) process.exit(1);
+  const name = normalizedNames[index];
   if (!expectedFiles.has(name) && !expectedDirectories.has(name)) process.exit(1);
 
   const fields = verbose[index].trim().split(/\s+/);
@@ -80,7 +84,7 @@ for (let index = 0; index < names.length; index += 1) {
 }
 
 for (const file of expectedFiles) {
-  if (!names.some((name) => name.replace(/^(?:\.\/)+/, "") === file)) process.exit(1);
+  if (!normalizedNames.includes(file)) process.exit(1);
 }
 NODE
 }
@@ -161,6 +165,12 @@ const manifest = JSON.parse(readFileSync(join(process.env.RESTORE_DRILL_DIRECTOR
 const maxAgeSeconds = Number(process.env.RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS);
 const requiredFiles = ["manifest.json", "signature.json", "checksums.json", "roles.sql", "schema.sql", "data.sql"];
 const countedTables = ["draw_results", "draw_result_tiers", "profiles", "draw_games"];
+const excludedTables = [
+  "public.app_releases", "public.audit_logs", "public.backup_catalog", "public.connection_profiles_meta",
+  "public.migration_jobs", "public.restore_jobs",
+];
+const hasExactMembers = (actual, expected) =>
+  Array.isArray(actual) && actual.length === expected.length && new Set(actual).size === actual.length && expected.every((value) => actual.includes(value));
 if (!Number.isSafeInteger(maxAgeSeconds) || maxAgeSeconds < 1) process.exit(1);
 if (
   !manifest ||
@@ -170,6 +180,14 @@ if (
   manifest.includes_roles !== false ||
   manifest.includes_schema !== true ||
   manifest.includes_data !== true ||
+  manifest.includes_storage !== true ||
+  manifest.storage_bucket_scope !== "all_except_backups" ||
+  manifest.checksums?.file !== "checksums.json" ||
+  manifest.checksums?.algorithm !== "sha256" ||
+  manifest.storage?.archive_file !== "storage.tar.gz" ||
+  manifest.storage?.manifest_file !== "storage-manifest.json" ||
+  manifest.migration_history?.index_file !== "migration-history/index.json" ||
+  !hasExactMembers(manifest.excluded_tables, excludedTables) ||
   !Array.isArray(manifest.required_files) ||
   requiredFiles.some((file) => !manifest.required_files.includes(file))
 ) process.exit(1);

@@ -50,7 +50,28 @@ function createRestoreFixture(
       includes_roles: false,
       includes_schema: true,
       includes_data: true,
+      includes_storage: true,
+      excluded_tables: [
+        "public.app_releases",
+        "public.audit_logs",
+        "public.backup_catalog",
+        "public.connection_profiles_meta",
+        "public.migration_jobs",
+        "public.restore_jobs",
+      ],
+      storage_bucket_scope: "all_except_backups",
       required_files: ["manifest.json", "roles.sql", "schema.sql", "data.sql", "checksums.json", "signature.json"],
+      checksums: {
+        file: "checksums.json",
+        algorithm: "sha256",
+      },
+      migration_history: {
+        index_file: "migration-history/index.json",
+      },
+      storage: {
+        archive_file: "storage.tar.gz",
+        manifest_file: "storage-manifest.json",
+      },
       record_counts: {
         draw_results: 0,
         draw_result_tiers: 0,
@@ -300,6 +321,40 @@ restore_drill_validate_manifest ${JSON.stringify(directory)} 60`);
     }
   });
 
+  it("odrzuca manifest bez pełnego kontraktu runtime backupu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-manifest-contract-"));
+
+    try {
+      createRestoreFixture(directory);
+      const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+      const invalidManifests = [
+        { ...manifest, includes_storage: false },
+        { ...manifest, storage_bucket_scope: "single_bucket" },
+        { ...manifest, checksums: { file: "checksums.txt", algorithm: "sha256" } },
+        { ...manifest, checksums: { file: "checksums.json", algorithm: "sha1" } },
+        { ...manifest, storage: { ...manifest.storage, archive_file: "storage.zip" } },
+        { ...manifest, storage: { ...manifest.storage, manifest_file: "storage.json" } },
+        { ...manifest, migration_history: { index_file: "migration-history/latest.json" } },
+        { ...manifest, excluded_tables: manifest.excluded_tables.slice(1) },
+      ];
+
+      for (const invalidManifest of invalidManifests) {
+        writeFileSync(join(directory, "manifest.json"), JSON.stringify(invalidManifest), "utf8");
+        const result = spawnSync(
+          "bash",
+          [
+            "-ceu",
+            `source ${JSON.stringify(restoreDrillGuardsLibrary)}\nrestore_drill_validate_manifest ${JSON.stringify(directory)} 60`,
+          ],
+          { encoding: "utf8" },
+        );
+        expect(result.status).not.toBe(0);
+      }
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("odrzuca archiwum restore drillu z linkiem, traversalem albo nieoczekiwanym wpisem przed rozpakowaniem", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-archive-"));
     const fixtureDirectory = join(directory, "fixture");
@@ -336,6 +391,58 @@ restore_drill_validate_archive ${JSON.stringify(archive)} 1024 16`);
         { encoding: "utf8" },
       );
       expect(unexpected.status).not.toBe(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("odrzuca znormalizowane duplikaty ścieżek archiwum", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-archive-duplicate-"));
+    const fixtureDirectory = join(directory, "fixture");
+    const archive = join(directory, "backup.tar.gz");
+
+    try {
+      mkdirSync(fixtureDirectory);
+      for (const file of [
+        "manifest.json",
+        "signature.json",
+        "checksums.json",
+        "roles.sql",
+        "schema.sql",
+        "data.sql",
+        "storage.tar.gz",
+        "storage-manifest.json",
+      ]) {
+        writeFileSync(join(fixtureDirectory, file), file, "utf8");
+      }
+      mkdirSync(join(fixtureDirectory, "migration-history"));
+      writeFileSync(join(fixtureDirectory, "migration-history", "index.json"), "{}", "utf8");
+      execFileSync("tar", [
+        "-czf",
+        archive,
+        "-C",
+        fixtureDirectory,
+        "./manifest.json",
+        "manifest.json",
+        "./signature.json",
+        "./checksums.json",
+        "./roles.sql",
+        "./schema.sql",
+        "./data.sql",
+        "./storage.tar.gz",
+        "./storage-manifest.json",
+        "./migration-history",
+      ]);
+
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}\nrestore_drill_validate_archive ${JSON.stringify(archive)} 1024 16`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(result.status).not.toBe(0);
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
