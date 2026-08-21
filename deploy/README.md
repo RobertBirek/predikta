@@ -129,7 +129,7 @@ Zmienne: `BACKUP_NIGHTLY_HOUR`, `BACKUP_NIGHTLY_MINUTE`, `BACKUP_CRON_TZ`, `BACK
 
 ### Miesięczny restore drill
 
-Usługa `restore-drill-monthly` pobiera najnowszy zaszyfrowany backup off-site, weryfikuje jego podpis i checksumy, a następnie odtwarza go wyłącznie do prywatnej bazy scratch. Jest domyślnie wyłączona: ustaw `RESTORE_DRILL_ENABLED=true` dopiero po skonfigurowaniu backupu S3 i zweryfikowaniu połączenia z bazą.
+Usługa `restore-drill-monthly` pobiera najnowszy zaszyfrowany backup off-site, weryfikuje jego podpis i checksumy, a następnie odtwarza go wyłącznie do prywatnej bazy scratch. Jest domyślnie wyłączona: ustaw `RESTORE_DRILL_ENABLED=true` i `RESTORE_DRILL_ONCE=true` dopiero po skonfigurowaniu backupu S3 i zweryfikowaniu połączenia z bazą.
 
 Domyślny harmonogram to pierwszy dzień miesiąca o 04:30 w `Europe/Warsaw`; zmienne `RESTORE_DRILL_DAY`, `RESTORE_DRILL_HOUR`, `RESTORE_DRILL_MINUTE` i `RESTORE_DRILL_CRON_TZ` pozwalają go zmienić. Monitoring uznaje drill za nieświeży po `RESTORE_DRILL_MAX_AGE_SECONDS` (domyślnie 35 dni).
 
@@ -144,7 +144,15 @@ RESTORE_DRILL_ENABLED=true RESTORE_DRILL_ONCE=true \
   ./deploy/scripts/run-restore-drill.sh --confirm-scratch
 ```
 
-Wrapper wymaga jawnego potwierdzenia i działającego produkcyjnego `admincore-api`, który tworzy prywatną sieć audytową. Uruchamia scratch w osobnym projekcie Compose, czeka na healthcheck bazy i uruchamia worker bez zależności; po każdym wyniku sprząta wyłącznie zasoby projektu scratch. Baza scratch nie publikuje portu, używa osobnego nazwanego wolumenu i nie montuje danych produkcyjnych. Wspólna sieć audytowa łączy tylko worker z produkcyjnym API, a worker usuwa odszyfrowane pliki przed zakończeniem.
+Wrapper wymaga jawnego potwierdzenia i działającego produkcyjnego `admincore-api`, który tworzy prywatną sieć audytową. Uruchamia scratch w osobnym projekcie Compose, czeka na healthcheck bazy i uruchamia worker bez zależności; po każdym wyniku sprząta wyłącznie zasoby bieżącej instancji scratch. Baza scratch nie publikuje portu i używa osobnego nazwanego wolumenu. Worker montuje wyłącznie chroniony `${DATA_ROOT}/backup-health`, aby `check-stack-health.sh` odczytał wynik drillu; nie montuje bazy, storage, runtime config ani backupów produkcji. Wspólna sieć audytowa łączy tylko worker z produkcyjnym API, a worker usuwa odszyfrowane pliki przed zakończeniem.
+
+`COMPOSE_PROJECT_NAME`, `RESTORE_DRILL_ENABLED` i `RESTORE_DRILL_ONCE` przekazane jawnie w środowisku mają pierwszeństwo przed `deploy/.env`, tak jak w Docker Compose. Wrapper wymaga wartości `true` dla obu flag. Po awarii hosta lub `SIGKILL` uruchom wyłącznie po sprawdzeniu, że nie trwa aktywny drill:
+
+```bash
+./deploy/scripts/run-restore-drill.sh --recover-scratch
+```
+
+Polecenie usuwa tylko zasoby scratch oznaczone etykietami bieżącego `COMPOSE_PROJECT_NAME` oraz bezpieczne, osierocone pliki środowiska z katalogu `0700`; nie dotyka sieci audytowej ani nieoznaczonych zasobów Docker.
 
 ### Off-site na S3 (opcjonalnie)
 
