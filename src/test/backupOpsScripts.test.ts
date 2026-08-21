@@ -353,6 +353,24 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     );
   });
 
+  it("izoluje scratch Supabase bez portów i produkcyjnych wolumenów", () => {
+    const compose = readFileSync(composeFile, "utf8");
+    const serviceStart = compose.indexOf("  restore-drill-db:");
+    const service = compose.slice(serviceStart, compose.indexOf("\n  db:", serviceStart));
+
+    expect(service).toContain('profiles: ["restore-drill"]');
+    expect(service).toContain("supabase/postgres:15.8.1.085");
+    expect(service).toContain('restart: "no"');
+    expect(service).toContain("restore-drill-postgres:/var/lib/postgresql/data");
+    expect(service).toContain("./supabase/db/realtime.sql:/docker-entrypoint-initdb.d/migrations/99-realtime.sql:ro");
+    expect(service).toContain("healthcheck:");
+    expect(service).toContain("pg_isready");
+    expect(service).not.toContain("ports:");
+    expect(service).not.toContain("${DATA_ROOT:-./volumes}");
+    expect(service).toContain("networks:");
+    expect(service).toContain("- internal");
+  });
+
   it("wymaga poświadczeń audytu i zachowuje sukces dopiero po raporcie", () => {
     const source = readFileSync(restoreDrillCronScript, "utf8");
 
