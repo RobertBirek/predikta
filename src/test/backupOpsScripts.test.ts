@@ -205,6 +205,27 @@ test -f ${JSON.stringify(join(restoreDirectory, "schema.sql"))}`,
     }
   });
 
+  it("waliduje archiwum i manifest inspektora przed ekstrakcją oraz psql", () => {
+    const source = readFileSync(inspectRestoreSchemaFailureScript, "utf8");
+
+    expect(source).toContain(
+      'restore_drill_validate_archive "$decrypted_archive" "$max_decompressed_bytes" "$max_archive_files"',
+    );
+    expect(source).toContain('restore_drill_validate_manifest "$restore_dir" "$max_backup_age_seconds"');
+    expect(source).toContain(
+      'tar --extract --gzip --file "$1" --directory "$2" --no-same-owner --no-same-permissions --numeric-owner',
+    );
+    expect(source).toContain("RESTORE_DRILL_MAX_DECOMPRESSED_BYTES");
+    expect(source).toContain("RESTORE_DRILL_MAX_ARCHIVE_FILES");
+    expect(source).toContain("RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS");
+    expect(source.lastIndexOf("restore_drill_validate_archive")).toBeLessThan(
+      source.lastIndexOf("inspect_schema_extract_archive"),
+    );
+    expect(source.lastIndexOf("restore_drill_validate_manifest")).toBeLessThan(
+      source.lastIndexOf("inspect_schema_psql_admin -c 'DROP DATABASE"),
+    );
+  });
+
   it("redaguje stderr i źródło SQL, emitując tylko pierwszy błąd schematu", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-schema-inspector-"));
     const schemaFile = join(directory, "schema.sql");

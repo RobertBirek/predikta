@@ -32,7 +32,7 @@ inspect_schema_psql_scratch() {
 }
 
 inspect_schema_extract_archive() {
-  tar --no-same-owner --no-same-permissions -xzf "$1" -C "$2"
+  tar --extract --gzip --file "$1" --directory "$2" --no-same-owner --no-same-permissions --numeric-owner
 }
 
 inspect_schema_statement_kind() {
@@ -109,8 +109,14 @@ main() {
   local backup_decryption_key="${BACKUP_ENCRYPTION_KEY:-${BACKUP_SIGNING_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}}"
   local backup_verification_key="${BACKUP_SIGNING_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}"
   local max_archive_bytes="${RESTORE_DRILL_MAX_ARCHIVE_BYTES:-10737418240}"
+  local max_decompressed_bytes="${RESTORE_DRILL_MAX_DECOMPRESSED_BYTES:-21474836480}"
+  local max_archive_files="${RESTORE_DRILL_MAX_ARCHIVE_FILES:-32}"
+  local max_backup_age_seconds="${RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS:-604800}"
   [ -n "$backup_decryption_key" ] && [ -n "$backup_verification_key" ] || return 1
   [[ "$max_archive_bytes" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$max_decompressed_bytes" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$max_archive_files" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$max_backup_age_seconds" =~ ^[1-9][0-9]*$ ]] || return 1
 
   if ! archive_key="$(node "${SCRIPT_DIR}/s3-backup-sync.mjs" --latest-key 2>"$tool_log")"; then
     return 1
@@ -119,10 +125,12 @@ main() {
   node "${SCRIPT_DIR}/s3-backup-sync.mjs" --download "$archive_key" --out "$archive_path" --max-bytes "$max_archive_bytes" >"$tool_log" 2>&1
   BACKUP_ENCRYPTION_KEY="$backup_decryption_key" openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
     -pass env:BACKUP_ENCRYPTION_KEY -in "$archive_path" -out "$decrypted_archive" >"$tool_log" 2>&1
+  restore_drill_validate_archive "$decrypted_archive" "$max_decompressed_bytes" "$max_archive_files" >"$tool_log" 2>&1
   inspect_schema_extract_archive "$decrypted_archive" "$restore_dir" >"$tool_log" 2>&1
   restore_drill_require_backup_files "$restore_dir" >"$tool_log" 2>&1
   restore_drill_validate_signature "$restore_dir" "$backup_verification_key" >"$tool_log" 2>&1
   restore_drill_validate_restore_payload "$restore_dir" >"$tool_log" 2>&1
+  restore_drill_validate_manifest "$restore_dir" "$max_backup_age_seconds" >"$tool_log" 2>&1
 
   inspect_schema_assert_scratch "$RESTORE_DRILL_DATABASE"
   inspect_schema_psql_admin -c 'DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE);' >"$tool_log" 2>&1
