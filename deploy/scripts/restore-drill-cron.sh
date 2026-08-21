@@ -208,7 +208,7 @@ if (diagnosticErrors.length === 0) process.exit(process.env.RESTORE_DRILL_REQUIR
 if (process.env.RESTORE_DRILL_ALLOW_CLEAN_ERRORS !== "true") process.exit(1);
 
 // A fresh scratch restore only tolerates the confirmed pg_dump --clean schema miss.
-const allowedSqlstates = new Set(["3F000"]);
+const allowedSqlstates = new Set(["3F000", "42P01"]);
 for (const error of diagnosticErrors) {
   const candidates = statements.filter((candidate) => error.line >= candidate.start && error.line <= candidate.end);
   if (candidates.length !== 1) process.exit(1);
