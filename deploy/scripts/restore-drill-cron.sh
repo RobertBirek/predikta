@@ -236,7 +236,7 @@ restore_drill_run_sql() {
   local stage="$1" sql_file="$2" stderr_file diagnostic psql_exit=0
   CURRENT_STAGE="$(restore_drill_stage "$stage")"
   stderr_file="$(mktemp "$TMP_DIR/psql-stderr.XXXXXX")"
-  if [ "$CURRENT_STAGE" = data ] || [ "$CURRENT_STAGE" = roles ]; then
+  if [ "$CURRENT_STAGE" = data ]; then
     psql_scratch -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$sql_file" >/dev/null 2> "$stderr_file" || psql_exit=$?
   else
     psql_scratch -v ON_ERROR_STOP=0 -v VERBOSITY=verbose -f "$sql_file" >/dev/null 2> "$stderr_file" || psql_exit=$?
@@ -434,7 +434,7 @@ restore_drill_verify_record_counts() {
 }
 
 run_restore() {
-  for command in curl openssl tar sha256sum psql node python3; do
+  for command in curl openssl tar sha256sum psql node python3 stat; do
     require_cmd "$command"
   done
   restore_drill_assert_host
@@ -462,6 +462,14 @@ run_restore() {
   BACKUP_DECRYPTION_KEY="${BACKUP_ENCRYPTION_KEY:-${BACKUP_SIGNING_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}}"
   BACKUP_VERIFICATION_KEY="${BACKUP_SIGNING_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}"
   [ -n "$BACKUP_DECRYPTION_KEY" ] && [ -n "$BACKUP_VERIFICATION_KEY" ] || return 1
+  RESTORE_DRILL_MAX_ARCHIVE_BYTES="${RESTORE_DRILL_MAX_ARCHIVE_BYTES:-10737418240}"
+  RESTORE_DRILL_MAX_DECOMPRESSED_BYTES="${RESTORE_DRILL_MAX_DECOMPRESSED_BYTES:-21474836480}"
+  RESTORE_DRILL_MAX_ARCHIVE_FILES="${RESTORE_DRILL_MAX_ARCHIVE_FILES:-32}"
+  RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS="${RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS:-604800}"
+  [[ "$RESTORE_DRILL_MAX_ARCHIVE_BYTES" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$RESTORE_DRILL_MAX_DECOMPRESSED_BYTES" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$RESTORE_DRILL_MAX_ARCHIVE_FILES" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS" =~ ^[1-9][0-9]*$ ]] || return 1
 
   STARTED_AT="$(date +%s)"
   STARTED_AT_MS="$(date +%s%3N)"
@@ -469,23 +477,25 @@ run_restore() {
   CURRENT_STAGE=download
   LATEST_KEY="$(node "${SCRIPT_DIR}/s3-backup-sync.mjs" --latest-key 2>/dev/null)"
   [ -n "$LATEST_KEY" ] || return 1
-  node "${SCRIPT_DIR}/s3-backup-sync.mjs" --download "$LATEST_KEY" --out "$ARCHIVE_PATH" >/dev/null 2>&1
+  node "${SCRIPT_DIR}/s3-backup-sync.mjs" --download "$LATEST_KEY" --out "$ARCHIVE_PATH" --max-bytes "$RESTORE_DRILL_MAX_ARCHIVE_BYTES" >/dev/null 2>&1
+  [ "$(stat -c %s "$ARCHIVE_PATH")" -le "$RESTORE_DRILL_MAX_ARCHIVE_BYTES" ] || return 1
 
   CURRENT_STAGE=decrypt
   BACKUP_ENCRYPTION_KEY="$BACKUP_DECRYPTION_KEY" openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
     -pass env:BACKUP_ENCRYPTION_KEY -in "$ARCHIVE_PATH" -out "$DECRYPTED_ARCHIVE_PATH" >/dev/null 2>&1
-  tar -xzf "$DECRYPTED_ARCHIVE_PATH" -C "$RESTORE_DIR" >/dev/null 2>&1
+  restore_drill_validate_archive "$DECRYPTED_ARCHIVE_PATH" "$RESTORE_DRILL_MAX_DECOMPRESSED_BYTES" "$RESTORE_DRILL_MAX_ARCHIVE_FILES"
+  tar --extract --gzip --file "$DECRYPTED_ARCHIVE_PATH" --directory "$RESTORE_DIR" --no-same-owner --no-same-permissions --numeric-owner >/dev/null 2>&1
   restore_drill_require_backup_files "$RESTORE_DIR"
   CURRENT_STAGE=signature
   restore_drill_validate_signature "$RESTORE_DIR" "$BACKUP_VERIFICATION_KEY" >/dev/null 2>&1
   CURRENT_STAGE=checksums
   restore_drill_validate_restore_payload "$RESTORE_DIR" >/dev/null 2>&1
+  restore_drill_validate_manifest "$RESTORE_DIR" "$RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS" >/dev/null 2>&1
 
   restore_drill_assert_database "$RESTORE_DRILL_DATABASE"
   psql_admin -c "DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE);" >/dev/null
   psql_admin -c "CREATE DATABASE predikta_restore_drill;" >/dev/null
   DATABASE_CREATED=true
-  restore_drill_run_sql roles "$RESTORE_DIR/roles.sql"
   restore_drill_run_sql schema "$RESTORE_DIR/schema.sql"
   restore_drill_run_sql data "$RESTORE_DIR/data.sql"
   CURRENT_STAGE=verify

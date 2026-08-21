@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { BackupsService } from "../../server/backups/service";
-import { evaluatePreflightChecks, isExactVersionCompatible, isRuntimeLiveRestoreSafe } from "../../server/backups/preflight";
+import {
+  evaluatePreflightChecks,
+  isExactVersionCompatible,
+  isRuntimeLiveRestoreSafe,
+} from "../../server/backups/preflight";
 import type { BackupManifest } from "../../server/backups/types";
 
 function createManifest(overrides: Partial<BackupManifest> = {}): BackupManifest {
@@ -17,6 +21,12 @@ function createManifest(overrides: Partial<BackupManifest> = {}): BackupManifest
     includes_schema: true,
     includes_data: true,
     includes_storage: true,
+    record_counts: {
+      draw_results: 0,
+      draw_result_tiers: 0,
+      profiles: 0,
+      draw_games: 0,
+    },
     live_restore_safe: true,
     restore_profile: "runtime_live_v1",
     excluded_tables: [

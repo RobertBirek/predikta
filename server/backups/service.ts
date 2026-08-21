@@ -21,6 +21,7 @@ import type { BootstrapConnectionInput } from "../bootstrap/types";
 import {
   BACKUP_ARTIFACTS_DIR,
   BACKUP_FORMAT_VERSION,
+  BACKUP_RECORD_COUNT_TABLES,
   BACKUP_UPLOADS_DIR,
   CHECKSUMS_FILE,
   DEFAULT_BACKUPS_ROOT,
@@ -616,6 +617,19 @@ async function createBackupArtifact(input: CreateBackupInput & { backupsRoot: st
     const migrationHistory = await createMigrationHistorySnapshot(payloadDir);
     const storageExport = await exportStorageObjects(input.serviceClient, payloadDir);
 
+    const recordCounts = {} as BackupManifest["record_counts"];
+    for (const table of BACKUP_RECORD_COUNT_TABLES) {
+      const { count, error } = await input.serviceClient.from(table).select("*", { count: "exact", head: true });
+      if (error || count === null) {
+        throw new ApiError(
+          500,
+          "backup_record_count_failed",
+          `Nie udało się odczytać liczby rekordów tabeli ${table}.`,
+        );
+      }
+      recordCounts[table] = count;
+    }
+
     const manifest: BackupManifest = {
       backup_format_version: BACKUP_FORMAT_VERSION,
       backup_key: backupKey,
@@ -628,6 +642,7 @@ async function createBackupArtifact(input: CreateBackupInput & { backupsRoot: st
       includes_schema: true,
       includes_data: true,
       includes_storage: true,
+      record_counts: recordCounts,
       live_restore_safe: true,
       restore_profile: LIVE_RESTORE_PROFILE,
       excluded_tables: [...LIVE_RESTORE_EXCLUDED_TABLES],

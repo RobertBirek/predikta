@@ -43,6 +43,7 @@ export type BackupManifest = {
   includes_schema: boolean;
   includes_data: boolean;
   includes_storage: boolean;
+  record_counts: Record<"draw_results" | "draw_result_tiers" | "profiles" | "draw_games", number>;
   live_restore_safe?: boolean;
   restore_profile?: string;
   excluded_tables?: string[];

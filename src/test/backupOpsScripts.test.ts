@@ -40,7 +40,27 @@ function createRestoreFixture(
   for (const file of ["roles.sql", "schema.sql", "data.sql"]) {
     writeFileSync(join(directory, file), `-- ${file}\n`, "utf8");
   }
-  writeFileSync(join(directory, "manifest.json"), JSON.stringify({ record_counts: recordCounts ?? {} }), "utf8");
+  writeFileSync(
+    join(directory, "manifest.json"),
+    JSON.stringify({
+      backup_format_version: "1.0.0",
+      created_at: new Date().toISOString(),
+      live_restore_safe: true,
+      restore_profile: "runtime_live_v1",
+      includes_roles: false,
+      includes_schema: true,
+      includes_data: true,
+      required_files: ["manifest.json", "roles.sql", "schema.sql", "data.sql", "checksums.json", "signature.json"],
+      record_counts: {
+        draw_results: 0,
+        draw_result_tiers: 0,
+        profiles: 0,
+        draw_games: 0,
+        ...recordCounts,
+      },
+    }),
+    "utf8",
+  );
   const files = ["manifest.json", "roles.sql", "schema.sql", "data.sql"].map((path) => ({
     path,
     sha256: createHash("sha256")
@@ -225,6 +245,97 @@ restore_drill_require_backup_files ${JSON.stringify(directory)}`,
         { encoding: "utf8" },
       );
       expect(missingSql.status).not.toBe(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("akceptuje wyłącznie świeży podpisany manifest API backupu dla restore drillu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-manifest-"));
+
+    try {
+      createRestoreFixture(directory);
+      runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_validate_manifest ${JSON.stringify(directory)} 60`);
+
+      const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+      manifest.includes_roles = true;
+      writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest), "utf8");
+      const unsafe = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}\nrestore_drill_validate_manifest ${JSON.stringify(directory)} 60`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(unsafe.status).not.toBe(0);
+
+      manifest.includes_roles = false;
+      manifest.created_at = "not-an-iso-date";
+      writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest), "utf8");
+      const invalidDate = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}\nrestore_drill_validate_manifest ${JSON.stringify(directory)} 60`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(invalidDate.status).not.toBe(0);
+
+      manifest.created_at = new Date(Date.now() - 61_000).toISOString();
+      writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest), "utf8");
+      const stale = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}\nrestore_drill_validate_manifest ${JSON.stringify(directory)} 60`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(stale.status).not.toBe(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("odrzuca archiwum restore drillu z linkiem, traversalem albo nieoczekiwanym wpisem przed rozpakowaniem", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-archive-"));
+    const fixtureDirectory = join(directory, "fixture");
+    const archive = join(directory, "backup.tar.gz");
+
+    try {
+      mkdirSync(fixtureDirectory);
+      for (const file of [
+        "manifest.json",
+        "signature.json",
+        "checksums.json",
+        "roles.sql",
+        "schema.sql",
+        "data.sql",
+        "storage.tar.gz",
+        "storage-manifest.json",
+      ]) {
+        writeFileSync(join(fixtureDirectory, file), file, "utf8");
+      }
+      mkdirSync(join(fixtureDirectory, "migration-history"));
+      writeFileSync(join(fixtureDirectory, "migration-history", "index.json"), "{}", "utf8");
+      execFileSync("tar", ["-czf", archive, "-C", fixtureDirectory, "."]);
+      runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_validate_archive ${JSON.stringify(archive)} 1024 16`);
+
+      writeFileSync(join(fixtureDirectory, "unexpected.txt"), "unexpected", "utf8");
+      execFileSync("tar", ["-czf", archive, "-C", fixtureDirectory, "."]);
+      const unexpected = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}\nrestore_drill_validate_archive ${JSON.stringify(archive)} 1024 16`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(unexpected.status).not.toBe(0);
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
@@ -433,6 +544,13 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(source).toContain("trap cleanup EXIT INT TERM");
   });
 
+  it("przekazuje limit rozmiaru do każdego pobrania archiwum S3 restore", () => {
+    const inspector = readFileSync(inspectRestoreSchemaFailureScript, "utf8");
+
+    expect(inspector).toContain('--download "$archive_key" --out "$archive_path" --max-bytes');
+    expect(inspector).toContain("RESTORE_DRILL_MAX_ARCHIVE_BYTES");
+  });
+
   it("dokumentuje nadpisania środowiska oraz bezpieczne odzyskanie osieroconego scratch", () => {
     const readme = readFileSync(deployReadmeFile, "utf8");
 
@@ -614,7 +732,7 @@ restore_drill_validate_signature ${JSON.stringify(directory)} test-signing-key`,
       const result = runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
 restore_drill_record_counts ${JSON.stringify(directory)}`);
 
-      expect(result).toBe("draw_results\t12\nprofiles\t3\n");
+      expect(result).toBe("draw_results\t12\ndraw_result_tiers\t0\nprofiles\t3\ndraw_games\t0\n");
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
@@ -631,7 +749,9 @@ mkdir -p "$TMP_DIR"
 psql_scratch() {
   case "$*" in
     *draw_results*) printf '%s\\n' 12 ;;
+    *draw_result_tiers*) printf '%s\\n' 0 ;;
     *profiles*) printf '%s\\n' 3 ;;
+    *draw_games*) printf '%s\\n' 0 ;;
   esac
 }
 restore_drill_verify_record_counts ${JSON.stringify(directory)}`);
@@ -903,16 +1023,14 @@ restore_drill_run_sql schema "$TMP_DIR/schema.sql"`,
     }
   });
 
-  it("uruchamia schema.sql, roles.sql i data.sql przez psql -f z ich właściwymi zasadami zatrzymania", () => {
+  it("uruchamia wyłącznie schema.sql i data.sql przez psql -f", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-psql-file-"));
     const commandLog = join(directory, "psql.log");
     const schemaFile = join(directory, "schema.sql");
-    const rolesFile = join(directory, "roles.sql");
     const dataFile = join(directory, "data.sql");
 
     try {
       writeFileSync(schemaFile, 'DROP SCHEMA "auth";\n', "utf8");
-      writeFileSync(rolesFile, "CREATE ROLE restore_drill_test;\n", "utf8");
       writeFileSync(dataFile, "INSERT INTO public.example VALUES (1);\n", "utf8");
       const result = spawnSync(
         "bash",
@@ -922,7 +1040,6 @@ restore_drill_run_sql schema "$TMP_DIR/schema.sql"`,
 TMP_DIR=${JSON.stringify(directory)}
 psql_scratch() { printf '%s\\n' "$*" >> ${JSON.stringify(commandLog)}; }
 restore_drill_run_sql schema ${JSON.stringify(schemaFile)}
-restore_drill_run_sql roles ${JSON.stringify(rolesFile)}
 restore_drill_run_sql data ${JSON.stringify(dataFile)}`,
         ],
         { encoding: "utf8" },
@@ -931,7 +1048,6 @@ restore_drill_run_sql data ${JSON.stringify(dataFile)}`,
       expect(result.status).toBe(0);
       expect(readFileSync(commandLog, "utf8")).toBe(
         `-v ON_ERROR_STOP=0 -v VERBOSITY=verbose -f ${schemaFile}\n` +
-          `-v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f ${rolesFile}\n` +
           `-v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f ${dataFile}\n`,
       );
     } finally {
@@ -1104,14 +1220,46 @@ cleanup`,
     expect(source).toContain("--download");
   });
 
-  it("odtwarza zweryfikowany roles.sql w scratch DB", () => {
+  it("sprawdza integralność roles.sql, ale nigdy go nie wykonuje", () => {
     const source = readFileSync(restoreDrillCronScript, "utf8");
     const guardSource = readFileSync(restoreDrillGuardsLibrary, "utf8");
 
     expect(guardSource).toContain('"roles.sql"');
-    expect(source).toContain('restore_drill_run_sql roles "$RESTORE_DIR/roles.sql"');
+    expect(source).not.toContain('restore_drill_run_sql roles "$RESTORE_DIR/roles.sql"');
     expect(source).toContain('restore_drill_run_sql schema "$RESTORE_DIR/schema.sql"');
     expect(source).toContain('restore_drill_run_sql data "$RESTORE_DIR/data.sql"');
+  });
+
+  it("waliduje archiwum i manifest przed utworzeniem scratch DB oraz stosuje bezpieczne opcje tar", () => {
+    const source = readFileSync(restoreDrillCronScript, "utf8");
+
+    expect(source.indexOf("restore_drill_validate_archive")).toBeLessThan(
+      source.indexOf("CREATE DATABASE predikta_restore_drill"),
+    );
+    expect(source.indexOf("restore_drill_validate_manifest")).toBeLessThan(
+      source.indexOf("CREATE DATABASE predikta_restore_drill"),
+    );
+    expect(source).toContain("--no-same-owner");
+    expect(source).toContain("--no-same-permissions");
+    expect(source).toContain("RESTORE_DRILL_MAX_ARCHIVE_BYTES");
+    expect(source).toContain("RESTORE_DRILL_MAX_DECOMPRESSED_BYTES");
+    expect(source).toContain("RESTORE_DRILL_MAX_ARCHIVE_FILES");
+    expect(source).toContain("RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS");
+  });
+
+  it("ogranicza zasoby workera restore i nie przekazuje mu produkcyjnego DSN", () => {
+    const scratchCompose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
+    const worker = scratchCompose.slice(
+      scratchCompose.indexOf("  restore-drill-monthly:"),
+      scratchCompose.indexOf("\nnetworks:", scratchCompose.indexOf("  restore-drill-monthly:")),
+    );
+
+    expect(worker).toContain("pids_limit:");
+    expect(worker).toContain("mem_limit:");
+    expect(worker).toContain("cpus:");
+    expect(worker).toContain("read_only: true");
+    expect(worker).toContain("tmpfs:");
+    expect(worker).not.toContain("POSTGRES_PASSWORD_URI");
   });
 
   it("integruje stan backupu z cronem i monitoringiem stacka", () => {

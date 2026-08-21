@@ -12,6 +12,7 @@ export const MANIFEST_FILE = "manifest.json";
 export const MIGRATION_HISTORY_DIR = "migration-history";
 export const MIGRATION_INDEX_FILE = "migration-history/index.json";
 export const LIVE_RESTORE_PROFILE = "runtime_live_v1";
+export const BACKUP_RECORD_COUNT_TABLES = ["draw_results", "draw_result_tiers", "profiles", "draw_games"] as const;
 export const LIVE_RESTORE_EXCLUDED_TABLES = [
   "public.app_releases",
   "public.audit_logs",

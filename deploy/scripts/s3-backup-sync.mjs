@@ -10,9 +10,11 @@
 //   S3_BACKUP_RETENTION_DAYS  domyślnie 30
 //   S3_BACKUP_LOCAL_DIR   domyślnie /app/backups/artifacts
 import { createHash, createHmac } from "node:crypto";
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createWriteStream, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 const endpoint = (process.env.S3_BACKUP_ENDPOINT ?? "").replace(/\/+$/, "");
 const bucket = process.env.S3_BACKUP_BUCKET ?? "";
@@ -111,6 +113,30 @@ export function selectLatestArchive(entries) {
   return archive.key;
 }
 
+export async function streamResponseToFile(response, out, maxBytes) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || !response.body)
+    throw new Error("Nieprawidłowy limit pobierania S3.");
+  const contentLength = response.headers.get("content-length");
+  if (contentLength !== null && (!/^\d+$/.test(contentLength) || Number(contentLength) > maxBytes)) {
+    throw new Error("Archiwum S3 przekracza dozwolony rozmiar.");
+  }
+
+  let totalBytes = 0;
+  const limiter = new Transform({
+    transform(chunk, _encoding, callback) {
+      totalBytes += chunk.length;
+      callback(totalBytes > maxBytes ? new Error("Archiwum S3 przekracza dozwolony rozmiar.") : null, chunk);
+    },
+  });
+  try {
+    await pipeline(Readable.fromWeb(response.body), limiter, createWriteStream(out, { flags: "wx", mode: 0o600 }));
+  } catch (error) {
+    rmSync(out, { force: true });
+    throw error;
+  }
+  return totalBytes;
+}
+
 async function main() {
   if (!endpoint || !bucket || !accessKey || !secretKey) {
     log("brak konfiguracji S3 — pomijam");
@@ -122,17 +148,19 @@ async function main() {
     return;
   }
 
-  // Tryb pobierania (do drillów restore): node s3-backup-sync.mjs --download <key> --out <path>
+  // Tryb pobierania (do drillów restore): node s3-backup-sync.mjs --download <key> --out <path> --max-bytes <limit>
   const downloadIndex = process.argv.indexOf("--download");
   if (downloadIndex !== -1) {
     const key = process.argv[downloadIndex + 1];
+    if (!key) fail("użycie: s3-backup-sync.mjs --download <key> [--out <path>]");
     const outIndex = process.argv.indexOf("--out");
     const out = outIndex !== -1 ? process.argv[outIndex + 1] : key.split("/").pop();
-    if (!key) fail("użycie: s3-backup-sync.mjs --download <key> [--out <path>]");
+    const maxBytesIndex = process.argv.indexOf("--max-bytes");
+    const maxBytes = Number(maxBytesIndex === -1 ? NaN : process.argv[maxBytesIndex + 1]);
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) fail("--download wymaga dodatniego --max-bytes");
     const response = await s3Request("GET", key, { expectStatus: [200] });
-    const bytes = Buffer.from(await response.arrayBuffer());
-    writeFileSync(out, bytes);
-    log(`pobrano ${key} -> ${out} (${(bytes.length / 1024 / 1024).toFixed(1)} MB)`);
+    const bytes = await streamResponseToFile(response, out, maxBytes);
+    log(`pobrano ${key} -> ${out} (${(bytes / 1024 / 1024).toFixed(1)} MB)`);
     return;
   }
 

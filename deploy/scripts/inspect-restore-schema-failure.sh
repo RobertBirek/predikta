@@ -108,13 +108,15 @@ main() {
 
   local backup_decryption_key="${BACKUP_ENCRYPTION_KEY:-${BACKUP_SIGNING_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}}"
   local backup_verification_key="${BACKUP_SIGNING_KEY:-${BOOTSTRAP_CONFIG_ENCRYPTION_KEY:-}}"
+  local max_archive_bytes="${RESTORE_DRILL_MAX_ARCHIVE_BYTES:-10737418240}"
   [ -n "$backup_decryption_key" ] && [ -n "$backup_verification_key" ] || return 1
+  [[ "$max_archive_bytes" =~ ^[1-9][0-9]*$ ]] || return 1
 
   if ! archive_key="$(node "${SCRIPT_DIR}/s3-backup-sync.mjs" --latest-key 2>"$tool_log")"; then
     return 1
   fi
   [[ "$archive_key" =~ ^[^[:cntrl:]]+$ ]] || return 1
-  node "${SCRIPT_DIR}/s3-backup-sync.mjs" --download "$archive_key" --out "$archive_path" >"$tool_log" 2>&1
+  node "${SCRIPT_DIR}/s3-backup-sync.mjs" --download "$archive_key" --out "$archive_path" --max-bytes "$max_archive_bytes" >"$tool_log" 2>&1
   BACKUP_ENCRYPTION_KEY="$backup_decryption_key" openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
     -pass env:BACKUP_ENCRYPTION_KEY -in "$archive_path" -out "$decrypted_archive" >"$tool_log" 2>&1
   inspect_schema_extract_archive "$decrypted_archive" "$restore_dir" >"$tool_log" 2>&1

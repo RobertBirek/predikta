@@ -69,4 +69,14 @@ describe("selectLatestArchive", () => {
     expect(errorMessage).not.toContain("text.slice");
     expect(errorMessage).not.toMatch(/\$\{(?:text|body)(?:\.|\})/);
   });
+
+  it("pobiera archiwum strumieniowo z limitem rozmiaru", () => {
+    const script = readFileSync(scriptPath, "utf8");
+
+    expect(script).toContain("streamResponseToFile");
+    expect(script).toContain("Readable.fromWeb");
+    expect(script).toContain("pipeline(");
+    expect(script).toContain("--max-bytes");
+    expect(script).not.toContain("response.arrayBuffer()");
+  });
 });

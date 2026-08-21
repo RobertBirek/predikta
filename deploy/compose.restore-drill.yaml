@@ -52,6 +52,12 @@ services:
     security_opt:
       - "no-new-privileges:true"
     user: "node:node"
+    read_only: true
+    pids_limit: 128
+    mem_limit: 768m
+    cpus: 1.0
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
     labels:
       com.predikta.restore-drill.run: ${RESTORE_DRILL_RUN_ID:?}
       com.predikta.restore-drill.instance: ${RESTORE_DRILL_INSTANCE_PROJECT:?}

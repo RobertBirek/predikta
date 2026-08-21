@@ -13,7 +13,7 @@ restore_drill_assert_database() {
 
 restore_drill_stage() {
   case "${1:-}" in
-    download|decrypt|signature|checksums|roles|schema|data|verify|cleanup)
+    download|decrypt|signature|checksums|schema|data|verify|cleanup)
       printf '%s\n' "$1"
       ;;
     *)
@@ -33,6 +33,54 @@ for (const required of ["manifest.json", "signature.json", "checksums.json", "ro
   const path = resolve(directory, required);
   const fromDirectory = relative(directory, path);
   if (!fromDirectory || fromDirectory.startsWith("..") || !lstatSync(path).isFile()) process.exit(1);
+}
+NODE
+}
+
+restore_drill_validate_archive() {
+  local archive="$1" max_decompressed_bytes="$2" max_files="$3" names_file verbose_file
+  [[ "$max_decompressed_bytes" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$max_files" =~ ^[1-9][0-9]*$ ]] || return 1
+  names_file="$(mktemp)" || return 1
+  verbose_file="$(mktemp)" || { rm -f "$names_file"; return 1; }
+  trap 'rm -f "$names_file" "$verbose_file"' RETURN
+  tar --list --gzip --file "$archive" > "$names_file" || return 1
+  tar --list --verbose --gzip --numeric-owner --full-time --file "$archive" > "$verbose_file" || return 1
+  RESTORE_DRILL_ARCHIVE_NAMES="$names_file" RESTORE_DRILL_ARCHIVE_VERBOSE="$verbose_file" \
+    RESTORE_DRILL_MAX_DECOMPRESSED_BYTES="$max_decompressed_bytes" RESTORE_DRILL_MAX_ARCHIVE_FILES="$max_files" \
+    node --input-type=module - <<'NODE'
+import { readFileSync } from "node:fs";
+
+const names = readFileSync(process.env.RESTORE_DRILL_ARCHIVE_NAMES, "utf8").split("\n").filter(Boolean);
+const verbose = readFileSync(process.env.RESTORE_DRILL_ARCHIVE_VERBOSE, "utf8").split("\n").filter(Boolean);
+const maxBytes = Number(process.env.RESTORE_DRILL_MAX_DECOMPRESSED_BYTES);
+const maxFiles = Number(process.env.RESTORE_DRILL_MAX_ARCHIVE_FILES);
+const expectedFiles = new Set([
+  "manifest.json", "signature.json", "checksums.json", "roles.sql", "schema.sql", "data.sql",
+  "storage.tar.gz", "storage-manifest.json", "migration-history/index.json",
+]);
+const expectedDirectories = new Set(["", "migration-history"]);
+
+if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || !Number.isSafeInteger(maxFiles) || maxFiles < 1) process.exit(1);
+if (names.length === 0 || names.length > maxFiles || names.length !== verbose.length || new Set(names).size !== names.length) process.exit(1);
+
+let totalBytes = 0;
+for (let index = 0; index < names.length; index += 1) {
+  const rawName = names[index];
+  const name = rawName.replace(/^(?:\.\/)+/, "").replace(/\/$/, "");
+  if (rawName.startsWith("/") || rawName.includes("\0") || name.split("/").includes("..")) process.exit(1);
+  if (!expectedFiles.has(name) && !expectedDirectories.has(name)) process.exit(1);
+
+  const fields = verbose[index].trim().split(/\s+/);
+  if (!/^[\-d]/.test(verbose[index]) || fields.length < 4 || !/^\d+\/\d+$/.test(fields[1])) process.exit(1);
+  const size = Number(fields[2]);
+  if (!Number.isSafeInteger(size) || size < 0) process.exit(1);
+  totalBytes += size;
+  if (!Number.isSafeInteger(totalBytes) || totalBytes > maxBytes) process.exit(1);
+}
+
+for (const file of expectedFiles) {
+  if (!names.some((name) => name.replace(/^(?:\.\/)+/, "") === file)) process.exit(1);
 }
 NODE
 }
@@ -103,6 +151,39 @@ NODE
   restore_drill_validate_checksums "$directory"
 }
 
+restore_drill_validate_manifest() {
+  local directory="$1" max_age_seconds="$2"
+  RESTORE_DRILL_DIRECTORY="$directory" RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS="$max_age_seconds" node --input-type=module - <<'NODE'
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const manifest = JSON.parse(readFileSync(join(process.env.RESTORE_DRILL_DIRECTORY, "manifest.json"), "utf8"));
+const maxAgeSeconds = Number(process.env.RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS);
+const requiredFiles = ["manifest.json", "signature.json", "checksums.json", "roles.sql", "schema.sql", "data.sql"];
+const countedTables = ["draw_results", "draw_result_tiers", "profiles", "draw_games"];
+if (!Number.isSafeInteger(maxAgeSeconds) || maxAgeSeconds < 1) process.exit(1);
+if (
+  !manifest ||
+  manifest.backup_format_version !== "1.0.0" ||
+  manifest.live_restore_safe !== true ||
+  manifest.restore_profile !== "runtime_live_v1" ||
+  manifest.includes_roles !== false ||
+  manifest.includes_schema !== true ||
+  manifest.includes_data !== true ||
+  !Array.isArray(manifest.required_files) ||
+  requiredFiles.some((file) => !manifest.required_files.includes(file))
+) process.exit(1);
+if (typeof manifest.created_at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(manifest.created_at)) process.exit(1);
+const createdAt = Date.parse(manifest.created_at);
+const age = Date.now() - createdAt;
+if (!Number.isFinite(createdAt) || age < 0 || age > maxAgeSeconds * 1000) process.exit(1);
+if (!manifest.record_counts || typeof manifest.record_counts !== "object" || Array.isArray(manifest.record_counts)) process.exit(1);
+for (const table of countedTables) {
+  if (!Number.isSafeInteger(manifest.record_counts[table]) || manifest.record_counts[table] < 0) process.exit(1);
+}
+NODE
+}
+
 restore_drill_record_counts() {
   local directory="$1"
   RESTORE_DRILL_DIRECTORY="$directory" node --input-type=module - <<'NODE'
@@ -112,11 +193,9 @@ import { join } from "node:path";
 const manifestPath = join(process.env.RESTORE_DRILL_DIRECTORY, "manifest.json");
 if (!existsSync(manifestPath)) process.exit(0);
 const recordCounts = JSON.parse(readFileSync(manifestPath, "utf8")).record_counts;
-if (recordCounts === undefined) process.exit(0);
-if (!recordCounts || typeof recordCounts !== "object" || Array.isArray(recordCounts)) process.exit(1);
-for (const table of ["draw_results", "draw_result_tiers", "profiles", "draw_games"]) {
-  if (!Object.hasOwn(recordCounts, table)) continue;
-  const count = recordCounts[table];
+  if (!recordCounts || typeof recordCounts !== "object" || Array.isArray(recordCounts)) process.exit(1);
+  for (const table of ["draw_results", "draw_result_tiers", "profiles", "draw_games"]) {
+    const count = recordCounts[table];
   if (!Number.isSafeInteger(count) || count < 0) process.exit(1);
   process.stdout.write(`${table}\t${count}\n`);
 }
