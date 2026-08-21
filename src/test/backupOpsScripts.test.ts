@@ -23,6 +23,7 @@ const inspectRestoreSchemaFailureScript = join(process.cwd(), "deploy/scripts/in
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
 const generateSecretsScript = join(process.cwd(), "deploy/scripts/generate-secrets.sh");
 const composeFile = join(process.cwd(), "deploy/compose.yaml");
+const restoreDrillComposeOverrideFile = join(process.cwd(), "deploy/compose.restore-drill.yaml");
 const envExampleFile = join(process.cwd(), "deploy/.env.example");
 const envTemplateFile = join(process.cwd(), "deploy/.env.template");
 const deployReadmeFile = join(process.cwd(), "deploy/README.md");
@@ -307,6 +308,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     const compose = readFileSync(composeFile, "utf8");
     const api = compose.slice(compose.indexOf("  admincore-api:"), compose.indexOf("  backup-health-init:"));
     const worker = compose.slice(compose.indexOf("  restore-drill-monthly:"), compose.indexOf("  draws-sync-nightly:"));
+    const override = readFileSync(restoreDrillComposeOverrideFile, "utf8");
     const envExample = readFileSync(envExampleFile, "utf8");
     const envTemplate = readFileSync(envTemplateFile, "utf8");
     const readme = readFileSync(deployReadmeFile, "utf8");
@@ -337,6 +339,13 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(worker).not.toContain("JWT_SECRET:");
     expect(worker).not.toContain("BOOTSTRAP_CONFIG_ENCRYPTION_KEY:");
     expect(api).toContain("RESTORE_DRILL_REPORT_TOKEN:");
+    expect(api).toContain("- restore-drill-audit");
+    expect(worker).toContain("- restore-drill-scratch");
+    expect(worker).toContain("- restore-drill-audit");
+    expect(worker).not.toContain("- internal");
+    expect(compose.match(/- restore-drill-audit/g)).toHaveLength(2);
+    expect(override).toContain("external: true");
+    expect(override).toContain("name: predikta_restore_drill_audit");
     expect(worker).toContain('command: ["bash", "/app/deploy/scripts/restore-drill-cron.sh"]');
     expect(envExample).toContain("RESTORE_DRILL_ENABLED=false");
     expect(envExample).toContain("RESTORE_DRILL_MAX_AGE_SECONDS=3024000");
@@ -351,12 +360,13 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(readme).toContain("RESTORE_DRILL_ENABLED=true");
     expect(readme).toContain("04:30");
     expect(readme).toContain("co najmniej dwukrotności rozmiaru");
-    expect(readme).toContain(
-      "RESTORE_DRILL_ONCE=true docker compose --env-file deploy/.env -f deploy/compose.yaml run --rm restore-drill-monthly",
+    expect(readme).toContain("./deploy/scripts/run-restore-drill.sh --confirm-scratch");
+    expect(readme).not.toContain(
+      "docker compose --env-file deploy/.env -f deploy/compose.yaml run --rm restore-drill-monthly",
     );
   });
 
-  it("izoluje scratch Supabase bez portów i produkcyjnych wolumenów", () => {
+  it("izoluje scratch Supabase bez portów, produkcyjnych wolumenów i sieci produkcyjnej", () => {
     const compose = readFileSync(composeFile, "utf8");
     const serviceStart = compose.lastIndexOf("  restore-drill-db:");
     const service = compose.slice(serviceStart, compose.indexOf("\n  db:", serviceStart));
@@ -370,8 +380,11 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(service).toContain("pg_isready");
     expect(service).not.toContain("ports:");
     expect(service).not.toContain("${DATA_ROOT:-./volumes}");
+    expect(service).toContain("- ssl=off");
     expect(service).toContain("networks:");
-    expect(service).toContain("- internal");
+    expect(service).toContain("- restore-drill-scratch");
+    expect(service).not.toContain("- restore-drill-audit");
+    expect(service).not.toContain("- internal");
   });
 
   it("kieruje worker restore wyłącznie do zdrowego scratch Supabase", () => {
@@ -388,7 +401,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(worker).toContain("POSTGRES_HOST: restore-drill-db");
   });
 
-  it("wymaga potwierdzenia scratch i zawsze sprząta zasoby Compose po drillu", () => {
+  it("wymaga potwierdzenia scratch i zawsze sprząta wyłącznie zasoby projektu scratch", () => {
     expect(existsSync(runRestoreDrillScript)).toBe(true);
 
     if (!existsSync(runRestoreDrillScript)) return;
@@ -399,9 +412,12 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(result.stdout).toBe("");
     expect(result.stderr).toBe("usage: run-restore-drill.sh --confirm-scratch\n");
     expect(source).toContain("COMPOSE_PROFILES=restore-drill");
-    expect(source).toContain("up -d restore-drill-db");
-    expect(source).toContain("run --rm restore-drill-monthly");
+    expect(source).toContain("compose.restore-drill.yaml");
+    expect(source).toContain("up -d --wait --wait-timeout 120 restore-drill-db");
+    expect(source).toContain("run --rm --no-deps restore-drill-monthly");
     expect(source).toContain("down -v --remove-orphans");
+    expect(source).toContain('COMPOSE_PROJECT_NAME="predikta_restore_drill"');
+    expect(source).toContain('docker compose --project-name "$COMPOSE_PROJECT_NAME"');
     expect(source).toContain("trap cleanup EXIT INT TERM");
   });
 

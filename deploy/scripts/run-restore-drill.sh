@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 ENV_FILE="${DEPLOY_DIR}/.env"
+COMPOSE_PROJECT_NAME="predikta_restore_drill"
 
 if [ "${1:-}" != "--confirm-scratch" ] || [ "$#" -ne 1 ]; then
   printf '%s\n' 'usage: run-restore-drill.sh --confirm-scratch' >&2
@@ -19,7 +20,10 @@ command -v docker >/dev/null 2>&1 || {
   exit 1
 }
 
-COMPOSE_CMD=(docker compose --env-file "$ENV_FILE" -f "${DEPLOY_DIR}/compose.yaml")
+COMPOSE_CMD=(
+  docker compose --project-name "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE"
+  -f "${DEPLOY_DIR}/compose.yaml" -f "${DEPLOY_DIR}/compose.restore-drill.yaml"
+)
 
 cleanup() {
   local exit_code="$?"
@@ -34,5 +38,5 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-COMPOSE_PROFILES=restore-drill "${COMPOSE_CMD[@]}" up -d restore-drill-db
-COMPOSE_PROFILES=restore-drill "${COMPOSE_CMD[@]}" run --rm restore-drill-monthly
+COMPOSE_PROFILES=restore-drill "${COMPOSE_CMD[@]}" up -d --wait --wait-timeout 120 restore-drill-db
+COMPOSE_PROFILES=restore-drill "${COMPOSE_CMD[@]}" run --rm --no-deps restore-drill-monthly

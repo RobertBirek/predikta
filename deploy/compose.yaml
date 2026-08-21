@@ -92,6 +92,7 @@ services:
       start_period: 5s
     networks:
       - internal
+      - restore-drill-audit
 
     # ---- Sync crons ----
     # Universal script: deploy/scripts/sync-draws-cron.sh
@@ -221,7 +222,8 @@ services:
       - ./scripts:/app/deploy/scripts:ro
       - ${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs
     networks:
-      - internal
+      - restore-drill-scratch
+      - restore-drill-audit
 
     # Nightly: full sync all games + prizes + jackpots + highest-wins
   draws-sync-nightly:
@@ -660,13 +662,9 @@ services:
       - -c
       - log_min_messages=warning
       - -c
-      - ssl=on
-      - -c
-      - ssl_cert_file=/etc/postgresql-certs/server.crt
-      - -c
-      - ssl_key_file=/etc/postgresql-certs/server.key
+      - ssl=off
     networks:
-      - internal
+      - restore-drill-scratch
 
   db:
     image: supabase/postgres:15.8.1.085
@@ -828,6 +826,11 @@ networks:
     driver: bridge
   proxy:
     external: true
+  restore-drill-audit:
+    name: predikta_restore_drill_audit
+    driver: bridge
+  restore-drill-scratch:
+    driver: bridge
 
 volumes:
   restore-drill-postgres:

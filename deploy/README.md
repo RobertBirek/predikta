@@ -119,6 +119,7 @@ COMPOSE_PROFILES=admin docker compose --env-file .env up -d --build
 - `scripts/smoke-test.sh` - uruchamia podstawowe testy dostępności stacka
 - `scripts/check-stack-health.sh` - monitor zdrowia kontenerów (niezdrowe/restarty) i URL-i; alert przez `STACK_HEALTH_ALERT_URL`
 - `scripts/backup-cron.sh` - nocny backup aplikacyjny (usługa `backup-nightly`, 02:30 CET) z retencją
+- `scripts/run-restore-drill.sh` - uruchamia jednorazowy restore drill w izolowanym scratch Supabase
 
 ## Backupy nocne
 
@@ -139,8 +140,11 @@ Po błędzie odtworzenia SQL worker zapisuje zredagowaną diagnostykę w `${DATA
 Jednorazowy przebieg operatorski:
 
 ```bash
-RESTORE_DRILL_ONCE=true docker compose --env-file deploy/.env -f deploy/compose.yaml run --rm restore-drill-monthly
+RESTORE_DRILL_ENABLED=true RESTORE_DRILL_ONCE=true \
+  ./deploy/scripts/run-restore-drill.sh --confirm-scratch
 ```
+
+Wrapper wymaga jawnego potwierdzenia i działającego produkcyjnego `admincore-api`, który tworzy prywatną sieć audytową. Uruchamia scratch w osobnym projekcie Compose, czeka na healthcheck bazy i uruchamia worker bez zależności; po każdym wyniku sprząta wyłącznie zasoby projektu scratch. Baza scratch nie publikuje portu, używa osobnego nazwanego wolumenu i nie montuje danych produkcyjnych. Wspólna sieć audytowa łączy tylko worker z produkcyjnym API, a worker usuwa odszyfrowane pliki przed zakończeniem.
 
 ### Off-site na S3 (opcjonalnie)
 
@@ -170,25 +174,7 @@ tar -tzf <archive>  # nie zadziała bez deszyfracji — archiwum jest zaszyfrowa
 
 ### Drill restore z S3 do scratch DB
 
-Wykonuj okresowo, nigdy na bazie produkcyjnej bez zatwierdzonego planu. Procedura używa kopii pobranej z off-site, następnie odtwarza ją do tymczasowej bazy na tym samym, prywatnym Postgresie:
-
-1. Pobierz konkretny obiekt z S3 (tryb `--download` nie zapisuje sekretów w repo):
-   ```bash
-   set -a && source deploy/.env && set +a
-   node deploy/scripts/s3-backup-sync.mjs \
-     --download "<backup-key>.tar.gz" \
-     --out /tmp/predikta-backup.enc
-   ```
-2. Odszyfruj archiwum zgodnie z `deriveBackupEncryptionMaterial()` w `server/backups/service.ts` (AES-256-CBC, PBKDF2-SHA256, 200 000 iteracji, `BACKUP_ENCRYPTION_KEY`) i rozpakuj je do katalogu tymczasowego.
-3. Zweryfikuj `signature.json` (HMAC-SHA256) oraz wszystkie wpisy `checksums.json` **przed** restore.
-4. Utwórz scratch DB i odtwórz kolejno `schema.sql` oraz `data.sql` jako superuser. Nadal zweryfikuj obecność, podpis i checksum `roles.sql`, ale nie wykonuj go: role PostgreSQL są zasobami klastra. W świeżej bazie można pominąć nieszkodliwe błędy `DROP ...` oraz usunąć z wejścia `\\restrict` i `CREATE PUBLICATION supabase_realtime` (publication jest obiektem instancji, nie bazy).
-5. Porównaj kluczowe liczniki z manifestem/źródłem, np. `draw_results`, `draw_result_tiers`, `profiles`, `draw_games`; sprawdź także obecność schematów `public`, `auth`, `storage` i `_realtime`.
-6. **Usuń scratch DB i pliki odszyfrowane** po weryfikacji:
-   ```bash
-   docker compose --env-file deploy/.env -f deploy/compose.yaml exec -T db \
-     psql -U postgres -d postgres -c "DROP DATABASE predikta_restore_drill;"
-   rm -rf /tmp/predikta-backup.enc /tmp/predikta-backup.tar.gz /tmp/predikta-backup-extract
-   ```
+Wykonuj drill przez `run-restore-drill.sh --confirm-scratch`. Wrapper tworzy prywatny `restore-drill-db`, a worker pobiera najnowszy backup z S3, weryfikuje podpis i checksumy, odtwarza `schema.sql` oraz `data.sql`, sprawdza wymagane schematy i liczniki, a następnie raportuje wynik przez backendową ścieżkę audytu. Nie uruchamiaj ręcznego restore ani `psql` wobec usługi produkcyjnej `db`.
 
 Nigdy nie commituj kluczy S3, `BACKUP_ENCRYPTION_KEY` ani odszyfrowanych artefaktów. Backupy lokalne i off-site pozostają zaszyfrowane.
 

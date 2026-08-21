@@ -1,0 +1,4 @@
+networks:
+  restore-drill-audit:
+    external: true
+    name: predikta_restore_drill_audit
