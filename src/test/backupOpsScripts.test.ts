@@ -397,6 +397,10 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).toContain("RESTORE_DRILL_RUN_ID");
     expect(wrapper).toContain("RESTORE_DRILL_SCRATCH_PASSWORD");
     expect(wrapper).toContain("RESTORE_DRILL_SCRATCH_JWT_SECRET");
+    expect(wrapper).toContain('"RESTORE_DRILL_REPORT_TOKEN=$RESTORE_DRILL_REPORT_TOKEN"');
+    expect(wrapper.indexOf('"RESTORE_DRILL_REPORT_TOKEN=$RESTORE_DRILL_REPORT_TOKEN"')).toBeLessThan(
+      wrapper.indexOf("unset RESTORE_DRILL_REPORT_TOKEN"),
+    );
     expect(wrapper).toContain("docker network inspect");
     expect(wrapper).toContain("restore-drill-api");
     expect(wrapper).toContain("curlimages/curl");
