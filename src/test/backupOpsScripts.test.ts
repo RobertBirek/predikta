@@ -18,6 +18,7 @@ const backupHealthLibrary = join(process.cwd(), "deploy/scripts/lib/backup-healt
 const backupCronScript = join(process.cwd(), "deploy/scripts/backup-cron.sh");
 const restoreDrillGuardsLibrary = join(process.cwd(), "deploy/scripts/lib/restore-drill-guards.sh");
 const restoreDrillCronScript = join(process.cwd(), "deploy/scripts/restore-drill-cron.sh");
+const runRestoreDrillScript = join(process.cwd(), "deploy/scripts/run-restore-drill.sh");
 const inspectRestoreSchemaFailureScript = join(process.cwd(), "deploy/scripts/inspect-restore-schema-failure.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
 const generateSecretsScript = join(process.cwd(), "deploy/scripts/generate-secrets.sh");
@@ -315,7 +316,9 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(worker).toContain("condition: service_completed_successfully");
     expect(worker).toContain("admincore-api:");
     expect(worker).toContain("condition: service_healthy");
-    expect(worker).toContain("db:");
+    expect(worker).toContain('profiles: ["restore-drill"]');
+    expect(worker).toContain("restore-drill-db:");
+    expect(worker).toContain("POSTGRES_HOST: restore-drill-db");
     expect(worker).toContain('user: "node:node"');
     expect(worker).toContain("cap_drop:");
     expect(worker).toContain("- ALL");
@@ -355,7 +358,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
 
   it("izoluje scratch Supabase bez portów i produkcyjnych wolumenów", () => {
     const compose = readFileSync(composeFile, "utf8");
-    const serviceStart = compose.indexOf("  restore-drill-db:");
+    const serviceStart = compose.lastIndexOf("  restore-drill-db:");
     const service = compose.slice(serviceStart, compose.indexOf("\n  db:", serviceStart));
 
     expect(service).toContain('profiles: ["restore-drill"]');
@@ -369,6 +372,37 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(service).not.toContain("${DATA_ROOT:-./volumes}");
     expect(service).toContain("networks:");
     expect(service).toContain("- internal");
+  });
+
+  it("kieruje worker restore wyłącznie do zdrowego scratch Supabase", () => {
+    const script = readFileSync(restoreDrillCronScript, "utf8");
+    const compose = readFileSync(composeFile, "utf8");
+    const worker = compose.slice(compose.indexOf("  restore-drill-monthly:"), compose.indexOf("  draws-sync-nightly:"));
+
+    expect(script).toContain("POSTGRES_HOST:-restore-drill-db");
+    expect(script).not.toContain("POSTGRES_HOST:-db");
+    expect(script).not.toContain("docker ");
+    expect(worker).toContain('profiles: ["restore-drill"]');
+    expect(worker).toContain("restore-drill-db:");
+    expect(worker).toContain("condition: service_healthy");
+    expect(worker).toContain("POSTGRES_HOST: restore-drill-db");
+  });
+
+  it("wymaga potwierdzenia scratch i zawsze sprząta zasoby Compose po drillu", () => {
+    expect(existsSync(runRestoreDrillScript)).toBe(true);
+
+    if (!existsSync(runRestoreDrillScript)) return;
+    const result = spawnSync("bash", [runRestoreDrillScript], { encoding: "utf8" });
+    const source = readFileSync(runRestoreDrillScript, "utf8");
+
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toBe("usage: run-restore-drill.sh --confirm-scratch\n");
+    expect(source).toContain("COMPOSE_PROFILES=restore-drill");
+    expect(source).toContain("up -d restore-drill-db");
+    expect(source).toContain("run --rm restore-drill-monthly");
+    expect(source).toContain("down -v --remove-orphans");
+    expect(source).toContain("trap cleanup EXIT INT TERM");
   });
 
   it("wymaga poświadczeń audytu i zachowuje sukces dopiero po raporcie", () => {

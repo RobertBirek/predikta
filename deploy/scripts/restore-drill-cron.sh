@@ -17,6 +17,8 @@ STARTED_AT_MS=0
 REPORT_ENABLED=false
 SCHEDULED_CHILD=""
 SCHEDULED_SLEEP=""
+RESTORE_DRILL_HOST="restore-drill-db"
+readonly RESTORE_DRILL_HOST
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -27,6 +29,13 @@ require_cmd() {
 
 log() {
   printf '%s restore-drill: %s\n' "$(date -Is)" "$*"
+}
+
+restore_drill_assert_host() {
+  if [ "${POSTGRES_HOST:-restore-drill-db}" != "$RESTORE_DRILL_HOST" ]; then
+    printf '%s\n' 'restore drill requires POSTGRES_HOST=restore-drill-db' >&2
+    return 1
+  fi
 }
 
 drill_health_set() {
@@ -50,14 +59,16 @@ drill_health_set() {
 
 psql_admin() {
   restore_drill_assert_database "$RESTORE_DRILL_DATABASE"
+  restore_drill_assert_host
   PGPASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}" \
-    psql -h "${POSTGRES_HOST:-db}" -p "${POSTGRES_PORT:-5432}" -U postgres -d postgres -v ON_ERROR_STOP=1 "$@"
+    psql -h "${POSTGRES_HOST:-restore-drill-db}" -p "${POSTGRES_PORT:-5432}" -U postgres -d postgres -v ON_ERROR_STOP=1 "$@"
 }
 
 psql_scratch() {
   restore_drill_assert_database "$RESTORE_DRILL_DATABASE"
+  restore_drill_assert_host
   PGPASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}" \
-    psql -h "${POSTGRES_HOST:-db}" -p "${POSTGRES_PORT:-5432}" -U postgres -d predikta_restore_drill -v ON_ERROR_STOP=1 "$@"
+    psql -h "${POSTGRES_HOST:-restore-drill-db}" -p "${POSTGRES_PORT:-5432}" -U postgres -d predikta_restore_drill -v ON_ERROR_STOP=1 "$@"
 }
 
 restore_drill_store_diagnostic() {
@@ -426,6 +437,7 @@ run_restore() {
   for command in curl openssl tar sha256sum psql node python3; do
     require_cmd "$command"
   done
+  restore_drill_assert_host
   CLEANUP_RAN=false
   DATABASE_CREATED=false
   CURRENT_STAGE=unknown

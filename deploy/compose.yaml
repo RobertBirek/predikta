@@ -172,6 +172,7 @@ services:
 
   # Miesięczny drill restore: odtwarza wyłącznie literalną bazę scratch.
   restore-drill-monthly:
+    profiles: ["restore-drill"]
     image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
     build:
       context: ..
@@ -187,7 +188,7 @@ services:
         condition: service_completed_successfully
       admincore-api:
         condition: service_healthy
-      db:
+      restore-drill-db:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "true"]
@@ -196,7 +197,7 @@ services:
       retries: 1
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
-      POSTGRES_HOST: db
+      POSTGRES_HOST: restore-drill-db
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_PASSWORD_URI: ${POSTGRES_PASSWORD_URI}
