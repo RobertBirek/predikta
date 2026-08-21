@@ -222,6 +222,15 @@ const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8
 const expectedCount = manifest?.migration_history?.count;
 if (!Number.isSafeInteger(expectedCount) || expectedCount < 0 || expectedCount + 11 > maxArchiveFiles) process.exit(1);
 
+let projectMigrationCount;
+try {
+  projectMigrationCount = readdirSync(resolve(process.cwd(), "supabase", "migrations"), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".sql")).length;
+} catch {
+  process.exit(1);
+}
+if (projectMigrationCount > 0 && expectedCount === 0) process.exit(1);
+
 const checksums = JSON.parse(readFileSync(join(directory, "checksums.json"), "utf8"));
 if ((checksums.files ?? []).filter((entry) => entry?.path === "migration-history/index.json").length !== 1) process.exit(1);
 

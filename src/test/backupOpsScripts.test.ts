@@ -588,6 +588,26 @@ restore_drill_validate_migration_history ${JSON.stringify(directory)}`);
     }
   });
 
+  it("odrzuca pustą historię migracji, gdy projekt zawiera migracje", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-empty-migrations-"));
+
+    try {
+      createRestoreFixture(directory);
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}\nrestore_drill_validate_migration_history ${JSON.stringify(directory)}`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).not.toBe(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("odrzuca manifest pominięty lub zdublowany w checksums restore drillu", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-"));
 

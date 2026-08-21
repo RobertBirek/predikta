@@ -7,7 +7,7 @@
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import { access, copyFile, mkdtemp, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, mkdtemp, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
@@ -28,7 +28,6 @@ import {
   LIVE_RESTORE_EXCLUDED_TABLES,
   LIVE_RESTORE_PROFILE,
   MANIFEST_FILE,
-  MIGRATION_HISTORY_DIR,
   MIGRATION_INDEX_FILE,
   SIGNATURE_FILE,
   STORAGE_ARCHIVE_FILE,
@@ -36,6 +35,7 @@ import {
 } from "./constants";
 import { runCommand } from "./command";
 import { ApiError } from "./errors";
+import { createMigrationHistorySnapshot } from "./migrationHistory";
 import { evaluatePreflightChecks, isExactVersionCompatible, isRuntimeLiveRestoreSafe } from "./preflight";
 import { buildStorageRestorePlan, type StorageBucketSnapshot } from "./storageRestorePlan";
 import type {
@@ -380,46 +380,6 @@ function createDefaultPreflight(context: PreflightContext): BackupPreflightResul
     checksum_errors: [],
     warnings: [],
     errors: [],
-  };
-}
-
-async function createMigrationHistorySnapshot(outputRoot: string): Promise<{ count: number }> {
-  const migrationsRoot = resolve(process.cwd(), "supabase", "migrations");
-  const outputDir = resolve(outputRoot, MIGRATION_HISTORY_DIR);
-  await ensureDir(outputDir);
-
-  const entries: Array<{ file: string; checksum_sha256: string }> = [];
-
-  try {
-    const files = await readdir(migrationsRoot, { withFileTypes: true });
-    const sqlFiles = files
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".sql"))
-      .map((entry) => entry.name)
-      .sort();
-
-    for (const fileName of sqlFiles) {
-      const sourcePath = resolve(migrationsRoot, fileName);
-      const targetPath = resolve(outputDir, fileName);
-      await copyFile(sourcePath, targetPath);
-
-      entries.push({
-        file: fileName,
-        checksum_sha256: await sha256File(targetPath),
-      });
-    }
-  } catch {
-    // no-op; index stays empty
-  }
-
-  const indexPayload = {
-    created_at: nowIso(),
-    migrations: entries,
-  };
-
-  await writeFile(resolve(outputRoot, MIGRATION_INDEX_FILE), JSON.stringify(indexPayload, null, 2), "utf8");
-
-  return {
-    count: entries.length,
   };
 }
 
