@@ -91,8 +91,10 @@ services:
       retries: 3
       start_period: 5s
     networks:
-      - internal
-      - restore-drill-audit
+      internal: {}
+      restore-drill-audit:
+        aliases:
+          - restore-drill-api
 
     # ---- Sync crons ----
     # Universal script: deploy/scripts/sync-draws-cron.sh
@@ -170,60 +172,6 @@ services:
       - ${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs
     networks:
       - internal
-
-  # Miesięczny drill restore: odtwarza wyłącznie literalną bazę scratch.
-  restore-drill-monthly:
-    profiles: ["restore-drill"]
-    image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
-    build:
-      context: ..
-      dockerfile: Dockerfile.api
-    restart: unless-stopped
-    cap_drop:
-      - ALL
-    security_opt:
-      - "no-new-privileges:true"
-    user: "node:node"
-    depends_on:
-      backup-health-init:
-        condition: service_completed_successfully
-      admincore-api:
-        condition: service_healthy
-      restore-drill-db:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "true"]
-      interval: 30s
-      timeout: 5s
-      retries: 1
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-postgres}
-      POSTGRES_HOST: restore-drill-db
-      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_PASSWORD_URI: ${POSTGRES_PASSWORD_URI}
-      BASE_API_URL: http://admincore-api:8787
-      RESTORE_DRILL_ENABLED: ${RESTORE_DRILL_ENABLED:-false}
-      RESTORE_DRILL_DAY: ${RESTORE_DRILL_DAY:-01}
-      RESTORE_DRILL_HOUR: ${RESTORE_DRILL_HOUR:-04}
-      RESTORE_DRILL_MINUTE: ${RESTORE_DRILL_MINUTE:-00}
-      RESTORE_DRILL_CRON_TZ: ${RESTORE_DRILL_CRON_TZ:-Europe/Warsaw}
-      RESTORE_DRILL_ONCE: ${RESTORE_DRILL_ONCE:-false}
-      RESTORE_DRILL_REPORT_TOKEN: ${RESTORE_DRILL_REPORT_TOKEN:-}
-      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
-      BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:-}
-      S3_BACKUP_ENDPOINT: ${S3_BACKUP_ENDPOINT:-}
-      S3_BACKUP_BUCKET: ${S3_BACKUP_BUCKET:-}
-      S3_BACKUP_REGION: "${S3_BACKUP_REGION:-us-east-1}"
-      S3_BACKUP_ACCESS_KEY: ${S3_BACKUP_ACCESS_KEY:-}
-      S3_BACKUP_SECRET_KEY: ${S3_BACKUP_SECRET_KEY:-}
-    command: ["bash", "/app/deploy/scripts/restore-drill-cron.sh"]
-    volumes:
-      - ./scripts:/app/deploy/scripts:ro
-      - ${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs
-    networks:
-      - restore-drill-scratch
-      - restore-drill-audit
 
     # Nightly: full sync all games + prizes + jackpots + highest-wins
   draws-sync-nightly:
@@ -626,46 +574,6 @@ services:
     networks:
       - internal
 
-  restore-drill-db:
-    profiles: ["restore-drill"]
-    image: supabase/postgres:15.8.1.085
-    restart: "no"
-    init: true
-    volumes:
-      - ./supabase/db/realtime.sql:/docker-entrypoint-initdb.d/migrations/99-realtime.sql:ro
-      - ./supabase/db/webhooks.sql:/docker-entrypoint-initdb.d/init-scripts/98-webhooks.sql:ro
-      - ./supabase/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
-      - ./supabase/db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:ro
-      - ./supabase/db/_supabase.sql:/docker-entrypoint-initdb.d/migrations/97-_supabase.sql:ro
-      - ./supabase/db/logs.sql:/docker-entrypoint-initdb.d/migrations/99-logs.sql:ro
-      - restore-drill-postgres:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-    environment:
-      POSTGRES_HOST: /var/run/postgresql
-      POSTGRES_USER: supabase_admin
-      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
-      POSTGRES_DB: ${POSTGRES_DB:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      PGPORT: ${POSTGRES_PORT:-5432}
-      PGPASSWORD: ${POSTGRES_PASSWORD}
-      PGDATABASE: ${POSTGRES_DB:-postgres}
-      JWT_SECRET: ${JWT_SECRET}
-      JWT_EXP: ${JWT_EXPIRY:-3600}
-    command:
-      - postgres
-      - -c
-      - config_file=/etc/postgresql/postgresql.conf
-      - -c
-      - log_min_messages=warning
-      - -c
-      - ssl=off
-    networks:
-      - restore-drill-scratch
-
   db:
     image: supabase/postgres:15.8.1.085
     restart: unless-stopped
@@ -827,10 +735,5 @@ networks:
   proxy:
     external: true
   restore-drill-audit:
-    name: predikta_restore_drill_audit
+    name: ${COMPOSE_PROJECT_NAME:-admincore}_restore_drill_audit
     driver: bridge
-  restore-drill-scratch:
-    driver: bridge
-
-volumes:
-  restore-drill-postgres:

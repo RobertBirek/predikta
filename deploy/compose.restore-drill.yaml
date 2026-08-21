@@ -1,4 +1,96 @@
+services:
+  restore-drill-db:
+    image: supabase/postgres:15.8.1.085
+    restart: "no"
+    init: true
+    labels:
+      com.predikta.restore-drill.run: ${RESTORE_DRILL_RUN_ID:?}
+    volumes:
+      - ./supabase/db/realtime.sql:/docker-entrypoint-initdb.d/migrations/99-realtime.sql:ro
+      - ./supabase/db/webhooks.sql:/docker-entrypoint-initdb.d/init-scripts/98-webhooks.sql:ro
+      - ./supabase/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
+      - ./supabase/db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:ro
+      - ./supabase/db/_supabase.sql:/docker-entrypoint-initdb.d/migrations/97-_supabase.sql:ro
+      - ./supabase/db/logs.sql:/docker-entrypoint-initdb.d/migrations/99-logs.sql:ro
+      - restore-drill-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      POSTGRES_USER: supabase_admin
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_PASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD:?}
+      PGPORT: ${POSTGRES_PORT:-5432}
+      PGPASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD:?}
+      PGDATABASE: ${POSTGRES_DB:-postgres}
+      JWT_SECRET: ${RESTORE_DRILL_SCRATCH_JWT_SECRET:?}
+      JWT_EXP: ${JWT_EXPIRY:-3600}
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - log_min_messages=warning
+      - -c
+      - ssl=off
+    networks:
+      - restore-drill-scratch
+
+  restore-drill-monthly:
+    image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
+    build:
+      context: ..
+      dockerfile: Dockerfile.api
+    restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    user: "node:node"
+    labels:
+      com.predikta.restore-drill.run: ${RESTORE_DRILL_RUN_ID:?}
+    depends_on:
+      restore-drill-db:
+        condition: service_healthy
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_HOST: restore-drill-db
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_PASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD:?}
+      BASE_API_URL: http://restore-drill-api:8787
+      BACKUP_HEALTH_FILE: /tmp/backup-health.state
+      RESTORE_DRILL_ENABLED: "true"
+      RESTORE_DRILL_REPORT_TOKEN: ${RESTORE_DRILL_REPORT_TOKEN:?}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?}
+      BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:?}
+      S3_BACKUP_ENDPOINT: ${S3_BACKUP_ENDPOINT:?}
+      S3_BACKUP_BUCKET: ${S3_BACKUP_BUCKET:?}
+      S3_BACKUP_REGION: "${S3_BACKUP_REGION:-us-east-1}"
+      S3_BACKUP_ACCESS_KEY: ${S3_BACKUP_ACCESS_KEY:?}
+      S3_BACKUP_SECRET_KEY: ${S3_BACKUP_SECRET_KEY:?}
+    command: ["bash", "/app/deploy/scripts/restore-drill-cron.sh", "--run-once"]
+    volumes:
+      - ./scripts:/app/deploy/scripts:ro
+    networks:
+      - restore-drill-scratch
+      - restore-drill-audit
+
 networks:
   restore-drill-audit:
     external: true
-    name: predikta_restore_drill_audit
+    name: ${RESTORE_DRILL_AUDIT_NETWORK:?}
+  restore-drill-scratch:
+    name: restore-drill-scratch-${RESTORE_DRILL_RUN_ID:?}
+    driver: bridge
+    labels:
+      com.predikta.restore-drill.run: ${RESTORE_DRILL_RUN_ID:?}
+
+volumes:
+  restore-drill-postgres:
+    name: restore-drill-postgres-${RESTORE_DRILL_RUN_ID:?}
+    labels:
+      com.predikta.restore-drill.run: ${RESTORE_DRILL_RUN_ID:?}
