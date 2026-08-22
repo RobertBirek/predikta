@@ -130,7 +130,8 @@ function createRestoreFixture(
         "schema.sql",
         "data.sql",
         "checksums.json",
-        "signature.json",
+        "storage.tar.gz",
+        "storage-manifest.json",
         "migration-history/index.json",
       ],
       checksums: {
@@ -447,12 +448,14 @@ restore_drill_require_backup_files ${JSON.stringify(directory)}`,
     }
   });
 
-  it("akceptuje wyłącznie świeży podpisany manifest API backupu dla restore drillu", () => {
+  it("akceptuje świeży podpisany manifest API backupu bez signature.json w required_files", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-manifest-"));
 
     try {
       createRestoreFixture(directory);
       runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_require_backup_files ${JSON.stringify(directory)}
+restore_drill_validate_signature ${JSON.stringify(directory)} test-signing-key
 restore_drill_validate_manifest ${JSON.stringify(directory)} 60`);
 
       const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
@@ -497,6 +500,27 @@ restore_drill_validate_manifest ${JSON.stringify(directory)} 60`);
     }
   });
 
+  it("odrzuca brak faktycznego signature.json niezależnie od required_files manifestu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-signature-"));
+
+    try {
+      createRestoreFixture(directory);
+      rmSync(join(directory, "signature.json"));
+
+      const missingSignature = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}\nrestore_drill_require_backup_files ${JSON.stringify(directory)}`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(missingSignature.status).not.toBe(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("odrzuca manifest bez pełnego kontraktu runtime backupu", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-manifest-contract-"));
 
@@ -512,6 +536,7 @@ restore_drill_validate_manifest ${JSON.stringify(directory)} 60`);
         { ...manifest, storage: { ...manifest.storage, manifest_file: "storage.json" } },
         { ...manifest, migration_history: { index_file: "migration-history/latest.json" } },
         { ...manifest, excluded_tables: manifest.excluded_tables.slice(1) },
+        { ...manifest, required_files: manifest.required_files.filter((file: string) => file !== "storage.tar.gz") },
       ];
 
       for (const invalidManifest of invalidManifests) {

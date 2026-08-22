@@ -170,7 +170,10 @@ import { join } from "node:path";
 
 const manifest = JSON.parse(readFileSync(join(process.env.RESTORE_DRILL_DIRECTORY, "manifest.json"), "utf8"));
 const maxAgeSeconds = Number(process.env.RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS);
-const requiredFiles = ["manifest.json", "signature.json", "checksums.json", "roles.sql", "schema.sql", "data.sql", "migration-history/index.json"];
+const requiredPayloadFiles = [
+  "manifest.json", "roles.sql", "schema.sql", "data.sql", "checksums.json",
+  "storage.tar.gz", "storage-manifest.json", "migration-history/index.json",
+];
 const countedTables = ["draw_results", "draw_result_tiers", "profiles", "draw_games"];
 const excludedTables = [
   "public.app_releases", "public.audit_logs", "public.backup_catalog", "public.connection_profiles_meta",
@@ -198,7 +201,7 @@ if (
   manifest.migration_history.count < 0 ||
   !hasExactMembers(manifest.excluded_tables, excludedTables) ||
   !Array.isArray(manifest.required_files) ||
-  requiredFiles.some((file) => !manifest.required_files.includes(file))
+  requiredPayloadFiles.some((file) => !manifest.required_files.includes(file))
 ) process.exit(1);
 if (typeof manifest.created_at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(manifest.created_at)) process.exit(1);
 const createdAt = Date.parse(manifest.created_at);
