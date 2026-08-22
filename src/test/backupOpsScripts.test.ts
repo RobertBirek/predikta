@@ -28,6 +28,50 @@ const envExampleFile = join(process.cwd(), "deploy/.env.example");
 const envTemplateFile = join(process.cwd(), "deploy/.env.template");
 const deployReadmeFile = join(process.cwd(), "deploy/README.md");
 
+function readBackupNightlyEnvironmentFromCompose(once: string) {
+  const directory = mkdtempSync(join(tmpdir(), "predikta-compose-config-"));
+  const envFile = join(directory, ".env");
+
+  try {
+    writeFileSync(
+      envFile,
+      [
+        "ANON_KEY=test-anon-key",
+        "JWT_SECRET=test-jwt-secret",
+        "POSTGRES_PASSWORD=test-postgres-password",
+        "POSTGRES_PASSWORD_URI=test-postgres-password",
+        "SERVICE_ROLE_KEY=test-service-role-key",
+        "BOOTSTRAP_CONFIG_ENCRYPTION_KEY=test-bootstrap-encryption-key",
+        "PG_META_CRYPTO_KEY=test-pg-meta-crypto-key",
+        "SECRET_KEY_BASE=test-secret-key-base",
+        "REALTIME_ENC_KEY=test-realtime-encryption-key",
+        "DASHBOARD_PASSWORD=test-dashboard-password",
+        "LOGFLARE_PUBLIC_ACCESS_TOKEN=test-logflare-public-token",
+        "LOGFLARE_PRIVATE_ACCESS_TOKEN=test-logflare-private-token",
+        "APP_BASE_URL=http://app.test",
+        "VITE_SUPABASE_URL=http://supabase.test",
+        "VITE_SUPABASE_PUBLISHABLE_KEY=test-publishable-key",
+        "VITE_SUPABASE_PROJECT_ID=test-project",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const result = spawnSync(
+      "docker",
+      ["compose", "--env-file", envFile, "-f", composeFile, "config", "--format", "json"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, BACKUP_CRON_ONCE: once },
+      },
+    );
+
+    expect(result.status).toBe(0);
+    return JSON.parse(result.stdout).services["backup-nightly"].environment as Record<string, string>;
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+}
+
 function runBackupHealthScript(source: string) {
   return execFileSync("bash", ["-ceu", source], { encoding: "utf8" });
 }
@@ -163,6 +207,12 @@ function createProducerMigrationHistory(directory: string, signingKey = "test-si
 }
 
 describe("backup health script helpers", () => {
+  it("przekazuje jednorazowy override powłoki do procesu backup-nightly", () => {
+    const environment = readBackupNightlyEnvironmentFromCompose("true");
+
+    expect(environment.BACKUP_CRON_ONCE).toBe("true");
+  });
+
   it("uzupełnia brakujący klucz anon i token raportu bez rotacji JWT ani ujawniania sekretów", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-generate-secrets-"));
     const deployDirectory = join(directory, "deploy");
