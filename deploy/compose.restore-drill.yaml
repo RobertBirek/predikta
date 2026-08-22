@@ -38,6 +38,8 @@ services:
       - log_min_messages=warning
       - -c
       - ssl=off
+      - -c
+      - cron.database_name=predikta_restore_drill
     networks:
       - restore-drill-scratch
 

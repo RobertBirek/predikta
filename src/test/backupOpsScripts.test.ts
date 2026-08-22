@@ -882,6 +882,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(service).not.toContain("ports:");
     expect(service).not.toContain("${DATA_ROOT:-./volumes}");
     expect(service).toContain("- ssl=off");
+    expect(service).toContain("- cron.database_name=predikta_restore_drill");
     expect(service).toContain("networks:");
     expect(service).toContain("- restore-drill-scratch");
     expect(service).not.toContain("- restore-drill-audit");
