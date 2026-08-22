@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
 const backupHealthLibrary = join(process.cwd(), "deploy/scripts/lib/backup-health.sh");
@@ -74,6 +75,25 @@ function readBackupNightlyEnvironmentFromCompose(once: string) {
 
 function runBackupHealthScript(source: string) {
   return execFileSync("bash", ["-ceu", source], { encoding: "utf8" });
+}
+
+function createTarEntry(name: string, type: "0" | "5", contents = Buffer.alloc(0)): Buffer[] {
+  const header = Buffer.alloc(512);
+  header.write(name, 0, 100, "utf8");
+  header.write("0000644\0", 100, 8, "ascii");
+  header.write("0000000\0", 108, 8, "ascii");
+  header.write("0000000\0", 116, 8, "ascii");
+  header.write(`${contents.length.toString(8).padStart(11, "0")}\0`, 124, 12, "ascii");
+  header.write("00000000000\0", 136, 12, "ascii");
+  header.fill(" ", 148, 156);
+  header.write(type, 156, 1, "ascii");
+  header.write("ustar\0", 257, 6, "ascii");
+  header.write("00", 263, 2, "ascii");
+  const checksum = header.reduce((total, byte) => total + byte, 0);
+  header.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+
+  const padding = Buffer.alloc((512 - (contents.length % 512)) % 512);
+  return [header, contents, padding];
 }
 
 function createRestoreFixture(
@@ -536,7 +556,8 @@ restore_drill_validate_manifest ${JSON.stringify(directory)} 60`);
       runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
 restore_drill_validate_archive ${JSON.stringify(archive)} 1024 16`);
 
-      writeFileSync(join(fixtureDirectory, "unexpected.txt"), "unexpected", "utf8");
+      mkdirSync(join(fixtureDirectory, "storage-files"));
+      writeFileSync(join(fixtureDirectory, "storage-files", "unexpected.txt"), "unexpected", "utf8");
       execFileSync("tar", ["-czf", archive, "-C", fixtureDirectory, "."]);
       const unexpected = spawnSync(
         "bash",
@@ -547,6 +568,43 @@ restore_drill_validate_archive ${JSON.stringify(archive)} 1024 16`);
         { encoding: "utf8" },
       );
       expect(unexpected.status).not.toBe(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("akceptuje znormalizowany wpis katalogu głównego . w archiwum restore drillu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-root-entry-"));
+    const archive = join(directory, "backup.tar.gz");
+
+    try {
+      const entries: Buffer[] = createTarEntry(".", "5");
+      for (const file of [
+        "manifest.json",
+        "signature.json",
+        "checksums.json",
+        "roles.sql",
+        "schema.sql",
+        "data.sql",
+        "storage.tar.gz",
+        "storage-manifest.json",
+      ]) {
+        entries.push(...createTarEntry(file, "0", Buffer.from(file)));
+      }
+      entries.push(...createTarEntry("migration-history", "5"));
+      entries.push(...createTarEntry("migration-history/index.json", "0", Buffer.from("{}")));
+      writeFileSync(archive, gzipSync(Buffer.concat([...entries, Buffer.alloc(1024)])));
+
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}\nrestore_drill_validate_archive ${JSON.stringify(archive)} 1024 16`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).toBe(0);
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }

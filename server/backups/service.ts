@@ -395,77 +395,81 @@ function chunkPaths(paths: string[], size = 100): string[][] {
 
 async function exportStorageObjects(serviceClient: SupabaseClient, outputRoot: string): Promise<StorageExportResult> {
   const storageRoot = resolve(outputRoot, "storage-files");
-  await ensureDir(storageRoot);
+  try {
+    await ensureDir(storageRoot);
 
-  const { data: buckets, error: bucketsError } = await serviceClient.storage.listBuckets();
-  if (bucketsError) {
-    throw new ApiError(
-      500,
-      "storage_list_buckets_failed",
-      `Nie udało się pobrać listy bucketów: ${bucketsError.message}`,
-    );
-  }
-
-  const availableBuckets = (buckets ?? [])
-    .map((bucket: { id?: string | null; name?: string | null; public?: boolean | null }) => ({
-      name: bucket.id || bucket.name,
-      public: bucket.public === true,
-    }))
-    .filter((bucket): bucket is { name: string; public: boolean } => Boolean(bucket.name))
-    .sort((left, right) => left.name.localeCompare(right.name));
-
-  const bucketsToExport = availableBuckets.filter((bucket) => bucket.name !== "backups").map((bucket) => bucket);
-
-  const manifest: StorageManifest = {
-    buckets: [],
-    total_objects: 0,
-  };
-
-  for (const bucketInfo of bucketsToExport) {
-    const objects = await listBucketObjects(serviceClient, bucketInfo.name);
-    const bucketFolder = resolve(storageRoot, bucketInfo.name);
-    await ensureDir(bucketFolder);
-
-    for (const objectInfo of objects) {
-      const localPath = resolve(bucketFolder, objectInfo.path);
-      await ensureDir(dirname(localPath));
-
-      const { data: fileBlob, error: downloadError } = await serviceClient.storage
-        .from(bucketInfo.name)
-        .download(objectInfo.path);
-      if (downloadError) {
-        throw new ApiError(
-          500,
-          "storage_download_failed",
-          `Nie udało się pobrać obiektu ${bucketInfo.name}/${objectInfo.path}: ${downloadError.message}`,
-        );
-      }
-
-      const buffer = Buffer.from(await fileBlob.arrayBuffer());
-      await writeFile(localPath, buffer);
+    const { data: buckets, error: bucketsError } = await serviceClient.storage.listBuckets();
+    if (bucketsError) {
+      throw new ApiError(
+        500,
+        "storage_list_buckets_failed",
+        `Nie udało się pobrać listy bucketów: ${bucketsError.message}`,
+      );
     }
 
-    manifest.buckets.push({
-      bucket: bucketInfo.name,
-      public: bucketInfo.public,
-      object_count: objects.length,
-      objects,
+    const availableBuckets = (buckets ?? [])
+      .map((bucket: { id?: string | null; name?: string | null; public?: boolean | null }) => ({
+        name: bucket.id || bucket.name,
+        public: bucket.public === true,
+      }))
+      .filter((bucket): bucket is { name: string; public: boolean } => Boolean(bucket.name))
+      .sort((left, right) => left.name.localeCompare(right.name));
+
+    const bucketsToExport = availableBuckets.filter((bucket) => bucket.name !== "backups").map((bucket) => bucket);
+
+    const manifest: StorageManifest = {
+      buckets: [],
+      total_objects: 0,
+    };
+
+    for (const bucketInfo of bucketsToExport) {
+      const objects = await listBucketObjects(serviceClient, bucketInfo.name);
+      const bucketFolder = resolve(storageRoot, bucketInfo.name);
+      await ensureDir(bucketFolder);
+
+      for (const objectInfo of objects) {
+        const localPath = resolve(bucketFolder, objectInfo.path);
+        await ensureDir(dirname(localPath));
+
+        const { data: fileBlob, error: downloadError } = await serviceClient.storage
+          .from(bucketInfo.name)
+          .download(objectInfo.path);
+        if (downloadError) {
+          throw new ApiError(
+            500,
+            "storage_download_failed",
+            `Nie udało się pobrać obiektu ${bucketInfo.name}/${objectInfo.path}: ${downloadError.message}`,
+          );
+        }
+
+        const buffer = Buffer.from(await fileBlob.arrayBuffer());
+        await writeFile(localPath, buffer);
+      }
+
+      manifest.buckets.push({
+        bucket: bucketInfo.name,
+        public: bucketInfo.public,
+        object_count: objects.length,
+        objects,
+      });
+
+      manifest.total_objects += objects.length;
+    }
+
+    await writeFile(resolve(outputRoot, STORAGE_MANIFEST_FILE), JSON.stringify(manifest, null, 2), "utf8");
+
+    await runCommand({
+      command: "tar",
+      args: ["-czf", resolve(outputRoot, STORAGE_ARCHIVE_FILE), "-C", storageRoot, "."],
     });
 
-    manifest.total_objects += objects.length;
+    return {
+      manifest,
+      buckets: bucketsToExport.map((bucket) => bucket.name),
+    };
+  } finally {
+    await safeRm(storageRoot);
   }
-
-  await writeFile(resolve(outputRoot, STORAGE_MANIFEST_FILE), JSON.stringify(manifest, null, 2), "utf8");
-
-  await runCommand({
-    command: "tar",
-    args: ["-czf", resolve(outputRoot, STORAGE_ARCHIVE_FILE), "-C", storageRoot, "."],
-  });
-
-  return {
-    manifest,
-    buckets: bucketsToExport.map((bucket) => bucket.name),
-  };
 }
 
 async function createBackupArtifact(input: CreateBackupInput & { backupsRoot: string }): Promise<BackupArtifact> {

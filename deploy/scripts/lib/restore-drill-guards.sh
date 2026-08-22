@@ -64,8 +64,14 @@ const expectedDirectories = new Set(["", "migration-history"]);
 if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || !Number.isSafeInteger(maxFiles) || maxFiles < 1) process.exit(1);
 if (names.length === 0 || names.length > maxFiles || names.length !== verbose.length) process.exit(1);
 const normalizedNames = names.map((rawName) => {
-  const name = rawName.replace(/^(?:\.\/)+/, "").replace(/\/$/, "");
-  if (rawName.startsWith("/") || rawName.includes("\0") || name.split("/").includes("..")) process.exit(1);
+  const isRootEntry = rawName === "." || rawName === "./";
+  const name = isRootEntry ? "" : rawName.replace(/^(?:\.\/)+/, "").replace(/\/$/, "");
+  if (
+    rawName.startsWith("/") ||
+    rawName.includes("\0") ||
+    name.split("/").includes("..") ||
+    (name === "" && !isRootEntry)
+  ) process.exit(1);
   return name;
 });
 if (new Set(normalizedNames).size !== normalizedNames.length) process.exit(1);
