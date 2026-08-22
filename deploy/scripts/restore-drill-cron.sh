@@ -107,22 +107,20 @@ restore_drill_statement_kind() {
 }
 
 restore_drill_sql_diagnostic() {
-  local stage="$1" stderr_file="$2" sql_file="$3" stderr_line sqlstate="" psql_line="" statement_kind="" diagnostic
-  while IFS= read -r stderr_line; do
-    if [[ "$stderr_line" =~ :([1-9][0-9]*):\ ERROR:\ +([0-9A-Z]{5}): ]]; then
-      psql_line="${BASH_REMATCH[1]}"
-      sqlstate="${BASH_REMATCH[2]}"
-      break
-    fi
-    if [[ "$stderr_line" =~ :([1-9][0-9]*):\ ERROR: ]]; then
-      psql_line="${BASH_REMATCH[1]}"
-      break
-    fi
-    if [[ "$stderr_line" =~ ^ERROR:\ +([0-9A-Z]{5}): ]]; then
-      sqlstate="${BASH_REMATCH[1]}"
-      break
-    fi
-  done < "$stderr_file"
+  local stage="$1" stderr_file="$2" sql_file="$3" parser_output allow_clean_errors=false sqlstate="" psql_line="" statement_kind="" diagnostic
+  if [ "$(restore_drill_stage "$stage")" = schema ]; then
+    allow_clean_errors=true
+  fi
+  if ! parser_output="$(restore_drill_inspect_sql_errors "$sql_file" "$stderr_file" "$allow_clean_errors" false diagnostic)"; then
+    parser_output=""
+  fi
+
+  if [[ "$parser_output" =~ (^|[[:space:]])sqlstate=([0-9A-Z]{5})($|[[:space:]]) ]]; then
+    sqlstate="${BASH_REMATCH[2]}"
+  fi
+  if [[ "$parser_output" =~ (^|[[:space:]])psql_line=([1-9][0-9]*)($|[[:space:]]) ]]; then
+    psql_line="${BASH_REMATCH[2]}"
+  fi
 
   diagnostic="stage=$(restore_drill_stage "$stage")"
   [ -z "$sqlstate" ] || diagnostic+=" sqlstate=$sqlstate"
@@ -134,13 +132,14 @@ restore_drill_sql_diagnostic() {
   printf '%s message=redacted\n' "$diagnostic"
 }
 
-restore_drill_clean_sql_errors_are_allowed() {
-  local sql_file="$1" stderr_file="$2" allow_clean_errors="$3" require_clean_errors="${4:-false}"
-  RESTORE_DRILL_SQL_FILE="$sql_file" RESTORE_DRILL_SQL_STDERR="$stderr_file" RESTORE_DRILL_ALLOW_CLEAN_ERRORS="$allow_clean_errors" RESTORE_DRILL_REQUIRE_CLEAN_ERRORS="$require_clean_errors" node --input-type=module - <<'NODE'
+restore_drill_inspect_sql_errors() {
+  local sql_file="$1" stderr_file="$2" allow_clean_errors="$3" require_clean_errors="${4:-false}" mode="${5:-allow}"
+  RESTORE_DRILL_SQL_FILE="$sql_file" RESTORE_DRILL_SQL_STDERR="$stderr_file" RESTORE_DRILL_ALLOW_CLEAN_ERRORS="$allow_clean_errors" RESTORE_DRILL_REQUIRE_CLEAN_ERRORS="$require_clean_errors" RESTORE_DRILL_SQL_ERROR_MODE="$mode" node --input-type=module - <<'NODE'
 import { readFileSync } from "node:fs";
 
 const sql = readFileSync(process.env.RESTORE_DRILL_SQL_FILE, "utf8");
 const stderr = readFileSync(process.env.RESTORE_DRILL_SQL_STDERR, "utf8");
+const diagnosticMode = process.env.RESTORE_DRILL_SQL_ERROR_MODE === "diagnostic";
 const statements = [];
 let start = 1;
 let startOffset = 0;
@@ -210,26 +209,47 @@ for (const diagnosticLine of stderr.split("\n")) {
   if (match) {
     diagnosticErrors.push({ line: Number(match[1]), sqlstate: match[2] });
   } else if (diagnosticLine.includes("ERROR:")) {
-    process.exit(1);
+    diagnosticErrors.push({});
   }
 }
 
-if (diagnosticErrors.length === 0) process.exit(process.env.RESTORE_DRILL_REQUIRE_CLEAN_ERRORS === "true" ? 1 : 0);
-
-if (process.env.RESTORE_DRILL_ALLOW_CLEAN_ERRORS !== "true") process.exit(1);
+if (diagnosticErrors.length === 0) {
+  process.exit(process.env.RESTORE_DRILL_REQUIRE_CLEAN_ERRORS === "true" ? 1 : 0);
+}
 
 // A fresh scratch restore only tolerates the confirmed pg_dump --clean schema miss.
 const allowedSqlstates = new Set(["3F000", "42P01"]);
 for (const error of diagnosticErrors) {
-  const candidates = statements.filter((candidate) => error.line >= candidate.start && error.line <= candidate.end);
-  if (candidates.length !== 1) process.exit(1);
+  const candidates = typeof error.line === "number"
+    ? statements.filter((candidate) => error.line >= candidate.start && error.line <= candidate.end)
+    : [];
   const [statement] = candidates;
   const command = statement?.text
-    .replace(/^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/, "")
+    ?.replace(/^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/, "")
     .trimStart();
-  if (!allowedSqlstates.has(error.sqlstate) || !/^DROP\s+/i.test(command)) process.exit(1);
+  const allowed =
+    process.env.RESTORE_DRILL_ALLOW_CLEAN_ERRORS === "true" &&
+    candidates.length === 1 &&
+    allowedSqlstates.has(error.sqlstate) &&
+    /^DROP\s+/i.test(command ?? "");
+
+  if (!allowed) {
+    if (diagnosticMode) {
+      const fields = [];
+      if (error.sqlstate) fields.push(`sqlstate=${error.sqlstate}`);
+      if (error.line) fields.push(`psql_line=${error.line}`);
+      process.stdout.write(fields.join(" "));
+      process.exit(0);
+    }
+    process.exit(1);
+  }
 }
 NODE
+}
+
+restore_drill_clean_sql_errors_are_allowed() {
+  local sql_file="$1" stderr_file="$2" allow_clean_errors="$3" require_clean_errors="${4:-false}"
+  restore_drill_inspect_sql_errors "$sql_file" "$stderr_file" "$allow_clean_errors" "$require_clean_errors" allow
 }
 
 restore_drill_run_sql() {

@@ -1336,6 +1336,45 @@ cat "\${BACKUP_HEALTH_FILE}.restore-diagnostic"`,
     }
   });
 
+  it("raportuje pierwszy niedozwolony błąd schema.sql po dozwolonym błędzie DROP", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-later-error-"));
+    const stateFile = join(directory, "backup-health.state");
+    const secret = "top-secret-create-value";
+
+    try {
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillCronScript)}
+BACKUP_HEALTH_FILE=${JSON.stringify(stateFile)}
+TMP_DIR=${JSON.stringify(join(directory, "private"))}
+mkdir -p "$TMP_DIR"
+printf '%s\\n' 'DROP SCHEMA "auth";' 'CREATE SCHEMA private_schema;' > "$TMP_DIR/schema.sql"
+log() { printf '%s\\n' "$*"; }
+psql_scratch() {
+  printf '%s\\n' "psql:$TMP_DIR/schema.sql:1: ERROR:  3F000: schema auth does not exist" >&2
+  printf '%s\\n' ${JSON.stringify(`psql:$TMP_DIR/schema.sql:2: ERROR:  42501: permission denied for ${secret}`)} >&2
+}
+if restore_drill_run_sql schema "$TMP_DIR/schema.sql"; then exit 1; fi
+cat "\${BACKUP_HEALTH_FILE}.restore-diagnostic"`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe(
+        "restore drill SQL failed (stage=schema sqlstate=42501 psql_line=2 statement_kind=CREATE message=redacted)\n" +
+          "stage=schema sqlstate=42501 psql_line=2 statement_kind=CREATE message=redacted\n",
+      );
+      expect(result.stdout).not.toContain(secret);
+      expect(result.stdout).not.toContain('DROP SCHEMA "auth"');
+      expect(result.stdout).not.toContain("CREATE SCHEMA private_schema");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("akceptuje wyłącznie błąd 3F000 z DROP podczas odtwarzania schematu", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-clean-error-"));
 
