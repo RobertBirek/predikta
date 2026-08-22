@@ -481,8 +481,7 @@ run_restore() {
   [ "$(stat -c %s "$ARCHIVE_PATH")" -le "$RESTORE_DRILL_MAX_ARCHIVE_BYTES" ] || return 1
 
   CURRENT_STAGE=decrypt
-  BACKUP_ENCRYPTION_KEY="$BACKUP_DECRYPTION_KEY" openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
-    -pass env:BACKUP_ENCRYPTION_KEY -in "$ARCHIVE_PATH" -out "$DECRYPTED_ARCHIVE_PATH" >/dev/null 2>&1
+  BACKUP_ENCRYPTION_KEY="$BACKUP_DECRYPTION_KEY" node /app/backup-archive-crypto.js decrypt "$ARCHIVE_PATH" "$DECRYPTED_ARCHIVE_PATH" >/dev/null 2>&1
   restore_drill_validate_archive "$DECRYPTED_ARCHIVE_PATH" "$RESTORE_DRILL_MAX_DECOMPRESSED_BYTES" "$RESTORE_DRILL_MAX_ARCHIVE_FILES"
   tar --extract --gzip --file "$DECRYPTED_ARCHIVE_PATH" --directory "$RESTORE_DIR" --no-same-owner --no-same-permissions --numeric-owner >/dev/null 2>&1
   restore_drill_require_backup_files "$RESTORE_DIR"

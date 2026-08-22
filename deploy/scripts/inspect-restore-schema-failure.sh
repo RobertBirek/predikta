@@ -93,7 +93,7 @@ main() {
     return 2
   fi
   inspect_schema_assert_isolated || return 1
-  for command in node openssl tar psql sed; do
+  for command in node tar psql sed; do
     inspect_schema_require_cmd "$command" || return 1
   done
 
@@ -125,8 +125,7 @@ main() {
   fi
   [[ "$archive_key" =~ ^[^[:cntrl:]]+$ ]] || return 1
   node "${SCRIPT_DIR}/s3-backup-sync.mjs" --download "$archive_key" --out "$archive_path" --max-bytes "$max_archive_bytes" >"$tool_log" 2>&1
-  BACKUP_ENCRYPTION_KEY="$backup_decryption_key" openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
-    -pass env:BACKUP_ENCRYPTION_KEY -in "$archive_path" -out "$decrypted_archive" >"$tool_log" 2>&1
+  BACKUP_ENCRYPTION_KEY="$backup_decryption_key" node /app/backup-archive-crypto.js decrypt "$archive_path" "$decrypted_archive" >"$tool_log" 2>&1
   restore_drill_validate_archive "$decrypted_archive" "$max_decompressed_bytes" "$max_archive_files" >"$tool_log" 2>&1
   inspect_schema_extract_archive "$decrypted_archive" "$restore_dir" >"$tool_log" 2>&1
   restore_drill_require_backup_files "$restore_dir" >"$tool_log" 2>&1
