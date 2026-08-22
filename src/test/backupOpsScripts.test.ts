@@ -902,6 +902,34 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).not.toContain("down -v --remove-orphans");
   });
 
+  it("montuje wyłącznie zweryfikowany katalog roboczy drillu zamiast tmpfs oraz sprawdza miejsce na dysku", () => {
+    const scratchCompose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+
+    expect(scratchCompose).not.toContain("tmpfs:");
+    expect(scratchCompose).toContain("${RESTORE_DRILL_WORK_DIR:?}:/tmp:rw");
+    expect(scratchCompose).not.toContain("${DATA_ROOT:-./volumes}:/tmp");
+    expect(wrapper).toContain(
+      'RESTORE_DRILL_WORK_ROOT="$(resolve_config_value "RESTORE_DRILL_WORK_ROOT" "/var/tmp/predikta-restore-drill")"',
+    );
+    expect(wrapper).toContain('[[ "$RESTORE_DRILL_WORK_ROOT" = /* ]]');
+    expect(wrapper).toContain("RESTORE_DRILL_WORK_REQUIRED_BYTES");
+    expect(wrapper).toContain("RESTORE_DRILL_MAX_ARCHIVE_BYTES");
+    expect(wrapper).toContain("RESTORE_DRILL_MAX_DECOMPRESSED_BYTES");
+    expect(wrapper).toContain("df --output=avail -B1");
+  });
+
+  it("usuwa podczas cleanupu i recovery wyłącznie zweryfikowane katalogi robocze drillu", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+
+    expect(wrapper).toContain("assert_verified_work_dirs");
+    expect(wrapper).toContain('"$RESTORE_DRILL_WORK_ROOT/$INSTANCE_PROJECT_NAME"');
+    expect(wrapper).toContain('"$WORK_PARENT/run-$RUN_ID"');
+    expect(wrapper).toContain('rm -rf -- "$WORK_DIR"');
+    expect(wrapper).toContain('"$WORK_PARENT"/run-*');
+    expect(wrapper).toContain("Odmowa usunięcia niezweryfikowanego katalogu roboczego restore drillu");
+  });
+
   it("sprawdza CLI archiwum przed pobraniem backupu przez workera", () => {
     const script = readFileSync(restoreDrillCronScript, "utf8");
 
@@ -1686,7 +1714,9 @@ cleanup`,
     expect(worker).toContain("mem_limit:");
     expect(worker).toContain("cpus:");
     expect(worker).toContain("read_only: true");
-    expect(worker).toContain("tmpfs:");
+    expect(worker).not.toContain("tmpfs:");
+    expect(worker).toContain("${RESTORE_DRILL_WORK_DIR:?}:/tmp:rw");
+    expect(worker).toContain("RESTORE_DRILL_WORKER_UID");
     expect(worker).not.toContain("POSTGRES_PASSWORD_URI");
   });
 

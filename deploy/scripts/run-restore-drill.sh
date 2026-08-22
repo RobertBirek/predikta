@@ -3,11 +3,17 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+PROJECT_ROOT="$(cd "${DEPLOY_DIR}/.." && pwd -P)"
 ENV_FILE="${DEPLOY_DIR}/.env"
 RUN_ENV_FILE=""
 RUN_ID=""
 SCRATCH_TMP_DIR=""
 INSTANCE_PROJECT_NAME=""
+RESTORE_DRILL_WORK_ROOT=""
+RESTORE_DRILL_WORKER_UID=""
+RESTORE_DRILL_WORKER_GID=""
+WORK_PARENT=""
+WORK_DIR=""
 
 usage() {
   printf '%s\n' 'usage: run-restore-drill.sh --confirm-scratch|--recover-scratch' >&2
@@ -78,6 +84,108 @@ prepare_scratch_tmp_dir() {
   [ "$owner" = "$(id -u)" ] && [ "$mode" = "700" ] || die 'Katalog tymczasowy restore drillu musi należeć do bieżącego użytkownika i mieć tryb 0700'
 }
 
+path_is_within() {
+  local path="$1" parent="$2"
+  [ "$path" = "$parent" ] || [[ "$path" = "$parent"/* ]]
+}
+
+assert_private_worker_directory() {
+  local directory="$1" owner group mode
+  [ -d "$directory" ] && [ ! -L "$directory" ] || die 'Katalog roboczy restore drillu jest niebezpieczny'
+  owner="$(stat -c '%u' "$directory")"
+  group="$(stat -c '%g' "$directory")"
+  mode="$(stat -c '%a' "$directory")"
+  [ "$owner" = "$RESTORE_DRILL_WORKER_UID" ] && [ "$group" = "$RESTORE_DRILL_WORKER_GID" ] && [ "$mode" = "700" ] ||
+    die 'Katalog roboczy restore drillu musi należeć wyłącznie do użytkownika node i mieć tryb 0700'
+}
+
+create_private_worker_directory() {
+  local directory="$1"
+  if [ -e "$directory" ]; then
+    [ -d "$directory" ] && [ ! -L "$directory" ] || die 'Katalog roboczy restore drillu jest niebezpieczny'
+  else
+    (umask 077 && mkdir -p -- "$directory") || die 'Nie można utworzyć katalogu roboczego restore drillu'
+  fi
+  chown "${RESTORE_DRILL_WORKER_UID}:${RESTORE_DRILL_WORKER_GID}" "$directory" ||
+    die 'Nie można przypisać katalogu roboczego użytkownikowi node'
+  chmod 700 "$directory" || die 'Nie można zabezpieczyć katalogu roboczego restore drillu'
+  assert_private_worker_directory "$directory"
+}
+
+calculate_required_work_bytes() {
+  RESTORE_DRILL_MAX_ARCHIVE_BYTES="$RESTORE_DRILL_MAX_ARCHIVE_BYTES" \
+    RESTORE_DRILL_MAX_DECOMPRESSED_BYTES="$RESTORE_DRILL_MAX_DECOMPRESSED_BYTES" \
+    RESTORE_DRILL_WORK_RESERVE_BYTES="$RESTORE_DRILL_WORK_RESERVE_BYTES" node --input-type=module - <<'NODE'
+const maximum = BigInt(Number.MAX_SAFE_INTEGER);
+const parse = (name) => {
+  const raw = process.env[name] ?? "";
+  if (!/^[1-9][0-9]*$/.test(raw)) process.exit(1);
+  const value = BigInt(raw);
+  if (value > maximum) process.exit(1);
+  return value;
+};
+
+const archive = parse("RESTORE_DRILL_MAX_ARCHIVE_BYTES");
+const decompressed = parse("RESTORE_DRILL_MAX_DECOMPRESSED_BYTES");
+const reserve = parse("RESTORE_DRILL_WORK_RESERVE_BYTES");
+const required = archive * 2n + decompressed + reserve;
+if (required > maximum) process.exit(1);
+process.stdout.write(String(required));
+NODE
+}
+
+prepare_restore_drill_work_parent() {
+  local configured_root data_root
+  RESTORE_DRILL_WORK_ROOT="$(resolve_config_value "RESTORE_DRILL_WORK_ROOT" "/var/tmp/predikta-restore-drill")"
+  [[ "$RESTORE_DRILL_WORK_ROOT" = /* ]] || die 'RESTORE_DRILL_WORK_ROOT musi być ścieżką absolutną'
+  RESTORE_DRILL_WORK_ROOT="$(realpath -m -- "$RESTORE_DRILL_WORK_ROOT")" || die 'Nie można znormalizować RESTORE_DRILL_WORK_ROOT'
+  data_root="$(resolve_config_value "DATA_ROOT" "./volumes")"
+  [[ "$data_root" = /* ]] || data_root="${DEPLOY_DIR}/${data_root}"
+  data_root="$(realpath -m -- "$data_root")" || die 'Nie można znormalizować DATA_ROOT'
+  path_is_within "$RESTORE_DRILL_WORK_ROOT" "$PROJECT_ROOT" && die 'RESTORE_DRILL_WORK_ROOT musi znajdować się poza repozytorium'
+  path_is_within "$RESTORE_DRILL_WORK_ROOT" "$data_root" && die 'RESTORE_DRILL_WORK_ROOT nie może wskazywać DATA_ROOT ani mountów produkcyjnych'
+
+  RESTORE_DRILL_WORKER_UID="$(resolve_config_value "RESTORE_DRILL_WORKER_UID" "1000")"
+  RESTORE_DRILL_WORKER_GID="$(resolve_config_value "RESTORE_DRILL_WORKER_GID" "1000")"
+  [[ "$RESTORE_DRILL_WORKER_UID" =~ ^[1-9][0-9]*$ ]] || die 'RESTORE_DRILL_WORKER_UID musi być dodatnim UID'
+  [[ "$RESTORE_DRILL_WORKER_GID" =~ ^[1-9][0-9]*$ ]] || die 'RESTORE_DRILL_WORKER_GID musi być dodatnim GID'
+
+  create_private_worker_directory "$RESTORE_DRILL_WORK_ROOT"
+  WORK_PARENT="$RESTORE_DRILL_WORK_ROOT/$INSTANCE_PROJECT_NAME"
+  create_private_worker_directory "$WORK_PARENT"
+}
+
+assert_restore_drill_disk_space() {
+  local -a df_lines
+  local available_bytes
+  RESTORE_DRILL_MAX_ARCHIVE_BYTES="$(resolve_config_value "RESTORE_DRILL_MAX_ARCHIVE_BYTES" "10737418240")"
+  RESTORE_DRILL_MAX_DECOMPRESSED_BYTES="$(resolve_config_value "RESTORE_DRILL_MAX_DECOMPRESSED_BYTES" "21474836480")"
+  RESTORE_DRILL_WORK_RESERVE_BYTES="$(resolve_config_value "RESTORE_DRILL_WORK_RESERVE_BYTES" "67108864")"
+  RESTORE_DRILL_WORK_REQUIRED_BYTES="$(calculate_required_work_bytes)" || die 'Limity miejsca restore drillu są nieprawidłowe lub zbyt duże'
+  mapfile -t df_lines < <(df --output=avail -B1 "$WORK_PARENT")
+  [ "${#df_lines[@]}" -eq 2 ] || die 'Nie można odczytać wolnego miejsca dla restore drillu'
+  available_bytes="${df_lines[1]//[[:space:]]/}"
+  [[ "$available_bytes" =~ ^[0-9]+$ ]] || die 'Nie można odczytać wolnego miejsca dla restore drillu'
+  if ! RESTORE_DRILL_AVAILABLE_BYTES="$available_bytes" RESTORE_DRILL_WORK_REQUIRED_BYTES="$RESTORE_DRILL_WORK_REQUIRED_BYTES" node --input-type=module - <<'NODE'
+const available = BigInt(process.env.RESTORE_DRILL_AVAILABLE_BYTES);
+const required = BigInt(process.env.RESTORE_DRILL_WORK_REQUIRED_BYTES);
+if (available < required) process.exit(1);
+NODE
+  then
+    die 'Brak wystarczającego miejsca na dysku dla restore drillu'
+  fi
+}
+
+prepare_restore_drill_work_dir() {
+  WORK_DIR="$WORK_PARENT/run-$RUN_ID"
+  [ ! -e "$WORK_DIR" ] || die 'Katalog roboczy bieżącego restore drillu już istnieje'
+  (umask 077 && mkdir -- "$WORK_DIR") || die 'Nie można utworzyć katalogu bieżącego restore drillu'
+  chown "${RESTORE_DRILL_WORKER_UID}:${RESTORE_DRILL_WORKER_GID}" "$WORK_DIR" ||
+    die 'Nie można przypisać katalogu bieżącego restore drillu użytkownikowi node'
+  chmod 700 "$WORK_DIR" || die 'Nie można zabezpieczyć katalogu bieżącego restore drillu'
+  assert_private_worker_directory "$WORK_DIR"
+}
+
 is_valid_run_id() {
   [[ "$1" =~ ^[a-f0-9]{32}$ ]]
 }
@@ -106,15 +214,31 @@ assert_verified_instance_resources() {
   done < <(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
 }
 
+assert_verified_work_dirs() {
+  local directory run_id
+  assert_private_worker_directory "$RESTORE_DRILL_WORK_ROOT"
+  assert_private_worker_directory "$WORK_PARENT"
+  shopt -s nullglob
+  for directory in "$WORK_PARENT"/run-*; do
+    run_id="${directory##*/run-}"
+    is_valid_run_id "$run_id" || die 'Odmowa usunięcia niezweryfikowanego katalogu roboczego restore drillu'
+    [ -d "$directory" ] && [ ! -L "$directory" ] || die 'Odmowa usunięcia niezweryfikowanego katalogu roboczego restore drillu'
+    assert_private_worker_directory "$directory"
+  done
+  shopt -u nullglob
+}
+
 has_instance_orphans() {
-  local files=("$SCRATCH_TMP_DIR"/run-*.env)
+  local files=("$SCRATCH_TMP_DIR"/run-*.env) work_dirs=("$WORK_PARENT"/run-*)
   shopt -s nullglob
   files=("$SCRATCH_TMP_DIR"/run-*.env)
+  work_dirs=("$WORK_PARENT"/run-*)
   shopt -u nullglob
   [ "$(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")" ] ||
     [ "$(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")" ] ||
     [ "$(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")" ] ||
-    [ "${#files[@]}" -gt 0 ]
+    [ "${#files[@]}" -gt 0 ] ||
+    [ "${#work_dirs[@]}" -gt 0 ]
 }
 
 assert_verified_env_files() {
@@ -127,9 +251,10 @@ assert_verified_env_files() {
 }
 
 remove_verified_instance_resources() {
-  local id file cleanup_failed=false
+  local id file directory cleanup_failed=false
   assert_verified_instance_resources
   assert_verified_env_files
+  assert_verified_work_dirs
   while IFS= read -r id; do
     [ -z "$id" ] || docker rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
   done < <(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
@@ -144,6 +269,11 @@ remove_verified_instance_resources() {
     rm -f -- "$file" || cleanup_failed=true
   done
   shopt -u nullglob
+  shopt -s nullglob
+  for directory in "$WORK_PARENT"/run-*; do
+    rm -rf -- "$directory" || cleanup_failed=true
+  done
+  shopt -u nullglob
   [ "$cleanup_failed" = false ]
 }
 
@@ -151,6 +281,7 @@ assert_no_instance_orphans() {
   has_instance_orphans || return 0
   assert_verified_instance_resources
   assert_verified_env_files
+  assert_verified_work_dirs
   die 'Znaleziono osierocone zasoby restore drillu. Uruchom: ./deploy/scripts/run-restore-drill.sh --recover-scratch'
 }
 
@@ -159,6 +290,10 @@ cleanup() {
   trap - EXIT INT TERM
   set +e
   remove_verified_instance_resources || cleanup_code=$?
+  if [ -n "$WORK_DIR" ] && [ -e "$WORK_DIR" ]; then
+    assert_verified_work_dirs || cleanup_code=1
+    rm -rf -- "$WORK_DIR" || cleanup_code=1
+  fi
   if [ -n "$RUN_ENV_FILE" ] && [ -f "$RUN_ENV_FILE" ]; then
     rm -f -- "$RUN_ENV_FILE" || cleanup_code=1
   fi
@@ -178,11 +313,17 @@ require_cmd docker
 require_cmd flock
 require_cmd openssl
 require_cmd stat
+require_cmd realpath
+require_cmd df
+require_cmd node
+require_cmd chown
+require_cmd chmod
 
 INSTANCE_PROJECT_NAME="$(resolve_config_value "COMPOSE_PROJECT_NAME" "admincore")"
 [[ "$INSTANCE_PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die 'COMPOSE_PROJECT_NAME zawiera niedozwolone znaki'
 [ "${#INSTANCE_PROJECT_NAME}" -le 39 ] || die 'COMPOSE_PROJECT_NAME jest zbyt długi dla sieci restore drillu'
 prepare_scratch_tmp_dir
+prepare_restore_drill_work_parent
 
 exec {LOCK_FD}>"${SCRATCH_TMP_DIR}/restore-drill.lock"
 flock -n "$LOCK_FD" || die 'Restore drill już działa dla tej instancji'
@@ -202,8 +343,10 @@ RESTORE_DRILL_REPORT_TOKEN="$(resolve_config_value "RESTORE_DRILL_REPORT_TOKEN" 
 [ -n "$RESTORE_DRILL_REPORT_TOKEN" ] || die 'Brak RESTORE_DRILL_REPORT_TOKEN'
 ADMINCORE_API_IMAGE="$(resolve_config_value "ADMINCORE_API_IMAGE" "admincore-api:local")"
 assert_admincore_archive_crypto_cli "$ADMINCORE_API_IMAGE"
+assert_restore_drill_disk_space
 
 RUN_ID="$(openssl rand -hex 16)"
+prepare_restore_drill_work_dir
 RUN_PROJECT="${INSTANCE_PROJECT_NAME}_restore_drill_${RUN_ID}"
 AUDIT_NETWORK="${INSTANCE_PROJECT_NAME}_restore_drill_audit"
 docker network inspect "$AUDIT_NETWORK" >/dev/null 2>&1 || die 'Brak prywatnej sieci audytowej restore drillu'
@@ -230,6 +373,9 @@ printf '%s\n' \
   "RESTORE_DRILL_AUDIT_NETWORK=$AUDIT_NETWORK" \
   "RESTORE_DRILL_SCRATCH_PASSWORD=$SCRATCH_PASSWORD" \
   "RESTORE_DRILL_SCRATCH_JWT_SECRET=$SCRATCH_JWT_SECRET" \
+  "RESTORE_DRILL_WORK_DIR=$WORK_DIR" \
+  "RESTORE_DRILL_WORKER_UID=$RESTORE_DRILL_WORKER_UID" \
+  "RESTORE_DRILL_WORKER_GID=$RESTORE_DRILL_WORKER_GID" \
   "RESTORE_DRILL_REPORT_TOKEN=$RESTORE_DRILL_REPORT_TOKEN" > "$RUN_ENV_FILE"
 unset RESTORE_DRILL_REPORT_TOKEN SCRATCH_PASSWORD SCRATCH_JWT_SECRET
 

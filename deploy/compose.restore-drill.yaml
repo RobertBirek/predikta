@@ -51,13 +51,11 @@ services:
       - ALL
     security_opt:
       - "no-new-privileges:true"
-    user: "node:node"
+    user: "${RESTORE_DRILL_WORKER_UID:-1000}:${RESTORE_DRILL_WORKER_GID:-1000}"
     read_only: true
     pids_limit: 128
     mem_limit: 768m
     cpus: 1.0
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=512m
     labels:
       com.predikta.restore-drill.run: ${RESTORE_DRILL_RUN_ID:?}
       com.predikta.restore-drill.instance: ${RESTORE_DRILL_INSTANCE_PROJECT:?}
@@ -73,6 +71,10 @@ services:
       BASE_API_URL: http://restore-drill-api:8787
       BACKUP_HEALTH_FILE: /app/ops-logs/backup-health.state
       RESTORE_DRILL_ENABLED: "true"
+      RESTORE_DRILL_MAX_ARCHIVE_BYTES: "${RESTORE_DRILL_MAX_ARCHIVE_BYTES:-10737418240}"
+      RESTORE_DRILL_MAX_DECOMPRESSED_BYTES: "${RESTORE_DRILL_MAX_DECOMPRESSED_BYTES:-21474836480}"
+      RESTORE_DRILL_MAX_ARCHIVE_FILES: "${RESTORE_DRILL_MAX_ARCHIVE_FILES:-4096}"
+      RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS: "${RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS:-604800}"
       RESTORE_DRILL_REPORT_TOKEN: ${RESTORE_DRILL_REPORT_TOKEN:?}
       BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?}
       BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:?}
@@ -85,6 +87,7 @@ services:
     volumes:
       - ./scripts:/app/deploy/scripts:ro
       - ${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs
+      - ${RESTORE_DRILL_WORK_DIR:?}:/tmp:rw
     networks:
       - restore-drill-scratch
       - restore-drill-audit

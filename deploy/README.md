@@ -133,7 +133,7 @@ Usługa `restore-drill-monthly` pobiera najnowszy zaszyfrowany backup off-site, 
 
 Domyślny harmonogram to pierwszy dzień miesiąca o 04:30 w `Europe/Warsaw`; zmienne `RESTORE_DRILL_DAY`, `RESTORE_DRILL_HOUR`, `RESTORE_DRILL_MINUTE` i `RESTORE_DRILL_CRON_TZ` pozwalają go zmienić. Monitoring uznaje drill za nieświeży po `RESTORE_DRILL_MAX_AGE_SECONDS` (domyślnie 35 dni).
 
-Przed włączeniem zapewnij na prywatnym wolumenie Postgresa co najmniej dwukrotności rozmiaru największego backupu: jedna kopia jest rozpakowywana do bazy scratch, a produkcyjna baza pozostaje nienaruszona. `RESTORE_DRILL_REPORT_TOKEN` jest generowany przez `generate-secrets.sh` i przekazywany wyłącznie do `admincore-api` oraz workera restore drillu.
+Przed włączeniem zapewnij miejsce zarówno na prywatnym wolumenie Postgresa, jak i w katalogu roboczym workera. Wrapper wymaga co najmniej dwukrotności rozmiaru maksymalnego zaszyfrowanego archiwum, maksymalnego rozpakowanego payloadu oraz `RESTORE_DRILL_WORK_RESERVE_BYTES`; jedna kopia jest odszyfrowywana, druga rozpakowywana do bazy scratch, a produkcyjna baza pozostaje nienaruszona. `RESTORE_DRILL_REPORT_TOKEN` jest generowany przez `generate-secrets.sh` i przekazywany wyłącznie do `admincore-api` oraz workera restore drillu.
 
 Po błędzie odtworzenia SQL worker zapisuje zredagowaną diagnostykę w `${DATA_ROOT}/backup-health/backup-health.state.restore-diagnostic`. Zawiera etap oraz, gdy `psql` je poda, SQLSTATE, numer linii i bezpieczny rodzaj polecenia; treść błędu ma stałą wartość `redacted`.
 
@@ -144,7 +144,7 @@ RESTORE_DRILL_ENABLED=true RESTORE_DRILL_ONCE=true \
   ./deploy/scripts/run-restore-drill.sh --confirm-scratch
 ```
 
-Wrapper wymaga jawnego potwierdzenia i działającego produkcyjnego `admincore-api`, który tworzy prywatną sieć audytową. Uruchamia scratch w osobnym projekcie Compose, czeka na healthcheck bazy i uruchamia worker bez zależności; po każdym wyniku sprząta wyłącznie zasoby bieżącej instancji scratch. Baza scratch nie publikuje portu i używa osobnego nazwanego wolumenu. Worker montuje wyłącznie chroniony `${DATA_ROOT}/backup-health`, aby `check-stack-health.sh` odczytał wynik drillu; nie montuje bazy, storage, runtime config ani backupów produkcji. Wspólna sieć audytowa łączy tylko worker z produkcyjnym API, a worker usuwa odszyfrowane pliki przed zakończeniem.
+Wrapper wymaga jawnego potwierdzenia i działającego produkcyjnego `admincore-api`, który tworzy prywatną sieć audytową. Uruchamia scratch w osobnym projekcie Compose, czeka na healthcheck bazy i uruchamia worker bez zależności; po każdym wyniku sprząta wyłącznie zasoby bieżącej instancji scratch. Baza scratch nie publikuje portu i używa osobnego nazwanego wolumenu. Worker montuje wyłącznie chroniony `${DATA_ROOT}/backup-health`, aby `check-stack-health.sh` odczytał wynik drillu, oraz jednorazowy katalog `/var/tmp/predikta-restore-drill/<instancja>/run-<id>` jako `/tmp`; nie montuje bazy, storage, runtime config ani backupów produkcji. Katalogi mają tryb `0700`, należą do UID/GID workera `node`, a wrapper sprawdza wolne miejsce przed startem. `RESTORE_DRILL_WORK_ROOT` może wskazać inny absolutny katalog poza repozytorium i `DATA_ROOT`.
 
 `COMPOSE_PROJECT_NAME`, `RESTORE_DRILL_ENABLED` i `RESTORE_DRILL_ONCE` przekazane jawnie w środowisku mają pierwszeństwo przed `deploy/.env`, tak jak w Docker Compose. Wrapper wymaga wartości `true` dla obu flag. Po awarii hosta lub `SIGKILL` uruchom wyłącznie po sprawdzeniu, że nie trwa aktywny drill:
 
@@ -152,7 +152,7 @@ Wrapper wymaga jawnego potwierdzenia i działającego produkcyjnego `admincore-a
 ./deploy/scripts/run-restore-drill.sh --recover-scratch
 ```
 
-Polecenie usuwa tylko zasoby scratch oznaczone etykietami bieżącego `COMPOSE_PROJECT_NAME` oraz bezpieczne, osierocone pliki środowiska z katalogu `0700`; nie dotyka sieci audytowej ani nieoznaczonych zasobów Docker.
+Polecenie usuwa tylko zasoby scratch oznaczone etykietami bieżącego `COMPOSE_PROJECT_NAME`, bezpieczne pliki środowiska oraz zweryfikowane, osierocone katalogi `run-<id>` z prywatnego katalogu `0700`; nie dotyka sieci audytowej, nieoznaczonych zasobów Docker ani innych ścieżek hosta.
 
 ### Off-site na S3 (opcjonalnie)
 
