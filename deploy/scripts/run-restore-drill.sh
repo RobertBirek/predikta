@@ -55,6 +55,16 @@ require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "Brak wymaganej komendy: $1"
 }
 
+assert_admincore_archive_crypto_cli() {
+  local image="$1"
+  docker image inspect "$image" >/dev/null 2>&1 ||
+    die "Brak lokalnego obrazu admincore-api: $image. Zbuduj lub pobierz właściwy obraz przed uruchomieniem restore drillu."
+  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true --read-only --user node:node \
+    --tmpfs /tmp:rw,noexec,nosuid,size=16m --pids-limit 32 --memory 64m --cpus 0.25 --entrypoint /bin/sh \
+    "$image" -ceu 'test -r /app/backup-archive-crypto.js' >/dev/null 2>&1 ||
+    die "Obraz admincore-api: $image nie zawiera wymaganego /app/backup-archive-crypto.js. Uruchom: docker compose --env-file deploy/.env -f deploy/compose.yaml build admincore-api; potem uruchom restore drill ponownie."
+}
+
 prepare_scratch_tmp_dir() {
   local owner mode
   SCRATCH_TMP_DIR="${TMPDIR:-/tmp}/predikta-restore-drill-${INSTANCE_PROJECT_NAME}"
@@ -190,6 +200,8 @@ RESTORE_DRILL_ONCE="$(resolve_config_value "RESTORE_DRILL_ONCE" "false")"
 [ "$RESTORE_DRILL_ONCE" = "true" ] || die 'RESTORE_DRILL_ONCE must equal true'
 RESTORE_DRILL_REPORT_TOKEN="$(resolve_config_value "RESTORE_DRILL_REPORT_TOKEN" "")"
 [ -n "$RESTORE_DRILL_REPORT_TOKEN" ] || die 'Brak RESTORE_DRILL_REPORT_TOKEN'
+ADMINCORE_API_IMAGE="$(resolve_config_value "ADMINCORE_API_IMAGE" "admincore-api:local")"
+assert_admincore_archive_crypto_cli "$ADMINCORE_API_IMAGE"
 
 RUN_ID="$(openssl rand -hex 16)"
 RUN_PROJECT="${INSTANCE_PROJECT_NAME}_restore_drill_${RUN_ID}"

@@ -254,9 +254,9 @@ source ${JSON.stringify(restoreDrillGuardsLibrary)}
 for database in predikta_restore_drill postgres ''; do
   if restore_drill_assert_database "$database" >/dev/null 2>&1; then echo accepted; else echo rejected; fi
 done
-for stage in cleanup unsafe; do restore_drill_stage "$stage"; done`);
+for stage in preflight cleanup unsafe; do restore_drill_stage "$stage"; done`);
 
-    expect(result).toBe("accepted\nrejected\nrejected\ncleanup\nunknown\n");
+    expect(result).toBe("accepted\nrejected\nrejected\npreflight\ncleanup\nunknown\n");
   });
 
   it("wymaga jawnego --confirm-scratch przed inspekcją schematu", () => {
@@ -844,6 +844,14 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).not.toContain("down -v --remove-orphans");
   });
 
+  it("sprawdza CLI archiwum przed pobraniem backupu przez workera", () => {
+    const script = readFileSync(restoreDrillCronScript, "utf8");
+
+    expect(script).toContain("CURRENT_STAGE=preflight");
+    expect(script).toContain("[ -r /app/backup-archive-crypto.js ]");
+    expect(script.indexOf("CURRENT_STAGE=preflight")).toBeLessThan(script.indexOf('LATEST_KEY="$(node'));
+  });
+
   it("wymaga potwierdzenia scratch i nie uruchamia Compose bez niego", () => {
     expect(existsSync(runRestoreDrillScript)).toBe(true);
 
@@ -859,6 +867,51 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(source).toContain("run --rm --no-deps restore-drill-monthly");
     expect(source).toContain('docker compose --project-name "$RUN_PROJECT"');
     expect(source).toContain("trap cleanup EXIT INT TERM");
+  });
+
+  it("odrzuca stary obraz API bez CLI odszyfrowywania przed utworzeniem zasobów scratch", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-preflight-"));
+    const binDirectory = join(directory, "bin");
+    const dockerLog = join(directory, "docker.log");
+    const dockerStub = join(binDirectory, "docker");
+
+    try {
+      mkdirSync(binDirectory);
+      writeFileSync(
+        dockerStub,
+        `#!/bin/sh
+printf '%s\\n' "$*" >> "$DOCKER_LOG"
+if [ "$1" = image ] && [ "$2" = inspect ]; then exit 0; fi
+if [ "$1" = run ]; then exit 1; fi
+exit 99
+`,
+        { encoding: "utf8", mode: 0o755 },
+      );
+
+      const result = spawnSync("bash", [runRestoreDrillScript, "--confirm-scratch"], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          ADMINCORE_API_IMAGE: "admincore-api:stale-test",
+          COMPOSE_PROJECT_NAME: "preflight-test",
+          DOCKER_LOG: dockerLog,
+          PATH: `${binDirectory}:${process.env.PATH}`,
+          RESTORE_DRILL_ENABLED: "true",
+          RESTORE_DRILL_ONCE: "true",
+          RESTORE_DRILL_REPORT_TOKEN: "test-report-token",
+          TMPDIR: directory,
+        },
+      });
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("admincore-api:stale-test");
+      expect(result.stderr).toContain("backup-archive-crypto.js");
+      expect(readFileSync(dockerLog, "utf8")).toContain("image inspect admincore-api:stale-test");
+      expect(readFileSync(dockerLog, "utf8")).toContain("run");
+      expect(readFileSync(dockerLog, "utf8")).not.toContain("compose");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
   });
 
   it("przekazuje limit rozmiaru do każdego pobrania archiwum S3 restore", () => {

@@ -115,6 +115,24 @@ describe("restore drill reports", () => {
     ]);
   });
 
+  it("zapisuje nieudany raport preflight workera przed pobraniem archiwum", async () => {
+    const { client, inserts } = createAuditClient();
+    const service = new BackupsService(".runtime/backups-test");
+
+    await service.reportRestoreDrill({
+      status: "failed",
+      archiveKey: null,
+      stage: "preflight",
+      durationMs: 0,
+      serviceClient: client,
+    });
+
+    expect(inserts[0]?.details).toMatchObject({
+      stage: "preflight",
+      archive_key: null,
+    });
+  });
+
   it("nadal wymaga archiwum i znanego etapu dla udanego raportu", async () => {
     const { client, inserts } = createAuditClient();
     const service = new BackupsService(".runtime/backups-test");

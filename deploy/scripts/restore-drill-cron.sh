@@ -474,6 +474,11 @@ run_restore() {
   STARTED_AT="$(date +%s)"
   STARTED_AT_MS="$(date +%s%3N)"
   drill_health_set drill_last_attempt_at "$STARTED_AT"
+  CURRENT_STAGE=preflight
+  [ -r /app/backup-archive-crypto.js ] || {
+    log 'brak wymaganego /app/backup-archive-crypto.js; obraz admincore-api wymaga przebudowy'
+    return 1
+  }
   CURRENT_STAGE=download
   LATEST_KEY="$(node "${SCRIPT_DIR}/s3-backup-sync.mjs" --latest-key 2>/dev/null)"
   [ -n "$LATEST_KEY" ] || return 1

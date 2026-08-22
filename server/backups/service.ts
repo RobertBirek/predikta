@@ -874,6 +874,7 @@ export class BackupsService {
   async reportRestoreDrill(input: RestoreDrillReportInput): Promise<void> {
     const validStatuses = new Set(["succeeded", "failed"]);
     const validStages = new Set([
+      "preflight",
       "download",
       "decrypt",
       "signature",
