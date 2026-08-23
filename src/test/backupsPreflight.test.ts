@@ -90,6 +90,13 @@ describe("Backup preflight helpers", () => {
     expect(isRuntimeLiveRestoreSafe(createManifest({ live_restore_safe: false }))).toBe(false);
   });
 
+  it("traktuje historyczny manifest bez restore profile jako runtime live", () => {
+    const manifest = createManifest();
+    delete manifest.restore_profile;
+
+    expect(isRuntimeLiveRestoreSafe(manifest)).toBe(true);
+  });
+
   it("zwraca błąd preflight przy brakujących plikach", () => {
     const result = evaluatePreflightChecks({
       manifest: createManifest(),

@@ -131,4 +131,30 @@ describe("backups create route", () => {
       expect.anything(),
     );
   });
+
+  it("odrzuca nieznany restore profile przed utworzeniem backupu", async () => {
+    mockReadLimitedJsonBody.mockResolvedValue({ restore_profile: "unsupported_v1" });
+    const createBackup = vi.spyOn(BackupsService.prototype, "createBackup").mockResolvedValue({ backup: {} as never });
+    const { res, getBody } = createRes();
+
+    await handleBackupsApiRequest(createReq("/api/backups/create"), res);
+
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(getBody())).toMatchObject({ code: "invalid_restore_profile" });
+    expect(createBackup).not.toHaveBeenCalled();
+  });
+
+  it("domyslnie przekazuje runtime live profile, gdy pole jest pominiete", async () => {
+    mockReadLimitedJsonBody.mockResolvedValue({});
+    const createBackup = vi.spyOn(BackupsService.prototype, "createBackup").mockResolvedValue({ backup: {} as never });
+    const { res } = createRes();
+
+    await handleBackupsApiRequest(createReq("/api/backups/create"), res);
+
+    expect(res.statusCode).toBe(200);
+    expect(createBackup).toHaveBeenCalledWith(
+      expect.objectContaining({ restoreProfile: "runtime_live_v1" }),
+      expect.anything(),
+    );
+  });
 });

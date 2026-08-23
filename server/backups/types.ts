@@ -47,6 +47,7 @@ export type BackupManifest = {
   includes_storage: boolean;
   record_counts: Record<"draw_results" | "draw_result_tiers" | "profiles" | "draw_games", number>;
   live_restore_safe?: boolean;
+  // Archiwa sprzed wprowadzenia profili nie mają tego pola; preflight traktuje je jako runtime_live_v1.
   restore_profile?: BackupRestoreProfile;
   excluded_tables?: string[];
   excluded_table_data?: string[];

@@ -21,19 +21,28 @@ RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 BACKUP_HEALTH_FILE="${BACKUP_HEALTH_FILE:-/app/ops-logs/backup-health.state}"
 BACKUP_RESTORE_PROFILE="${BACKUP_RESTORE_PROFILE:-runtime_live_v1}"
 
+case "${BACKUP_RESTORE_PROFILE}" in
+  runtime_live_v1|scratch_full_v1) ;;
+  *)
+    printf 'Nieprawidlowy BACKUP_RESTORE_PROFILE: %s\n' "${BACKUP_RESTORE_PROFILE}" >&2
+    exit 1
+    ;;
+esac
+
 log() {
   printf '%s %s: %s\n' "$(date -Is)" "$LOG_PREFIX" "$*"
 }
 
 run_backup() {
   local jwt="$1" auth_url="${BASE_API_URL:-http://admincore-api:8787}"
-  local response
+  local response payload
+  payload="$(node -e 'process.stdout.write(JSON.stringify({ label: "automatyczny backup nocny", source_kind: "scheduled", restore_profile: process.argv[1] }))' "${BACKUP_RESTORE_PROFILE}")"
   log "backup: tworzenie..."
   if ! response="$(curl -fsS -X POST "$auth_url/api/backups/create" \
     -H "Authorization: Bearer ${jwt}" \
     -H "apikey: ${ANON_KEY}" \
     -H "Content-Type: application/json" \
-    -d "{\"label\":\"automatyczny backup nocny\",\"source_kind\":\"scheduled\",\"restore_profile\":\"${BACKUP_RESTORE_PROFILE}\"}")"; then
+    -d "${payload}")"; then
     return 1
   fi
   log "backup: utworzono"

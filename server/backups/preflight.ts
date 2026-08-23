@@ -31,12 +31,12 @@ export function isExactVersionCompatible(
     return false;
   }
 
-  return backupAppVersion === context.appVersion
-    && backupSchemaVersion === context.currentSchemaVersion;
+  return backupAppVersion === context.appVersion && backupSchemaVersion === context.currentSchemaVersion;
 }
 
 export function isRuntimeLiveRestoreSafe(manifest: BackupManifest | null | undefined): boolean {
-  if (!manifest || manifest.live_restore_safe !== true || manifest.restore_profile !== LIVE_RESTORE_PROFILE) {
+  const restoreProfile = manifest?.restore_profile ?? LIVE_RESTORE_PROFILE;
+  if (!manifest || manifest.live_restore_safe !== true || restoreProfile !== LIVE_RESTORE_PROFILE) {
     return false;
   }
 
@@ -48,9 +48,7 @@ export function evaluatePreflightChecks(input: EvaluatePreflightInput): Evaluate
   const required_files_present = input.missingFiles.length === 0;
   const checksums_valid = input.checksumErrors.length === 0;
 
-  const app_version_compatible = input.manifest
-    ? input.manifest.app_version === input.context.appVersion
-    : false;
+  const app_version_compatible = input.manifest ? input.manifest.app_version === input.context.appVersion : false;
 
   const schema_version_compatible = input.manifest
     ? isExactVersionCompatible(input.manifest.app_version, input.manifest.db_schema_version, input.context)
@@ -82,10 +80,7 @@ export function evaluatePreflightChecks(input: EvaluatePreflightInput): Evaluate
     errors.push("Walidacja checksums zakończona błędem.");
   }
 
-  const compatible = required_files_present
-    && app_version_compatible
-    && schema_version_compatible
-    && checksums_valid;
+  const compatible = required_files_present && app_version_compatible && schema_version_compatible && checksums_valid;
 
   return {
     app_version_compatible,

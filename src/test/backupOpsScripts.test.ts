@@ -77,6 +77,24 @@ function runBackupHealthScript(source: string) {
   return execFileSync("bash", ["-ceu", source], { encoding: "utf8" });
 }
 
+function createBackupCronStubs(directory: string): { binDirectory: string; curlLog: string } {
+  const binDirectory = join(directory, "bin");
+  const curlLog = join(directory, "curl.log");
+  mkdirSync(binDirectory, { recursive: true });
+  writeFileSync(
+    join(binDirectory, "curl"),
+    '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$CURL_LOG"\nif [[ "$*" == *"/api/backups/create"* ]]; then printf "{}"; else printf \'{"backups":[]}\'; fi\n',
+    { encoding: "utf8", mode: 0o755 },
+  );
+  writeFileSync(
+    join(binDirectory, "psql"),
+    '#!/usr/bin/env bash\nprintf "%s" "00000000-0000-4000-8000-000000000001"\n',
+    { encoding: "utf8", mode: 0o755 },
+  );
+
+  return { binDirectory, curlLog };
+}
+
 function createTarEntry(name: string, type: "0" | "5", contents = Buffer.alloc(0)): Buffer[] {
   const header = Buffer.alloc(512);
   header.write(name, 0, 100, "utf8");
@@ -228,11 +246,64 @@ function createProducerMigrationHistory(directory: string, signingKey = "test-si
 }
 
 describe("backup health script helpers", () => {
-  it("wysyla profil backupu z bezpiecznym domyslnym runtime live", () => {
-    const source = readFileSync(backupCronScript, "utf8");
+  it("odrzuca nieznany profil przed wywolaniem curl", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-backup-cron-invalid-profile-"));
+    const { binDirectory, curlLog } = createBackupCronStubs(directory);
 
-    expect(source).toContain('BACKUP_RESTORE_PROFILE="${BACKUP_RESTORE_PROFILE:-runtime_live_v1}"');
-    expect(source).toContain('\\"restore_profile\\":\\"${BACKUP_RESTORE_PROFILE}\\"');
+    try {
+      const result = spawnSync("bash", [backupCronScript], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${binDirectory}:${process.env.PATH}`,
+          CURL_LOG: curlLog,
+          BACKUP_CRON_ONCE: "true",
+          BACKUP_RESTORE_PROFILE: "unsupported_v1",
+          JWT_SECRET: "test-jwt-secret",
+          ANON_KEY: "test-anon-key",
+          POSTGRES_PASSWORD_URI: "test-postgres-password",
+        },
+      });
+
+      expect(result.status).not.toBe(0);
+      expect(existsSync(curlLog)).toBe(false);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("serializuje poprawny payload JSON dla dozwolonego profilu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-backup-cron-valid-profile-"));
+    const { binDirectory, curlLog } = createBackupCronStubs(directory);
+
+    try {
+      const result = spawnSync("bash", [backupCronScript], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${binDirectory}:${process.env.PATH}`,
+          CURL_LOG: curlLog,
+          BACKUP_CRON_ONCE: "true",
+          BACKUP_RESTORE_PROFILE: "scratch_full_v1",
+          JWT_SECRET: "test-jwt-secret",
+          ANON_KEY: "test-anon-key",
+          POSTGRES_PASSWORD_URI: "test-postgres-password",
+        },
+      });
+
+      const args = readFileSync(curlLog, "utf8").trim().split("\n");
+      const payload = JSON.parse(args[args.indexOf("-d") + 1]);
+
+      expect(result.status).toBe(0);
+      expect(payload).toEqual({
+        label: "automatyczny backup nocny",
+        source_kind: "scheduled",
+        restore_profile: "scratch_full_v1",
+      });
+      expect(readFileSync(backupCronScript, "utf8")).toContain("JSON.stringify");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
   });
 
   it("przekazuje jednorazowy override powłoki do procesu backup-nightly", () => {
