@@ -1,0 +1,154 @@
+# Isolated PostgreSQL Restore Drill
+
+**Data:** 2026-08-23  
+**Status:** zaakceptowany projekt
+
+## Cel
+
+Restore drill ma potwierdzić, że podpisany backup Predikty można odtworzyć do świeżej, całkowicie izolowanej instancji `supabase/postgres`, do jej głównej bazy `postgres`.
+
+Zakres tej iteracji obejmuje PostgreSQL: schemat, dane, ACL, RLS, triggery, rozszerzenia i ustawienia per-database. Nie obejmuje uruchamiania usług Auth, REST, Storage ani Realtime. Nie odtwarza plików Storage ani produkcyjnych sekretów Vault.
+
+## Profil backupu
+
+Producer dostanie profil `scratch_full_v1`. Profil tworzy `database.dump` przez `pg_dump --format=custom`.
+
+Dump:
+
+- zachowuje pełny schemat bazy `postgres`,
+- zachowuje ACL,
+- nie odtwarza właścicieli ze źródła,
+- zawiera dane aplikacyjne i Supabase,
+- zachowuje definicje tabel operacyjnych,
+- pomija wyłącznie dane tabel operacyjnych przez `--exclude-table-data`.
+
+Tabele bez danych w tym profilu:
+
+- `public.app_releases`,
+- `public.audit_logs`,
+- `public.backup_catalog`,
+- `public.connection_profiles_meta`,
+- `public.migration_jobs`,
+- `public.restore_jobs`.
+
+Istniejący profil `runtime_live_v1` oraz jego `schema.sql` i `data.sql` pozostają bez zmian. Backup przeznaczony dla pełnego drillu deklaruje `restore_profile=scratch_full_v1` i wymaga `database.dump` w podpisanym manifeście oraz checksums.
+
+## Izolowana instancja
+
+Każdy run tworzy nowy projekt Compose, prywatną sieć i unikalny wolumen `PGDATA`. Scratch używa tego samego obrazu `supabase/postgres` oraz init scripts co produkcyjna usługa `db`.
+
+Scratch DB:
+
+- używa literalnej bazy `postgres`,
+- nie publikuje portów,
+- nie montuje produkcyjnego `DATA_ROOT`, storage, runtime config, certyfikatów ani klucza pgsodium,
+- używa losowego hasła i JWT przeznaczonych tylko dla runu,
+- należy wyłącznie do sieci `internal: true`,
+- nie ma egressu ani dostępu do sieci produkcyjnych,
+- ma limity CPU, pamięci, PID oraz miejsca na dedykowanym filesystemie,
+- ma `pg_cron` dostępny, ale wyłączone wykonywanie background jobs.
+
+Bezpieczeństwo nie opiera się na nazwie bazy. Przed pierwszym SQL wrapper i runner sprawdzają:
+
+- literalny host scratch,
+- bazę `postgres`,
+- losowy marker runu zapisany w konfiguracji serwera,
+- etykiety projektu, serwisu i run ID,
+- oczekiwany obraz,
+- unikalny named volume,
+- brak portów i produkcyjnych mountów,
+- wyłącznie prywatną sieć scratch.
+
+## Rozdzielenie odpowiedzialności
+
+### Fetcher
+
+Fetcher ma egress do S3 oraz klucze pobrania, odszyfrowania i podpisu. Pobiera artefakt strumieniowo, egzekwuje limity, weryfikuje format archiwum, HMAC, checksums i manifest. Nie ma dostępu do scratch DB.
+
+Po poprawnej weryfikacji zapisuje `database.dump` oraz marker integralności do współdzielonego tmpfs. Tmpfs jest dostępny dla runnera tylko do odczytu i znika podczas cleanupu.
+
+### Restore runner
+
+Runner ma dostęp wyłącznie do prywatnej sieci scratch, losowych credentials DB i zweryfikowanego payloadu. Nie otrzymuje kluczy S3, kluczy backupu, tokenu audytu ani egressu.
+
+Runner wykonuje:
+
+```text
+pg_restore --clean --if-exists --exit-on-error --no-owner
+```
+
+Nie wykonuje `roles.sql`, nie toleruje błędów SQL i nie usuwa bazy `postgres`.
+
+### Wrapper i audit
+
+Hostowy wrapper zarządza blokadą, run ID, zasobami Compose, preflightem, timeoutem oraz cleanupem. Wywołuje backendowy endpoint audytu wewnątrz istniejącego kontenera `admincore-api`, bez tworzenia kolejnego kontenera i bez udostępniania API na hoście.
+
+Audit `backup.restore_drill_started` powstaje przed pierwszym SQL. Terminalny audit `backup.restore_drill_succeeded` lub `backup.restore_drill_failed` powstaje dopiero po potwierdzeniu cleanupu wszystkich oznaczonych zasobów. Brak audytu oznacza niepowodzenie runu.
+
+## Przepływ
+
+1. Wrapper wymaga `--confirm-scratch`, podwójnego opt-in i blokady per instancja.
+2. Wrapper tworzy run ID, losowe credentials, tmpfs i izolowany scratch cluster.
+3. Wrapper weryfikuje kontener, mounty, sieci, marker i dostępne zasoby hosta.
+4. Wrapper zapisuje audit `started` przez istniejący `admincore-api`.
+5. Fetcher pobiera oraz weryfikuje backup `scratch_full_v1`.
+6. Runner wykonuje `pg_restore` do scratch `postgres`.
+7. Walidator wykonuje testy akceptacyjne PostgreSQL.
+8. Wrapper zatrzymuje i usuwa runnera, fetchera, DB, sieci, wolumen oraz tmpfs.
+9. Wrapper sprawdza brak zasobów i plaintextów dla run ID.
+10. Wrapper zapisuje terminalny wynik przez istniejący `admincore-api`.
+
+## Weryfikacja PostgreSQL
+
+Sukces wymaga:
+
+- zgodnych podpisanych liczników krytycznych tabel,
+- obecności schematów `public`, `auth`, `storage`, `_realtime`, `extensions` i `supabase_functions`,
+- obecności tabel aplikacyjnych, `auth.users`, `storage.buckets` i `storage.objects`,
+- aktywnego RLS zgodnie z oczekiwaną allowlistą,
+- triggerów `trg_prevent_last_super_admin_loss` i `trg_prevent_last_auth_provider_disabled`,
+- braku prawa INSERT do `audit_logs` dla `authenticated`,
+- właściwych ACL dla `anon`, `authenticated`, `service_role` i ról technicznych Supabase,
+- obecności wymaganych rozszerzeń,
+- ustawień JWT dotyczących scratch `postgres`,
+- wyłączonych zadań `pg_cron`,
+- pustych tabel operacyjnych wykluczonych z danych,
+- zgodnej historii migracji.
+
+Raport jawnie zapisuje `services_tested=false`, `storage_files_restored=false` i `vault_decryption_tested=false`.
+
+## Błędy i cleanup
+
+Każdy błąd podpisu, manifestu, limitu, `pg_restore`, walidacji albo audytu kończy run jako failed. Diagnostyka zawiera wyłącznie run ID, etap, bezpieczny kod błędu i zredagowany komunikat.
+
+Cleanup nie wykonuje `DROP DATABASE postgres`. Usuwa cały oznaczony projekt scratch. Po `SIGKILL` operator używa trybu recovery, który usuwa wyłącznie zasoby z poprawnymi etykietami instancji i run ID oraz zweryfikowane katalogi robocze.
+
+Terminalny sukces nie może powstać, dopóki istnieje kontener, sieć, wolumen, tmpfs, plik sekretów albo plaintext związany z runem.
+
+## Testy
+
+Testy automatyczne obejmują:
+
+- odrzucenie produkcyjnego hosta, DSN, mountu, sieci i błędnego markera,
+- odrzucenie profilu innego niż `scratch_full_v1`,
+- błędny HMAC, checksum, traversal, nadmiarowy plik i przekroczone limity,
+- brak dostępu fetchera do DB,
+- brak egressu i sekretów produkcyjnych w runnerze,
+- niewykonywanie `roles.sql`,
+- błąd `pg_restore` bez terminalnego sukcesu,
+- RLS, ACL, triggery bezpieczeństwa, rozszerzenia i liczniki,
+- timeout, `SIGTERM`, brak miejsca i recovery po osieroconym runie,
+- terminalny audit dopiero po potwierdzonym cleanupie,
+- brak zasobów i plaintextów po sukcesie oraz błędzie.
+
+Kontrolowany test operacyjny powstanie dopiero po przejściu typecheck, lint, test, build i końcowego audytu bezpieczeństwa.
+
+## Poza zakresem
+
+- uruchamianie Auth, REST, Storage, Realtime i Kong,
+- odtwarzanie plików Storage,
+- odtwarzanie produkcyjnych haseł ról,
+- odtwarzanie produkcyjnego klucza pgsodium lub sekretów Vault,
+- fizyczny backup `PGDATA`,
+- wdrożenie odtworzonej instancji jako produkcyjnej,
+- automatyczne włączenie harmonogramu przed udanym kontrolowanym drillem.
