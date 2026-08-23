@@ -4,8 +4,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { readLimitedJsonBody } from "../api/body";
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { requireAdminContext, requireRestoreDrillWorkerContext } from "./auth";
+import { LIVE_RESTORE_PROFILE, SCRATCH_FULL_RESTORE_PROFILE } from "./constants";
 import { ApiError, toApiError } from "./errors";
 import { BackupsService } from "./service";
+import type { BackupRestoreProfile } from "./types";
 import { appendChunkWithinLimit, getBackupUploadHardLimitBytes, getBackupUploadMaxBytes } from "./uploadLimits";
 import { claimRateLimit } from "../lib/rateLimit";
 import { writeRateLimitExceededResponse } from "../lib/rateLimitResponse";
@@ -57,6 +59,18 @@ function parseLimit(req: IncomingMessage, fallback = 10): number {
     return fallback;
   }
   return Math.min(Math.floor(raw), 50);
+}
+
+function parseRestoreProfile(value: unknown): BackupRestoreProfile {
+  if (value === undefined || value === LIVE_RESTORE_PROFILE) {
+    return LIVE_RESTORE_PROFILE;
+  }
+
+  if (value === SCRATCH_FULL_RESTORE_PROFILE) {
+    return SCRATCH_FULL_RESTORE_PROFILE;
+  }
+
+  throw new ApiError(400, "invalid_restore_profile", "Nieprawidłowy restore_profile backupu.");
 }
 
 function parseRestoreDrillReport(body: unknown): {
@@ -144,6 +158,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
           currentSchemaVersion: auth.currentSchemaVersion,
           label: typeof body.label === "string" ? body.label : undefined,
           sourceKind: typeof body.source_kind === "string" ? body.source_kind : "runtime",
+          restoreProfile: parseRestoreProfile(body.restore_profile),
           serviceClient: auth.serviceClient,
         },
         req,

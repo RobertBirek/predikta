@@ -21,11 +21,13 @@ import {
   BACKUP_RECORD_COUNT_TABLES,
   BACKUP_UPLOADS_DIR,
   CHECKSUMS_FILE,
+  DATABASE_DUMP_FILE,
   DEFAULT_BACKUPS_ROOT,
   LIVE_RESTORE_EXCLUDED_TABLES,
   LIVE_RESTORE_PROFILE,
   MANIFEST_FILE,
   MIGRATION_INDEX_FILE,
+  SCRATCH_FULL_RESTORE_PROFILE,
   SIGNATURE_FILE,
   STORAGE_ARCHIVE_FILE,
   STORAGE_MANIFEST_FILE,
@@ -40,6 +42,7 @@ import type {
   BackupListItem,
   BackupManifest,
   BackupPreflightResult,
+  BackupRestoreProfile,
   RestoreJobRow,
   RestoreJobListItem,
   StorageManifest,
@@ -62,6 +65,7 @@ type CreateBackupInput = {
   currentSchemaVersion: string | null;
   label?: string;
   sourceKind?: string;
+  restoreProfile?: BackupRestoreProfile;
   serviceClient: SupabaseClient;
 };
 
@@ -473,7 +477,9 @@ async function exportStorageObjects(serviceClient: SupabaseClient, outputRoot: s
 }
 
 async function createBackupArtifact(input: CreateBackupInput & { backupsRoot: string }): Promise<BackupArtifact> {
-  const backupKey = generateBackupKey(input.label);
+  const restoreProfile = input.restoreProfile ?? LIVE_RESTORE_PROFILE;
+  const isScratchFullBackup = restoreProfile === SCRATCH_FULL_RESTORE_PROFILE;
+  const backupKey = generateBackupKey(isScratchFullBackup ? "scratch-full" : input.label);
   const root = resolve(input.backupsRoot);
   const artifactsRoot = getArtifactsRoot(root);
   await ensureDir(artifactsRoot);
@@ -488,35 +494,50 @@ async function createBackupArtifact(input: CreateBackupInput & { backupsRoot: st
     const rolesPath = resolve(payloadDir, "roles.sql");
     const schemaPath = resolve(payloadDir, "schema.sql");
     const dataPath = resolve(payloadDir, "data.sql");
+    const databaseDumpPath = resolve(payloadDir, DATABASE_DUMP_FILE);
     const excludeTableArgs = LIVE_RESTORE_EXCLUDED_TABLES.flatMap((table) => [`--exclude-table=${table}`]);
+    const excludeTableDataArgs = LIVE_RESTORE_EXCLUDED_TABLES.flatMap((table) => [`--exclude-table-data=${table}`]);
 
     await writeFile(rolesPath, "-- Roles are intentionally excluded from runtime live restore backups.\n", "utf8");
 
-    await runCommand({
-      command: "pg_dump",
-      args: [
-        "--schema-only",
-        "--clean",
-        "--if-exists",
-        "--no-owner",
-        "--no-privileges",
-        ...excludeTableArgs,
-        `--dbname=${dsn}`,
-        `--file=${schemaPath}`,
-      ],
-    });
+    if (isScratchFullBackup) {
+      await runCommand({
+        command: "pg_dump",
+        args: [
+          "--format=custom",
+          "--no-owner",
+          ...excludeTableDataArgs,
+          `--dbname=${dsn}`,
+          `--file=${databaseDumpPath}`,
+        ],
+      });
+    } else {
+      await runCommand({
+        command: "pg_dump",
+        args: [
+          "--schema-only",
+          "--clean",
+          "--if-exists",
+          "--no-owner",
+          "--no-privileges",
+          ...excludeTableArgs,
+          `--dbname=${dsn}`,
+          `--file=${schemaPath}`,
+        ],
+      });
 
-    await runCommand({
-      command: "pg_dump",
-      args: [
-        "--data-only",
-        "--disable-triggers",
-        "--no-owner",
-        ...excludeTableArgs,
-        `--dbname=${dsn}`,
-        `--file=${dataPath}`,
-      ],
-    });
+      await runCommand({
+        command: "pg_dump",
+        args: [
+          "--data-only",
+          "--disable-triggers",
+          "--no-owner",
+          ...excludeTableArgs,
+          `--dbname=${dsn}`,
+          `--file=${dataPath}`,
+        ],
+      });
+    }
 
     const migrationHistory = await createMigrationHistorySnapshot(payloadDir);
     const storageExport = await exportStorageObjects(input.serviceClient, payloadDir);
@@ -543,15 +564,35 @@ async function createBackupArtifact(input: CreateBackupInput & { backupsRoot: st
       source_kind: input.sourceKind ?? "runtime",
       created_at: nowIso(),
       includes_roles: false,
-      includes_schema: true,
-      includes_data: true,
+      includes_schema: !isScratchFullBackup,
+      includes_data: !isScratchFullBackup,
       includes_storage: true,
       record_counts: recordCounts,
-      live_restore_safe: true,
-      restore_profile: LIVE_RESTORE_PROFILE,
-      excluded_tables: [...LIVE_RESTORE_EXCLUDED_TABLES],
+      live_restore_safe: !isScratchFullBackup,
+      restore_profile: restoreProfile,
+      ...(isScratchFullBackup
+        ? {
+            database_dump: {
+              file: DATABASE_DUMP_FILE,
+              format: "custom" as const,
+              preserves_acl: true as const,
+              restores_owner: false as const,
+            },
+            excluded_table_data: [...LIVE_RESTORE_EXCLUDED_TABLES],
+          }
+        : { excluded_tables: [...LIVE_RESTORE_EXCLUDED_TABLES] }),
       storage_bucket_scope: "all_except_backups",
-      required_files: [...REQUIRED_BACKUP_FILES, MIGRATION_INDEX_FILE],
+      required_files: isScratchFullBackup
+        ? [
+            "manifest.json",
+            "roles.sql",
+            DATABASE_DUMP_FILE,
+            "checksums.json",
+            STORAGE_ARCHIVE_FILE,
+            STORAGE_MANIFEST_FILE,
+            MIGRATION_INDEX_FILE,
+          ]
+        : [...REQUIRED_BACKUP_FILES, MIGRATION_INDEX_FILE],
       checksums: {
         file: CHECKSUMS_FILE,
         algorithm: "sha256",
@@ -574,8 +615,7 @@ async function createBackupArtifact(input: CreateBackupInput & { backupsRoot: st
     const filesToChecksum = [
       MANIFEST_FILE,
       "roles.sql",
-      "schema.sql",
-      "data.sql",
+      ...(isScratchFullBackup ? [DATABASE_DUMP_FILE] : ["schema.sql", "data.sql"]),
       STORAGE_ARCHIVE_FILE,
       STORAGE_MANIFEST_FILE,
       MIGRATION_INDEX_FILE,

@@ -228,6 +228,13 @@ function createProducerMigrationHistory(directory: string, signingKey = "test-si
 }
 
 describe("backup health script helpers", () => {
+  it("wysyla profil backupu z bezpiecznym domyslnym runtime live", () => {
+    const source = readFileSync(backupCronScript, "utf8");
+
+    expect(source).toContain('BACKUP_RESTORE_PROFILE="${BACKUP_RESTORE_PROFILE:-runtime_live_v1}"');
+    expect(source).toContain('\\"restore_profile\\":\\"${BACKUP_RESTORE_PROFILE}\\"');
+  });
+
   it("przekazuje jednorazowy override powłoki do procesu backup-nightly", () => {
     const environment = readBackupNightlyEnvironmentFromCompose("true");
 

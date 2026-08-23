@@ -10,6 +10,8 @@
 
 export type RequiredBackupFile = (typeof REQUIRED_BACKUP_FILES)[number];
 
+export type BackupRestoreProfile = "runtime_live_v1" | "scratch_full_v1";
+
 export type BackupCatalogRow = {
   id: string;
   backup_key: string;
@@ -45,8 +47,15 @@ export type BackupManifest = {
   includes_storage: boolean;
   record_counts: Record<"draw_results" | "draw_result_tiers" | "profiles" | "draw_games", number>;
   live_restore_safe?: boolean;
-  restore_profile?: string;
+  restore_profile?: BackupRestoreProfile;
   excluded_tables?: string[];
+  excluded_table_data?: string[];
+  database_dump?: {
+    file: "database.dump";
+    format: "custom";
+    preserves_acl: true;
+    restores_owner: false;
+  };
   storage_bucket_scope: "all_except_backups";
   required_files: string[];
   checksums: {

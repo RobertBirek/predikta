@@ -19,6 +19,7 @@ require_cmd python3
 LOG_PREFIX="${BACKUP_LOG_PREFIX:-backup-cron}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 BACKUP_HEALTH_FILE="${BACKUP_HEALTH_FILE:-/app/ops-logs/backup-health.state}"
+BACKUP_RESTORE_PROFILE="${BACKUP_RESTORE_PROFILE:-runtime_live_v1}"
 
 log() {
   printf '%s %s: %s\n' "$(date -Is)" "$LOG_PREFIX" "$*"
@@ -32,7 +33,7 @@ run_backup() {
     -H "Authorization: Bearer ${jwt}" \
     -H "apikey: ${ANON_KEY}" \
     -H "Content-Type: application/json" \
-    -d "{\"label\":\"automatyczny backup nocny\",\"source_kind\":\"scheduled\"}")"; then
+    -d "{\"label\":\"automatyczny backup nocny\",\"source_kind\":\"scheduled\",\"restore_profile\":\"${BACKUP_RESTORE_PROFILE}\"}")"; then
     return 1
   fi
   log "backup: utworzono"
