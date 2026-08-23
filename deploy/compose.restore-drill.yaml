@@ -123,6 +123,7 @@ services:
       - ./scripts:/app/deploy/scripts:ro
       - ${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs
       - ${RESTORE_DRILL_WORK_DIR:?}:/tmp:rw
+      - restore-drill-payload:/payload:ro
     networks:
       - restore-drill-scratch
       - restore-drill-audit

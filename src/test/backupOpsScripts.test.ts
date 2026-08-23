@@ -1090,6 +1090,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(fetcherService).toContain("restore-drill-payload:/payload:rw");
     expect(workerService).not.toContain("S3_BACKUP_SECRET_KEY");
     expect(workerService).not.toContain("BACKUP_ENCRYPTION_KEY");
+    expect(workerService).toContain("restore-drill-payload:/payload:ro");
     expect(scratchCompose).toContain("restore-drill-payload:");
     expect(scratchCompose).toContain("type: tmpfs");
     expect(scratchCompose).toContain("size=${RESTORE_DRILL_PAYLOAD_TMPFS_BYTES:-2147483648}");
