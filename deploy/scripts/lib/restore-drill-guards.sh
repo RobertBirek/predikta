@@ -96,6 +96,59 @@ for (const file of expectedFiles) {
 NODE
 }
 
+restore_drill_validate_scratch_full_archive() {
+  local archive="$1" max_decompressed_bytes="$2" max_files="$3" names_file verbose_file
+  [[ "$max_decompressed_bytes" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$max_files" =~ ^[1-9][0-9]*$ ]] || return 1
+  names_file="$(mktemp)" || return 1
+  verbose_file="$(mktemp)" || { rm -f "$names_file"; return 1; }
+  trap 'rm -f "$names_file" "$verbose_file"' RETURN
+  tar --list --gzip --file "$archive" > "$names_file" || return 1
+  tar --list --verbose --gzip --numeric-owner --full-time --file "$archive" > "$verbose_file" || return 1
+  RESTORE_DRILL_ARCHIVE_NAMES="$names_file" RESTORE_DRILL_ARCHIVE_VERBOSE="$verbose_file" \
+    RESTORE_DRILL_MAX_DECOMPRESSED_BYTES="$max_decompressed_bytes" RESTORE_DRILL_MAX_ARCHIVE_FILES="$max_files" \
+    node --input-type=module - <<'NODE'
+import { readFileSync } from "node:fs";
+
+const names = readFileSync(process.env.RESTORE_DRILL_ARCHIVE_NAMES, "utf8").split("\n").filter(Boolean);
+const verbose = readFileSync(process.env.RESTORE_DRILL_ARCHIVE_VERBOSE, "utf8").split("\n").filter(Boolean);
+const maxBytes = Number(process.env.RESTORE_DRILL_MAX_DECOMPRESSED_BYTES);
+const maxFiles = Number(process.env.RESTORE_DRILL_MAX_ARCHIVE_FILES);
+const expectedFiles = new Set([
+  "manifest.json", "signature.json", "checksums.json", "roles.sql", "database.dump",
+  "storage.tar.gz", "storage-manifest.json", "migration-history/index.json",
+]);
+const expectedDirectories = new Set(["", "migration-history"]);
+
+if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || !Number.isSafeInteger(maxFiles) || maxFiles < 1) process.exit(1);
+if (names.length === 0 || names.length > maxFiles || names.length !== verbose.length) process.exit(1);
+const normalizedNames = names.map((rawName) => {
+  const isRootEntry = rawName === "." || rawName === "./";
+  const name = isRootEntry ? "" : rawName.replace(/^(?:\.\/)+/, "").replace(/\/$/, "");
+  if (rawName.startsWith("/") || rawName.includes("\0") || name.split("/").includes("..") || (name === "" && !isRootEntry)) process.exit(1);
+  return name;
+});
+if (new Set(normalizedNames).size !== normalizedNames.length) process.exit(1);
+
+let totalBytes = 0;
+for (let index = 0; index < names.length; index += 1) {
+  const name = normalizedNames[index];
+  const isMigrationSql = /^migration-history\/[^/]+\.sql$/.test(name);
+  if (!expectedFiles.has(name) && !expectedDirectories.has(name) && !isMigrationSql) process.exit(1);
+  const fields = verbose[index].trim().split(/\s+/);
+  if (!/^[\-d]/.test(verbose[index]) || fields.length < 4 || !/^\d+\/\d+$/.test(fields[1])) process.exit(1);
+  const size = Number(fields[2]);
+  if (!Number.isSafeInteger(size) || size < 0) process.exit(1);
+  totalBytes += size;
+  if (!Number.isSafeInteger(totalBytes) || totalBytes > maxBytes) process.exit(1);
+}
+
+for (const file of expectedFiles) {
+  if (!normalizedNames.includes(file)) process.exit(1);
+}
+NODE
+}
+
 restore_drill_validate_signature() {
   local directory="$1" verification_key="$2"
   RESTORE_DRILL_DIRECTORY="$directory" RESTORE_DRILL_VERIFICATION_KEY="$verification_key" node --input-type=module - <<'NODE'
@@ -160,6 +213,128 @@ for (const required of ["manifest.json", "signature.json", "checksums.json", "ro
 }
 NODE
   restore_drill_validate_checksums "$directory"
+}
+
+restore_drill_validate_scratch_full_payload() {
+  local directory="$1"
+  RESTORE_DRILL_DIRECTORY="$directory" node --input-type=module - <<'NODE'
+import { lstatSync, readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
+
+const directory = resolve(process.env.RESTORE_DRILL_DIRECTORY);
+const checksums = JSON.parse(readFileSync(resolve(directory, "checksums.json"), "utf8"));
+const requiredFiles = [
+  "manifest.json", "signature.json", "checksums.json", "roles.sql", "database.dump",
+  "storage.tar.gz", "storage-manifest.json", "migration-history/index.json",
+];
+const checksummedFiles = [
+  "manifest.json", "roles.sql", "database.dump", "storage.tar.gz", "storage-manifest.json",
+  "migration-history/index.json",
+];
+for (const required of requiredFiles) {
+  const path = resolve(directory, required);
+  const fromDirectory = relative(directory, path);
+  if (!fromDirectory || fromDirectory.startsWith("..") || !lstatSync(path).isFile()) process.exit(1);
+}
+if (!Array.isArray(checksums.files)) process.exit(1);
+for (const required of checksummedFiles) {
+  if (checksums.files.filter((entry) => entry?.path === required).length !== 1) process.exit(1);
+}
+NODE
+  restore_drill_validate_checksums "$directory"
+}
+
+restore_drill_validate_scratch_full_manifest() {
+  local directory="$1" max_age_seconds="$2"
+  RESTORE_DRILL_DIRECTORY="$directory" RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS="$max_age_seconds" node --input-type=module - <<'NODE'
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const manifest = JSON.parse(readFileSync(join(process.env.RESTORE_DRILL_DIRECTORY, "manifest.json"), "utf8"));
+const maxAgeSeconds = Number(process.env.RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS);
+const requiredFiles = [
+  "manifest.json", "roles.sql", "database.dump", "checksums.json",
+  "storage.tar.gz", "storage-manifest.json", "migration-history/index.json",
+];
+const excludedTableData = [
+  "public.app_releases", "public.audit_logs", "public.backup_catalog", "public.connection_profiles_meta",
+  "public.migration_jobs", "public.restore_jobs",
+];
+const countedTables = ["draw_results", "draw_result_tiers", "profiles", "draw_games"];
+const hasExactMembers = (actual, expected) =>
+  Array.isArray(actual) && actual.length === expected.length && new Set(actual).size === actual.length && expected.every((value) => actual.includes(value));
+
+if (!Number.isSafeInteger(maxAgeSeconds) || maxAgeSeconds < 1) process.exit(1);
+if (
+  !manifest ||
+  manifest.backup_format_version !== "1.0.0" ||
+  manifest.live_restore_safe !== false ||
+  manifest.restore_profile !== "scratch_full_v1" ||
+  manifest.includes_roles !== false ||
+  manifest.includes_schema !== false ||
+  manifest.includes_data !== false ||
+  manifest.includes_storage !== true ||
+  manifest.database_dump?.file !== "database.dump" ||
+  manifest.database_dump?.format !== "custom" ||
+  manifest.database_dump?.preserves_acl !== true ||
+  manifest.database_dump?.restores_owner !== false ||
+  manifest.checksums?.file !== "checksums.json" ||
+  manifest.checksums?.algorithm !== "sha256" ||
+  manifest.storage?.archive_file !== "storage.tar.gz" ||
+  manifest.storage?.manifest_file !== "storage-manifest.json" ||
+  manifest.migration_history?.index_file !== "migration-history/index.json" ||
+  !Number.isSafeInteger(manifest.migration_history?.count) ||
+  manifest.migration_history.count < 0 ||
+  !hasExactMembers(manifest.required_files, requiredFiles) ||
+  !hasExactMembers(manifest.excluded_table_data, excludedTableData)
+) process.exit(1);
+if (typeof manifest.created_at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(manifest.created_at)) process.exit(1);
+const createdAt = Date.parse(manifest.created_at);
+const age = Date.now() - createdAt;
+if (!Number.isFinite(createdAt) || age < 0 || age > maxAgeSeconds * 1000) process.exit(1);
+if (!manifest.record_counts || typeof manifest.record_counts !== "object" || Array.isArray(manifest.record_counts)) process.exit(1);
+for (const table of countedTables) {
+  if (!Number.isSafeInteger(manifest.record_counts[table]) || manifest.record_counts[table] < 0) process.exit(1);
+}
+NODE
+}
+
+restore_drill_assert_run_id() {
+  [[ "${1:-}" =~ ^[a-f0-9]{32}$ ]]
+}
+
+restore_drill_write_payload_marker() {
+  local payload_directory="$1" run_id="$2" dump_path="$3" archive_key="$4"
+  RESTORE_DRILL_PAYLOAD_DIRECTORY="$payload_directory" RESTORE_DRILL_RUN_ID="$run_id" \
+    RESTORE_DRILL_DUMP_PATH="$dump_path" RESTORE_DRILL_ARCHIVE_KEY="$archive_key" node --input-type=module - <<'NODE'
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
+
+const payloadDirectory = resolve(process.env.RESTORE_DRILL_PAYLOAD_DIRECTORY);
+const dumpPath = resolve(process.env.RESTORE_DRILL_DUMP_PATH);
+const runId = process.env.RESTORE_DRILL_RUN_ID ?? "";
+const archiveKey = process.env.RESTORE_DRILL_ARCHIVE_KEY ?? "";
+const markerPath = resolve(payloadDirectory, "integrity.json");
+if (
+  !/^[a-f0-9]{32}$/.test(runId) ||
+  !/^[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.gz$/.test(archiveKey) ||
+  relative(payloadDirectory, dumpPath) !== "database.dump" ||
+  relative(payloadDirectory, markerPath) !== "integrity.json" ||
+  !lstatSync(dumpPath).isFile() ||
+  existsSync(markerPath)
+) process.exit(1);
+
+const marker = {
+  run_id: runId,
+  profile: "scratch_full_v1",
+  dump_file: "database.dump",
+  dump_sha256: createHash("sha256").update(readFileSync(dumpPath)).digest("hex"),
+  archive_key_hash: createHash("sha256").update(archiveKey).digest("hex"),
+};
+writeFileSync(markerPath, JSON.stringify(marker), { encoding: "utf8", flag: "wx", mode: 0o400 });
+chmodSync(markerPath, 0o400);
+NODE
 }
 
 restore_drill_validate_manifest() {

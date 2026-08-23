@@ -104,9 +104,13 @@ async function listObjects() {
   return entries;
 }
 
-export function selectLatestArchive(entries) {
+export function selectLatestArchive(entries, prefix = "") {
+  if (typeof prefix !== "string") throw new Error("Nieprawidłowy prefiks archiwum S3.");
   const archive = entries
-    .filter((entry) => entry.key.endsWith(".tar.gz") && Number.isFinite(entry.lastModified.getTime()))
+    .filter(
+      (entry) =>
+        entry.key.startsWith(prefix) && entry.key.endsWith(".tar.gz") && Number.isFinite(entry.lastModified.getTime()),
+    )
     .sort((left, right) => right.lastModified.getTime() - left.lastModified.getTime())[0];
 
   if (!archive) throw new Error("Brak archiwów .tar.gz w S3.");
@@ -137,6 +141,16 @@ export async function streamResponseToFile(response, out, maxBytes) {
   return totalBytes;
 }
 
+function readOption(name) {
+  const index = process.argv.indexOf(name);
+  if (index === -1) return undefined;
+  const value = process.argv[index + 1];
+  if (!value || value.startsWith("--") || process.argv.indexOf(name, index + 1) !== -1) {
+    throw new Error(`Nieprawidłowa opcja ${name}.`);
+  }
+  return value;
+}
+
 async function main() {
   if (!endpoint || !bucket || !accessKey || !secretKey) {
     log("brak konfiguracji S3 — pomijam");
@@ -144,7 +158,7 @@ async function main() {
   }
 
   if (process.argv.includes("--latest-key")) {
-    console.log(selectLatestArchive(await listObjects()));
+    console.log(selectLatestArchive(await listObjects(), readOption("--prefix") ?? ""));
     return;
   }
 
@@ -153,6 +167,8 @@ async function main() {
   if (downloadIndex !== -1) {
     const key = process.argv[downloadIndex + 1];
     if (!key) fail("użycie: s3-backup-sync.mjs --download <key> [--out <path>]");
+    const prefix = readOption("--prefix");
+    if (prefix && !key.startsWith(prefix)) fail("Klucz archiwum nie odpowiada wymaganemu prefiksowi.");
     const outIndex = process.argv.indexOf("--out");
     const out = outIndex !== -1 ? process.argv[outIndex + 1] : key.split("/").pop();
     const maxBytesIndex = process.argv.indexOf("--max-bytes");

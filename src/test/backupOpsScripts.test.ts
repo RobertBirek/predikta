@@ -19,6 +19,7 @@ const backupHealthLibrary = join(process.cwd(), "deploy/scripts/lib/backup-healt
 const backupCronScript = join(process.cwd(), "deploy/scripts/backup-cron.sh");
 const restoreDrillGuardsLibrary = join(process.cwd(), "deploy/scripts/lib/restore-drill-guards.sh");
 const restoreDrillCronScript = join(process.cwd(), "deploy/scripts/restore-drill-cron.sh");
+const restoreDrillFetcherScript = join(process.cwd(), "deploy/scripts/restore-drill-fetcher.sh");
 const runRestoreDrillScript = join(process.cwd(), "deploy/scripts/run-restore-drill.sh");
 const inspectRestoreSchemaFailureScript = join(process.cwd(), "deploy/scripts/inspect-restore-schema-failure.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
@@ -243,6 +244,70 @@ function createProducerMigrationHistory(directory: string, signingKey = "test-si
   );
 
   return migrations;
+}
+
+function createScratchFullRestoreFixture(directory: string, signingKey = "test-signing-key") {
+  createRestoreFixture(directory, signingKey);
+  writeFileSync(join(directory, "database.dump"), "custom pg dump", "utf8");
+  writeFileSync(join(directory, "storage.tar.gz"), "storage", "utf8");
+  writeFileSync(join(directory, "storage-manifest.json"), "{}", "utf8");
+
+  const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+  Object.assign(manifest, {
+    live_restore_safe: false,
+    restore_profile: "scratch_full_v1",
+    includes_schema: false,
+    includes_data: false,
+    database_dump: {
+      file: "database.dump",
+      format: "custom",
+      preserves_acl: true,
+      restores_owner: false,
+    },
+    excluded_table_data: [
+      "public.app_releases",
+      "public.audit_logs",
+      "public.backup_catalog",
+      "public.connection_profiles_meta",
+      "public.migration_jobs",
+      "public.restore_jobs",
+    ],
+    required_files: [
+      "manifest.json",
+      "roles.sql",
+      "database.dump",
+      "checksums.json",
+      "storage.tar.gz",
+      "storage-manifest.json",
+      "migration-history/index.json",
+    ],
+  });
+  writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest), "utf8");
+
+  const files = [
+    "manifest.json",
+    "roles.sql",
+    "database.dump",
+    "storage.tar.gz",
+    "storage-manifest.json",
+    "migration-history/index.json",
+  ].map((path) => ({
+    path,
+    sha256: createHash("sha256")
+      .update(readFileSync(join(directory, path)))
+      .digest("hex"),
+  }));
+  const checksums = JSON.stringify({ algorithm: "sha256", files });
+  writeFileSync(join(directory, "checksums.json"), checksums, "utf8");
+  writeFileSync(
+    join(directory, "signature.json"),
+    JSON.stringify({
+      algorithm: "hmac-sha256",
+      signed_file: "checksums.json",
+      hmac_sha256: createHmac("sha256", signingKey).update(checksums).digest("hex"),
+    }),
+    "utf8",
+  );
 }
 
 describe("backup health script helpers", () => {
@@ -526,6 +591,34 @@ restore_drill_require_backup_files ${JSON.stringify(directory)}`,
     }
   });
 
+  it("dopuszcza wyłącznie podpisany manifest scratch_full_v1 i publikuje niejawny marker payloadu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-fetcher-"));
+    const payloadDirectory = join(directory, "payload");
+    const runId = "0123456789abcdef0123456789abcdef";
+
+    try {
+      mkdirSync(payloadDirectory, { mode: 0o700 });
+      createScratchFullRestoreFixture(directory);
+      runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_validate_scratch_full_payload ${JSON.stringify(directory)}
+restore_drill_validate_scratch_full_manifest ${JSON.stringify(directory)} 60
+install -m 0400 ${JSON.stringify(join(directory, "database.dump"))} ${JSON.stringify(join(payloadDirectory, "database.dump"))}
+restore_drill_write_payload_marker ${JSON.stringify(payloadDirectory)} ${runId} ${JSON.stringify(join(payloadDirectory, "database.dump"))} scratch-full_20260823.tar.gz`);
+
+      expect(JSON.parse(readFileSync(join(payloadDirectory, "integrity.json"), "utf8"))).toEqual({
+        run_id: runId,
+        profile: "scratch_full_v1",
+        dump_file: "database.dump",
+        dump_sha256: createHash("sha256").update("custom pg dump").digest("hex"),
+        archive_key_hash: createHash("sha256").update("scratch-full_20260823.tar.gz").digest("hex"),
+      });
+      expect(statSync(join(payloadDirectory, "database.dump")).mode & 0o777).toBe(0o400);
+      expect(statSync(join(payloadDirectory, "integrity.json")).mode & 0o777).toBe(0o400);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("akceptuje świeży podpisany manifest API backupu bez signature.json w required_files", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-manifest-"));
 
@@ -671,6 +764,33 @@ restore_drill_validate_archive ${JSON.stringify(archive)} 1024 16`);
         { encoding: "utf8" },
       );
       expect(unexpected.status).not.toBe(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("akceptuje wyłącznie listę plików archiwum scratch_full_v1", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-scratch-full-archive-"));
+    const archive = join(directory, "backup.tar.gz");
+
+    try {
+      createScratchFullRestoreFixture(directory);
+      execFileSync("tar", [
+        "-czf",
+        archive,
+        "-C",
+        directory,
+        "./manifest.json",
+        "./signature.json",
+        "./checksums.json",
+        "./roles.sql",
+        "./database.dump",
+        "./storage.tar.gz",
+        "./storage-manifest.json",
+        "./migration-history",
+      ]);
+      runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_validate_scratch_full_archive ${JSON.stringify(archive)} 1048576 32`);
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
@@ -941,6 +1061,40 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(readme).not.toContain(
       "docker compose --env-file deploy/.env -f deploy/compose.yaml run --rm restore-drill-monthly",
     );
+  });
+
+  it("izoluje fetcher backupu od bazy scratch i przekazuje wyłącznie zweryfikowany payload", () => {
+    expect(existsSync(restoreDrillFetcherScript)).toBe(true);
+    if (!existsSync(restoreDrillFetcherScript)) return;
+
+    const fetcher = readFileSync(restoreDrillFetcherScript, "utf8");
+    const scratchCompose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
+    const fetcherStart = scratchCompose.indexOf("  restore-drill-fetcher:");
+    const fetcherService = scratchCompose.slice(
+      fetcherStart,
+      scratchCompose.indexOf("\n  restore-drill-monthly:", fetcherStart),
+    );
+    const workerStart = scratchCompose.indexOf("  restore-drill-monthly:");
+    const workerService = scratchCompose.slice(workerStart, scratchCompose.indexOf("\nnetworks:", workerStart));
+
+    expect(fetcher).toContain('S3_BACKUP_SECRET_KEY="${S3_BACKUP_SECRET_KEY:?}"');
+    expect(fetcher).toContain('BACKUP_ENCRYPTION_KEY="${BACKUP_ENCRYPTION_KEY:?}"');
+    expect(fetcher).toContain('node "${SCRIPT_DIR}/s3-backup-sync.mjs" --latest-key --prefix scratch-full_');
+    expect(fetcher).toContain("restore_drill_validate_scratch_full_manifest");
+    expect(fetcher).toContain("restore_drill_write_payload_marker");
+    expect(fetcher).not.toContain("POSTGRES_HOST");
+    expect(fetcher).not.toContain("POSTGRES_PASSWORD");
+    expect(fetcher).not.toContain('roles.sql"');
+    expect(fetcherService).toContain("restore-drill-fetch:");
+    expect(fetcherService).not.toContain("restore-drill-scratch:");
+    expect(fetcherService).toContain("restore-drill-payload:/payload:rw");
+    expect(workerService).not.toContain("S3_BACKUP_SECRET_KEY");
+    expect(workerService).not.toContain("BACKUP_ENCRYPTION_KEY");
+    expect(scratchCompose).toContain("restore-drill-payload:");
+    expect(scratchCompose).toContain("type: tmpfs");
+    expect(scratchCompose).toContain("size=${RESTORE_DRILL_PAYLOAD_TMPFS_BYTES:-2147483648}");
+    expect(scratchCompose).toContain("mode=0700");
+    expect(scratchCompose).toContain("internal: true");
   });
 
   it("izoluje scratch Supabase bez portów, produkcyjnych wolumenów i sieci produkcyjnej", () => {

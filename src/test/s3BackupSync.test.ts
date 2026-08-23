@@ -49,6 +49,20 @@ describe("selectLatestArchive", () => {
     expect(output).toBe("Brak archiwów .tar.gz w S3.\n");
   });
 
+  it("wybiera najnowszy backup wyłącznie z podanego prefiksu", () => {
+    const output = runModule(`
+      import { selectLatestArchive } from ${JSON.stringify(scriptUrl)};
+      const entry = selectLatestArchive([
+        { key: "scratch-full_older.tar.gz", lastModified: new Date("2026-08-01T00:00:00.000Z") },
+        { key: "runtime-newer.tar.gz", lastModified: new Date("2026-08-03T00:00:00.000Z") },
+        { key: "scratch-full_newest.tar.gz", lastModified: new Date("2026-08-02T00:00:00.000Z") },
+      ], "scratch-full_");
+      console.log(entry);
+    `);
+
+    expect(output).toBe("scratch-full_newest.tar.gz\n");
+  });
+
   it("obsługuje --latest-key przed --download", () => {
     const script = readFileSync(scriptPath, "utf8");
 

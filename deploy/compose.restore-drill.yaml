@@ -43,6 +43,46 @@ services:
     networks:
       - restore-drill-scratch
 
+  restore-drill-fetcher:
+    image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
+    build:
+      context: ..
+      dockerfile: Dockerfile.api
+    restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    user: "${RESTORE_DRILL_WORKER_UID:-1000}:${RESTORE_DRILL_WORKER_GID:-1000}"
+    read_only: true
+    pids_limit: 128
+    mem_limit: 768m
+    cpus: 1.0
+    labels:
+      com.predikta.restore-drill.run: ${RESTORE_DRILL_RUN_ID:?}
+      com.predikta.restore-drill.instance: ${RESTORE_DRILL_INSTANCE_PROJECT:?}
+    environment:
+      RESTORE_DRILL_RUN_ID: ${RESTORE_DRILL_RUN_ID:?}
+      RESTORE_DRILL_WORK_DIR: /work
+      RESTORE_DRILL_MAX_ARCHIVE_BYTES: "${RESTORE_DRILL_MAX_ARCHIVE_BYTES:-10737418240}"
+      RESTORE_DRILL_MAX_DECOMPRESSED_BYTES: "${RESTORE_DRILL_MAX_DECOMPRESSED_BYTES:-21474836480}"
+      RESTORE_DRILL_MAX_ARCHIVE_FILES: "${RESTORE_DRILL_MAX_ARCHIVE_FILES:-4096}"
+      RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS: "${RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS:-604800}"
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?}
+      BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:?}
+      S3_BACKUP_ENDPOINT: ${S3_BACKUP_ENDPOINT:?}
+      S3_BACKUP_BUCKET: ${S3_BACKUP_BUCKET:?}
+      S3_BACKUP_REGION: "${S3_BACKUP_REGION:-us-east-1}"
+      S3_BACKUP_ACCESS_KEY: ${S3_BACKUP_ACCESS_KEY:?}
+      S3_BACKUP_SECRET_KEY: ${S3_BACKUP_SECRET_KEY:?}
+    command: ["bash", "/app/deploy/scripts/restore-drill-fetcher.sh"]
+    volumes:
+      - ./scripts:/app/deploy/scripts:ro
+      - ${RESTORE_DRILL_WORK_DIR:?}:/work:rw
+      - restore-drill-payload:/payload:rw
+    networks:
+      restore-drill-fetch: {}
+
   restore-drill-monthly:
     image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
     build:
@@ -78,13 +118,6 @@ services:
       RESTORE_DRILL_MAX_ARCHIVE_FILES: "${RESTORE_DRILL_MAX_ARCHIVE_FILES:-4096}"
       RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS: "${RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS:-604800}"
       RESTORE_DRILL_REPORT_TOKEN: ${RESTORE_DRILL_REPORT_TOKEN:?}
-      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?}
-      BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:?}
-      S3_BACKUP_ENDPOINT: ${S3_BACKUP_ENDPOINT:?}
-      S3_BACKUP_BUCKET: ${S3_BACKUP_BUCKET:?}
-      S3_BACKUP_REGION: "${S3_BACKUP_REGION:-us-east-1}"
-      S3_BACKUP_ACCESS_KEY: ${S3_BACKUP_ACCESS_KEY:?}
-      S3_BACKUP_SECRET_KEY: ${S3_BACKUP_SECRET_KEY:?}
     command: ["bash", "/app/deploy/scripts/restore-drill-cron.sh", "--run-once"]
     volumes:
       - ./scripts:/app/deploy/scripts:ro
@@ -101,6 +134,13 @@ networks:
   restore-drill-scratch:
     name: restore-drill-scratch-${RESTORE_DRILL_RUN_ID:?}
     driver: bridge
+    internal: true
+    labels:
+      com.predikta.restore-drill.run: ${RESTORE_DRILL_RUN_ID:?}
+      com.predikta.restore-drill.instance: ${RESTORE_DRILL_INSTANCE_PROJECT:?}
+  restore-drill-fetch:
+    name: restore-drill-fetch-${RESTORE_DRILL_RUN_ID:?}
+    driver: bridge
     labels:
       com.predikta.restore-drill.run: ${RESTORE_DRILL_RUN_ID:?}
       com.predikta.restore-drill.instance: ${RESTORE_DRILL_INSTANCE_PROJECT:?}
@@ -108,6 +148,16 @@ networks:
 volumes:
   restore-drill-postgres:
     name: restore-drill-postgres-${RESTORE_DRILL_RUN_ID:?}
+    labels:
+      com.predikta.restore-drill.run: ${RESTORE_DRILL_RUN_ID:?}
+      com.predikta.restore-drill.instance: ${RESTORE_DRILL_INSTANCE_PROJECT:?}
+  restore-drill-payload:
+    name: restore-drill-payload-${RESTORE_DRILL_RUN_ID:?}
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=${RESTORE_DRILL_PAYLOAD_TMPFS_BYTES:-2147483648},mode=0700,uid=${RESTORE_DRILL_WORKER_UID:-1000},gid=${RESTORE_DRILL_WORKER_GID:-1000},noswap
     labels:
       com.predikta.restore-drill.run: ${RESTORE_DRILL_RUN_ID:?}
       com.predikta.restore-drill.instance: ${RESTORE_DRILL_INSTANCE_PROJECT:?}
