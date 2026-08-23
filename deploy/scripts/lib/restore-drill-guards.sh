@@ -176,11 +176,26 @@ restore_drill_validate_checksums() {
   local directory="$1"
   RESTORE_DRILL_DIRECTORY="$directory" node --input-type=module - <<'NODE'
 import { createHash, timingSafeEqual } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
+import { createReadStream, lstatSync, readFileSync } from "node:fs";
 import { posix, relative, resolve } from "node:path";
+import { Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 const directory = resolve(process.env.RESTORE_DRILL_DIRECTORY);
 const checksums = JSON.parse(readFileSync(resolve(directory, "checksums.json"), "utf8"));
+const hashFile = async (path) => {
+  const hash = createHash("sha256");
+  await pipeline(
+    createReadStream(path),
+    new Writable({
+      write(chunk, _encoding, callback) {
+        hash.update(chunk);
+        callback();
+      },
+    }),
+  );
+  return hash.digest("hex");
+};
 if (!Array.isArray(checksums.files) || checksums.files.length === 0) process.exit(1);
 for (const entry of checksums.files) {
   if (!entry || typeof entry.path !== "string" || typeof entry.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(entry.sha256)) {
@@ -191,7 +206,7 @@ for (const entry of checksums.files) {
   const pathFromDirectory = relative(directory, path);
   if (!pathFromDirectory || pathFromDirectory.startsWith("..") || pathFromDirectory.includes("/../")) process.exit(1);
   if (!lstatSync(path).isFile()) process.exit(1);
-  const actual = createHash("sha256").update(readFileSync(path)).digest("hex");
+  const actual = await hashFile(path);
   if (!timingSafeEqual(Buffer.from(actual, "hex"), Buffer.from(entry.sha256, "hex"))) process.exit(1);
 }
 NODE
@@ -308,8 +323,10 @@ restore_drill_write_payload_marker() {
   RESTORE_DRILL_PAYLOAD_DIRECTORY="$payload_directory" RESTORE_DRILL_RUN_ID="$run_id" \
     RESTORE_DRILL_DUMP_PATH="$dump_path" RESTORE_DRILL_ARCHIVE_KEY="$archive_key" node --input-type=module - <<'NODE'
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, createReadStream, existsSync, lstatSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
+import { Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 const payloadDirectory = resolve(process.env.RESTORE_DRILL_PAYLOAD_DIRECTORY);
 const dumpPath = resolve(process.env.RESTORE_DRILL_DUMP_PATH);
@@ -325,11 +342,22 @@ if (
   existsSync(markerPath)
 ) process.exit(1);
 
+const hash = createHash("sha256");
+await pipeline(
+  createReadStream(dumpPath),
+  new Writable({
+    write(chunk, _encoding, callback) {
+      hash.update(chunk);
+      callback();
+    },
+  }),
+);
+
 const marker = {
   run_id: runId,
   profile: "scratch_full_v1",
   dump_file: "database.dump",
-  dump_sha256: createHash("sha256").update(readFileSync(dumpPath)).digest("hex"),
+  dump_sha256: hash.digest("hex"),
   archive_key_hash: createHash("sha256").update(archiveKey).digest("hex"),
 };
 writeFileSync(markerPath, JSON.stringify(marker), { encoding: "utf8", flag: "wx", mode: 0o400 });
@@ -393,13 +421,28 @@ restore_drill_validate_migration_history() {
   local directory="$1" max_archive_files="${2:-4096}"
   RESTORE_DRILL_DIRECTORY="$directory" RESTORE_DRILL_MAX_ARCHIVE_FILES="$max_archive_files" node --input-type=module - <<'NODE'
 import { createHash, timingSafeEqual } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { createReadStream, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 const directory = resolve(process.env.RESTORE_DRILL_DIRECTORY);
 const maxArchiveFiles = Number(process.env.RESTORE_DRILL_MAX_ARCHIVE_FILES);
 const migrationDirectory = resolve(directory, "migration-history");
 const migrationDirectoryRelative = relative(directory, migrationDirectory);
+const hashFile = async (path) => {
+  const hash = createHash("sha256");
+  await pipeline(
+    createReadStream(path),
+    new Writable({
+      write(chunk, _encoding, callback) {
+        hash.update(chunk);
+        callback();
+      },
+    }),
+  );
+  return hash.digest("hex");
+};
 if (!Number.isSafeInteger(maxArchiveFiles) || maxArchiveFiles < 11 || migrationDirectoryRelative !== "migration-history" || !lstatSync(migrationDirectory).isDirectory()) process.exit(1);
 
 const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
@@ -435,7 +478,7 @@ for (const entry of index.migrations) {
   indexedFiles.add(entry.file);
   const path = resolve(migrationDirectory, entry.file);
   if (relative(migrationDirectory, path) !== entry.file || !lstatSync(path).isFile()) process.exit(1);
-  const actual = createHash("sha256").update(readFileSync(path)).digest("hex");
+  const actual = await hashFile(path);
   if (!timingSafeEqual(Buffer.from(actual, "hex"), Buffer.from(entry.checksum_sha256, "hex"))) process.exit(1);
 }
 

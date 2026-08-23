@@ -619,6 +619,30 @@ restore_drill_write_payload_marker ${JSON.stringify(payloadDirectory)} ${runId} 
     }
   });
 
+  it("strumieniuje hashe plików payloadu zamiast buforować je w pamięci", () => {
+    const guards = readFileSync(restoreDrillGuardsLibrary, "utf8");
+    const checksumGuard = guards.slice(
+      guards.indexOf("restore_drill_validate_checksums()"),
+      guards.indexOf("restore_drill_validate_restore_payload()"),
+    );
+    const migrationGuard = guards.slice(
+      guards.indexOf("restore_drill_validate_migration_history()"),
+      guards.indexOf("restore_drill_record_counts()"),
+    );
+    const markerGuard = guards.slice(
+      guards.indexOf("restore_drill_write_payload_marker()"),
+      guards.indexOf("restore_drill_validate_manifest()"),
+    );
+
+    for (const guard of [checksumGuard, migrationGuard, markerGuard]) {
+      expect(guard).toContain("createReadStream");
+      expect(guard).toContain("pipeline(");
+    }
+    expect(checksumGuard).not.toContain("readFileSync(path)");
+    expect(migrationGuard).not.toContain("readFileSync(path)");
+    expect(markerGuard).not.toContain("readFileSync(dumpPath)");
+  });
+
   it("akceptuje świeży podpisany manifest API backupu bez signature.json w required_files", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-manifest-"));
 
@@ -1214,6 +1238,16 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(source).toContain("trap cleanup EXIT INT TERM");
   });
 
+  it("sprawdza obsługę tmpfs noswap przed utworzeniem zasobów scratch", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+
+    expect(wrapper).toContain("--tmpfs /tmp:rw,noexec,nosuid,noswap,size=16m");
+    expect(wrapper).toContain("nie obsługuje opcji tmpfs noswap");
+    expect(wrapper.indexOf('assert_admincore_archive_crypto_cli "$ADMINCORE_API_IMAGE"')).toBeLessThan(
+      wrapper.indexOf("up -d --wait --wait-timeout 120 restore-drill-db"),
+    );
+  });
+
   it("odrzuca stary obraz API bez CLI odszyfrowywania przed utworzeniem zasobów scratch", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-preflight-"));
     const binDirectory = join(directory, "bin");
@@ -1227,7 +1261,8 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
         `#!/bin/sh
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
 if [ "$1" = image ] && [ "$2" = inspect ]; then exit 0; fi
-if [ "$1" = run ]; then exit 1; fi
+if [ "$1" = run ] && printf '%s' "$*" | grep -q 'test -r /app/backup-archive-crypto.js'; then exit 1; fi
+if [ "$1" = run ]; then exit 0; fi
 exit 99
 `,
         { encoding: "utf8", mode: 0o755 },

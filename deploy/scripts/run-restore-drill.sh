@@ -66,7 +66,11 @@ assert_admincore_archive_crypto_cli() {
   docker image inspect "$image" >/dev/null 2>&1 ||
     die "Brak lokalnego obrazu admincore-api: $image. Zbuduj lub pobierz właściwy obraz przed uruchomieniem restore drillu."
   docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true --read-only --user node:node \
-    --tmpfs /tmp:rw,noexec,nosuid,size=16m --pids-limit 32 --memory 64m --cpus 0.25 --entrypoint /bin/sh \
+    --tmpfs /tmp:rw,noexec,nosuid,noswap,size=16m --pids-limit 32 --memory 64m --cpus 0.25 --entrypoint /bin/sh \
+    "$image" -ceu ':' >/dev/null 2>&1 ||
+    die "Host lub Docker nie obsługuje opcji tmpfs noswap wymaganej przez restore drill. Zaktualizuj Docker/host albo nie uruchamiaj drillu."
+  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true --read-only --user node:node \
+    --tmpfs /tmp:rw,noexec,nosuid,noswap,size=16m --pids-limit 32 --memory 64m --cpus 0.25 --entrypoint /bin/sh \
     "$image" -ceu 'test -r /app/backup-archive-crypto.js' >/dev/null 2>&1 ||
     die "Obraz admincore-api: $image nie zawiera wymaganego /app/backup-archive-crypto.js. Uruchom: docker compose --env-file deploy/.env -f deploy/compose.yaml build admincore-api; potem uruchom restore drill ponownie."
 }
