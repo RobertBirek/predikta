@@ -10,6 +10,7 @@ readonly MARKER_PATH=/payload/integrity.json
 readonly EXPECTATIONS_PATH=/payload/verification-expectations.json
 readonly VERIFIER_PATH=/app/deploy/scripts/lib/restore-drill-verify.sql
 JWT_SHA256=""
+JWT_EXPIRY=""
 
 fail() {
   printf 'stage=%s result=failed code=%s\n' "$1" "$2"
@@ -147,9 +148,11 @@ main() {
   [ -f "$VERIFIER_PATH" ] && [ ! -L "$VERIFIER_PATH" ] || fail verify verifier_missing
   JWT_SHA256="$(PGPASSWORD="$POSTGRES_PASSWORD" psql --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" --username postgres --dbname "$RESTORE_DRILL_DATABASE" --tuples-only --no-align --command "SHOW predikta.restore_drill_jwt_sha256;" 2>/dev/null)"
   [[ "$JWT_SHA256" =~ ^[a-f0-9]{64}$ ]] || fail verify invalid_jwt_marker
+  JWT_EXPIRY="$(PGPASSWORD="$POSTGRES_PASSWORD" psql --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" --username postgres --dbname "$RESTORE_DRILL_DATABASE" --tuples-only --no-align --command "SHOW predikta.restore_drill_jwt_exp;" 2>/dev/null)"
+  [[ "$JWT_EXPIRY" =~ ^[1-9][0-9]*$ ]] || fail verify invalid_jwt_expiry_marker
   PGPASSWORD="$POSTGRES_PASSWORD" psql -X --no-psqlrc \
     --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" --username postgres --dbname "$RESTORE_DRILL_DATABASE" \
-    -v ON_ERROR_STOP=1 -v expected_run_id="$RESTORE_DRILL_RUN_ID" -v expected_jwt_sha256="$JWT_SHA256" \
+    -v ON_ERROR_STOP=1 -v expected_run_id="$RESTORE_DRILL_RUN_ID" -v expected_jwt_sha256="$JWT_SHA256" -v expected_jwt_expiry="$JWT_EXPIRY" \
     -v expected_migration_count="${EXPECTATION_VALUES[0]}" -v expected_migration_latest_version="${EXPECTATION_VALUES[1]}" \
     -v expected_draw_results_count="${EXPECTATION_VALUES[2]}" -v expected_draw_result_tiers_count="${EXPECTATION_VALUES[3]}" -v expected_profiles_count="${EXPECTATION_VALUES[4]}" -v expected_draw_games_count="${EXPECTATION_VALUES[5]}" -v expected_notifications_count="${EXPECTATION_VALUES[6]}" -v expected_user_draw_journal_count="${EXPECTATION_VALUES[7]}" \
     --file "$VERIFIER_PATH" >/dev/null 2>&1 || fail verify verification_failed

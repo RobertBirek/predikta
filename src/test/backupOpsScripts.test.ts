@@ -1760,6 +1760,20 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
       "'pg_graphql', 'pg_net', 'pg_stat_statements', 'pgcrypto', 'pgjwt', 'plpgsql', 'supabase_vault', 'uuid-ossp'",
     );
     expect(verifier).toContain("predikta.restore_drill_jwt_sha256");
+    expect(verifier).toContain(
+      "current_setting('predikta.restore_drill_run_id', true) IS DISTINCT FROM expected.run_id",
+    );
+    expect(verifier).toContain("current_setting('cron.database_name', true) IS DISTINCT FROM 'postgres'");
+    expect(verifier).toContain("current_setting('cron.launch_active_jobs', true) IS DISTINCT FROM 'off'");
+    expect(verifier).toContain("current_setting('predikta.restore_drill_jwt_sha256', true) IS NULL");
+    expect(verifier).toContain(
+      "coalesce(encode(digest(current_setting('app.settings.jwt_secret', true), 'sha256'), 'hex'), '') IS DISTINCT FROM current_setting('predikta.restore_drill_jwt_sha256', true)",
+    );
+    expect(verifier).toContain(
+      "current_setting('predikta.restore_drill_jwt_sha256', true) IS DISTINCT FROM expected.jwt_sha256",
+    );
+    expect(verifier).toContain("current_setting('app.settings.jwt_exp', true) IS DISTINCT FROM expected.jwt_expiry");
+    expect(runner).toContain("expected_jwt_expiry");
     expect(verifier).toContain("cron.launch_active_jobs");
     expect(verifier).toContain("user_draw_journal");
     expect(verifier).toContain("RAISE EXCEPTION 'restore_drill_");

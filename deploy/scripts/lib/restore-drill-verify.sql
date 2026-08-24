@@ -1,6 +1,7 @@
 CREATE TEMP TABLE restore_drill_expectations (
   run_id text NOT NULL,
   jwt_sha256 text NOT NULL,
+  jwt_expiry text NOT NULL,
   migration_count bigint NOT NULL,
   migration_latest_version text NOT NULL,
   draw_results_count bigint NOT NULL,
@@ -14,6 +15,7 @@ CREATE TEMP TABLE restore_drill_expectations (
 INSERT INTO restore_drill_expectations VALUES (
   :'expected_run_id',
   :'expected_jwt_sha256',
+  :'expected_jwt_expiry',
   :expected_migration_count,
   :'expected_migration_latest_version',
   :expected_draw_results_count,
@@ -39,12 +41,13 @@ BEGIN
   SELECT * INTO expected FROM restore_drill_expectations;
 
   IF current_database() <> 'postgres' THEN RAISE EXCEPTION 'restore_drill_wrong_database'; END IF;
-  IF current_setting('predikta.restore_drill_run_id', true) <> expected.run_id THEN RAISE EXCEPTION 'restore_drill_wrong_run_marker'; END IF;
-  IF current_setting('cron.database_name', true) <> 'postgres' THEN RAISE EXCEPTION 'restore_drill_wrong_cron_database'; END IF;
-  IF current_setting('cron.launch_active_jobs', true) <> 'off' THEN RAISE EXCEPTION 'restore_drill_cron_jobs_enabled'; END IF;
-  IF current_setting('predikta.restore_drill_jwt_sha256', true) !~ '^[a-f0-9]{64}$' THEN RAISE EXCEPTION 'restore_drill_invalid_jwt_marker'; END IF;
-  IF coalesce(encode(digest(current_setting('app.settings.jwt_secret', true), 'sha256'), 'hex'), '') <> current_setting('predikta.restore_drill_jwt_sha256', true) THEN RAISE EXCEPTION 'restore_drill_jwt_secret_mismatch'; END IF;
-  IF current_setting('predikta.restore_drill_jwt_sha256', true) <> expected.jwt_sha256 THEN RAISE EXCEPTION 'restore_drill_jwt_hash_mismatch'; END IF;
+  IF current_setting('predikta.restore_drill_run_id', true) IS DISTINCT FROM expected.run_id THEN RAISE EXCEPTION 'restore_drill_wrong_run_marker'; END IF;
+  IF current_setting('cron.database_name', true) IS DISTINCT FROM 'postgres' THEN RAISE EXCEPTION 'restore_drill_wrong_cron_database'; END IF;
+  IF current_setting('cron.launch_active_jobs', true) IS DISTINCT FROM 'off' THEN RAISE EXCEPTION 'restore_drill_cron_jobs_enabled'; END IF;
+  IF current_setting('predikta.restore_drill_jwt_sha256', true) IS NULL OR current_setting('predikta.restore_drill_jwt_sha256', true) !~ '^[a-f0-9]{64}$' THEN RAISE EXCEPTION 'restore_drill_invalid_jwt_marker'; END IF;
+  IF coalesce(encode(digest(current_setting('app.settings.jwt_secret', true), 'sha256'), 'hex'), '') IS DISTINCT FROM current_setting('predikta.restore_drill_jwt_sha256', true) THEN RAISE EXCEPTION 'restore_drill_jwt_secret_mismatch'; END IF;
+  IF current_setting('predikta.restore_drill_jwt_sha256', true) IS DISTINCT FROM expected.jwt_sha256 THEN RAISE EXCEPTION 'restore_drill_jwt_hash_mismatch'; END IF;
+  IF current_setting('app.settings.jwt_exp', true) IS DISTINCT FROM expected.jwt_expiry THEN RAISE EXCEPTION 'restore_drill_jwt_expiry_mismatch'; END IF;
 
   FOREACH required_schema IN ARRAY ARRAY['public', 'auth', 'storage', '_realtime', 'extensions', 'supabase_functions', 'vault', 'net', 'supabase_migrations'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = required_schema) THEN RAISE EXCEPTION 'restore_drill_schema_missing'; END IF;
