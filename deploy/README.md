@@ -141,7 +141,7 @@ Domyślny harmonogram to pierwszy dzień miesiąca o 04:30 w `Europe/Warsaw`; zm
 
 Przed włączeniem zapewnij pamięć dla tmpfs PGDATA i payloadu oraz miejsce na katalog roboczy fetchera. Wrapper wymaga co najmniej dwukrotności rozmiaru maksymalnego zaszyfrowanego archiwum, maksymalnego rozpakowanego payloadu oraz `RESTORE_DRILL_WORK_RESERVE_BYTES`. Produkcyjna baza pozostaje nienaruszona.
 
-Wrapper zapisuje audit `started` po statycznym preflightcie, walidacji renderowanej konfiguracji i instalacji trapów, ale przed uruchomieniem scratch DB oraz pierwszym SQL. Zapisuje audit terminalny `succeeded` albo `failed` dopiero po potwierdzonym cleanupie kontenerów, sieci, wolumenów, tmpfs, katalogu roboczego i plaintextów runu. Po błędzie odtworzenia zapisuje zredagowaną diagnostykę w `${DATA_ROOT}/backup-health/backup-health.state.restore-diagnostic`.
+Wrapper zapisuje audit `started` po statycznym preflightcie, walidacji renderowanej konfiguracji i instalacji trapów, ale przed uruchomieniem scratch DB oraz pierwszym SQL. Utrzymuje prywatny marker outboxa `pending-audit-<run-id>.json` w katalogu scratch hosta; zawiera wyłącznie stan lifecycle audytu, bez tokenów, kluczy, haseł, bucketów ani ścieżek. Zapisuje audit terminalny `succeeded` albo `failed` dopiero po potwierdzonym cleanupie kontenerów, sieci, wolumenów, tmpfs, katalogu roboczego i plaintextów runu. Marker jest usuwany wyłącznie po potwierdzonym raporcie terminalnym i zerowych zasobach runu. Po błędzie odtworzenia zapisuje zredagowaną diagnostykę w `${DATA_ROOT}/backup-health/backup-health.state.restore-diagnostic`.
 
 Najpierw utwórz backup scratch. Przy skonfigurowanym S3 oczekuj obiektu z prefiksem `scratch-full_`:
 
@@ -159,7 +159,7 @@ RESTORE_DRILL_ENABLED=true RESTORE_DRILL_ONCE=true \
   ./deploy/scripts/run-restore-drill.sh --confirm-scratch
 ```
 
-Sukces wrappera wymaga wpisów `drill_last_result=success`, `drill_cleanup_last_result=success` i `drill_audit_last_result=success` w stanie health oraz braku kontenerów, wolumenów, sieci, tmpfs, katalogów roboczych i plaintextów z run ID. Operator osobno akceptuje zdrowie produkcyjnego stacka po wrapperze:
+Sukces wrappera wymaga wpisów `drill_last_result=success`, `drill_cleanup_last_result=success` i `drill_audit_last_result=success` w stanie health oraz braku kontenerów, wolumenów, sieci, tmpfs, katalogów roboczych, plaintextów i markera outboxa z run ID. Operator osobno akceptuje zdrowie produkcyjnego stacka po wrapperze:
 
 ```bash
 ./deploy/scripts/check-stack-health.sh
@@ -174,7 +174,7 @@ Wrapper nie gwarantuje zdrowia produkcyjnego Compose. Drill weryfikuje wyłączn
 ./deploy/scripts/run-restore-drill.sh --recover-scratch
 ```
 
-Polecenie usuwa tylko zweryfikowane zasoby scratch oznaczone etykietami bieżącego `COMPOSE_PROJECT_NAME`, pliki środowiska oraz osierocone katalogi `run-<id>` z prywatnego katalogu `0700`. Nie dotyka nieoznaczonych zasobów Docker ani innych ścieżek hosta.
+Polecenie usuwa tylko zweryfikowane zasoby scratch oznaczone etykietami bieżącego `COMPOSE_PROJECT_NAME`, pliki środowiska oraz osierocone katalogi `run-<id>` z prywatnego katalogu `0700`. Następnie weryfikuje i rekoncyliuje markery outboxa: idempotentnie domyka audit `started`, wysyła bezpiecznie zapisany terminalny status albo `failed`, a marker usuwa tylko po potwierdzeniu API. Przy niedostępnym API lub konflikcie przejścia marker pozostaje, a recovery kończy się błędem. Nie dotyka nieoznaczonych zasobów Docker ani innych ścieżek hosta.
 
 ### Off-site na S3 (opcjonalnie)
 

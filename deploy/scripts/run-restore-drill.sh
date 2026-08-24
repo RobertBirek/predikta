@@ -9,6 +9,7 @@ ENV_FILE="${DEPLOY_DIR}/.env"
 RUN_ENV_FILE=""
 RUN_ID=""
 SCRATCH_TMP_DIR=""
+AUDIT_OUTBOX_FILE=""
 INSTANCE_PROJECT_NAME=""
 RESTORE_DRILL_WORK_ROOT=""
 RESTORE_DRILL_WORKER_UID=""
@@ -23,6 +24,9 @@ STARTED_AT_MS=0
 START_REPORT_ATTEMPTED=false
 START_REPORT_SENT=false
 TERMINAL_REPORT_SENT=false
+OUTBOX_REMOVED=false
+DESIRED_TERMINAL_STATUS=""
+OUTBOX_CLEANUP_RESULT=pending
 RESTORE_DRILL_TIMEOUT_SECONDS=""
 RESTORE_DRILL_CLEANUP_TIMEOUT_SECONDS=30
 
@@ -311,6 +315,58 @@ is_valid_instance_project_name() {
   [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ ]] && [ "${#1}" -le 39 ]
 }
 
+write_audit_outbox() {
+  local temporary
+  [ -n "$AUDIT_OUTBOX_FILE" ] || return 1
+  temporary="$(mktemp "${SCRATCH_TMP_DIR}/.pending-audit-${RUN_ID}.tmp.XXXXXX")" || return 1
+  chmod 600 "$temporary" || return 1
+  INSTANCE_PROJECT_NAME="$INSTANCE_PROJECT_NAME" RUN_ID="$RUN_ID" STARTED_AT_MS="$STARTED_AT_MS" START_REPORT_ATTEMPTED="$START_REPORT_ATTEMPTED" START_REPORT_SENT="$START_REPORT_SENT" BACKUP_ID_HASH="$BACKUP_ID_HASH" CURRENT_STAGE="$CURRENT_STAGE" DESIRED_TERMINAL_STATUS="$DESIRED_TERMINAL_STATUS" OUTBOX_CLEANUP_RESULT="$OUTBOX_CLEANUP_RESULT" node --input-type=module - <<'NODE' > "$temporary" || { rm -f -- "$temporary"; return 1; }
+const startedAt = Number(process.env.STARTED_AT_MS);
+if (!Number.isSafeInteger(startedAt) || startedAt < 0) process.exit(1);
+process.stdout.write(JSON.stringify({
+  version: 1,
+  instance: process.env.INSTANCE_PROJECT_NAME,
+  run_id: process.env.RUN_ID,
+  started_at_ms: startedAt,
+  start_attempted: process.env.START_REPORT_ATTEMPTED === "true",
+  start_confirmed: process.env.START_REPORT_SENT === "true",
+  backup_id_hash: process.env.BACKUP_ID_HASH || null,
+  stage: process.env.CURRENT_STAGE,
+  desired_terminal_status: process.env.DESIRED_TERMINAL_STATUS || null,
+  cleanup_result: process.env.OUTBOX_CLEANUP_RESULT,
+}) + "\n");
+NODE
+  [ -f "$temporary" ] && [ ! -L "$temporary" ] && [ "$(stat -c '%u' "$temporary")" = "$(id -u)" ] && [ "$(stat -c '%a' "$temporary")" = 600 ] || { rm -f -- "$temporary"; return 1; }
+  sync -f "$temporary" && mv -f -- "$temporary" "$AUDIT_OUTBOX_FILE" && sync -f "$AUDIT_OUTBOX_FILE" && sync -d "$SCRATCH_TMP_DIR"
+}
+
+assert_audit_outbox_file() {
+  local file="$1" run_id="$2"
+  [ "$file" = "${SCRATCH_TMP_DIR}/pending-audit-${run_id}.json" ] && [ -f "$file" ] && [ ! -L "$file" ] && [ "$(stat -c '%u' "$file")" = "$(id -u)" ] && [ "$(stat -c '%a' "$file")" = 600 ]
+}
+
+read_audit_outbox() {
+  local file="$1" run_id="$2" output
+  assert_audit_outbox_file "$file" "$run_id" || return 1
+  output="$(INSTANCE_PROJECT_NAME="$INSTANCE_PROJECT_NAME" EXPECTED_RUN_ID="$run_id" node --input-type=module - "$file" <<'NODE'
+import { lstatSync, readFileSync } from "node:fs";
+const file = process.argv[2];
+const value = JSON.parse(readFileSync(file, "utf8"));
+const keys = ["version", "instance", "run_id", "started_at_ms", "start_attempted", "start_confirmed", "backup_id_hash", "stage", "desired_terminal_status", "cleanup_result"];
+if (lstatSync(file).isSymbolicLink() || Object.keys(value).length !== keys.length || !keys.every((key) => Object.hasOwn(value, key)) || value.version !== 1 || value.instance !== process.env.INSTANCE_PROJECT_NAME || value.run_id !== process.env.EXPECTED_RUN_ID || !Number.isSafeInteger(value.started_at_ms) || value.started_at_ms < 0 || typeof value.start_attempted !== "boolean" || typeof value.start_confirmed !== "boolean" || !(value.backup_id_hash === null || /^[a-f0-9]{64}$/.test(value.backup_id_hash)) || !["preflight", "fetch", "restore", "verify", "cleanup"].includes(value.stage) || !(value.desired_terminal_status === null || ["succeeded", "failed"].includes(value.desired_terminal_status)) || !["pending", "success", "failed"].includes(value.cleanup_result)) process.exit(1);
+process.stdout.write([value.started_at_ms, value.start_attempted, value.start_confirmed, value.backup_id_hash ?? "", value.stage, value.desired_terminal_status ?? "", value.cleanup_result].join("\n"));
+NODE
+)" || return 1
+  mapfile -t OUTBOX_VALUES <<< "$output"
+  [ "${#OUTBOX_VALUES[@]}" -eq 7 ] || return 1
+  OUTBOX_STARTED_AT_MS="${OUTBOX_VALUES[0]}"; OUTBOX_START_ATTEMPTED="${OUTBOX_VALUES[1]}"; OUTBOX_START_CONFIRMED="${OUTBOX_VALUES[2]}"; OUTBOX_BACKUP_ID_HASH="${OUTBOX_VALUES[3]}"; OUTBOX_STAGE="${OUTBOX_VALUES[4]}"; OUTBOX_DESIRED_TERMINAL_STATUS="${OUTBOX_VALUES[5]}"; OUTBOX_CLEANUP_RESULT="${OUTBOX_VALUES[6]}"
+}
+
+remove_audit_outbox() {
+  assert_audit_outbox_file "$AUDIT_OUTBOX_FILE" "$RUN_ID" && run_cleanup_command rm -f -- "$AUDIT_OUTBOX_FILE" && [ ! -e "$AUDIT_OUTBOX_FILE" ] || return 1
+  OUTBOX_REMOVED=true
+}
+
 is_expected_current_service() {
   case "$1" in
     restore-drill-db|restore-drill-fetcher|restore-drill-runner) return 0 ;;
@@ -350,19 +406,25 @@ assert_verified_instance_resources() {
 }
 
 assert_scratch_db_container() {
-  local -a container_ids networks
-  local container_id labels image mount_type mount_name mount_destination mount_source named_volume_count=0
+  local -a container_ids networks mounts
+  local container_id labels image mount_type mount_name mount_destination mount_source named_volume_count=0 result
 
-  mapfile -t container_ids < <(docker ps -q --filter "label=com.docker.compose.project=$RUN_PROJECT" --filter "label=com.docker.compose.service=restore-drill-db")
+  result="$(run_with_deadline docker ps -q --filter "label=com.docker.compose.project=$RUN_PROJECT" --filter "label=com.docker.compose.service=restore-drill-db")" || die 'Przekroczono deadline podczas walidacji scratch PostgreSQL'
+  container_ids=()
+  [ -z "$result" ] || mapfile -t container_ids <<< "$result"
   [ "${#container_ids[@]}" -eq 1 ] || die 'Wymagany jest dokładnie jeden kontener scratch PostgreSQL'
   container_id="${container_ids[0]}"
-  image="$(docker inspect --format '{{.Config.Image}}' "$container_id")"
+  image="$(run_with_deadline docker inspect --format '{{.Config.Image}}' "$container_id")" || die 'Przekroczono deadline podczas inspekcji scratch PostgreSQL'
   [ "$image" = "supabase/postgres:15.8.1.085" ] || die 'Kontener scratch PostgreSQL ma nieoczekiwany obraz'
-  labels="$(docker inspect --format '{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$container_id")"
+  labels="$(run_with_deadline docker inspect --format '{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$container_id")" || die 'Przekroczono deadline podczas inspekcji scratch PostgreSQL'
   [ "$labels" = "${INSTANCE_PROJECT_NAME}|${RUN_ID}|${RUN_PROJECT}|restore-drill-db" ] || die 'Kontener scratch PostgreSQL ma nieoczekiwane etykiety'
-  [ "$(docker inspect --format '{{json .NetworkSettings.Ports}}' "$container_id")" = "null" ] || die 'Kontener scratch PostgreSQL nie może publikować portów'
+  [ "$(run_with_deadline docker inspect --format '{{json .NetworkSettings.Ports}}' "$container_id")" = "null" ] || die 'Kontener scratch PostgreSQL nie może publikować portów'
 
-  while IFS='|' read -r mount_type mount_name mount_destination mount_source; do
+  result="$(run_with_deadline docker inspect --format '{{range .Mounts}}{{printf "%s|%s|%s|%s\n" .Type .Name .Destination .Source}}{{end}}' "$container_id")" || die 'Przekroczono deadline podczas inspekcji scratch PostgreSQL'
+  mounts=()
+  [ -z "$result" ] || mapfile -t mounts <<< "$result"
+  for result in "${mounts[@]}"; do
+    IFS='|' read -r mount_type mount_name mount_destination mount_source <<< "$result"
     case "$mount_type" in
       volume)
         [ "$mount_name" = "restore-drill-postgres-${RUN_ID}" ] && [ "$mount_destination" = "/var/lib/postgresql/data" ] || die 'Kontener scratch PostgreSQL ma nieoczekiwany wolumen'
@@ -373,10 +435,12 @@ assert_scratch_db_container() {
         ;;
       *) die 'Kontener scratch PostgreSQL ma niedozwolony mount' ;;
     esac
-  done < <(docker inspect --format '{{range .Mounts}}{{printf "%s|%s|%s|%s\n" .Type .Name .Destination .Source}}{{end}}' "$container_id")
+  done
   [ "$named_volume_count" -eq 1 ] || die 'Kontener scratch PostgreSQL musi mieć dokładnie jeden wolumen PGDATA'
 
-  mapfile -t networks < <(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$container_id")
+  result="$(run_with_deadline docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$container_id")" || die 'Przekroczono deadline podczas inspekcji scratch PostgreSQL'
+  networks=()
+  [ -z "$result" ] || mapfile -t networks <<< "$result"
   [ "${#networks[@]}" -eq 1 ] && [ "${networks[0]}" = "restore-drill-scratch-${RUN_ID}" ] || die 'Kontener scratch PostgreSQL ma niedozwoloną sieć'
 }
 
@@ -552,10 +616,11 @@ assert_verified_work_dirs() {
 }
 
 has_instance_orphans() {
-  local files=("$SCRATCH_TMP_DIR"/run-*.env) work_dirs=("$WORK_PARENT"/run-*)
+  local files=("$SCRATCH_TMP_DIR"/run-*.env) outbox_files=("$SCRATCH_TMP_DIR"/pending-audit-*.json) work_dirs=("$WORK_PARENT"/run-*)
   local -a ids
   shopt -s nullglob
   files=("$SCRATCH_TMP_DIR"/run-*.env)
+  outbox_files=("$SCRATCH_TMP_DIR"/pending-audit-*.json)
   work_dirs=("$WORK_PARENT"/run-*)
   shopt -u nullglob
   collect_cleanup_resource_ids ids ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 2
@@ -563,6 +628,7 @@ has_instance_orphans() {
     { collect_cleanup_resource_ids ids volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 2; [ "${#ids[@]}" -gt 0 ]; } ||
     { collect_cleanup_resource_ids ids network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 2; [ "${#ids[@]}" -gt 0 ]; } ||
     [ "${#files[@]}" -gt 0 ] ||
+    [ "${#outbox_files[@]}" -gt 0 ] ||
     [ "${#work_dirs[@]}" -gt 0 ]
 }
 
@@ -575,11 +641,23 @@ assert_verified_env_files() {
   shopt -u nullglob
 }
 
+assert_verified_audit_outbox_files() {
+  local file run_id
+  shopt -s nullglob
+  for file in "$SCRATCH_TMP_DIR"/pending-audit-*.json; do
+    run_id="${file##*/pending-audit-}"
+    run_id="${run_id%.json}"
+    is_valid_run_id "$run_id" && read_audit_outbox "$file" "$run_id" || die 'Odmowa odzyskania niezweryfikowanego markera audytu restore drillu'
+  done
+  shopt -u nullglob
+}
+
 remove_verified_instance_resources() {
   local id file directory cleanup_failed=false
   local -a ids
   assert_verified_instance_resources
   assert_verified_env_files
+  assert_verified_audit_outbox_files
   assert_verified_work_dirs
   collect_cleanup_resource_ids ids ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || cleanup_failed=true
   for id in "${ids[@]}"; do run_cleanup_command docker rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true; done
@@ -661,7 +739,7 @@ assert_expected_prefix_resources_are_verified() {
 }
 
 assert_no_instance_resources() {
-  local -a ids
+  local -a ids files work_dirs
   collect_cleanup_resource_ids ids ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 1
   [ "${#ids[@]}" -eq 0 ] || return 1
   collect_cleanup_resource_ids ids volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 1
@@ -669,12 +747,11 @@ assert_no_instance_resources() {
   collect_cleanup_resource_ids ids network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 1
   [ "${#ids[@]}" -eq 0 ] || return 1
   assert_expected_prefix_resources_are_verified || return 1
-  if has_instance_orphans; then
-    return 1
-  else
-    local orphan_status=$?
-    [ "$orphan_status" -eq 1 ]
-  fi
+  shopt -s nullglob
+  files=("$SCRATCH_TMP_DIR"/run-*.env)
+  work_dirs=("$WORK_PARENT"/run-*)
+  shopt -u nullglob
+  [ "${#files[@]}" -eq 0 ] && [ "${#work_dirs[@]}" -eq 0 ]
 }
 
 drill_health_set() {
@@ -693,7 +770,8 @@ elapsed_duration_ms() {
 
 report_restore_drill() {
   local status="$1" cleanup_result="$2" duration payload
-  duration="$(elapsed_duration_ms)"
+  # The marker has no terminal duration field, so this must stay stable across exact retries.
+  duration=0
   payload="$(RESTORE_DRILL_STATUS="$status" RESTORE_DRILL_RUN_ID="$RUN_ID" RESTORE_DRILL_BACKUP_ID_HASH="$BACKUP_ID_HASH" RESTORE_DRILL_STAGE="$CURRENT_STAGE" RESTORE_DRILL_DURATION_MS="$duration" RESTORE_DRILL_CLEANUP_RESULT="$cleanup_result" node --input-type=module - <<'NODE'
 const duration = Number(process.env.RESTORE_DRILL_DURATION_MS);
 const hash = process.env.RESTORE_DRILL_BACKUP_ID_HASH || null;
@@ -722,6 +800,35 @@ if (!response.ok) process.exit(1);
 ' >/dev/null
 }
 
+reconcile_audit_outbox() {
+  local file="$1" run_id terminal_status=failed terminal_cleanup_result
+  run_id="${file##*/pending-audit-}"
+  run_id="${run_id%.json}"
+  read_audit_outbox "$file" "$run_id" || return 1
+  RUN_ID="$run_id"
+  AUDIT_OUTBOX_FILE="$file"
+  STARTED_AT_MS="$OUTBOX_STARTED_AT_MS"
+  BACKUP_ID_HASH=""
+  CURRENT_STAGE=preflight
+  report_restore_drill started pending || return 1
+  START_REPORT_ATTEMPTED=true
+  START_REPORT_SENT=true
+  terminal_cleanup_result="$OUTBOX_CLEANUP_RESULT"
+  [ "$terminal_cleanup_result" = pending ] && terminal_cleanup_result=success
+  if [ "$OUTBOX_DESIRED_TERMINAL_STATUS" = "succeeded" ] && [ "$OUTBOX_CLEANUP_RESULT" = "success" ] && [[ "$OUTBOX_BACKUP_ID_HASH" =~ ^[a-f0-9]{64}$ ]]; then
+    terminal_status=succeeded
+  fi
+  BACKUP_ID_HASH="$OUTBOX_BACKUP_ID_HASH"
+  CURRENT_STAGE="$OUTBOX_STAGE"
+  [ "$terminal_status" = succeeded ] && CURRENT_STAGE=cleanup
+  DESIRED_TERMINAL_STATUS="$terminal_status"
+  OUTBOX_CLEANUP_RESULT="$terminal_cleanup_result"
+  write_audit_outbox || return 1
+  report_restore_drill "$terminal_status" "$terminal_cleanup_result" || return 1
+  assert_no_instance_resources || return 1
+  remove_audit_outbox
+}
+
 assert_no_instance_orphans() {
   local orphan_status
   if has_instance_orphans; then
@@ -733,6 +840,7 @@ assert_no_instance_orphans() {
   fi
   assert_verified_instance_resources
   assert_verified_env_files
+  assert_verified_audit_outbox_files
   assert_verified_work_dirs
   die 'Znaleziono osierocone zasoby restore drillu. Uruchom: ./deploy/scripts/run-restore-drill.sh --recover-scratch'
 }
@@ -765,6 +873,17 @@ finish_restore_drill() {
   drill_health_set drill_last_stage "$CURRENT_STAGE" || terminal_exit=1
 
   if [ "$START_REPORT_ATTEMPTED" = true ]; then
+    if [ "$START_REPORT_SENT" = false ]; then
+      if report_restore_drill started pending; then
+        START_REPORT_SENT=true
+        write_audit_outbox || terminal_exit=1
+      else
+        terminal_exit=1
+      fi
+    fi
+    DESIRED_TERMINAL_STATUS="$terminal_status"
+    OUTBOX_CLEANUP_RESULT="$cleanup_result"
+    write_audit_outbox || terminal_exit=1
     if report_restore_drill "$terminal_status" "$cleanup_result"; then
       TERMINAL_REPORT_SENT=true
       drill_health_set drill_audit_last_result success || terminal_exit=1
@@ -772,9 +891,12 @@ finish_restore_drill() {
       drill_health_set drill_audit_last_result failed || true
       terminal_exit=1
     fi
+    if ! { [ "$TERMINAL_REPORT_SENT" = true ] && [ "$cleanup_result" = success ] && assert_current_run_removed && remove_audit_outbox; }; then
+      terminal_exit=1
+    fi
   fi
 
-  if [ "$terminal_status" = succeeded ] && [ "$TERMINAL_REPORT_SENT" = true ] && [ "$terminal_exit" -eq 0 ]; then
+  if [ "$terminal_status" = succeeded ] && [ "$TERMINAL_REPORT_SENT" = true ] && [ "$OUTBOX_REMOVED" = true ] && [ "$terminal_exit" -eq 0 ]; then
     drill_health_set drill_success_at "$(date +%s)" || terminal_exit=1
     [ "$terminal_exit" -ne 0 ] || drill_health_set drill_last_result success || terminal_exit=1
   else
@@ -802,6 +924,7 @@ require_cmd node
 require_cmd chown
 require_cmd chmod
 require_cmd timeout
+require_cmd sync
 
 resolve_restore_drill_base_inputs
 
@@ -824,6 +947,11 @@ if [ "$1" = "--recover-scratch" ]; then
   fi
   remove_verified_instance_resources
   assert_no_instance_resources || die 'Nie udało się usunąć wszystkich zasobów restore drillu'
+  shopt -s nullglob
+  for outbox_file in "$SCRATCH_TMP_DIR"/pending-audit-*.json; do
+    reconcile_audit_outbox "$outbox_file" || { drill_health_set drill_audit_last_result failed || true; drill_health_set drill_last_result failed || true; exit 1; }
+  done
+  shopt -u nullglob
   exit 0
 fi
 
@@ -903,19 +1031,26 @@ assert_resolved_compose_config
 unset RESTORE_DRILL_DEPLOY_DIR RESTORE_DRILL_EXPECTED_RUN_ID RESTORE_DRILL_EXPECTED_INSTANCE RESTORE_DRILL_EXPECTED_PROJECT RESTORE_DRILL_EXPECTED_WORK_DIR RESTORE_DRILL_EXPECTED_PASSWORD RESTORE_DRILL_EXPECTED_JWT_SECRET RESTORE_DRILL_EXPECTED_JWT_SHA256 RESTORE_DRILL_EXPECTED_API_IMAGE RESTORE_DRILL_EXPECTED_POSTGRES_PORT RESTORE_DRILL_EXPECTED_JWT_EXPIRY RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES RESTORE_DRILL_EXPECTED_MAX_DECOMPRESSED_BYTES RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_FILES RESTORE_DRILL_EXPECTED_MAX_BACKUP_AGE_SECONDS RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES RESTORE_DRILL_EXPECTED_POSTGRES_TMPFS_BYTES RESTORE_DRILL_EXPECTED_WORKER_UID RESTORE_DRILL_EXPECTED_WORKER_GID SCRATCH_PASSWORD SCRATCH_JWT_SECRET SCRATCH_JWT_SHA256
 CURRENT_STAGE=preflight
 STARTED_AT_MS="$(date +%s%3N)"
+AUDIT_OUTBOX_FILE="${SCRATCH_TMP_DIR}/pending-audit-${RUN_ID}.json"
+write_audit_outbox || die 'Nie można utrwalić markera audytu restore drillu'
 drill_health_set drill_last_attempt_at "$(date +%s)"
 drill_health_set drill_last_run_id "$RUN_ID"
 drill_health_set drill_last_stage "$CURRENT_STAGE"
 START_REPORT_ATTEMPTED=true
+write_audit_outbox || die 'Nie można utrwalić markera audytu restore drillu'
 report_restore_drill started pending
 START_REPORT_SENT=true
+write_audit_outbox || die 'Nie można utrwalić markera audytu restore drillu'
 run_with_deadline run_restore_drill_compose up -d --wait --wait-timeout 120 restore-drill-db
 assert_scratch_db_container
 # This constrained runner path checks the PostgreSQL marker before the fetcher gains access to S3.
 run_with_deadline run_restore_drill_compose run --rm --no-deps restore-drill-runner --check-db
 CURRENT_STAGE=fetch
+write_audit_outbox || die 'Nie można utrwalić markera audytu restore drillu'
 run_with_deadline run_restore_drill_compose run --rm --no-deps restore-drill-fetcher
 BACKUP_ID_HASH="$(run_with_deadline run_restore_drill_compose run --rm --no-deps restore-drill-runner --backup-id-hash)"
 [[ "$BACKUP_ID_HASH" =~ ^[a-f0-9]{64}$ ]] || die 'Nieprawidłowy hash backupu restore drillu'
+write_audit_outbox || die 'Nie można utrwalić markera audytu restore drillu'
 CURRENT_STAGE=restore
+write_audit_outbox || die 'Nie można utrwalić markera audytu restore drillu'
 run_with_deadline run_restore_drill_compose run --rm --no-deps restore-drill-runner

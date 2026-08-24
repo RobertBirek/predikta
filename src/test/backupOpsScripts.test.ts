@@ -35,6 +35,10 @@ const restoreDrillAuditRequiredArgsMigration = join(
   process.cwd(),
   "supabase/migrations/20260824222000_restore_drill_audit_required_args.sql",
 );
+const restoreDrillAuditIdempotencyMigration = join(
+  process.cwd(),
+  "supabase/migrations/20260824223000_restore_drill_audit_idempotency.sql",
+);
 const runRestoreDrillScript = join(process.cwd(), "deploy/scripts/run-restore-drill.sh");
 const inspectRestoreSchemaFailureScript = join(process.cwd(), "deploy/scripts/inspect-restore-schema-failure.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
@@ -1387,11 +1391,11 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
 
     expect(wrapper).toContain("report_restore_drill started");
     expect(wrapper).toContain('report_restore_drill "$terminal_status" "$cleanup_result"');
-    expect(wrapper.indexOf("report_restore_drill started")).toBeLessThan(
+    expect(wrapper.lastIndexOf("report_restore_drill started")).toBeLessThan(
       wrapper.indexOf("run_with_deadline run_restore_drill_compose up -d --wait --wait-timeout 120 restore-drill-db"),
     );
     expect(wrapper.lastIndexOf("assert_resolved_compose_config")).toBeLessThan(
-      wrapper.indexOf("report_restore_drill started"),
+      wrapper.lastIndexOf("report_restore_drill started"),
     );
     expect(wrapper.indexOf("run --rm --no-deps restore-drill-fetcher")).toBeLessThan(
       wrapper.lastIndexOf("run --rm --no-deps restore-drill-runner"),
@@ -1482,7 +1486,8 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(zeroCheck).toContain(
       'collect_cleanup_resource_ids ids network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME"',
     );
-    expect(zeroCheck).toContain("if has_instance_orphans; then");
+    expect(zeroCheck).toContain('files=("$SCRATCH_TMP_DIR"/run-*.env)');
+    expect(zeroCheck).not.toContain("pending-audit-*.json");
   });
 
   it("definiuje atomowy, service-role-only kontrakt przejść audytu restore drillu", () => {
@@ -1598,7 +1603,10 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
 
   it("domyka terminalnie próbę started z utraconą odpowiedzią, ale nie oznacza jej sukcesem", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
-    const start = wrapper.slice(wrapper.indexOf("CURRENT_STAGE=preflight"), wrapper.indexOf("CURRENT_STAGE=fetch"));
+    const start = wrapper.slice(
+      wrapper.lastIndexOf("CURRENT_STAGE=preflight"),
+      wrapper.lastIndexOf("CURRENT_STAGE=fetch"),
+    );
     const finalizer = wrapper.slice(wrapper.indexOf("finish_restore_drill()"), wrapper.indexOf('if [ "$#"'));
 
     expect(start.indexOf("START_REPORT_ATTEMPTED=true")).toBeLessThan(
@@ -1606,6 +1614,82 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     );
     expect(start.indexOf("report_restore_drill started pending")).toBeLessThan(start.indexOf("START_REPORT_SENT=true"));
     expect(finalizer).toContain('[ "$START_REPORT_SENT" = true ]');
+  });
+
+  it("utrwala marker outboxa przed raportem started i zachowuje go przy utraconej odpowiedzi", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const start = wrapper.slice(
+      wrapper.lastIndexOf("CURRENT_STAGE=preflight"),
+      wrapper.lastIndexOf("CURRENT_STAGE=fetch"),
+    );
+
+    expect(wrapper).toContain('AUDIT_OUTBOX_FILE="${SCRATCH_TMP_DIR}/pending-audit-${RUN_ID}.json"');
+    expect(wrapper).toContain("write_audit_outbox");
+    expect(wrapper).toContain('start_attempted: process.env.START_REPORT_ATTEMPTED === "true"');
+    expect(wrapper).toContain('start_confirmed: process.env.START_REPORT_SENT === "true"');
+    expect(start.indexOf("write_audit_outbox")).toBeLessThan(start.indexOf("report_restore_drill started pending"));
+  });
+
+  it("usuwa marker outboxa dopiero po terminalnym potwierdzeniu i zerowych zasobach", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const finalizer = wrapper.slice(wrapper.indexOf("finish_restore_drill()"), wrapper.indexOf('if [ "$#"'));
+
+    expect(finalizer).toContain('report_restore_drill "$terminal_status" "$cleanup_result"');
+    expect(finalizer).toContain("assert_current_run_removed");
+    expect(finalizer).toContain("remove_audit_outbox");
+    expect(finalizer.indexOf("assert_current_run_removed")).toBeLessThan(finalizer.indexOf("remove_audit_outbox"));
+    expect(finalizer).toContain('[ "$OUTBOX_REMOVED" = true ]');
+  });
+
+  it("recovery domyka started na podstawie markera i nie usuwa go przy niedostępnym API", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const recovery = wrapper.slice(wrapper.indexOf('if [ "$1" = "--recover-scratch" ]; then'));
+
+    expect(wrapper).toContain('"$SCRATCH_TMP_DIR"/pending-audit-*.json');
+    expect(wrapper).toContain("assert_verified_audit_outbox_files");
+    expect(wrapper).toContain("reconcile_audit_outbox");
+    expect(recovery).toContain("reconcile_audit_outbox");
+    expect(wrapper).toContain('"$OUTBOX_DESIRED_TERMINAL_STATUS" = "succeeded"');
+    expect(wrapper).toContain('"$OUTBOX_CLEANUP_RESULT" = "success"');
+  });
+
+  it("nie pozwala recovery fabrykować sukcesu bez zapisanego succeeded i cleanup success", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const reconcile = wrapper.slice(
+      wrapper.indexOf("reconcile_audit_outbox()"),
+      wrapper.indexOf("assert_no_instance_orphans()"),
+    );
+
+    expect(reconcile).toContain('"$OUTBOX_DESIRED_TERMINAL_STATUS" = "succeeded"');
+    expect(reconcile).toContain('"$OUTBOX_CLEANUP_RESULT" = "success"');
+    expect(reconcile).toContain("terminal_status=failed");
+    expect(reconcile).toContain('terminal_cleanup_result="$OUTBOX_CLEANUP_RESULT"');
+  });
+
+  it("ogranicza deadline'em wszystkie listy i inspecty scratch DB bez process substitution", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const assertion = wrapper.slice(
+      wrapper.indexOf("assert_scratch_db_container()"),
+      wrapper.indexOf("assert_current_run_resources()"),
+    );
+
+    expect(assertion).toContain("run_with_deadline docker ps");
+    expect(assertion).toContain("run_with_deadline docker inspect");
+    expect(assertion).not.toContain("< <(docker");
+  });
+
+  it("definiuje idempotentne duplikaty RPC bez dodatkowych wpisów audytu", () => {
+    const migration = readFileSync(restoreDrillAuditIdempotencyMigration, "utf8");
+
+    expect(migration).toContain("CREATE OR REPLACE FUNCTION public.record_restore_drill_audit");
+    expect(migration).toContain("pg_advisory_xact_lock(hashtextextended(_run_id, 842021))");
+    expect(migration).toContain("prior_started = 1 AND prior_terminal = 0 AND prior_events = 1");
+    expect(migration).toContain("existing_started_details IS NOT DISTINCT FROM audit_details");
+    expect(migration).toContain("existing_terminal_action = audit_action");
+    expect(migration).toContain("existing_terminal_details IS NOT DISTINCT FROM audit_details");
+    expect(migration).toContain("RAISE EXCEPTION 'restore_drill_invalid_transition'");
+    expect(migration).toContain("REVOKE ALL ON FUNCTION public.record_restore_drill_audit");
+    expect(migration).toContain("GRANT EXECUTE ON FUNCTION public.record_restore_drill_audit");
   });
 
   it("instaluje finalizator przed katalogiem runu i nie pozwala częściowemu workdir zatrzymać cleanupu", () => {
