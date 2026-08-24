@@ -680,13 +680,15 @@ process.stdout.write(JSON.stringify({
 NODE
 )" || return 1
   # Token remains inside the already-running API container; it never crosses the host boundary.
-  printf '%s' "$payload" | docker compose --env-file "$ENV_FILE" -f "${DEPLOY_DIR}/compose.yaml" exec -T admincore-api node --input-type=module -e '
+  printf '%s' "$payload" | run_cleanup_command docker compose --env-file "$ENV_FILE" -f "${DEPLOY_DIR}/compose.yaml" exec -T admincore-api node --input-type=module -e '
 let payload = "";
 for await (const chunk of process.stdin) payload += chunk;
+const auditTimeoutMs = 15_000;
 const response = await fetch(`http://127.0.0.1:${process.env.API_PORT ?? "8787"}/api/backups/drills/report`, {
   method: "POST",
   headers: { "content-type": "application/json", "x-restore-drill-token": process.env.RESTORE_DRILL_REPORT_TOKEN ?? "" },
   body: payload,
+  signal: AbortSignal.timeout(auditTimeoutMs),
 });
 if (!response.ok) process.exit(1);
 ' >/dev/null

@@ -1340,6 +1340,23 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(finalizer).toContain('report_restore_drill "$terminal_status" "$cleanup_result"');
   });
 
+  it("ogranicza raport audytu w kontenerze API i przez timeout hosta", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const report = wrapper.slice(
+      wrapper.indexOf("report_restore_drill()"),
+      wrapper.indexOf("assert_no_instance_orphans()"),
+    );
+    const finalizer = wrapper.slice(wrapper.indexOf("finish_restore_drill()"), wrapper.indexOf('if [ "$#"'));
+
+    expect(report).toContain("const auditTimeoutMs = 15_000;");
+    expect(report).toContain("signal: AbortSignal.timeout(auditTimeoutMs),");
+    expect(report).toContain("printf '%s' \"$payload\" | run_cleanup_command docker compose");
+    expect(report).toContain("exec -T admincore-api node");
+    expect(report).not.toContain("exec -e RESTORE_DRILL_REPORT_TOKEN");
+    expect(finalizer).toContain("drill_health_set drill_audit_last_result failed || true");
+    expect(finalizer).toContain("terminal_exit=1");
+  });
+
   it("ogranicza czasowo listy, inspecty i usuwanie zasobów oraz plików cleanupu", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
     const recoveryCleanup = wrapper.slice(
