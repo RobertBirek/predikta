@@ -1259,6 +1259,42 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(currentRunResources).not.toContain('docker network ls -q --filter "name=$RUN_ID"');
   });
 
+  it("izoluje interpolacje Compose od złośliwych wartości środowiska procesu", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const scratchCompose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
+    const composeHelper = wrapper.slice(
+      wrapper.indexOf("run_restore_drill_compose()"),
+      wrapper.indexOf("assert_resolved_compose_config()"),
+    );
+
+    for (const variable of new Set([...scratchCompose.matchAll(/\$\{([A-Z0-9_]+)/g)].map((match) => match[1]))) {
+      expect(composeHelper).toContain(`-u ${variable}`);
+    }
+    expect(composeHelper).toContain("env -u RESTORE_DRILL_RUN_ID");
+    expect(composeHelper).toContain("-u POSTGRES_PASSWORD");
+    expect(composeHelper).toContain('"$RUN_ENV_FILE"');
+    expect(wrapper).not.toContain("COMPOSE_CMD=(");
+    expect(wrapper).toContain("run_restore_drill_compose up -d");
+    expect(wrapper).toContain("run_restore_drill_compose run --rm --no-deps restore-drill-runner --check-db");
+    expect(wrapper).toContain("run_restore_drill_compose run --rm --no-deps restore-drill-fetcher");
+  });
+
+  it("waliduje kontenery bieżącego runu po tym samym zbiorze etykiet co cleanup", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const currentRunResources = wrapper.slice(
+      wrapper.indexOf("assert_current_run_resources()"),
+      wrapper.indexOf("assert_resolved_compose_config()"),
+    );
+    const cleanupContainerFilter =
+      'docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID"';
+
+    expect(currentRunResources).toContain(cleanupContainerFilter);
+    expect(currentRunResources).toContain('docker ps -aq --filter "name=${RUN_PROJECT}-restore-drill-"');
+    expect(currentRunResources).not.toContain(
+      'label=com.docker.compose.project=$RUN_PROJECT" --filter "name=$RUN_PROJECT',
+    );
+  });
+
   it("waliduje renderowany Compose przed startem db oraz sprawdza marker przed fetcherem", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
 
@@ -1269,6 +1305,13 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).toContain("restore-drill-payload");
     expect(wrapper).toContain("restore-drill-scratch");
     expect(wrapper).toContain("restore-drill-fetch");
+    expect(wrapper).toContain("RESTORE_DRILL_EXPECTED_RUN_ID");
+    expect(wrapper).toContain("RESTORE_DRILL_EXPECTED_PROJECT");
+    expect(wrapper).toContain('volumes["restore-drill-postgres"]?.name');
+    expect(wrapper).toContain('networks["restore-drill-scratch"]?.name');
+    expect(wrapper).toContain('!hasRunLabels(volumes["restore-drill-postgres"])');
+    expect(wrapper).toContain('!hasRunLabels(networks["restore-drill-scratch"])');
+    expect(wrapper).toContain("(entry.read_only ?? false) === readOnly");
     expect(wrapper).toContain("assert_scratch_db_container");
     expect(wrapper).toContain("restore-drill-runner --check-db");
     expect(wrapper.indexOf("assert_resolved_compose_config")).toBeLessThan(
