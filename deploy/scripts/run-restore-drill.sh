@@ -14,6 +14,7 @@ RESTORE_DRILL_WORKER_UID=""
 RESTORE_DRILL_WORKER_GID=""
 WORK_PARENT=""
 WORK_DIR=""
+DATA_ROOT=""
 
 usage() {
   printf '%s\n' 'usage: run-restore-drill.sh --confirm-scratch|--recover-scratch' >&2
@@ -55,6 +56,63 @@ resolve_config_value() {
     return 0
   fi
   printf '%s' "$fallback"
+}
+
+resolve_trusted_config_value() {
+  local value
+  value="$(read_env_value "$1" 2>/dev/null)" && [ -n "$value" ] && { printf '%s' "$value"; return 0; }
+  printf '%s' "$2"
+}
+
+require_trusted_config_value() {
+  local value
+  value="$(read_env_value "$1" 2>/dev/null)" && [ -n "$value" ] || die "Brak wymaganej wartości $1 w deploy/.env"
+  printf '%s' "$value"
+}
+
+require_positive_integer() {
+  [[ "$2" =~ ^[1-9][0-9]*$ ]] || die "$1 musi być dodatnią liczbą całkowitą"
+}
+
+resolve_restore_drill_base_inputs() {
+  INSTANCE_PROJECT_NAME="$(resolve_trusted_config_value "COMPOSE_PROJECT_NAME" "admincore")"
+  RESTORE_DRILL_WORK_ROOT="$(resolve_trusted_config_value "RESTORE_DRILL_WORK_ROOT" "/var/tmp/predikta-restore-drill")"
+  DATA_ROOT="$(resolve_trusted_config_value "DATA_ROOT" "./volumes")"
+  RESTORE_DRILL_WORKER_UID="$(resolve_trusted_config_value "RESTORE_DRILL_WORKER_UID" "1000")"
+  RESTORE_DRILL_WORKER_GID="$(resolve_trusted_config_value "RESTORE_DRILL_WORKER_GID" "1000")"
+  [[ "$INSTANCE_PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]] && [ "${#INSTANCE_PROJECT_NAME}" -le 39 ] || die 'COMPOSE_PROJECT_NAME zawiera niedozwolone znaki'
+  require_positive_integer "RESTORE_DRILL_WORKER_UID" "$RESTORE_DRILL_WORKER_UID"
+  require_positive_integer "RESTORE_DRILL_WORKER_GID" "$RESTORE_DRILL_WORKER_GID"
+}
+
+resolve_restore_drill_compose_inputs() {
+  POSTGRES_PORT="$(resolve_trusted_config_value "POSTGRES_PORT" "5432")"
+  JWT_EXPIRY="$(resolve_trusted_config_value "JWT_EXPIRY" "3600")"
+  ADMINCORE_API_IMAGE="$(resolve_trusted_config_value "ADMINCORE_API_IMAGE" "admincore-api:local")"
+  RESTORE_DRILL_MAX_ARCHIVE_BYTES="$(resolve_trusted_config_value "RESTORE_DRILL_MAX_ARCHIVE_BYTES" "10737418240")"
+  RESTORE_DRILL_MAX_DECOMPRESSED_BYTES="$(resolve_trusted_config_value "RESTORE_DRILL_MAX_DECOMPRESSED_BYTES" "21474836480")"
+  RESTORE_DRILL_MAX_ARCHIVE_FILES="$(resolve_trusted_config_value "RESTORE_DRILL_MAX_ARCHIVE_FILES" "4096")"
+  RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS="$(resolve_trusted_config_value "RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS" "604800")"
+  RESTORE_DRILL_WORK_RESERVE_BYTES="$(resolve_trusted_config_value "RESTORE_DRILL_WORK_RESERVE_BYTES" "67108864")"
+  RESTORE_DRILL_PAYLOAD_TMPFS_BYTES="$(resolve_trusted_config_value "RESTORE_DRILL_PAYLOAD_TMPFS_BYTES" "2147483648")"
+  S3_BACKUP_REGION="$(resolve_trusted_config_value "S3_BACKUP_REGION" "us-east-1")"
+  BACKUP_ENCRYPTION_KEY="$(require_trusted_config_value "BACKUP_ENCRYPTION_KEY")"
+  BACKUP_SIGNING_KEY="$(require_trusted_config_value "BACKUP_SIGNING_KEY")"
+  S3_BACKUP_ENDPOINT="$(require_trusted_config_value "S3_BACKUP_ENDPOINT")"
+  S3_BACKUP_BUCKET="$(require_trusted_config_value "S3_BACKUP_BUCKET")"
+  S3_BACKUP_ACCESS_KEY="$(require_trusted_config_value "S3_BACKUP_ACCESS_KEY")"
+  S3_BACKUP_SECRET_KEY="$(require_trusted_config_value "S3_BACKUP_SECRET_KEY")"
+  require_positive_integer "POSTGRES_PORT" "$POSTGRES_PORT"
+  [ "$POSTGRES_PORT" -le 65535 ] || die 'POSTGRES_PORT jest poza zakresem'
+  require_positive_integer "JWT_EXPIRY" "$JWT_EXPIRY"
+  require_positive_integer "RESTORE_DRILL_MAX_ARCHIVE_BYTES" "$RESTORE_DRILL_MAX_ARCHIVE_BYTES"
+  require_positive_integer "RESTORE_DRILL_MAX_DECOMPRESSED_BYTES" "$RESTORE_DRILL_MAX_DECOMPRESSED_BYTES"
+  require_positive_integer "RESTORE_DRILL_MAX_ARCHIVE_FILES" "$RESTORE_DRILL_MAX_ARCHIVE_FILES"
+  require_positive_integer "RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS" "$RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS"
+  require_positive_integer "RESTORE_DRILL_WORK_RESERVE_BYTES" "$RESTORE_DRILL_WORK_RESERVE_BYTES"
+  require_positive_integer "RESTORE_DRILL_PAYLOAD_TMPFS_BYTES" "$RESTORE_DRILL_PAYLOAD_TMPFS_BYTES"
+  [[ "$ADMINCORE_API_IMAGE" =~ ^[A-Za-z0-9][A-Za-z0-9._/:@-]*$ ]] || die 'ADMINCORE_API_IMAGE zawiera niedozwolone znaki'
+  [[ "$S3_BACKUP_REGION" =~ ^[A-Za-z0-9-]+$ ]] || die 'S3_BACKUP_REGION zawiera niedozwolone znaki'
 }
 
 require_cmd() {
@@ -140,19 +198,13 @@ NODE
 
 prepare_restore_drill_work_parent() {
   local configured_root data_root
-  RESTORE_DRILL_WORK_ROOT="$(resolve_config_value "RESTORE_DRILL_WORK_ROOT" "/var/tmp/predikta-restore-drill")"
   [[ "$RESTORE_DRILL_WORK_ROOT" = /* ]] || die 'RESTORE_DRILL_WORK_ROOT musi być ścieżką absolutną'
   RESTORE_DRILL_WORK_ROOT="$(realpath -m -- "$RESTORE_DRILL_WORK_ROOT")" || die 'Nie można znormalizować RESTORE_DRILL_WORK_ROOT'
-  data_root="$(resolve_config_value "DATA_ROOT" "./volumes")"
+  data_root="$DATA_ROOT"
   [[ "$data_root" = /* ]] || data_root="${DEPLOY_DIR}/${data_root}"
   data_root="$(realpath -m -- "$data_root")" || die 'Nie można znormalizować DATA_ROOT'
   path_is_within "$RESTORE_DRILL_WORK_ROOT" "$PROJECT_ROOT" && die 'RESTORE_DRILL_WORK_ROOT musi znajdować się poza repozytorium'
   path_is_within "$RESTORE_DRILL_WORK_ROOT" "$data_root" && die 'RESTORE_DRILL_WORK_ROOT nie może wskazywać DATA_ROOT ani mountów produkcyjnych'
-
-  RESTORE_DRILL_WORKER_UID="$(resolve_config_value "RESTORE_DRILL_WORKER_UID" "1000")"
-  RESTORE_DRILL_WORKER_GID="$(resolve_config_value "RESTORE_DRILL_WORKER_GID" "1000")"
-  [[ "$RESTORE_DRILL_WORKER_UID" =~ ^[1-9][0-9]*$ ]] || die 'RESTORE_DRILL_WORKER_UID musi być dodatnim UID'
-  [[ "$RESTORE_DRILL_WORKER_GID" =~ ^[1-9][0-9]*$ ]] || die 'RESTORE_DRILL_WORKER_GID musi być dodatnim GID'
 
   create_private_worker_directory "$RESTORE_DRILL_WORK_ROOT"
   WORK_PARENT="$RESTORE_DRILL_WORK_ROOT/$INSTANCE_PROJECT_NAME"
@@ -162,9 +214,6 @@ prepare_restore_drill_work_parent() {
 assert_restore_drill_disk_space() {
   local -a df_lines
   local available_bytes
-  RESTORE_DRILL_MAX_ARCHIVE_BYTES="$(resolve_config_value "RESTORE_DRILL_MAX_ARCHIVE_BYTES" "10737418240")"
-  RESTORE_DRILL_MAX_DECOMPRESSED_BYTES="$(resolve_config_value "RESTORE_DRILL_MAX_DECOMPRESSED_BYTES" "21474836480")"
-  RESTORE_DRILL_WORK_RESERVE_BYTES="$(resolve_config_value "RESTORE_DRILL_WORK_RESERVE_BYTES" "67108864")"
   RESTORE_DRILL_WORK_REQUIRED_BYTES="$(calculate_required_work_bytes)" || die 'Limity miejsca restore drillu są nieprawidłowe lub zbyt duże'
   mapfile -t df_lines < <(df --output=avail -B1 "$WORK_PARENT")
   [ "${#df_lines[@]}" -eq 2 ] || die 'Nie można odczytać wolnego miejsca dla restore drillu'
@@ -363,6 +412,11 @@ process.stdin.on("end", () => {
       workDir: process.env.RESTORE_DRILL_EXPECTED_WORK_DIR,
       password: process.env.RESTORE_DRILL_EXPECTED_PASSWORD,
       jwtSecret: process.env.RESTORE_DRILL_EXPECTED_JWT_SECRET,
+      apiImage: process.env.RESTORE_DRILL_EXPECTED_API_IMAGE,
+      postgresPort: process.env.RESTORE_DRILL_EXPECTED_POSTGRES_PORT,
+      jwtExpiry: process.env.RESTORE_DRILL_EXPECTED_JWT_EXPIRY,
+      maxArchiveBytes: process.env.RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES,
+      payloadTmpfsBytes: process.env.RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES,
     };
     const services = config.services ?? {};
     const volumes = config.volumes ?? {};
@@ -386,10 +440,11 @@ process.stdin.on("end", () => {
     if (
       !exact(keys, expectedServices) || !db || !fetcher || !runner ||
       config.name !== expected.project ||
-      db.image !== "supabase/postgres:15.8.1.085" || !hasRunLabels(db) || db.environment?.POSTGRES_PASSWORD !== expected.password || db.environment?.JWT_SECRET !== expected.jwtSecret || db.environment?.["RESTORE_DRILL_RUN_ID"] !== undefined || (db.ports?.length ?? 0) !== 0 || !hasNetwork(db, "restore-drill-scratch") || !dbHasOnlyScratchMounts || Number(db.pids_limit) <= 0 || Number(db.mem_limit) <= 0 || Number(db.cpus) <= 0 || networks["restore-drill-scratch"]?.name !== `restore-drill-scratch-${expected.runId}` || networks["restore-drill-scratch"]?.internal !== true || networks["restore-drill-fetch"]?.name !== `restore-drill-fetch-${expected.runId}` ||
+      db.image !== "supabase/postgres:15.8.1.085" || !hasRunLabels(db) || db.environment?.POSTGRES_PORT !== expected.postgresPort || String(db.environment?.JWT_EXP) !== expected.jwtExpiry || db.environment?.POSTGRES_PASSWORD !== expected.password || db.environment?.JWT_SECRET !== expected.jwtSecret || db.environment?.["RESTORE_DRILL_RUN_ID"] !== undefined || (db.ports?.length ?? 0) !== 0 || !hasNetwork(db, "restore-drill-scratch") || !dbHasOnlyScratchMounts || Number(db.pids_limit) <= 0 || Number(db.mem_limit) <= 0 || Number(db.cpus) <= 0 || networks["restore-drill-scratch"]?.name !== `restore-drill-scratch-${expected.runId}` || networks["restore-drill-scratch"]?.internal !== true || networks["restore-drill-fetch"]?.name !== `restore-drill-fetch-${expected.runId}` ||
       volumes["restore-drill-postgres"]?.name !== `restore-drill-postgres-${expected.runId}` || !hasRunLabels(volumes["restore-drill-postgres"]) || volumes["restore-drill-payload"]?.name !== `restore-drill-payload-${expected.runId}` || !hasRunLabels(volumes["restore-drill-payload"]) || !hasRunLabels(networks["restore-drill-scratch"]) || !hasRunLabels(networks["restore-drill-fetch"]) ||
-      !hardened(fetcher) || !hasRunLabels(fetcher) || fetcher.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || !hasNetwork(fetcher, "restore-drill-fetch") || !mount(fetcher, "restore-drill-payload", "/payload", false) || !mount(fetcher, expected.workDir, "/work", false) || !mount(fetcher, scriptsDirectory, "/app/deploy/scripts", true) || fetcherEnvironment.some((key) => key.startsWith("POSTGRES_")) ||
-      !hardened(runner) || !hasRunLabels(runner) || runner.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || runner.environment?.POSTGRES_PASSWORD !== expected.password || !hasNetwork(runner, "restore-drill-scratch") || !mount(runner, "restore-drill-payload", "/payload", true) || !mount(runner, scriptsDirectory, "/app/deploy/scripts", true) || runnerEnvironment.some((key) => /^(S3_|BACKUP_|RESTORE_DRILL_REPORT_TOKEN$)/.test(key))
+      volumes["restore-drill-payload"]?.driver_opts?.type !== "tmpfs" || volumes["restore-drill-payload"]?.driver_opts?.device !== "tmpfs" || !String(volumes["restore-drill-payload"]?.driver_opts?.o ?? "").includes(`size=${expected.payloadTmpfsBytes}`) ||
+      !hardened(fetcher) || fetcher.image !== expected.apiImage || !hasRunLabels(fetcher) || fetcher.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_BYTES) !== expected.maxArchiveBytes || !hasNetwork(fetcher, "restore-drill-fetch") || !mount(fetcher, "restore-drill-payload", "/payload", false) || !mount(fetcher, expected.workDir, "/work", false) || !mount(fetcher, scriptsDirectory, "/app/deploy/scripts", true) || fetcherEnvironment.some((key) => key.startsWith("POSTGRES_")) ||
+      !hardened(runner) || runner.image !== expected.apiImage || !hasRunLabels(runner) || runner.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || String(runner.environment?.POSTGRES_PORT) !== expected.postgresPort || runner.environment?.POSTGRES_PASSWORD !== expected.password || !hasNetwork(runner, "restore-drill-scratch") || !mount(runner, "restore-drill-payload", "/payload", true) || !mount(runner, scriptsDirectory, "/app/deploy/scripts", true) || runnerEnvironment.some((key) => /^(S3_|BACKUP_|RESTORE_DRILL_REPORT_TOKEN$)/.test(key))
     ) process.exit(1);
   } catch {
     process.exit(1);
@@ -513,9 +568,7 @@ require_cmd node
 require_cmd chown
 require_cmd chmod
 
-INSTANCE_PROJECT_NAME="$(resolve_config_value "COMPOSE_PROJECT_NAME" "admincore")"
-[[ "$INSTANCE_PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die 'COMPOSE_PROJECT_NAME zawiera niedozwolone znaki'
-[ "${#INSTANCE_PROJECT_NAME}" -le 39 ] || die 'COMPOSE_PROJECT_NAME jest zbyt długi dla sieci restore drillu'
+resolve_restore_drill_base_inputs
 prepare_scratch_tmp_dir
 prepare_restore_drill_work_parent
 
@@ -533,7 +586,7 @@ RESTORE_DRILL_ENABLED="$(resolve_config_value "RESTORE_DRILL_ENABLED" "false")"
 RESTORE_DRILL_ONCE="$(resolve_config_value "RESTORE_DRILL_ONCE" "false")"
 [ "$RESTORE_DRILL_ENABLED" = "true" ] || die 'RESTORE_DRILL_ENABLED must equal true'
 [ "$RESTORE_DRILL_ONCE" = "true" ] || die 'RESTORE_DRILL_ONCE must equal true'
-ADMINCORE_API_IMAGE="$(resolve_config_value "ADMINCORE_API_IMAGE" "admincore-api:local")"
+resolve_restore_drill_compose_inputs
 assert_admincore_archive_crypto_cli "$ADMINCORE_API_IMAGE"
 assert_restore_drill_disk_space
 
@@ -555,7 +608,22 @@ printf '%s\n' \
   "RESTORE_DRILL_SCRATCH_JWT_SECRET=$SCRATCH_JWT_SECRET" \
   "RESTORE_DRILL_WORK_DIR=$WORK_DIR" \
   "RESTORE_DRILL_WORKER_UID=$RESTORE_DRILL_WORKER_UID" \
-  "RESTORE_DRILL_WORKER_GID=$RESTORE_DRILL_WORKER_GID" > "$RUN_ENV_FILE"
+  "RESTORE_DRILL_WORKER_GID=$RESTORE_DRILL_WORKER_GID" \
+  "POSTGRES_PORT=$POSTGRES_PORT" \
+  "JWT_EXPIRY=$JWT_EXPIRY" \
+  "ADMINCORE_API_IMAGE=$ADMINCORE_API_IMAGE" \
+  "RESTORE_DRILL_MAX_ARCHIVE_BYTES=$RESTORE_DRILL_MAX_ARCHIVE_BYTES" \
+  "RESTORE_DRILL_MAX_DECOMPRESSED_BYTES=$RESTORE_DRILL_MAX_DECOMPRESSED_BYTES" \
+  "RESTORE_DRILL_MAX_ARCHIVE_FILES=$RESTORE_DRILL_MAX_ARCHIVE_FILES" \
+  "RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS=$RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS" \
+  "RESTORE_DRILL_PAYLOAD_TMPFS_BYTES=$RESTORE_DRILL_PAYLOAD_TMPFS_BYTES" \
+  "BACKUP_ENCRYPTION_KEY=$BACKUP_ENCRYPTION_KEY" \
+  "BACKUP_SIGNING_KEY=$BACKUP_SIGNING_KEY" \
+  "S3_BACKUP_ENDPOINT=$S3_BACKUP_ENDPOINT" \
+  "S3_BACKUP_BUCKET=$S3_BACKUP_BUCKET" \
+  "S3_BACKUP_REGION=$S3_BACKUP_REGION" \
+  "S3_BACKUP_ACCESS_KEY=$S3_BACKUP_ACCESS_KEY" \
+  "S3_BACKUP_SECRET_KEY=$S3_BACKUP_SECRET_KEY" > "$RUN_ENV_FILE"
 # Resolve and validate the isolated topology before any container is created.
 export RESTORE_DRILL_DEPLOY_DIR="$DEPLOY_DIR"
 export RESTORE_DRILL_EXPECTED_RUN_ID="$RUN_ID"
@@ -564,8 +632,13 @@ export RESTORE_DRILL_EXPECTED_PROJECT="$RUN_PROJECT"
 export RESTORE_DRILL_EXPECTED_WORK_DIR="$WORK_DIR"
 export RESTORE_DRILL_EXPECTED_PASSWORD="$SCRATCH_PASSWORD"
 export RESTORE_DRILL_EXPECTED_JWT_SECRET="$SCRATCH_JWT_SECRET"
+export RESTORE_DRILL_EXPECTED_API_IMAGE="$ADMINCORE_API_IMAGE"
+export RESTORE_DRILL_EXPECTED_POSTGRES_PORT="$POSTGRES_PORT"
+export RESTORE_DRILL_EXPECTED_JWT_EXPIRY="$JWT_EXPIRY"
+export RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES="$RESTORE_DRILL_MAX_ARCHIVE_BYTES"
+export RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES="$RESTORE_DRILL_PAYLOAD_TMPFS_BYTES"
 assert_resolved_compose_config
-unset RESTORE_DRILL_DEPLOY_DIR RESTORE_DRILL_EXPECTED_RUN_ID RESTORE_DRILL_EXPECTED_INSTANCE RESTORE_DRILL_EXPECTED_PROJECT RESTORE_DRILL_EXPECTED_WORK_DIR RESTORE_DRILL_EXPECTED_PASSWORD RESTORE_DRILL_EXPECTED_JWT_SECRET SCRATCH_PASSWORD SCRATCH_JWT_SECRET
+unset RESTORE_DRILL_DEPLOY_DIR RESTORE_DRILL_EXPECTED_RUN_ID RESTORE_DRILL_EXPECTED_INSTANCE RESTORE_DRILL_EXPECTED_PROJECT RESTORE_DRILL_EXPECTED_WORK_DIR RESTORE_DRILL_EXPECTED_PASSWORD RESTORE_DRILL_EXPECTED_JWT_SECRET RESTORE_DRILL_EXPECTED_API_IMAGE RESTORE_DRILL_EXPECTED_POSTGRES_PORT RESTORE_DRILL_EXPECTED_JWT_EXPIRY RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES SCRATCH_PASSWORD SCRATCH_JWT_SECRET
 run_restore_drill_compose up -d --wait --wait-timeout 120 restore-drill-db
 assert_scratch_db_container
 # This constrained runner path checks the PostgreSQL marker before the fetcher gains access to S3.

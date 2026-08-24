@@ -1164,7 +1164,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
 
     expect(scratchCompose).toContain("restore-drill-db:");
     expect(scratchCompose).toContain("condition: service_healthy");
-    expect(wrapper).toContain('resolve_config_value "COMPOSE_PROJECT_NAME" "admincore"');
+    expect(wrapper).toContain('resolve_trusted_config_value "COMPOSE_PROJECT_NAME" "admincore"');
     expect(wrapper).toContain('resolve_config_value "RESTORE_DRILL_ENABLED" "false"');
     expect(wrapper).toContain('resolve_config_value "RESTORE_DRILL_ONCE" "false"');
     expect(wrapper).toContain("RESTORE_DRILL_ENABLED must equal true");
@@ -1279,6 +1279,30 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).toContain("run_restore_drill_compose run --rm --no-deps restore-drill-fetcher");
   });
 
+  it("rozwiązuje wszystkie interpolacje Compose z zaufanego deploy env i zapisuje je do pliku runu", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const expectedRunValues = [
+      "POSTGRES_PORT",
+      "JWT_EXPIRY",
+      "ADMINCORE_API_IMAGE",
+      "RESTORE_DRILL_WORKER_UID",
+      "RESTORE_DRILL_WORKER_GID",
+      "RESTORE_DRILL_MAX_ARCHIVE_BYTES",
+      "RESTORE_DRILL_MAX_DECOMPRESSED_BYTES",
+      "RESTORE_DRILL_MAX_ARCHIVE_FILES",
+      "RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS",
+      "S3_BACKUP_REGION",
+      "RESTORE_DRILL_PAYLOAD_TMPFS_BYTES",
+    ];
+
+    expect(wrapper).toContain("resolve_restore_drill_compose_inputs");
+    expect(wrapper).toContain("resolve_trusted_config_value");
+    for (const value of expectedRunValues) {
+      expect(wrapper).toContain(`"${value}=$${value}"`);
+    }
+    expect(wrapper).not.toContain('ADMINCORE_API_IMAGE="$(resolve_config_value');
+  });
+
   it("waliduje kontenery bieżącego runu po tym samym zbiorze etykiet co cleanup", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
     const currentRunResources = wrapper.slice(
@@ -1312,6 +1336,12 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).toContain('!hasRunLabels(volumes["restore-drill-postgres"])');
     expect(wrapper).toContain('!hasRunLabels(networks["restore-drill-scratch"])');
     expect(wrapper).toContain("(entry.read_only ?? false) === readOnly");
+    expect(wrapper).toContain("fetcher.image !== expected.apiImage");
+    expect(wrapper).toContain("runner.image !== expected.apiImage");
+    expect(wrapper).toContain(
+      "String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_BYTES) !== expected.maxArchiveBytes",
+    );
+    expect(wrapper).toContain('volumes["restore-drill-payload"]?.driver_opts?.o');
     expect(wrapper).toContain("assert_scratch_db_container");
     expect(wrapper).toContain("restore-drill-runner --check-db");
     expect(wrapper.indexOf("assert_resolved_compose_config")).toBeLessThan(
@@ -1331,7 +1361,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(scratchCompose).not.toContain("${RESTORE_DRILL_WORK_DIR:?}:/tmp:rw");
     expect(scratchCompose).not.toContain("${DATA_ROOT:-./volumes}:/tmp");
     expect(wrapper).toContain(
-      'RESTORE_DRILL_WORK_ROOT="$(resolve_config_value "RESTORE_DRILL_WORK_ROOT" "/var/tmp/predikta-restore-drill")"',
+      'RESTORE_DRILL_WORK_ROOT="$(resolve_trusted_config_value "RESTORE_DRILL_WORK_ROOT" "/var/tmp/predikta-restore-drill")"',
     );
     expect(wrapper).toContain('[[ "$RESTORE_DRILL_WORK_ROOT" = /* ]]');
     expect(wrapper).toContain("RESTORE_DRILL_WORK_REQUIRED_BYTES");
@@ -1411,7 +1441,6 @@ exit 99
         encoding: "utf8",
         env: {
           ...process.env,
-          ADMINCORE_API_IMAGE: "admincore-api:stale-test",
           COMPOSE_PROJECT_NAME: "preflight-test",
           DOCKER_LOG: dockerLog,
           PATH: `${binDirectory}:${process.env.PATH}`,
@@ -1423,9 +1452,8 @@ exit 99
       });
 
       expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain("admincore-api:stale-test");
       expect(result.stderr).toContain("backup-archive-crypto.js");
-      expect(readFileSync(dockerLog, "utf8")).toContain("image inspect admincore-api:stale-test");
+      expect(readFileSync(dockerLog, "utf8")).toContain("image inspect");
       expect(readFileSync(dockerLog, "utf8")).toContain("run");
       expect(readFileSync(dockerLog, "utf8")).not.toContain("compose");
     } finally {
