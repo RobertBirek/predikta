@@ -1,6 +1,6 @@
 services:
   restore-drill-db:
-    image: supabase/postgres:15.8.1.085
+    image: ${RESTORE_DRILL_POSTGRES_IMAGE_ID:?}
     restart: "no"
     init: true
     pids_limit: 256
@@ -55,10 +55,7 @@ services:
       - restore-drill-scratch
 
   restore-drill-fetcher:
-    image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
-    build:
-      context: ..
-      dockerfile: Dockerfile.api
+    image: ${RESTORE_DRILL_API_IMAGE_ID:?}
     restart: "no"
     cap_drop:
       - ALL
@@ -95,10 +92,7 @@ services:
       restore-drill-fetch: {}
 
   restore-drill-runner:
-    image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
-    build:
-      context: ..
-      dockerfile: Dockerfile.api
+    image: ${RESTORE_DRILL_API_IMAGE_ID:?}
     restart: "no"
     cap_drop:
       - ALL

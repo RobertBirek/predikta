@@ -64,6 +64,8 @@ BEGIN
 
   IF NOT EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'user_roles' AND t.tgname = 'trg_prevent_last_super_admin_loss' AND t.tgenabled IN ('O', 'A') AND t.tgfoid = 'public.prevent_last_super_admin_loss()'::regprocedure) THEN RAISE EXCEPTION 'restore_drill_super_admin_trigger_missing'; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'auth_providers' AND t.tgname = 'trg_prevent_last_auth_provider_disabled' AND t.tgenabled IN ('O', 'A') AND t.tgfoid = 'public.prevent_last_auth_provider_disabled()'::regprocedure) THEN RAISE EXCEPTION 'restore_drill_auth_provider_trigger_missing'; END IF;
+  IF position('pg_advisory_xact_lock(84224001)' IN pg_get_functiondef('public.prevent_last_super_admin_loss()'::regprocedure)) = 0 THEN RAISE EXCEPTION 'restore_drill_super_admin_guard_not_serialized'; END IF;
+  IF position('pg_advisory_xact_lock(84224002)' IN pg_get_functiondef('public.prevent_last_auth_provider_disabled()'::regprocedure)) = 0 THEN RAISE EXCEPTION 'restore_drill_auth_provider_guard_not_serialized'; END IF;
   IF has_table_privilege('authenticated', 'public.audit_logs', 'INSERT') THEN RAISE EXCEPTION 'restore_drill_audit_insert_granted'; END IF;
   IF has_table_privilege('anon', 'public.audit_logs', 'INSERT') THEN RAISE EXCEPTION 'restore_drill_anon_audit_insert_granted'; END IF;
   FOREACH counted_table IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP

@@ -679,8 +679,8 @@ Funkcje aktualnie zarejestrowane w schemacie `public`:
 - `get_public_tables()` — pomocnicze API dla Edge Function `db-management`
 - `get_public_analytics_config()` — publiczny, bezpieczny odczyt konfiguracji GTM z `app_settings`
 - `get_active_entitlement_keys(_user_id uuid) -> text[]` — aktywne entitlementy płatności dla bieżącego użytkownika lub admina z `payments.read`
-- `prevent_last_auth_provider_disabled()` — trigger BEFORE UPDATE/DELETE na `auth_providers`; blokuje operację, gdy jej skutkiem byłoby 0 aktywnych providerów (`is_enabled = true`). SECURITY DEFINER. Analogiczne do `prevent_last_super_admin_loss`.
-- `prevent_last_super_admin_loss()` — trigger BEFORE DELETE/UPDATE na `user_roles`; blokuje usunięcie lub zdegradowanie ostatniego konta `super_admin`.
+- `prevent_last_auth_provider_disabled()` — trigger BEFORE UPDATE/DELETE na `auth_providers`; blokuje operację, gdy jej skutkiem byłoby 0 aktywnych providerów (`is_enabled = true`). SECURITY DEFINER. Dzielona przez UPDATE i DELETE blokada `pg_advisory_xact_lock(84224002)` jest pobierana przed zliczeniem, więc współbieżne mutacje są serializowane.
+- `prevent_last_super_admin_loss()` — trigger BEFORE DELETE/UPDATE na `user_roles`; blokuje usunięcie lub zdegradowanie ostatniego konta `super_admin`. Dzielona przez DELETE i UPDATE blokada `pg_advisory_xact_lock(84224001)` jest pobierana przed zliczeniem, więc współbieżne mutacje są serializowane.
 - `audit_api_key_change()` — trigger auditowy dla `api_keys`; zapisuje `api_key.created/updated/rotated/revoked/deleted` bez sekretów i bez `key_hash`.
 
 ---

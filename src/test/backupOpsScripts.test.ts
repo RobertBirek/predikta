@@ -39,6 +39,10 @@ const restoreDrillAuditIdempotencyMigration = join(
   process.cwd(),
   "supabase/migrations/20260824223000_restore_drill_audit_idempotency.sql",
 );
+const serializeGlobalSafetyGuardsMigration = join(
+  process.cwd(),
+  "supabase/migrations/20260824224000_serialize_global_safety_guards.sql",
+);
 const runRestoreDrillScript = join(process.cwd(), "deploy/scripts/run-restore-drill.sh");
 const inspectRestoreSchemaFailureScript = join(process.cwd(), "deploy/scripts/inspect-restore-schema-failure.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
@@ -1330,7 +1334,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
       scratchCompose.indexOf("\n  restore-drill-fetcher:", serviceStart),
     );
 
-    expect(service).toContain("supabase/postgres:15.8.1.085");
+    expect(service).toContain("image: ${RESTORE_DRILL_POSTGRES_IMAGE_ID:?}");
     expect(service).toContain('restart: "no"');
     expect(service).toContain("restore-drill-postgres:/var/lib/postgresql/data");
     expect(service).toContain("./supabase/db/realtime.sql:/docker-entrypoint-initdb.d/migrations/99-realtime.sql:ro");
@@ -1392,7 +1396,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).toContain("report_restore_drill started");
     expect(wrapper).toContain('report_restore_drill "$terminal_status" "$cleanup_result"');
     expect(wrapper.lastIndexOf("report_restore_drill started")).toBeLessThan(
-      wrapper.indexOf("run_with_deadline run_restore_drill_compose up -d --wait --wait-timeout 120 restore-drill-db"),
+      wrapper.indexOf("run_restore_drill_compose up -d --wait --wait-timeout 120 restore-drill-db"),
     );
     expect(wrapper.lastIndexOf("assert_resolved_compose_config")).toBeLessThan(
       wrapper.lastIndexOf("report_restore_drill started"),
@@ -1413,7 +1417,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).toContain("RESTORE_DRILL_POSTGRES_TMPFS_BYTES");
     expect(wrapper).toContain("RESTORE_DRILL_PAYLOAD_TMPFS_BYTES");
     expect(wrapper.lastIndexOf("assert_restore_drill_memory_capacity")).toBeLessThan(
-      wrapper.lastIndexOf('assert_admincore_archive_crypto_cli "$ADMINCORE_API_IMAGE"'),
+      wrapper.lastIndexOf('assert_admincore_archive_crypto_cli "$RESTORE_DRILL_API_IMAGE_ID"'),
     );
   });
 
@@ -1623,7 +1627,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
       wrapper.lastIndexOf("CURRENT_STAGE=fetch"),
     );
 
-    expect(wrapper).toContain('AUDIT_OUTBOX_FILE="${SCRATCH_TMP_DIR}/pending-audit-${RUN_ID}.json"');
+    expect(wrapper).toContain('AUDIT_OUTBOX_FILE="${AUDIT_OUTBOX_DIR}/pending-audit-${RUN_ID}.json"');
     expect(wrapper).toContain("write_audit_outbox");
     expect(wrapper).toContain('start_attempted: process.env.START_REPORT_ATTEMPTED === "true"');
     expect(wrapper).toContain('start_confirmed: process.env.START_REPORT_SENT === "true"');
@@ -1662,7 +1666,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
     const recovery = wrapper.slice(wrapper.indexOf('if [ "$1" = "--recover-scratch" ]; then'));
 
-    expect(wrapper).toContain('"$SCRATCH_TMP_DIR"/pending-audit-*.json');
+    expect(wrapper).toContain('"$AUDIT_OUTBOX_DIR"/pending-audit-*.json');
     expect(wrapper).toContain("assert_verified_audit_outbox_files");
     expect(wrapper).toContain("reconcile_audit_outbox");
     expect(recovery).toContain("reconcile_audit_outbox");
@@ -1835,12 +1839,135 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).toContain("run_restore_drill_compose run --rm --no-deps restore-drill-fetcher");
   });
 
+  it("wykonuje Compose przez funkcję shella, a nie jako program timeout", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-timeout-"));
+    const deployDirectory = join(directory, "deploy");
+    const scriptsDirectory = join(deployDirectory, "scripts");
+    const libraryDirectory = join(scriptsDirectory, "lib");
+    const binDirectory = join(directory, "bin");
+    const dockerLog = join(directory, "docker.log");
+    const script = join(scriptsDirectory, "run-restore-drill.sh");
+    const workRoot = join("/var/tmp", `predikta-restore-drill-timeout-${directory.split("/").at(-1)}`);
+
+    try {
+      mkdirSync(libraryDirectory, { recursive: true });
+      mkdirSync(binDirectory);
+      copyFileSync(runRestoreDrillScript, script);
+      copyFileSync(backupHealthLibrary, join(libraryDirectory, "backup-health.sh"));
+      copyFileSync(restoreDrillComposeOverrideFile, join(deployDirectory, "compose.restore-drill.yaml"));
+      writeFileSync(
+        join(deployDirectory, ".env"),
+        [
+          "COMPOSE_PROJECT_NAME=timeout-test",
+          "DATA_ROOT=./volumes",
+          `RESTORE_DRILL_WORK_ROOT=${workRoot}`,
+          "RESTORE_DRILL_WORKER_UID=1000",
+          "RESTORE_DRILL_WORKER_GID=1000",
+          "RESTORE_DRILL_TIMEOUT_SECONDS=60",
+          "POSTGRES_PORT=5432",
+          "JWT_EXPIRY=3600",
+          "ADMINCORE_API_IMAGE=admincore-api:local",
+          "BACKUP_ENCRYPTION_KEY=test-encryption-key",
+          "BACKUP_SIGNING_KEY=test-signing-key",
+          "S3_BACKUP_ENDPOINT=https://s3.example.test",
+          "S3_BACKUP_BUCKET=backup-bucket",
+          "S3_BACKUP_ACCESS_KEY=test-access-key",
+          "S3_BACKUP_SECRET_KEY=test-secret-key",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(binDirectory, "docker"),
+        `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$DOCKER_LOG"
+if [ "$1" = image ] && [ "$2" = inspect ]; then printf '%s\\n' 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; exit 0; fi
+if [ "$1" = run ]; then exit 0; fi
+if [ "$1" = compose ]; then exit 0; fi
+if [ "$1" = ps ] || [ "$1" = volume ] || [ "$1" = network ]; then exit 0; fi
+exit 99
+`,
+        { encoding: "utf8", mode: 0o755 },
+      );
+
+      const result = spawnSync("bash", [script, "--confirm-scratch"], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          DOCKER_LOG: dockerLog,
+          PATH: `${binDirectory}:${process.env.PATH}`,
+          RESTORE_DRILL_ENABLED: "true",
+          RESTORE_DRILL_ONCE: "true",
+          TMPDIR: directory,
+        },
+      });
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).not.toMatch(/failed to run command.*run_restore_drill_compose/);
+      expect(readFileSync(dockerLog, "utf8")).toContain("compose");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+      rmSync(workRoot, { force: true, recursive: true });
+    }
+  });
+
+  it("utrwala outbox audytu poza /tmp i zabezpiecza katalog oraz marker", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+
+    expect(wrapper).toContain(
+      'AUDIT_OUTBOX_DIR="$(realpath -m -- "$data_root")/backup-health/restore-drill-outbox/$INSTANCE_PROJECT_NAME"',
+    );
+    expect(wrapper).toContain('AUDIT_OUTBOX_FILE="${AUDIT_OUTBOX_DIR}/pending-audit-${RUN_ID}.json"');
+    expect(wrapper).toContain('mkdir -p -- "$AUDIT_OUTBOX_DIR"');
+    expect(wrapper).toContain('sync -d "$AUDIT_OUTBOX_DIR"');
+    expect(wrapper).not.toContain('"$SCRATCH_TMP_DIR"/pending-audit-*.json');
+  });
+
+  it("przypina obrazy scratch do lokalnych digestów obrazu przed uruchomieniem", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const scratchCompose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
+
+    expect(wrapper).toContain("resolve_local_image_id");
+    expect(wrapper).toContain("RESTORE_DRILL_API_IMAGE_ID");
+    expect(wrapper).toContain("RESTORE_DRILL_POSTGRES_IMAGE_ID");
+    expect(wrapper).toContain("docker image inspect --format '{{.Id}}'");
+    expect(wrapper).toContain("docker inspect --format '{{.Image}}'");
+    expect(scratchCompose).toContain("image: ${RESTORE_DRILL_POSTGRES_IMAGE_ID:?}");
+    expect(scratchCompose).toContain("image: ${RESTORE_DRILL_API_IMAGE_ID:?}");
+    expect(scratchCompose).not.toContain("    build:");
+  });
+
+  it("serializuje globalne inwarianty przed liczeniem pozostałych rekordów", () => {
+    const migration = readFileSync(serializeGlobalSafetyGuardsMigration, "utf8");
+    const verifier = readFileSync(restoreDrillVerifierScript, "utf8");
+    const superAdminFunction = migration.slice(
+      migration.indexOf("CREATE OR REPLACE FUNCTION public.prevent_last_super_admin_loss()"),
+      migration.indexOf("CREATE OR REPLACE FUNCTION public.prevent_last_auth_provider_disabled()"),
+    );
+    const authProviderFunction = migration.slice(
+      migration.indexOf("CREATE OR REPLACE FUNCTION public.prevent_last_auth_provider_disabled()"),
+    );
+
+    expect(migration).toContain("CREATE OR REPLACE FUNCTION public.prevent_last_super_admin_loss()");
+    expect(migration).toContain("CREATE OR REPLACE FUNCTION public.prevent_last_auth_provider_disabled()");
+    expect(migration).toContain("pg_advisory_xact_lock(84224001)");
+    expect(migration).toContain("pg_advisory_xact_lock(84224002)");
+    expect(migration).toContain("Nie można usunąć ostatniego super_admina");
+    expect(migration).toContain("Nie można wyłączyć ostatniej aktywnej metody logowania");
+    expect(migration).toContain("SECURITY DEFINER");
+    expect(migration).toContain("SET search_path = public");
+    expect(superAdminFunction.match(/pg_advisory_xact_lock\(84224001\)/g)).toHaveLength(2);
+    expect(authProviderFunction.match(/pg_advisory_xact_lock\(84224002\)/g)).toHaveLength(2);
+    expect(verifier).toContain("pg_get_functiondef('public.prevent_last_super_admin_loss()'::regprocedure)");
+    expect(verifier).toContain("pg_get_functiondef('public.prevent_last_auth_provider_disabled()'::regprocedure)");
+  });
+
   it("rozwiązuje wszystkie interpolacje Compose z zaufanego deploy env i zapisuje je do pliku runu", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
     const expectedRunValues = [
       "POSTGRES_PORT",
       "JWT_EXPIRY",
-      "ADMINCORE_API_IMAGE",
+      "RESTORE_DRILL_API_IMAGE_ID",
+      "RESTORE_DRILL_POSTGRES_IMAGE_ID",
       "RESTORE_DRILL_WORKER_UID",
       "RESTORE_DRILL_WORKER_GID",
       "RESTORE_DRILL_MAX_ARCHIVE_BYTES",
@@ -1996,7 +2123,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
 
     expect(wrapper).toContain("--tmpfs /tmp:rw,noexec,nosuid,noswap,size=16m");
     expect(wrapper).toContain("nie obsługuje opcji tmpfs noswap");
-    expect(wrapper.indexOf('assert_admincore_archive_crypto_cli "$ADMINCORE_API_IMAGE"')).toBeLessThan(
+    expect(wrapper.indexOf('assert_admincore_archive_crypto_cli "$RESTORE_DRILL_API_IMAGE_ID"')).toBeLessThan(
       wrapper.indexOf("up -d --wait --wait-timeout 120 restore-drill-db"),
     );
   });
@@ -2013,7 +2140,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
         dockerStub,
         `#!/bin/sh
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
-if [ "$1" = image ] && [ "$2" = inspect ]; then exit 0; fi
+if [ "$1" = image ] && [ "$2" = inspect ]; then printf '%s\\n' 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; exit 0; fi
 if [ "$1" = run ] && printf '%s' "$*" | grep -q 'test -r /app/backup-archive-crypto.js'; then exit 1; fi
 if [ "$1" = run ]; then exit 0; fi
 if [ "$1" = ps ] || [ "$1" = volume ] || [ "$1" = network ]; then exit 0; fi

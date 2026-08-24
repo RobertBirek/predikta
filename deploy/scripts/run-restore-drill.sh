@@ -10,6 +10,7 @@ RUN_ENV_FILE=""
 RUN_ID=""
 SCRATCH_TMP_DIR=""
 AUDIT_OUTBOX_FILE=""
+AUDIT_OUTBOX_DIR=""
 INSTANCE_PROJECT_NAME=""
 RESTORE_DRILL_WORK_ROOT=""
 RESTORE_DRILL_WORKER_UID=""
@@ -30,6 +31,9 @@ OUTBOX_CLEANUP_RESULT=pending
 TERMINAL_DURATION_MS=""
 RESTORE_DRILL_TIMEOUT_SECONDS=""
 RESTORE_DRILL_CLEANUP_TIMEOUT_SECONDS=30
+RESTORE_DRILL_POSTGRES_SOURCE_IMAGE="supabase/postgres:15.8.1.085"
+RESTORE_DRILL_API_IMAGE_ID=""
+RESTORE_DRILL_POSTGRES_IMAGE_ID=""
 
 usage() {
   printf '%s\n' 'usage: run-restore-drill.sh --confirm-scratch|--recover-scratch' >&2
@@ -104,7 +108,26 @@ resolve_restore_drill_base_inputs() {
   local data_root
   data_root="$DATA_ROOT"
   [[ "$data_root" = /* ]] || data_root="${DEPLOY_DIR}/${data_root}"
-  BACKUP_HEALTH_FILE="$(realpath -m -- "$data_root")/backup-health/backup-health.state"
+  data_root="$(realpath -m -- "$data_root")"
+  DATA_ROOT="$data_root"
+  BACKUP_HEALTH_FILE="${data_root}/backup-health/backup-health.state"
+  AUDIT_OUTBOX_DIR="$(realpath -m -- "$data_root")/backup-health/restore-drill-outbox/$INSTANCE_PROJECT_NAME"
+}
+
+prepare_audit_outbox_dir() {
+  local owner mode
+  if [ -e "$AUDIT_OUTBOX_DIR" ]; then
+    [ -d "$AUDIT_OUTBOX_DIR" ] && [ ! -L "$AUDIT_OUTBOX_DIR" ] || die 'Katalog outboxa audytu restore drillu jest niebezpieczny'
+  else
+    (umask 077 && mkdir -p -- "$AUDIT_OUTBOX_DIR") || die 'Nie można utworzyć katalogu outboxa audytu restore drillu'
+  fi
+  owner="$(stat -c '%u' "$AUDIT_OUTBOX_DIR")"
+  mode="$(stat -c '%a' "$AUDIT_OUTBOX_DIR")"
+  [ "$owner" = "$(id -u)" ] && [ "$mode" = "700" ] || die 'Katalog outboxa audytu restore drillu musi należeć do bieżącego użytkownika i mieć tryb 0700'
+}
+
+assert_private_audit_outbox_dir() {
+  [ -d "$AUDIT_OUTBOX_DIR" ] && [ ! -L "$AUDIT_OUTBOX_DIR" ] && [ "$(stat -c '%u' "$AUDIT_OUTBOX_DIR")" = "$(id -u)" ] && [ "$(stat -c '%a' "$AUDIT_OUTBOX_DIR")" = "700" ]
 }
 
 resolve_restore_drill_compose_inputs() {
@@ -168,16 +191,22 @@ collect_cleanup_resource_ids() {
 assert_admincore_archive_crypto_cli() {
   local image="$1"
   # Capability probe, not a runtime worker: keep this intentionally tighter than Compose services.
-  docker image inspect "$image" >/dev/null 2>&1 ||
-    die "Brak lokalnego obrazu admincore-api: $image. Zbuduj lub pobierz właściwy obraz przed uruchomieniem restore drillu."
-  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true --read-only --user node:node \
+  run_with_deadline docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true --read-only --user node:node \
     --tmpfs /tmp:rw,noexec,nosuid,noswap,size=16m --pids-limit 32 --memory 64m --cpus 0.25 --entrypoint /bin/sh \
     "$image" -ceu ':' >/dev/null 2>&1 ||
     die "Host lub Docker nie obsługuje opcji tmpfs noswap wymaganej przez restore drill. Zaktualizuj Docker/host albo nie uruchamiaj drillu."
-  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true --read-only --user node:node \
+  run_with_deadline docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true --read-only --user node:node \
     --tmpfs /tmp:rw,noexec,nosuid,noswap,size=16m --pids-limit 32 --memory 64m --cpus 0.25 --entrypoint /bin/sh \
     "$image" -ceu 'test -r /app/backup-archive-crypto.js' >/dev/null 2>&1 ||
     die "Obraz admincore-api: $image nie zawiera wymaganego /app/backup-archive-crypto.js. Uruchom: docker compose --env-file deploy/.env -f deploy/compose.yaml build admincore-api; potem uruchom restore drill ponownie."
+}
+
+resolve_local_image_id() {
+  local source_image="$1" image_id
+  image_id="$(run_with_deadline docker image inspect --format '{{.Id}}' "$source_image")" ||
+    die "Brak lokalnego obrazu: $source_image. Zbuduj lub pobierz właściwy obraz przed uruchomieniem restore drillu."
+  [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || die "Obraz $source_image nie ma prawidłowego lokalnego ID sha256"
+  printf '%s' "$image_id"
 }
 
 prepare_scratch_tmp_dir() {
@@ -319,7 +348,8 @@ is_valid_instance_project_name() {
 write_audit_outbox() {
   local temporary
   [ -n "$AUDIT_OUTBOX_FILE" ] || return 1
-  temporary="$(mktemp "${SCRATCH_TMP_DIR}/.pending-audit-${RUN_ID}.tmp.XXXXXX")" || return 1
+  assert_private_audit_outbox_dir || return 1
+  temporary="$(mktemp "${AUDIT_OUTBOX_DIR}/.pending-audit-${RUN_ID}.tmp.XXXXXX")" || return 1
   chmod 600 "$temporary" || return 1
   INSTANCE_PROJECT_NAME="$INSTANCE_PROJECT_NAME" RUN_ID="$RUN_ID" STARTED_AT_MS="$STARTED_AT_MS" START_REPORT_ATTEMPTED="$START_REPORT_ATTEMPTED" START_REPORT_SENT="$START_REPORT_SENT" BACKUP_ID_HASH="$BACKUP_ID_HASH" CURRENT_STAGE="$CURRENT_STAGE" DESIRED_TERMINAL_STATUS="$DESIRED_TERMINAL_STATUS" OUTBOX_CLEANUP_RESULT="$OUTBOX_CLEANUP_RESULT" TERMINAL_DURATION_MS="$TERMINAL_DURATION_MS" node --input-type=module - <<'NODE' > "$temporary" || { rm -f -- "$temporary"; return 1; }
 const startedAt = Number(process.env.STARTED_AT_MS);
@@ -340,12 +370,12 @@ process.stdout.write(JSON.stringify({
 }) + "\n");
 NODE
   [ -f "$temporary" ] && [ ! -L "$temporary" ] && [ "$(stat -c '%u' "$temporary")" = "$(id -u)" ] && [ "$(stat -c '%a' "$temporary")" = 600 ] || { rm -f -- "$temporary"; return 1; }
-  sync -f "$temporary" && mv -f -- "$temporary" "$AUDIT_OUTBOX_FILE" && sync -f "$AUDIT_OUTBOX_FILE" && sync -d "$SCRATCH_TMP_DIR"
+  sync -f "$temporary" && mv -f -- "$temporary" "$AUDIT_OUTBOX_FILE" && sync -f "$AUDIT_OUTBOX_FILE" && sync -d "$AUDIT_OUTBOX_DIR"
 }
 
 assert_audit_outbox_file() {
   local file="$1" run_id="$2"
-  [ "$file" = "${SCRATCH_TMP_DIR}/pending-audit-${run_id}.json" ] && [ -f "$file" ] && [ ! -L "$file" ] && [ "$(stat -c '%u' "$file")" = "$(id -u)" ] && [ "$(stat -c '%a' "$file")" = 600 ]
+  assert_private_audit_outbox_dir && [ "$file" = "${AUDIT_OUTBOX_DIR}/pending-audit-${run_id}.json" ] && [ -f "$file" ] && [ ! -L "$file" ] && [ "$(stat -c '%u' "$file")" = "$(id -u)" ] && [ "$(stat -c '%a' "$file")" = 600 ]
 }
 
 read_audit_outbox() {
@@ -418,8 +448,8 @@ assert_scratch_db_container() {
   [ -z "$result" ] || mapfile -t container_ids <<< "$result"
   [ "${#container_ids[@]}" -eq 1 ] || die 'Wymagany jest dokładnie jeden kontener scratch PostgreSQL'
   container_id="${container_ids[0]}"
-  image="$(run_with_deadline docker inspect --format '{{.Config.Image}}' "$container_id")" || die 'Przekroczono deadline podczas inspekcji scratch PostgreSQL'
-  [ "$image" = "supabase/postgres:15.8.1.085" ] || die 'Kontener scratch PostgreSQL ma nieoczekiwany obraz'
+  image="$(run_with_deadline docker inspect --format '{{.Image}}' "$container_id")" || die 'Przekroczono deadline podczas inspekcji scratch PostgreSQL'
+  [ "$image" = "$RESTORE_DRILL_POSTGRES_IMAGE_ID" ] || die 'Kontener scratch PostgreSQL ma nieoczekiwany obraz'
   labels="$(run_with_deadline docker inspect --format '{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$container_id")" || die 'Przekroczono deadline podczas inspekcji scratch PostgreSQL'
   [ "$labels" = "${INSTANCE_PROJECT_NAME}|${RUN_ID}|${RUN_PROJECT}|restore-drill-db" ] || die 'Kontener scratch PostgreSQL ma nieoczekiwane etykiety'
   [ "$(run_with_deadline docker inspect --format '{{json .NetworkSettings.Ports}}' "$container_id")" = "null" ] || die 'Kontener scratch PostgreSQL nie może publikować portów'
@@ -508,7 +538,7 @@ assert_current_run_resources() {
 }
 
 run_restore_drill_compose() {
-  env -u RESTORE_DRILL_RUN_ID \
+  run_with_deadline env -u RESTORE_DRILL_RUN_ID \
     -u RESTORE_DRILL_INSTANCE_PROJECT \
     -u RESTORE_DRILL_SCRATCH_PASSWORD \
     -u RESTORE_DRILL_SCRATCH_JWT_SECRET \
@@ -527,6 +557,8 @@ run_restore_drill_compose() {
     -u JWT_SECRET \
     -u JWT_EXPIRY \
     -u ADMINCORE_API_IMAGE \
+    -u RESTORE_DRILL_API_IMAGE_ID \
+    -u RESTORE_DRILL_POSTGRES_IMAGE_ID \
     -u BACKUP_ENCRYPTION_KEY \
     -u BACKUP_SIGNING_KEY \
     -u S3_BACKUP_ENDPOINT \
@@ -540,7 +572,7 @@ run_restore_drill_compose() {
 }
 
 assert_resolved_compose_config() {
-  run_with_deadline run_restore_drill_compose config --format json | node --input-type=module -e '
+  run_restore_drill_compose config --format json | node --input-type=module -e '
 let input = "";
 process.stdin.on("data", (chunk) => { input += chunk; });
 process.stdin.on("end", () => {
@@ -555,6 +587,7 @@ process.stdin.on("end", () => {
       jwtSecret: process.env.RESTORE_DRILL_EXPECTED_JWT_SECRET,
       jwtSha256: process.env.RESTORE_DRILL_EXPECTED_JWT_SHA256,
       apiImage: process.env.RESTORE_DRILL_EXPECTED_API_IMAGE,
+      postgresImage: process.env.RESTORE_DRILL_EXPECTED_POSTGRES_IMAGE,
       postgresPort: process.env.RESTORE_DRILL_EXPECTED_POSTGRES_PORT,
       jwtExpiry: process.env.RESTORE_DRILL_EXPECTED_JWT_EXPIRY,
       maxArchiveBytes: process.env.RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES,
@@ -592,7 +625,7 @@ process.stdin.on("end", () => {
     if (
       !exact(keys, expectedServices) || !db || !fetcher || !runner ||
       config.name !== expected.project ||
-       db.image !== "supabase/postgres:15.8.1.085" || !hasRunLabels(db) || db.environment?.POSTGRES_PORT !== expected.postgresPort || String(db.environment?.JWT_EXP) !== expected.jwtExpiry || db.environment?.POSTGRES_PASSWORD !== expected.password || db.environment?.JWT_SECRET !== expected.jwtSecret || !db.command?.includes(`predikta.restore_drill_run_id=${expected.runId}`) || !db.command?.includes(`predikta.restore_drill_jwt_sha256=${expected.jwtSha256}`) || !db.command?.includes(`predikta.restore_drill_jwt_exp=${expected.jwtExpiry}`) || db.environment?.["RESTORE_DRILL_RUN_ID"] !== undefined || (db.ports?.length ?? 0) !== 0 || !hasNetwork(db, "restore-drill-scratch") || !dbHasOnlyScratchMounts || db.pids_limit !== 256 || db.mem_limit !== 2147483648 || db.cpus !== 2 || networks["restore-drill-scratch"]?.name !== `restore-drill-scratch-${expected.runId}` || networks["restore-drill-scratch"]?.internal !== true || networks["restore-drill-fetch"]?.name !== `restore-drill-fetch-${expected.runId}` ||
+       db.image !== expected.postgresImage || !hasRunLabels(db) || db.environment?.POSTGRES_PORT !== expected.postgresPort || String(db.environment?.JWT_EXP) !== expected.jwtExpiry || db.environment?.POSTGRES_PASSWORD !== expected.password || db.environment?.JWT_SECRET !== expected.jwtSecret || !db.command?.includes(`predikta.restore_drill_run_id=${expected.runId}`) || !db.command?.includes(`predikta.restore_drill_jwt_sha256=${expected.jwtSha256}`) || !db.command?.includes(`predikta.restore_drill_jwt_exp=${expected.jwtExpiry}`) || db.environment?.["RESTORE_DRILL_RUN_ID"] !== undefined || (db.ports?.length ?? 0) !== 0 || !hasNetwork(db, "restore-drill-scratch") || !dbHasOnlyScratchMounts || db.pids_limit !== 256 || db.mem_limit !== 2147483648 || db.cpus !== 2 || networks["restore-drill-scratch"]?.name !== `restore-drill-scratch-${expected.runId}` || networks["restore-drill-scratch"]?.internal !== true || networks["restore-drill-fetch"]?.name !== `restore-drill-fetch-${expected.runId}` ||
       volumes["restore-drill-postgres"]?.name !== `restore-drill-postgres-${expected.runId}` || !hasRunLabels(volumes["restore-drill-postgres"]) || volumes["restore-drill-postgres"]?.driver !== "local" || volumes["restore-drill-postgres"]?.driver_opts?.type !== "tmpfs" || volumes["restore-drill-postgres"]?.driver_opts?.device !== "tmpfs" || !exact([...postgresOptions].sort(), [...expectedPostgresOptions].sort()) || volumes["restore-drill-payload"]?.name !== `restore-drill-payload-${expected.runId}` || !hasRunLabels(volumes["restore-drill-payload"]) || !hasRunLabels(networks["restore-drill-scratch"]) || !hasRunLabels(networks["restore-drill-fetch"]) ||
       volumes["restore-drill-payload"]?.driver_opts?.type !== "tmpfs" || volumes["restore-drill-payload"]?.driver_opts?.device !== "tmpfs" || !exact([...payloadOptions].sort(), [...expectedPayloadOptions].sort()) ||
       !hardened(fetcher) || fetcher.image !== expected.apiImage || fetcher.user !== `${expected.workerUid}:${expected.workerGid}` || !hasRunLabels(fetcher) || fetcher.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_BYTES) !== expected.maxArchiveBytes || String(fetcher.environment?.RESTORE_DRILL_MAX_DECOMPRESSED_BYTES) !== expected.maxDecompressedBytes || String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_FILES) !== expected.maxArchiveFiles || String(fetcher.environment?.RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS) !== expected.maxBackupAgeSeconds || fetcher.pids_limit !== 128 || fetcher.mem_limit !== 805306368 || fetcher.cpus !== 1 || !hasNetwork(fetcher, "restore-drill-fetch") || !mount(fetcher, "restore-drill-payload", "/payload", false) || !mount(fetcher, expected.workDir, "/work", false) || !mount(fetcher, scriptsDirectory, "/app/deploy/scripts", true) || fetcherEnvironment.some((key) => key.startsWith("POSTGRES_")) ||
@@ -620,11 +653,11 @@ assert_verified_work_dirs() {
 }
 
 has_instance_orphans() {
-  local files=("$SCRATCH_TMP_DIR"/run-*.env) outbox_files=("$SCRATCH_TMP_DIR"/pending-audit-*.json) work_dirs=("$WORK_PARENT"/run-*)
+  local files=("$SCRATCH_TMP_DIR"/run-*.env) outbox_files=("$AUDIT_OUTBOX_DIR"/pending-audit-*.json) work_dirs=("$WORK_PARENT"/run-*)
   local -a ids
   shopt -s nullglob
   files=("$SCRATCH_TMP_DIR"/run-*.env)
-  outbox_files=("$SCRATCH_TMP_DIR"/pending-audit-*.json)
+  outbox_files=("$AUDIT_OUTBOX_DIR"/pending-audit-*.json)
   work_dirs=("$WORK_PARENT"/run-*)
   shopt -u nullglob
   collect_cleanup_resource_ids ids ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 2
@@ -647,8 +680,9 @@ assert_verified_env_files() {
 
 assert_verified_audit_outbox_files() {
   local file run_id
+  assert_private_audit_outbox_dir || die 'Odmowa odzyskania niezweryfikowanego katalogu outboxa audytu restore drillu'
   shopt -s nullglob
-  for file in "$SCRATCH_TMP_DIR"/pending-audit-*.json; do
+  for file in "$AUDIT_OUTBOX_DIR"/pending-audit-*.json; do
     run_id="${file##*/pending-audit-}"
     run_id="${run_id%.json}"
     is_valid_run_id "$run_id" && read_audit_outbox "$file" "$run_id" || die 'Odmowa odzyskania niezweryfikowanego markera audytu restore drillu'
@@ -952,9 +986,11 @@ require_cmd timeout
 require_cmd sync
 
 resolve_restore_drill_base_inputs
+DEADLINE_EPOCH=$(( $(date +%s) + RESTORE_DRILL_TIMEOUT_SECONDS ))
 
 prepare_scratch_tmp_dir
 prepare_restore_drill_work_parent
+prepare_audit_outbox_dir
 
 exec {LOCK_FD}>"${SCRATCH_TMP_DIR}/restore-drill.lock"
 flock -n "$LOCK_FD" || die 'Restore drill już działa dla tej instancji'
@@ -973,7 +1009,7 @@ if [ "$1" = "--recover-scratch" ]; then
   remove_verified_instance_resources
   assert_no_instance_resources || die 'Nie udało się usunąć wszystkich zasobów restore drillu'
   shopt -s nullglob
-  for outbox_file in "$SCRATCH_TMP_DIR"/pending-audit-*.json; do
+  for outbox_file in "$AUDIT_OUTBOX_DIR"/pending-audit-*.json; do
     reconcile_audit_outbox "$outbox_file" || { drill_health_set drill_audit_last_result failed || true; drill_health_set drill_last_result failed || true; exit 1; }
   done
   shopt -u nullglob
@@ -987,7 +1023,9 @@ RESTORE_DRILL_ONCE="$(resolve_config_value "RESTORE_DRILL_ONCE" "false")"
 [ "$RESTORE_DRILL_ONCE" = "true" ] || die 'RESTORE_DRILL_ONCE must equal true'
 resolve_restore_drill_compose_inputs
 assert_restore_drill_memory_capacity
-assert_admincore_archive_crypto_cli "$ADMINCORE_API_IMAGE"
+RESTORE_DRILL_API_IMAGE_ID="$(resolve_local_image_id "$ADMINCORE_API_IMAGE")"
+RESTORE_DRILL_POSTGRES_IMAGE_ID="$(resolve_local_image_id "$RESTORE_DRILL_POSTGRES_SOURCE_IMAGE")"
+assert_admincore_archive_crypto_cli "$RESTORE_DRILL_API_IMAGE_ID"
 assert_restore_drill_disk_space
 
 RUN_ID="$(openssl rand -hex 16)"
@@ -995,7 +1033,6 @@ RUN_PROJECT="${INSTANCE_PROJECT_NAME}_restore_drill_${RUN_ID}"
 trap finish_restore_drill EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-DEADLINE_EPOCH=$(( $(date +%s) + RESTORE_DRILL_TIMEOUT_SECONDS ))
 # prepare_restore_drill_work_dir is intentionally reached only after the finalizer.
 prepare_run_work_dir
 umask 077
@@ -1017,7 +1054,8 @@ printf '%s\n' \
   "RESTORE_DRILL_WORKER_GID=$RESTORE_DRILL_WORKER_GID" \
   "POSTGRES_PORT=$POSTGRES_PORT" \
   "JWT_EXPIRY=$JWT_EXPIRY" \
-  "ADMINCORE_API_IMAGE=$ADMINCORE_API_IMAGE" \
+  "RESTORE_DRILL_API_IMAGE_ID=$RESTORE_DRILL_API_IMAGE_ID" \
+  "RESTORE_DRILL_POSTGRES_IMAGE_ID=$RESTORE_DRILL_POSTGRES_IMAGE_ID" \
   "RESTORE_DRILL_MAX_ARCHIVE_BYTES=$RESTORE_DRILL_MAX_ARCHIVE_BYTES" \
   "RESTORE_DRILL_MAX_DECOMPRESSED_BYTES=$RESTORE_DRILL_MAX_DECOMPRESSED_BYTES" \
   "RESTORE_DRILL_MAX_ARCHIVE_FILES=$RESTORE_DRILL_MAX_ARCHIVE_FILES" \
@@ -1041,7 +1079,8 @@ export RESTORE_DRILL_EXPECTED_WORK_DIR="$WORK_DIR"
 export RESTORE_DRILL_EXPECTED_PASSWORD="$SCRATCH_PASSWORD"
 export RESTORE_DRILL_EXPECTED_JWT_SECRET="$SCRATCH_JWT_SECRET"
 export RESTORE_DRILL_EXPECTED_JWT_SHA256="$SCRATCH_JWT_SHA256"
-export RESTORE_DRILL_EXPECTED_API_IMAGE="$ADMINCORE_API_IMAGE"
+export RESTORE_DRILL_EXPECTED_API_IMAGE="$RESTORE_DRILL_API_IMAGE_ID"
+export RESTORE_DRILL_EXPECTED_POSTGRES_IMAGE="$RESTORE_DRILL_POSTGRES_IMAGE_ID"
 export RESTORE_DRILL_EXPECTED_POSTGRES_PORT="$POSTGRES_PORT"
 export RESTORE_DRILL_EXPECTED_JWT_EXPIRY="$JWT_EXPIRY"
 export RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES="$RESTORE_DRILL_MAX_ARCHIVE_BYTES"
@@ -1053,10 +1092,10 @@ export RESTORE_DRILL_EXPECTED_POSTGRES_TMPFS_BYTES="$RESTORE_DRILL_POSTGRES_TMPF
 export RESTORE_DRILL_EXPECTED_WORKER_UID="$RESTORE_DRILL_WORKER_UID"
 export RESTORE_DRILL_EXPECTED_WORKER_GID="$RESTORE_DRILL_WORKER_GID"
 assert_resolved_compose_config
-unset RESTORE_DRILL_DEPLOY_DIR RESTORE_DRILL_EXPECTED_RUN_ID RESTORE_DRILL_EXPECTED_INSTANCE RESTORE_DRILL_EXPECTED_PROJECT RESTORE_DRILL_EXPECTED_WORK_DIR RESTORE_DRILL_EXPECTED_PASSWORD RESTORE_DRILL_EXPECTED_JWT_SECRET RESTORE_DRILL_EXPECTED_JWT_SHA256 RESTORE_DRILL_EXPECTED_API_IMAGE RESTORE_DRILL_EXPECTED_POSTGRES_PORT RESTORE_DRILL_EXPECTED_JWT_EXPIRY RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES RESTORE_DRILL_EXPECTED_MAX_DECOMPRESSED_BYTES RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_FILES RESTORE_DRILL_EXPECTED_MAX_BACKUP_AGE_SECONDS RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES RESTORE_DRILL_EXPECTED_POSTGRES_TMPFS_BYTES RESTORE_DRILL_EXPECTED_WORKER_UID RESTORE_DRILL_EXPECTED_WORKER_GID SCRATCH_PASSWORD SCRATCH_JWT_SECRET SCRATCH_JWT_SHA256
+unset RESTORE_DRILL_DEPLOY_DIR RESTORE_DRILL_EXPECTED_RUN_ID RESTORE_DRILL_EXPECTED_INSTANCE RESTORE_DRILL_EXPECTED_PROJECT RESTORE_DRILL_EXPECTED_WORK_DIR RESTORE_DRILL_EXPECTED_PASSWORD RESTORE_DRILL_EXPECTED_JWT_SECRET RESTORE_DRILL_EXPECTED_JWT_SHA256 RESTORE_DRILL_EXPECTED_API_IMAGE RESTORE_DRILL_EXPECTED_POSTGRES_IMAGE RESTORE_DRILL_EXPECTED_POSTGRES_PORT RESTORE_DRILL_EXPECTED_JWT_EXPIRY RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES RESTORE_DRILL_EXPECTED_MAX_DECOMPRESSED_BYTES RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_FILES RESTORE_DRILL_EXPECTED_MAX_BACKUP_AGE_SECONDS RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES RESTORE_DRILL_EXPECTED_POSTGRES_TMPFS_BYTES RESTORE_DRILL_EXPECTED_WORKER_UID RESTORE_DRILL_EXPECTED_WORKER_GID SCRATCH_PASSWORD SCRATCH_JWT_SECRET SCRATCH_JWT_SHA256
 CURRENT_STAGE=preflight
 STARTED_AT_MS="$(date +%s%3N)"
-AUDIT_OUTBOX_FILE="${SCRATCH_TMP_DIR}/pending-audit-${RUN_ID}.json"
+AUDIT_OUTBOX_FILE="${AUDIT_OUTBOX_DIR}/pending-audit-${RUN_ID}.json"
 write_audit_outbox || die 'Nie można utrwalić markera audytu restore drillu'
 drill_health_set drill_last_attempt_at "$(date +%s)"
 drill_health_set drill_last_run_id "$RUN_ID"
@@ -1066,16 +1105,16 @@ write_audit_outbox || die 'Nie można utrwalić markera audytu restore drillu'
 report_restore_drill started pending
 START_REPORT_SENT=true
 write_audit_outbox || die 'Nie można utrwalić markera audytu restore drillu'
-run_with_deadline run_restore_drill_compose up -d --wait --wait-timeout 120 restore-drill-db
+run_restore_drill_compose up -d --wait --wait-timeout 120 restore-drill-db
 assert_scratch_db_container
 # This constrained runner path checks the PostgreSQL marker before the fetcher gains access to S3.
-run_with_deadline run_restore_drill_compose run --rm --no-deps restore-drill-runner --check-db
+run_restore_drill_compose run --rm --no-deps restore-drill-runner --check-db
 CURRENT_STAGE=fetch
 write_audit_outbox || die 'Nie można utrwalić markera audytu restore drillu'
-run_with_deadline run_restore_drill_compose run --rm --no-deps restore-drill-fetcher
-BACKUP_ID_HASH="$(run_with_deadline run_restore_drill_compose run --rm --no-deps restore-drill-runner --backup-id-hash)"
+run_restore_drill_compose run --rm --no-deps restore-drill-fetcher
+BACKUP_ID_HASH="$(run_restore_drill_compose run --rm --no-deps restore-drill-runner --backup-id-hash)"
 [[ "$BACKUP_ID_HASH" =~ ^[a-f0-9]{64}$ ]] || die 'Nieprawidłowy hash backupu restore drillu'
 write_audit_outbox || die 'Nie można utrwalić markera audytu restore drillu'
 CURRENT_STAGE=restore
 write_audit_outbox || die 'Nie można utrwalić markera audytu restore drillu'
-run_with_deadline run_restore_drill_compose run --rm --no-deps restore-drill-runner
+run_restore_drill_compose run --rm --no-deps restore-drill-runner

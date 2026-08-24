@@ -28,8 +28,8 @@ Reguły prawno-compliance dla Predikty są opisane w `LEGAL_COMPLIANCE.md` i są
 
 ## Krytyczne reguły nieprzekraczalne
 
-- nie wolno utracić ostatniego super_admina — egzekwowane przez trigger DB `trg_prevent_last_super_admin_loss`,
-- nie wolno wyłączyć wszystkich bezpiecznych metod logowania — egzekwowane przez trigger DB `trg_prevent_last_auth_provider_disabled`,
+- nie wolno utracić ostatniego super_admina — egzekwowane przez trigger DB `trg_prevent_last_super_admin_loss` z transakcyjną blokadą advisory przed zliczeniem,
+- nie wolno wyłączyć wszystkich bezpiecznych metod logowania — egzekwowane przez trigger DB `trg_prevent_last_auth_provider_disabled` z odrębną transakcyjną blokadą advisory przed zliczeniem,
 - maintenance mode nie może zablokować admina,
 - sekrety SMTP i webhooków nie mogą wracać do klienta,
 - audit log nie może być swobodnie modyfikowany z UI,
