@@ -1300,15 +1300,15 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
 
     expect(wrapper).toContain("assert_no_instance_resources || die");
     expect(zeroCheck).toContain(
-      'docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME"',
+      'collect_cleanup_resource_ids ids ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME"',
     );
     expect(zeroCheck).toContain(
-      'docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME"',
+      'collect_cleanup_resource_ids ids volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME"',
     );
     expect(zeroCheck).toContain(
-      'docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME"',
+      'collect_cleanup_resource_ids ids network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME"',
     );
-    expect(zeroCheck).toContain("! has_instance_orphans");
+    expect(zeroCheck).toContain("if has_instance_orphans; then");
   });
 
   it("definiuje atomowy, service-role-only kontrakt przejść audytu restore drillu", () => {
@@ -1327,6 +1327,83 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(migration).toContain(
       "GRANT EXECUTE ON FUNCTION public.record_restore_drill_audit(text,text,text,text,integer,text) TO service_role",
     );
+  });
+
+  it("izoluje błędy walidacji cleanupu od finalizatora i nadal próbuje audytu terminalnego", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const cleanup = wrapper.slice(wrapper.indexOf("cleanup()"), wrapper.indexOf("finish_restore_drill()"));
+    const finalizer = wrapper.slice(wrapper.indexOf("finish_restore_drill()"), wrapper.indexOf('if [ "$#"'));
+
+    expect(cleanup).toContain("( remove_current_run_resources ) || cleanup_code=1");
+    expect(cleanup).toContain("( assert_current_run_removed ) || cleanup_code=1");
+    expect(finalizer).toContain('if [ "$START_REPORT_ATTEMPTED" = true ]; then');
+    expect(finalizer).toContain('report_restore_drill "$terminal_status" "$cleanup_result"');
+  });
+
+  it("ogranicza czasowo listy, inspecty i usuwanie zasobów oraz plików cleanupu", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const recoveryCleanup = wrapper.slice(
+      wrapper.indexOf("assert_verified_instance_resources()"),
+      wrapper.indexOf("assert_scratch_db_container()"),
+    );
+    const currentCleanup = wrapper.slice(
+      wrapper.indexOf("assert_current_run_resources()"),
+      wrapper.indexOf("run_restore_drill_compose()"),
+    );
+    const removal = wrapper.slice(
+      wrapper.indexOf("remove_verified_instance_resources()"),
+      wrapper.indexOf("assert_current_run_removed()"),
+    );
+
+    expect(wrapper).toContain("collect_cleanup_resource_ids()");
+    expect(recoveryCleanup).toContain("collect_cleanup_resource_ids");
+    expect(currentCleanup).toContain("run_cleanup_command docker inspect");
+    expect(removal).toContain("run_cleanup_command docker rm -f");
+    expect(removal).toContain("run_cleanup_command docker volume rm -f");
+    expect(removal).toContain("run_cleanup_command docker network rm");
+    expect(wrapper).toContain("run_cleanup_command rm -f");
+    expect(wrapper).toContain("run_cleanup_command rm -rf");
+    expect(recoveryCleanup).not.toContain("done < <(docker");
+    expect(currentCleanup).not.toContain("done < <(docker");
+  });
+
+  it("odrzuca nieoznaczone lub błędnie oznaczone zasoby o oczekiwanym prefiksie", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const zeroCheck = wrapper.slice(
+      wrapper.indexOf("assert_expected_prefix_resources_are_verified()"),
+      wrapper.indexOf("drill_health_set()"),
+    );
+    const recovery = wrapper.slice(
+      wrapper.indexOf('if [ "$1" = "--recover-scratch" ]; then'),
+      wrapper.indexOf("remove_verified_instance_resources", wrapper.indexOf('if [ "$1" = "--recover-scratch" ]; then')),
+    );
+
+    expect(zeroCheck).toContain("assert_expected_prefix_resources_are_verified");
+    expect(zeroCheck).toContain("name=${INSTANCE_PROJECT_NAME}_restore_drill_");
+    expect(zeroCheck).toContain("for expected_prefix in restore-drill-postgres- restore-drill-payload-");
+    expect(zeroCheck).toContain("for expected_prefix in restore-drill-scratch- restore-drill-fetch-");
+    expect(zeroCheck).toContain("Odmowa potwierdzenia zasobu restore drillu o oczekiwanym prefiksie");
+    expect(recovery).toContain("assert_expected_prefix_resources_are_verified || exit 1");
+  });
+
+  it("domyka terminalnie próbę started z utraconą odpowiedzią, ale nie oznacza jej sukcesem", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const start = wrapper.slice(wrapper.indexOf("CURRENT_STAGE=preflight"), wrapper.indexOf("CURRENT_STAGE=fetch"));
+    const finalizer = wrapper.slice(wrapper.indexOf("finish_restore_drill()"), wrapper.indexOf('if [ "$#"'));
+
+    expect(start.indexOf("START_REPORT_ATTEMPTED=true")).toBeLessThan(
+      start.indexOf("report_restore_drill started pending"),
+    );
+    expect(start.indexOf("report_restore_drill started pending")).toBeLessThan(start.indexOf("START_REPORT_SENT=true"));
+    expect(finalizer).toContain('[ "$START_REPORT_SENT" = true ]');
+  });
+
+  it("instaluje finalizator przed katalogiem runu i nie pozwala częściowemu workdir zatrzymać cleanupu", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+
+    expect(wrapper.indexOf("trap finish_restore_drill EXIT")).toBeLessThan(wrapper.lastIndexOf("prepare_run_work_dir"));
+    expect(wrapper).toContain('[ -z "$WORK_DIR" ] || [ ! -e "$WORK_DIR" ]');
+    expect(wrapper).toContain('[ -z "$RUN_ENV_FILE" ] || [ ! -e "$RUN_ENV_FILE" ]');
   });
 
   it("nie przekazuje tokenu ani sieci audytu do zasobów scratch", () => {
@@ -1382,9 +1459,9 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     );
 
     const instanceRunVolumeFilter =
-      'docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID"';
+      'collect_cleanup_resource_ids ids volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID"';
     const instanceRunNetworkFilter =
-      'docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID"';
+      'collect_cleanup_resource_ids ids network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID"';
     expect(
       currentRunResources.match(new RegExp(instanceRunVolumeFilter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))
         ?.length,
@@ -1396,11 +1473,15 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(currentRunResources).toContain(
       'for expected_name in "restore-drill-postgres-${RUN_ID}" "restore-drill-payload-${RUN_ID}"',
     );
-    expect(currentRunResources).toContain('docker volume ls -q --filter "name=$expected_name"');
+    expect(currentRunResources).toContain(
+      'collect_cleanup_resource_ids ids volume ls -q --filter "name=$expected_name"',
+    );
     expect(currentRunResources).toContain(
       'for expected_name in "restore-drill-scratch-${RUN_ID}" "restore-drill-fetch-${RUN_ID}"',
     );
-    expect(currentRunResources).toContain('docker network ls -q --filter "name=$expected_name"');
+    expect(currentRunResources).toContain(
+      'collect_cleanup_resource_ids ids network ls -q --filter "name=$expected_name"',
+    );
     expect(currentRunResources).toContain('index .Labels "com.docker.compose.project"');
     expect(currentRunResources).toContain('[ "$project" = "$RUN_PROJECT" ]');
     expect(currentRunResources).not.toContain('[ -z "$project" ] ||');
@@ -1460,10 +1541,12 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
       wrapper.indexOf("assert_resolved_compose_config()"),
     );
     const cleanupContainerFilter =
-      'docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID"';
+      'collect_cleanup_resource_ids ids ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID"';
 
     expect(currentRunResources).toContain(cleanupContainerFilter);
-    expect(currentRunResources).toContain('docker ps -aq --filter "name=${RUN_PROJECT}-restore-drill-"');
+    expect(currentRunResources).toContain(
+      'collect_cleanup_resource_ids ids ps -aq --filter "name=${RUN_PROJECT}-restore-drill-"',
+    );
     expect(currentRunResources).not.toContain(
       'label=com.docker.compose.project=$RUN_PROJECT" --filter "name=$RUN_PROJECT',
     );
@@ -1607,6 +1690,7 @@ printf '%s\\n' "$*" >> "$DOCKER_LOG"
 if [ "$1" = image ] && [ "$2" = inspect ]; then exit 0; fi
 if [ "$1" = run ] && printf '%s' "$*" | grep -q 'test -r /app/backup-archive-crypto.js'; then exit 1; fi
 if [ "$1" = run ]; then exit 0; fi
+if [ "$1" = ps ] || [ "$1" = volume ] || [ "$1" = network ]; then exit 0; fi
 exit 99
 `,
         { encoding: "utf8", mode: 0o755 },

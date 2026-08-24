@@ -20,6 +20,7 @@ BACKUP_HEALTH_FILE=""
 CURRENT_STAGE="preflight"
 BACKUP_ID_HASH=""
 STARTED_AT_MS=0
+START_REPORT_ATTEMPTED=false
 START_REPORT_SENT=false
 TERMINAL_REPORT_SENT=false
 RESTORE_DRILL_TIMEOUT_SECONDS=""
@@ -148,6 +149,15 @@ run_cleanup_command() {
   timeout --foreground --kill-after=30s --signal=TERM "${RESTORE_DRILL_CLEANUP_TIMEOUT_SECONDS}s" "$@"
 }
 
+collect_cleanup_resource_ids() {
+  local -n output="$1"
+  local result
+  shift
+  output=()
+  result="$(run_cleanup_command docker "$@")" || return 1
+  [ -z "$result" ] || mapfile -t output <<< "$result"
+}
+
 assert_admincore_archive_crypto_cli() {
   local image="$1"
   # Capability probe, not a runtime worker: keep this intentionally tighter than Compose services.
@@ -273,6 +283,10 @@ is_valid_run_id() {
   [[ "$1" =~ ^[a-f0-9]{32}$ ]]
 }
 
+is_valid_instance_project_name() {
+  [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ ]] && [ "${#1}" -le 39 ]
+}
+
 is_expected_current_service() {
   case "$1" in
     restore-drill-db|restore-drill-fetcher|restore-drill-runner) return 0 ;;
@@ -289,25 +303,26 @@ is_expected_current_network() {
 }
 
 assert_verified_instance_resources() {
-  local id expected_name run_id labels
-  while IFS= read -r id; do
-    [ -z "$id" ] && continue
-    labels="$(docker inspect --format '{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$id")"
+  local id run_id labels
+  local -a ids
+  collect_cleanup_resource_ids ids ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 1
+  for id in "${ids[@]}"; do
+    labels="$(run_cleanup_command docker inspect --format '{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$id")" || return 1
     IFS='|' read -r instance run_id project service <<< "$labels"
     is_valid_run_id "$run_id" && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$project" = "${INSTANCE_PROJECT_NAME}_restore_drill_${run_id}" ] && { [ "$service" = restore-drill-db ] || [ "$service" = restore-drill-fetcher ] || [ "$service" = restore-drill-runner ]; } || die 'Odmowa odzyskania niezweryfikowanego kontenera restore drillu'
-  done < <(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
-  while IFS= read -r id; do
-    [ -z "$id" ] && continue
-    labels="$(docker volume inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")"
+  done
+  collect_cleanup_resource_ids ids volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 1
+  for id in "${ids[@]}"; do
+    labels="$(run_cleanup_command docker volume inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")" || return 1
     IFS='|' read -r name instance run_id project <<< "$labels"
     is_valid_run_id "$run_id" && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$project" = "${INSTANCE_PROJECT_NAME}_restore_drill_${run_id}" ] && { [ "$name" = "restore-drill-postgres-${run_id}" ] || [ "$name" = "restore-drill-payload-${run_id}" ]; } || die 'Odmowa odzyskania niezweryfikowanego wolumenu restore drillu'
-  done < <(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
-  while IFS= read -r id; do
-    [ -z "$id" ] && continue
-    labels="$(docker network inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")"
+  done
+  collect_cleanup_resource_ids ids network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 1
+  for id in "${ids[@]}"; do
+    labels="$(run_cleanup_command docker network inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")" || return 1
     IFS='|' read -r name instance run_id project <<< "$labels"
     is_valid_run_id "$run_id" && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$project" = "${INSTANCE_PROJECT_NAME}_restore_drill_${run_id}" ] && { [ "$name" = "restore-drill-scratch-${run_id}" ] || [ "$name" = "restore-drill-fetch-${run_id}" ]; } || die 'Odmowa odzyskania niezweryfikowanej sieci restore drillu'
-  done < <(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
+  done
 }
 
 assert_scratch_db_container() {
@@ -344,58 +359,59 @@ assert_scratch_db_container() {
 assert_current_run_resources() {
   local id labels instance run_id project service container_name name expected_name
   local -A seen_containers=()
+  local -a ids
 
-  while IFS= read -r id; do
-    [ -z "$id" ] && continue
+  collect_cleanup_resource_ids ids ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID" || return 1
+  for id in "${ids[@]}"; do
     seen_containers["$id"]=1
-    labels="$(docker inspect --format '{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$id")"
+    labels="$(run_cleanup_command docker inspect --format '{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$id")" || return 1
     IFS='|' read -r instance run_id project service <<< "$labels"
-    container_name="$(docker inspect --format '{{.Name}}' "$id")"
+    container_name="$(run_cleanup_command docker inspect --format '{{.Name}}' "$id")" || return 1
     [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] && is_expected_current_service "$service" && [[ "$container_name" = "/${RUN_PROJECT}-${service}-"* ]] || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
-  done < <(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
-
-  # Catch a partially created expected-name container before its labels are written.
-  while IFS= read -r id; do
-    [ -z "$id" ] && continue
-    [ -n "${seen_containers[$id]+x}" ] && continue
-    labels="$(docker inspect --format '{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$id")"
-    IFS='|' read -r instance run_id project service <<< "$labels"
-    container_name="$(docker inspect --format '{{.Name}}' "$id")"
-    [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] && is_expected_current_service "$service" && [[ "$container_name" = "/${RUN_PROJECT}-${service}-"* ]] || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
-  done < <(docker ps -aq --filter "name=${RUN_PROJECT}-restore-drill-")
-
-  while IFS= read -r id; do
-    [ -z "$id" ] && continue
-    labels="$(docker volume inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")"
-    IFS='|' read -r name instance run_id project <<< "$labels"
-    [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] && is_expected_current_volume "$name" || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
-  done < <(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
-
-  for expected_name in "restore-drill-postgres-${RUN_ID}" "restore-drill-payload-${RUN_ID}"; do
-    while IFS= read -r id; do
-      [ -z "$id" ] && continue
-      labels="$(docker volume inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")"
-      IFS='|' read -r name instance run_id project <<< "$labels"
-      [ "$name" = "$expected_name" ] || continue
-      [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
-    done < <(docker volume ls -q --filter "name=$expected_name")
   done
 
-  while IFS= read -r id; do
-    [ -z "$id" ] && continue
-    labels="$(docker network inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")"
-    IFS='|' read -r name instance run_id project <<< "$labels"
-    [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] && is_expected_current_network "$name" || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
-  done < <(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
+  # Catch a partially created expected-name container before its labels are written.
+  collect_cleanup_resource_ids ids ps -aq --filter "name=${RUN_PROJECT}-restore-drill-" || return 1
+  for id in "${ids[@]}"; do
+    [ -n "${seen_containers[$id]+x}" ] && continue
+    labels="$(run_cleanup_command docker inspect --format '{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$id")" || return 1
+    IFS='|' read -r instance run_id project service <<< "$labels"
+    container_name="$(run_cleanup_command docker inspect --format '{{.Name}}' "$id")" || return 1
+    [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] && is_expected_current_service "$service" && [[ "$container_name" = "/${RUN_PROJECT}-${service}-"* ]] || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
+  done
 
-  for expected_name in "restore-drill-scratch-${RUN_ID}" "restore-drill-fetch-${RUN_ID}"; do
-    while IFS= read -r id; do
-      [ -z "$id" ] && continue
-      labels="$(docker network inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")"
+  collect_cleanup_resource_ids ids volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID" || return 1
+  for id in "${ids[@]}"; do
+    labels="$(run_cleanup_command docker volume inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")" || return 1
+    IFS='|' read -r name instance run_id project <<< "$labels"
+    [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] && is_expected_current_volume "$name" || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
+  done
+
+  for expected_name in "restore-drill-postgres-${RUN_ID}" "restore-drill-payload-${RUN_ID}"; do
+    collect_cleanup_resource_ids ids volume ls -q --filter "name=$expected_name" || return 1
+    for id in "${ids[@]}"; do
+      labels="$(run_cleanup_command docker volume inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")" || return 1
       IFS='|' read -r name instance run_id project <<< "$labels"
       [ "$name" = "$expected_name" ] || continue
       [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
-    done < <(docker network ls -q --filter "name=$expected_name")
+    done
+  done
+
+  collect_cleanup_resource_ids ids network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID" || return 1
+  for id in "${ids[@]}"; do
+    labels="$(run_cleanup_command docker network inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")" || return 1
+    IFS='|' read -r name instance run_id project <<< "$labels"
+    [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] && is_expected_current_network "$name" || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
+  done
+
+  for expected_name in "restore-drill-scratch-${RUN_ID}" "restore-drill-fetch-${RUN_ID}"; do
+    collect_cleanup_resource_ids ids network ls -q --filter "name=$expected_name" || return 1
+    for id in "${ids[@]}"; do
+      labels="$(run_cleanup_command docker network inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")" || return 1
+      IFS='|' read -r name instance run_id project <<< "$labels"
+      [ "$name" = "$expected_name" ] || continue
+      [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
+    done
   done
 }
 
@@ -509,13 +525,15 @@ assert_verified_work_dirs() {
 
 has_instance_orphans() {
   local files=("$SCRATCH_TMP_DIR"/run-*.env) work_dirs=("$WORK_PARENT"/run-*)
+  local -a ids
   shopt -s nullglob
   files=("$SCRATCH_TMP_DIR"/run-*.env)
   work_dirs=("$WORK_PARENT"/run-*)
   shopt -u nullglob
-  [ "$(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")" ] ||
-    [ "$(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")" ] ||
-    [ "$(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")" ] ||
+  collect_cleanup_resource_ids ids ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 2
+  [ "${#ids[@]}" -gt 0 ] ||
+    { collect_cleanup_resource_ids ids volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 2; [ "${#ids[@]}" -gt 0 ]; } ||
+    { collect_cleanup_resource_ids ids network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 2; [ "${#ids[@]}" -gt 0 ]; } ||
     [ "${#files[@]}" -gt 0 ] ||
     [ "${#work_dirs[@]}" -gt 0 ]
 }
@@ -531,26 +549,24 @@ assert_verified_env_files() {
 
 remove_verified_instance_resources() {
   local id file directory cleanup_failed=false
+  local -a ids
   assert_verified_instance_resources
   assert_verified_env_files
   assert_verified_work_dirs
-  while IFS= read -r id; do
-    [ -z "$id" ] || run_cleanup_command docker rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
-  done < <(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
-  while IFS= read -r id; do
-    [ -z "$id" ] || run_cleanup_command docker volume rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
-  done < <(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
-  while IFS= read -r id; do
-    [ -z "$id" ] || run_cleanup_command docker network rm "$id" >/dev/null 2>&1 || cleanup_failed=true
-  done < <(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
+  collect_cleanup_resource_ids ids ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || cleanup_failed=true
+  for id in "${ids[@]}"; do run_cleanup_command docker rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true; done
+  collect_cleanup_resource_ids ids volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || cleanup_failed=true
+  for id in "${ids[@]}"; do run_cleanup_command docker volume rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true; done
+  collect_cleanup_resource_ids ids network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || cleanup_failed=true
+  for id in "${ids[@]}"; do run_cleanup_command docker network rm "$id" >/dev/null 2>&1 || cleanup_failed=true; done
   shopt -s nullglob
   for file in "$SCRATCH_TMP_DIR"/run-*.env; do
-    rm -f -- "$file" || cleanup_failed=true
+    run_cleanup_command rm -f -- "$file" || cleanup_failed=true
   done
   shopt -u nullglob
   shopt -s nullglob
   for directory in "$WORK_PARENT"/run-*; do
-    rm -rf -- "$directory" || cleanup_failed=true
+    run_cleanup_command rm -rf -- "$directory" || cleanup_failed=true
   done
   shopt -u nullglob
   [ "$cleanup_failed" = false ]
@@ -558,34 +574,79 @@ remove_verified_instance_resources() {
 
 remove_current_run_resources() {
   local id cleanup_failed=false
+  local -a ids
   assert_current_run_resources
-  while IFS= read -r id; do
-    [ -z "$id" ] || run_cleanup_command docker rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
-  done < <(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
-  while IFS= read -r id; do
-    [ -z "$id" ] || run_cleanup_command docker volume rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
-  done < <(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
-  while IFS= read -r id; do
-    [ -z "$id" ] || run_cleanup_command docker network rm "$id" >/dev/null 2>&1 || cleanup_failed=true
-  done < <(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
-  [ -z "$WORK_DIR" ] || [ ! -e "$WORK_DIR" ] || { assert_private_worker_directory "$WORK_DIR" && rm -rf -- "$WORK_DIR"; } || cleanup_failed=true
-  [ -z "$RUN_ENV_FILE" ] || [ ! -e "$RUN_ENV_FILE" ] || rm -f -- "$RUN_ENV_FILE" || cleanup_failed=true
+  collect_cleanup_resource_ids ids ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID" || cleanup_failed=true
+  for id in "${ids[@]}"; do run_cleanup_command docker rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true; done
+  collect_cleanup_resource_ids ids volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID" || cleanup_failed=true
+  for id in "${ids[@]}"; do run_cleanup_command docker volume rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true; done
+  collect_cleanup_resource_ids ids network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID" || cleanup_failed=true
+  for id in "${ids[@]}"; do run_cleanup_command docker network rm "$id" >/dev/null 2>&1 || cleanup_failed=true; done
+  [ -z "$WORK_DIR" ] || [ ! -e "$WORK_DIR" ] || { assert_private_worker_directory "$WORK_DIR" && run_cleanup_command rm -rf -- "$WORK_DIR"; } || cleanup_failed=true
+  [ -z "$RUN_ENV_FILE" ] || [ ! -e "$RUN_ENV_FILE" ] || run_cleanup_command rm -f -- "$RUN_ENV_FILE" || cleanup_failed=true
   [ "$cleanup_failed" = false ]
 }
 
 assert_current_run_removed() {
-  [ -z "$(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")" ] || return 1
-  [ -z "$(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")" ] || return 1
-  [ -z "$(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")" ] || return 1
+  local -a ids
+  collect_cleanup_resource_ids ids ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID" || return 1
+  [ "${#ids[@]}" -eq 0 ] || return 1
+  collect_cleanup_resource_ids ids volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID" || return 1
+  [ "${#ids[@]}" -eq 0 ] || return 1
+  collect_cleanup_resource_ids ids network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID" || return 1
+  [ "${#ids[@]}" -eq 0 ] || return 1
   [ -z "$RUN_ENV_FILE" ] || [ ! -e "$RUN_ENV_FILE" ] || return 1
   [ -z "$WORK_DIR" ] || [ ! -e "$WORK_DIR" ] || return 1
 }
 
+assert_expected_prefix_resources_are_verified() {
+  local id metadata name instance run_id project service
+  local -a ids
+
+  collect_cleanup_resource_ids ids ps -aq --filter "name=${INSTANCE_PROJECT_NAME}_restore_drill_" || return 1
+  for id in "${ids[@]}"; do
+    metadata="$(run_cleanup_command docker inspect --format '{{.Name}}|{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$id")" || return 1
+    IFS='|' read -r name instance run_id project service <<< "$metadata"
+    is_valid_instance_project_name "$instance" && is_valid_run_id "$run_id" && [ "$project" = "${instance}_restore_drill_${run_id}" ] && is_expected_current_service "$service" && [[ "$name" = "/${project}-${service}-"* ]] || { printf '%s\n' 'Odmowa potwierdzenia zasobu restore drillu o oczekiwanym prefiksie' >&2; return 1; }
+    [ "$instance" != "$INSTANCE_PROJECT_NAME" ] || return 1
+  done
+
+  for expected_prefix in restore-drill-postgres- restore-drill-payload-; do
+    collect_cleanup_resource_ids ids volume ls -q --filter "name=$expected_prefix" || return 1
+    for id in "${ids[@]}"; do
+      metadata="$(run_cleanup_command docker volume inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")" || return 1
+      IFS='|' read -r name instance run_id project <<< "$metadata"
+      is_valid_instance_project_name "$instance" && is_valid_run_id "$run_id" && [ "$project" = "${instance}_restore_drill_${run_id}" ] && { [ "$name" = "restore-drill-postgres-${run_id}" ] || [ "$name" = "restore-drill-payload-${run_id}" ]; } || { printf '%s\n' 'Odmowa potwierdzenia zasobu restore drillu o oczekiwanym prefiksie' >&2; return 1; }
+      [ "$instance" != "$INSTANCE_PROJECT_NAME" ] || return 1
+    done
+  done
+
+  for expected_prefix in restore-drill-scratch- restore-drill-fetch-; do
+    collect_cleanup_resource_ids ids network ls -q --filter "name=$expected_prefix" || return 1
+    for id in "${ids[@]}"; do
+      metadata="$(run_cleanup_command docker network inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")" || return 1
+      IFS='|' read -r name instance run_id project <<< "$metadata"
+      is_valid_instance_project_name "$instance" && is_valid_run_id "$run_id" && [ "$project" = "${instance}_restore_drill_${run_id}" ] && { [ "$name" = "restore-drill-scratch-${run_id}" ] || [ "$name" = "restore-drill-fetch-${run_id}" ]; } || { printf '%s\n' 'Odmowa potwierdzenia zasobu restore drillu o oczekiwanym prefiksie' >&2; return 1; }
+      [ "$instance" != "$INSTANCE_PROJECT_NAME" ] || return 1
+    done
+  done
+}
+
 assert_no_instance_resources() {
-  [ -z "$(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")" ] || return 1
-  [ -z "$(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")" ] || return 1
-  [ -z "$(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")" ] || return 1
-  ! has_instance_orphans
+  local -a ids
+  collect_cleanup_resource_ids ids ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 1
+  [ "${#ids[@]}" -eq 0 ] || return 1
+  collect_cleanup_resource_ids ids volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 1
+  [ "${#ids[@]}" -eq 0 ] || return 1
+  collect_cleanup_resource_ids ids network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" || return 1
+  [ "${#ids[@]}" -eq 0 ] || return 1
+  assert_expected_prefix_resources_are_verified || return 1
+  if has_instance_orphans; then
+    return 1
+  else
+    local orphan_status=$?
+    [ "$orphan_status" -eq 1 ]
+  fi
 }
 
 drill_health_set() {
@@ -632,7 +693,14 @@ if (!response.ok) process.exit(1);
 }
 
 assert_no_instance_orphans() {
-  has_instance_orphans || return 0
+  local orphan_status
+  if has_instance_orphans; then
+    :
+  else
+    orphan_status=$?
+    [ "$orphan_status" -eq 1 ] && return 0
+    return 1
+  fi
   assert_verified_instance_resources
   assert_verified_env_files
   assert_verified_work_dirs
@@ -642,8 +710,8 @@ assert_no_instance_orphans() {
 cleanup() {
   local cleanup_code=0
   set +e
-  remove_current_run_resources || cleanup_code=$?
-  assert_current_run_removed || cleanup_code=1
+  ( remove_current_run_resources ) || cleanup_code=1
+  ( assert_current_run_removed ) || cleanup_code=1
   return "$cleanup_code"
 }
 
@@ -657,7 +725,7 @@ finish_restore_drill() {
     CURRENT_STAGE=cleanup
   fi
 
-  if [ "$workload_exit" -eq 0 ] && [ "$cleanup_result" = success ]; then
+  if [ "$workload_exit" -eq 0 ] && [ "$cleanup_result" = success ] && [ "$START_REPORT_SENT" = true ]; then
     CURRENT_STAGE=cleanup
     terminal_status=succeeded
   fi
@@ -666,7 +734,7 @@ finish_restore_drill() {
   drill_health_set drill_last_run_id "$RUN_ID" || terminal_exit=1
   drill_health_set drill_last_stage "$CURRENT_STAGE" || terminal_exit=1
 
-  if [ "$START_REPORT_SENT" = true ]; then
+  if [ "$START_REPORT_ATTEMPTED" = true ]; then
     if report_restore_drill "$terminal_status" "$cleanup_result"; then
       TERMINAL_REPORT_SENT=true
       drill_health_set drill_audit_last_result success || terminal_exit=1
@@ -714,7 +782,16 @@ exec {LOCK_FD}>"${SCRATCH_TMP_DIR}/restore-drill.lock"
 flock -n "$LOCK_FD" || die 'Restore drill już działa dla tej instancji'
 
 if [ "$1" = "--recover-scratch" ]; then
-  has_instance_orphans || exit 0
+  if has_instance_orphans; then
+    :
+  else
+    orphan_status=$?
+    if [ "$orphan_status" -eq 1 ]; then
+      assert_expected_prefix_resources_are_verified || exit 1
+      exit 0
+    fi
+    exit 1
+  fi
   remove_verified_instance_resources
   assert_no_instance_resources || die 'Nie udało się usunąć wszystkich zasobów restore drillu'
   exit 0
@@ -800,6 +877,7 @@ STARTED_AT_MS="$(date +%s%3N)"
 drill_health_set drill_last_attempt_at "$(date +%s)"
 drill_health_set drill_last_run_id "$RUN_ID"
 drill_health_set drill_last_stage "$CURRENT_STAGE"
+START_REPORT_ATTEMPTED=true
 report_restore_drill started pending
 START_REPORT_SENT=true
 CURRENT_STAGE=fetch
