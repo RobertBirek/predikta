@@ -129,7 +129,7 @@ Zmienne: `BACKUP_NIGHTLY_HOUR`, `BACKUP_NIGHTLY_MINUTE`, `BACKUP_CRON_TZ`, `BACK
 
 ### Miesięczny restore drill
 
-Usługa `restore-drill-monthly` pobiera najnowszy zaszyfrowany backup off-site, weryfikuje jego podpis i checksumy, a następnie odtwarza go wyłącznie do prywatnej bazy scratch. Jest domyślnie wyłączona: ustaw `RESTORE_DRILL_ENABLED=true` i `RESTORE_DRILL_ONCE=true` dopiero po skonfigurowaniu backupu S3 i zweryfikowaniu połączenia z bazą.
+Wrapper restore drillu uruchamia prywatny `restore-drill-db`, a następnie osobny fetcher i runner. Fetcher pobiera oraz weryfikuje backup, natomiast runner ma wyłącznie scratch network i read-only payload, po czym wykonuje `pg_restore` do bazy `postgres`. Drill jest domyślnie wyłączony: ustaw `RESTORE_DRILL_ENABLED=true` i `RESTORE_DRILL_ONCE=true` dopiero po skonfigurowaniu backupu S3 i zweryfikowaniu połączenia z bazą.
 
 Domyślny harmonogram to pierwszy dzień miesiąca o 04:30 w `Europe/Warsaw`; zmienne `RESTORE_DRILL_DAY`, `RESTORE_DRILL_HOUR`, `RESTORE_DRILL_MINUTE` i `RESTORE_DRILL_CRON_TZ` pozwalają go zmienić. Monitoring uznaje drill za nieświeży po `RESTORE_DRILL_MAX_AGE_SECONDS` (domyślnie 35 dni).
 

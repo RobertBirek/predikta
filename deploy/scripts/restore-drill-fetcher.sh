@@ -85,7 +85,7 @@ restore_drill_validate_migration_history "$restore_directory" "$RESTORE_DRILL_MA
 
 install -m 0400 "$restore_directory/database.dump" "$PAYLOAD_DIRECTORY/database.dump" ||
   die "Nie można opublikować zweryfikowanego dumpu"
-restore_drill_write_payload_marker "$PAYLOAD_DIRECTORY" "$RUN_ID" "$PAYLOAD_DIRECTORY/database.dump" "$archive_key" || {
+restore_drill_write_payload_marker "$PAYLOAD_DIRECTORY" "$RUN_ID" "$PAYLOAD_DIRECTORY/database.dump" || {
   rm -f -- "$PAYLOAD_DIRECTORY/database.dump"
   die "Nie można zapisać markera integralności payloadu"
 }

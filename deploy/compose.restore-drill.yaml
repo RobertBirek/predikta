@@ -3,6 +3,9 @@ services:
     image: supabase/postgres:15.8.1.085
     restart: "no"
     init: true
+    pids_limit: 256
+    mem_limit: 2g
+    cpus: 2.0
     labels:
       com.predikta.restore-drill.run: ${RESTORE_DRILL_RUN_ID:?}
       com.predikta.restore-drill.instance: ${RESTORE_DRILL_INSTANCE_PROJECT:?}
@@ -23,11 +26,11 @@ services:
       POSTGRES_HOST: /var/run/postgresql
       POSTGRES_USER: supabase_admin
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
-      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_DB: postgres
       POSTGRES_PASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD:?}
       PGPORT: ${POSTGRES_PORT:-5432}
       PGPASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD:?}
-      PGDATABASE: ${POSTGRES_DB:-postgres}
+      PGDATABASE: postgres
       JWT_SECRET: ${RESTORE_DRILL_SCRATCH_JWT_SECRET:?}
       JWT_EXP: ${JWT_EXPIRY:-3600}
     command:
@@ -39,7 +42,11 @@ services:
       - -c
       - ssl=off
       - -c
-      - cron.database_name=predikta_restore_drill
+      - predikta.restore_drill_run_id=${RESTORE_DRILL_RUN_ID:?}
+      - -c
+      - cron.database_name=postgres
+      - -c
+      - cron.launch_active_jobs=off
     networks:
       - restore-drill-scratch
 
@@ -83,7 +90,7 @@ services:
     networks:
       restore-drill-fetch: {}
 
-  restore-drill-monthly:
+  restore-drill-runner:
     image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
     build:
       context: ..
@@ -105,33 +112,18 @@ services:
       restore-drill-db:
         condition: service_healthy
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-postgres}
       POSTGRES_HOST: restore-drill-db
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
       POSTGRES_PASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD:?}
-      RESTORE_DRILL_ISOLATED_CONTAINER: "true"
-      BASE_API_URL: http://restore-drill-api:8787
-      BACKUP_HEALTH_FILE: /app/ops-logs/backup-health.state
-      RESTORE_DRILL_ENABLED: "true"
-      RESTORE_DRILL_MAX_ARCHIVE_BYTES: "${RESTORE_DRILL_MAX_ARCHIVE_BYTES:-10737418240}"
-      RESTORE_DRILL_MAX_DECOMPRESSED_BYTES: "${RESTORE_DRILL_MAX_DECOMPRESSED_BYTES:-21474836480}"
-      RESTORE_DRILL_MAX_ARCHIVE_FILES: "${RESTORE_DRILL_MAX_ARCHIVE_FILES:-4096}"
-      RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS: "${RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS:-604800}"
-      RESTORE_DRILL_REPORT_TOKEN: ${RESTORE_DRILL_REPORT_TOKEN:?}
-    command: ["bash", "/app/deploy/scripts/restore-drill-cron.sh", "--run-once"]
+      RESTORE_DRILL_RUN_ID: ${RESTORE_DRILL_RUN_ID:?}
+    command: ["bash", "/app/deploy/scripts/restore-drill-runner.sh"]
     volumes:
       - ./scripts:/app/deploy/scripts:ro
-      - ${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs
-      - ${RESTORE_DRILL_WORK_DIR:?}:/tmp:rw
       - restore-drill-payload:/payload:ro
     networks:
       - restore-drill-scratch
-      - restore-drill-audit
 
 networks:
-  restore-drill-audit:
-    external: true
-    name: ${RESTORE_DRILL_AUDIT_NETWORK:?}
   restore-drill-scratch:
     name: restore-drill-scratch-${RESTORE_DRILL_RUN_ID:?}
     driver: bridge

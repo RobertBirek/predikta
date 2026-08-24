@@ -20,6 +20,7 @@ const backupCronScript = join(process.cwd(), "deploy/scripts/backup-cron.sh");
 const restoreDrillGuardsLibrary = join(process.cwd(), "deploy/scripts/lib/restore-drill-guards.sh");
 const restoreDrillCronScript = join(process.cwd(), "deploy/scripts/restore-drill-cron.sh");
 const restoreDrillFetcherScript = join(process.cwd(), "deploy/scripts/restore-drill-fetcher.sh");
+const restoreDrillRunnerScript = join(process.cwd(), "deploy/scripts/restore-drill-runner.sh");
 const runRestoreDrillScript = join(process.cwd(), "deploy/scripts/run-restore-drill.sh");
 const inspectRestoreSchemaFailureScript = join(process.cwd(), "deploy/scripts/inspect-restore-schema-failure.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
@@ -408,19 +409,30 @@ describe("backup health script helpers", () => {
     }
   });
 
-  it("blokuje restore drill poza literalną bazą scratch", () => {
-    const source = readFileSync(restoreDrillGuardsLibrary, "utf8");
+  it("przywraca custom dump wyłącznie do oznaczonego scratch postgres", () => {
+    expect(existsSync(restoreDrillRunnerScript)).toBe(true);
+    if (!existsSync(restoreDrillRunnerScript)) return;
 
-    expect(source).toContain('RESTORE_DRILL_DATABASE="predikta_restore_drill"');
+    const runner = readFileSync(restoreDrillRunnerScript, "utf8");
 
-    const result = runBackupHealthScript(`export RESTORE_DRILL_DATABASE=postgres
-source ${JSON.stringify(restoreDrillGuardsLibrary)}
-for database in predikta_restore_drill postgres ''; do
-  if restore_drill_assert_database "$database" >/dev/null 2>&1; then echo accepted; else echo rejected; fi
-done
-for stage in preflight cleanup unsafe; do restore_drill_stage "$stage"; done`);
-
-    expect(result).toBe("accepted\nrejected\nrejected\npreflight\ncleanup\nunknown\n");
+    expect(runner).toContain('RESTORE_DRILL_DATABASE="postgres"');
+    expect(runner).toContain('RESTORE_DRILL_HOST="restore-drill-db"');
+    expect(runner).toContain("SHOW predikta.restore_drill_run_id");
+    expect(runner).toContain("current_database()");
+    expect(runner).toContain("pg_restore");
+    expect(runner).toContain("--clean");
+    expect(runner).toContain("--if-exists");
+    expect(runner).toContain("--exit-on-error");
+    expect(runner).toContain("--no-owner");
+    expect(runner).toContain("/payload/database.dump");
+    expect(runner).toContain("createReadStream");
+    expect(runner).toContain("pipeline(");
+    expect(runner).not.toContain("DROP DATABASE");
+    expect(runner).not.toContain("CREATE DATABASE");
+    expect(runner).not.toContain("roles.sql");
+    expect(runner).not.toContain("S3_BACKUP_");
+    expect(runner).not.toContain("BACKUP_ENCRYPTION_KEY");
+    expect(runner).not.toContain("RESTORE_DRILL_REPORT_TOKEN");
   });
 
   it("wymaga jawnego --confirm-scratch przed inspekcją schematu", () => {
@@ -447,7 +459,6 @@ done`);
 
   it("odmawia inspektorowi hosta db i uruchomienia poza izolowanym kontenerem", () => {
     const source = readFileSync(inspectRestoreSchemaFailureScript, "utf8");
-    const compose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
     const result = spawnSync(
       "bash",
       [
@@ -463,7 +474,6 @@ done`,
 
     expect(source).toContain('INSPECT_SCHEMA_RESTORE_DRILL_HOST="restore-drill-db"');
     expect(source).toContain('if [ "$DATABASE_CREATED" = true ]; then');
-    expect(compose).toContain('RESTORE_DRILL_ISOLATED_CONTAINER: "true"');
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("rejected\nrejected\n");
     expect(result.stderr).toBe("");
@@ -603,14 +613,13 @@ restore_drill_require_backup_files ${JSON.stringify(directory)}`,
 restore_drill_validate_scratch_full_payload ${JSON.stringify(directory)}
 restore_drill_validate_scratch_full_manifest ${JSON.stringify(directory)} 60
 install -m 0400 ${JSON.stringify(join(directory, "database.dump"))} ${JSON.stringify(join(payloadDirectory, "database.dump"))}
-restore_drill_write_payload_marker ${JSON.stringify(payloadDirectory)} ${runId} ${JSON.stringify(join(payloadDirectory, "database.dump"))} scratch-full_20260823.tar.gz`);
+      restore_drill_write_payload_marker ${JSON.stringify(payloadDirectory)} ${runId} ${JSON.stringify(join(payloadDirectory, "database.dump"))}`);
 
       expect(JSON.parse(readFileSync(join(payloadDirectory, "integrity.json"), "utf8"))).toEqual({
         run_id: runId,
         profile: "scratch_full_v1",
         dump_file: "database.dump",
         dump_sha256: createHash("sha256").update("custom pg dump").digest("hex"),
-        archive_key_hash: createHash("sha256").update("scratch-full_20260823.tar.gz").digest("hex"),
       });
       expect(statSync(join(payloadDirectory, "database.dump")).mode & 0o777).toBe(0o400);
       expect(statSync(join(payloadDirectory, "integrity.json")).mode & 0o777).toBe(0o400);
@@ -1037,9 +1046,8 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(source).toContain("run_scheduled_restore || true");
   });
 
-  it("wydziela restore drill do minimalnego standalone Compose bez danych produkcyjnych", () => {
+  it("wydziela restore drill do db, fetchera i runnera bez danych produkcyjnych", () => {
     const compose = readFileSync(composeFile, "utf8");
-    const api = compose.slice(compose.indexOf("  admincore-api:"), compose.indexOf("  backup-health-init:"));
     const scratchCompose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
     const envExample = readFileSync(envExampleFile, "utf8");
     const envTemplate = readFileSync(envTemplateFile, "utf8");
@@ -1047,23 +1055,15 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
 
     expect(compose).not.toContain("  restore-drill-monthly:");
     expect(compose).not.toContain("  restore-drill-db:");
-    expect(api).toContain("RESTORE_DRILL_REPORT_TOKEN:");
-    expect(api).toContain("restore-drill-audit:");
-    expect(api).toContain("aliases:");
-    expect(api).toContain("restore-drill-api");
-    expect(compose).toContain("name: ${COMPOSE_PROJECT_NAME:-admincore}_restore_drill_audit");
-    expect(scratchCompose).toContain("  restore-drill-monthly:");
     expect(scratchCompose).toContain("  restore-drill-db:");
+    expect(scratchCompose).toContain("  restore-drill-fetcher:");
+    expect(scratchCompose).toContain("  restore-drill-runner:");
     expect(scratchCompose).toContain("restore-drill-scratch:");
+    expect(scratchCompose).toContain("restore-drill-fetch:");
     expect(scratchCompose).toContain("restore-drill-postgres:");
-    expect(scratchCompose).toContain("external: true");
-    expect(scratchCompose).toContain("${RESTORE_DRILL_AUDIT_NETWORK:?}");
     expect(scratchCompose).toContain("POSTGRES_PASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD:?}");
     expect(scratchCompose).toContain("JWT_SECRET: ${RESTORE_DRILL_SCRATCH_JWT_SECRET:?}");
     expect(scratchCompose).toContain("POSTGRES_HOST: restore-drill-db");
-    expect(scratchCompose).toContain("BASE_API_URL: http://restore-drill-api:8787");
-    expect(scratchCompose).toContain("BACKUP_HEALTH_FILE: /app/ops-logs/backup-health.state");
-    expect(scratchCompose).toContain("${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs");
     expect(scratchCompose).toContain("com.predikta.restore-drill.instance: ${RESTORE_DRILL_INSTANCE_PROJECT:?}");
     expect(scratchCompose).not.toContain("POSTGRES_PASSWORD_URI");
     expect(scratchCompose).not.toContain("${POSTGRES_PASSWORD}");
@@ -1087,19 +1087,22 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     );
   });
 
-  it("izoluje fetcher backupu od bazy scratch i przekazuje wyłącznie zweryfikowany payload", () => {
+  it("izoluje fetcher i runner oraz przekazuje wyłącznie zweryfikowany payload", () => {
     expect(existsSync(restoreDrillFetcherScript)).toBe(true);
+    expect(existsSync(restoreDrillRunnerScript)).toBe(true);
     if (!existsSync(restoreDrillFetcherScript)) return;
+    if (!existsSync(restoreDrillRunnerScript)) return;
 
     const fetcher = readFileSync(restoreDrillFetcherScript, "utf8");
+    const runner = readFileSync(restoreDrillRunnerScript, "utf8");
     const scratchCompose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
     const fetcherStart = scratchCompose.indexOf("  restore-drill-fetcher:");
     const fetcherService = scratchCompose.slice(
       fetcherStart,
-      scratchCompose.indexOf("\n  restore-drill-monthly:", fetcherStart),
+      scratchCompose.indexOf("\n  restore-drill-runner:", fetcherStart),
     );
-    const workerStart = scratchCompose.indexOf("  restore-drill-monthly:");
-    const workerService = scratchCompose.slice(workerStart, scratchCompose.indexOf("\nnetworks:", workerStart));
+    const runnerStart = scratchCompose.indexOf("  restore-drill-runner:");
+    const runnerService = scratchCompose.slice(runnerStart, scratchCompose.indexOf("\nnetworks:", runnerStart));
 
     expect(fetcher).toContain('S3_BACKUP_SECRET_KEY="${S3_BACKUP_SECRET_KEY:?}"');
     expect(fetcher).toContain('BACKUP_ENCRYPTION_KEY="${BACKUP_ENCRYPTION_KEY:?}"');
@@ -1112,9 +1115,14 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(fetcherService).toContain("restore-drill-fetch:");
     expect(fetcherService).not.toContain("restore-drill-scratch:");
     expect(fetcherService).toContain("restore-drill-payload:/payload:rw");
-    expect(workerService).not.toContain("S3_BACKUP_SECRET_KEY");
-    expect(workerService).not.toContain("BACKUP_ENCRYPTION_KEY");
-    expect(workerService).toContain("restore-drill-payload:/payload:ro");
+    expect(runnerService).not.toContain("S3_BACKUP_SECRET_KEY");
+    expect(runnerService).not.toContain("BACKUP_ENCRYPTION_KEY");
+    expect(runnerService).not.toContain("RESTORE_DRILL_REPORT_TOKEN");
+    expect(runnerService).not.toContain("backup-health");
+    expect(runnerService).toContain("restore-drill-payload:/payload:ro");
+    expect(runnerService).toContain("- restore-drill-scratch");
+    expect(runnerService).not.toContain("restore-drill-fetch:");
+    expect(runner).not.toContain("S3_BACKUP_");
     expect(scratchCompose).toContain("restore-drill-payload:");
     expect(scratchCompose).toContain("type: tmpfs");
     expect(scratchCompose).toContain("size=${RESTORE_DRILL_PAYLOAD_TMPFS_BYTES:-2147483648}");
@@ -1127,7 +1135,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     const serviceStart = scratchCompose.indexOf("  restore-drill-db:");
     const service = scratchCompose.slice(
       serviceStart,
-      scratchCompose.indexOf("\n  restore-drill-monthly:", serviceStart),
+      scratchCompose.indexOf("\n  restore-drill-fetcher:", serviceStart),
     );
 
     expect(service).toContain("supabase/postgres:15.8.1.085");
@@ -1139,42 +1147,42 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(service).not.toContain("ports:");
     expect(service).not.toContain("${DATA_ROOT:-./volumes}");
     expect(service).toContain("- ssl=off");
-    expect(service).toContain("- cron.database_name=predikta_restore_drill");
+    expect(service).toContain("- predikta.restore_drill_run_id=${RESTORE_DRILL_RUN_ID:?}");
+    expect(service).toContain("- cron.database_name=postgres");
+    expect(service).toContain("- cron.launch_active_jobs=off");
+    expect(service).toContain("pids_limit:");
+    expect(service).toContain("mem_limit:");
+    expect(service).toContain("cpus:");
     expect(service).toContain("networks:");
     expect(service).toContain("- restore-drill-scratch");
-    expect(service).not.toContain("- restore-drill-audit");
-    expect(service).not.toContain("- internal");
+    expect(service).not.toContain("restore-drill-fetch");
   });
 
-  it("uruchamia restore drill wyłącznie po preflightcie i sprząta zasoby bieżącego runu", () => {
-    const script = readFileSync(restoreDrillCronScript, "utf8");
+  it("uruchamia db, fetcher i runner w kolejności oraz weryfikuje ich zasoby", () => {
     const scratchCompose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
 
-    expect(script).toContain("POSTGRES_HOST:-restore-drill-db");
-    expect(script).not.toContain("POSTGRES_HOST:-db");
-    expect(script).not.toContain("docker ");
     expect(scratchCompose).toContain("restore-drill-db:");
     expect(scratchCompose).toContain("condition: service_healthy");
     expect(wrapper).toContain('resolve_config_value "COMPOSE_PROJECT_NAME" "admincore"');
     expect(wrapper).toContain('resolve_config_value "RESTORE_DRILL_ENABLED" "false"');
     expect(wrapper).toContain('resolve_config_value "RESTORE_DRILL_ONCE" "false"');
-    expect(wrapper).toContain('resolve_config_value "RESTORE_DRILL_REPORT_TOKEN" ""');
     expect(wrapper).toContain("RESTORE_DRILL_ENABLED must equal true");
     expect(wrapper).toContain("RESTORE_DRILL_ONCE must equal true");
     expect(wrapper).toContain("flock -n");
     expect(wrapper).toContain("RESTORE_DRILL_RUN_ID");
     expect(wrapper).toContain("RESTORE_DRILL_SCRATCH_PASSWORD");
     expect(wrapper).toContain("RESTORE_DRILL_SCRATCH_JWT_SECRET");
-    expect(wrapper).toContain('"RESTORE_DRILL_REPORT_TOKEN=$RESTORE_DRILL_REPORT_TOKEN"');
-    expect(wrapper.indexOf('"RESTORE_DRILL_REPORT_TOKEN=$RESTORE_DRILL_REPORT_TOKEN"')).toBeLessThan(
-      wrapper.indexOf("unset RESTORE_DRILL_REPORT_TOKEN"),
-    );
-    expect(wrapper).toContain("docker network inspect");
-    expect(wrapper).toContain("restore-drill-api");
-    expect(wrapper).toContain("curlimages/curl");
     expect(wrapper).toContain("up -d --wait --wait-timeout 120 restore-drill-db");
-    expect(wrapper).toContain("run --rm --no-deps restore-drill-monthly");
+    expect(wrapper).toContain("run --rm --no-deps restore-drill-fetcher");
+    expect(wrapper).toContain("run --rm --no-deps restore-drill-runner");
+    expect(wrapper.indexOf("run --rm --no-deps restore-drill-fetcher")).toBeLessThan(
+      wrapper.lastIndexOf("run --rm --no-deps restore-drill-runner"),
+    );
+    expect(wrapper).toContain("assert_scratch_db_container");
+    expect(wrapper).toContain("restore-drill-payload-${run_id}");
+    expect(wrapper).toContain("restore-drill-fetch-${run_id}");
+    expect(wrapper).toContain("restore-drill-scratch-${run_id}");
     expect(wrapper).toContain("com.predikta.restore-drill.run");
     expect(wrapper).toContain("com.predikta.restore-drill.instance");
     expect(wrapper).toContain("SCRATCH_TMP_DIR");
@@ -1185,12 +1193,13 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).not.toContain("down -v --remove-orphans");
   });
 
-  it("montuje wyłącznie zweryfikowany katalog roboczy drillu zamiast tmpfs oraz sprawdza miejsce na dysku", () => {
+  it("montuje katalog roboczy wyłącznie do fetchera oraz sprawdza miejsce na dysku", () => {
     const scratchCompose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
 
     expect(scratchCompose).not.toContain("tmpfs:");
-    expect(scratchCompose).toContain("${RESTORE_DRILL_WORK_DIR:?}:/tmp:rw");
+    expect(scratchCompose).toContain("${RESTORE_DRILL_WORK_DIR:?}:/work:rw");
+    expect(scratchCompose).not.toContain("${RESTORE_DRILL_WORK_DIR:?}:/tmp:rw");
     expect(scratchCompose).not.toContain("${DATA_ROOT:-./volumes}:/tmp");
     expect(wrapper).toContain(
       'RESTORE_DRILL_WORK_ROOT="$(resolve_config_value "RESTORE_DRILL_WORK_ROOT" "/var/tmp/predikta-restore-drill")"',
@@ -1233,7 +1242,8 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(result.stderr).toBe("usage: run-restore-drill.sh --confirm-scratch|--recover-scratch\n");
     expect(source).toContain("compose.restore-drill.yaml");
     expect(source).toContain("up -d --wait --wait-timeout 120 restore-drill-db");
-    expect(source).toContain("run --rm --no-deps restore-drill-monthly");
+    expect(source).toContain("run --rm --no-deps restore-drill-fetcher");
+    expect(source).toContain("run --rm --no-deps restore-drill-runner");
     expect(source).toContain('docker compose --project-name "$RUN_PROJECT"');
     expect(source).toContain("trap cleanup EXIT INT TERM");
   });
@@ -2019,28 +2029,23 @@ cleanup`,
     expect(source).toContain('restore_drill_run_sql data "$RESTORE_DIR/data.sql"');
   });
 
-  it("waliduje archiwum i manifest przed utworzeniem scratch DB oraz stosuje bezpieczne opcje tar", () => {
-    const source = readFileSync(restoreDrillCronScript, "utf8");
+  it("przywraca dump przez pg_restore bez tworzenia ani usuwania bazy", () => {
+    const source = readFileSync(restoreDrillRunnerScript, "utf8");
 
-    expect(source.indexOf("restore_drill_validate_archive")).toBeLessThan(
-      source.indexOf("CREATE DATABASE predikta_restore_drill"),
-    );
-    expect(source.indexOf("restore_drill_validate_manifest")).toBeLessThan(
-      source.indexOf("CREATE DATABASE predikta_restore_drill"),
-    );
-    expect(source).toContain("--no-same-owner");
-    expect(source).toContain("--no-same-permissions");
-    expect(source).toContain("RESTORE_DRILL_MAX_ARCHIVE_BYTES");
-    expect(source).toContain("RESTORE_DRILL_MAX_DECOMPRESSED_BYTES");
-    expect(source).toContain("RESTORE_DRILL_MAX_ARCHIVE_FILES");
-    expect(source).toContain("RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS");
+    expect(source).toContain("pg_restore");
+    expect(source).toContain("--clean");
+    expect(source).toContain("--if-exists");
+    expect(source).toContain("--exit-on-error");
+    expect(source).toContain("--no-owner");
+    expect(source).not.toContain("DROP DATABASE");
+    expect(source).not.toContain("CREATE DATABASE");
   });
 
   it("ogranicza zasoby workera restore i nie przekazuje mu produkcyjnego DSN", () => {
     const scratchCompose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
     const worker = scratchCompose.slice(
-      scratchCompose.indexOf("  restore-drill-monthly:"),
-      scratchCompose.indexOf("\nnetworks:", scratchCompose.indexOf("  restore-drill-monthly:")),
+      scratchCompose.indexOf("  restore-drill-runner:"),
+      scratchCompose.indexOf("\nnetworks:", scratchCompose.indexOf("  restore-drill-runner:")),
     );
 
     expect(worker).toContain("pids_limit:");
@@ -2048,7 +2053,7 @@ cleanup`,
     expect(worker).toContain("cpus:");
     expect(worker).toContain("read_only: true");
     expect(worker).not.toContain("tmpfs:");
-    expect(worker).toContain("${RESTORE_DRILL_WORK_DIR:?}:/tmp:rw");
+    expect(worker).not.toContain("RESTORE_DRILL_WORK_DIR");
     expect(worker).toContain("RESTORE_DRILL_WORKER_UID");
     expect(worker).not.toContain("POSTGRES_PASSWORD_URI");
   });

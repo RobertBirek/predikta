@@ -200,22 +200,51 @@ assert_verified_instance_resources() {
     [ -z "$id" ] && continue
     labels="$(docker inspect --format '{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$id")"
     IFS='|' read -r instance run_id project service <<< "$labels"
-    is_valid_run_id "$run_id" && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$project" = "${INSTANCE_PROJECT_NAME}_restore_drill_${run_id}" ] && { [ "$service" = restore-drill-db ] || [ "$service" = restore-drill-monthly ]; } || die 'Odmowa odzyskania niezweryfikowanego kontenera restore drillu'
+    is_valid_run_id "$run_id" && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$project" = "${INSTANCE_PROJECT_NAME}_restore_drill_${run_id}" ] && { [ "$service" = restore-drill-db ] || [ "$service" = restore-drill-fetcher ] || [ "$service" = restore-drill-runner ]; } || die 'Odmowa odzyskania niezweryfikowanego kontenera restore drillu'
   done < <(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
   while IFS= read -r id; do
     [ -z "$id" ] && continue
     labels="$(docker volume inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}' "$id")"
     IFS='|' read -r name instance run_id <<< "$labels"
-    expected_name="restore-drill-postgres-${run_id}"
-    is_valid_run_id "$run_id" && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$name" = "$expected_name" ] || die 'Odmowa odzyskania niezweryfikowanego wolumenu restore drillu'
+    is_valid_run_id "$run_id" && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && { [ "$name" = "restore-drill-postgres-${run_id}" ] || [ "$name" = "restore-drill-payload-${run_id}" ]; } || die 'Odmowa odzyskania niezweryfikowanego wolumenu restore drillu'
   done < <(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
   while IFS= read -r id; do
     [ -z "$id" ] && continue
     labels="$(docker network inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}' "$id")"
     IFS='|' read -r name instance run_id <<< "$labels"
-    expected_name="restore-drill-scratch-${run_id}"
-    is_valid_run_id "$run_id" && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$name" = "$expected_name" ] || die 'Odmowa odzyskania niezweryfikowanej sieci restore drillu'
+    is_valid_run_id "$run_id" && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && { [ "$name" = "restore-drill-scratch-${run_id}" ] || [ "$name" = "restore-drill-fetch-${run_id}" ]; } || die 'Odmowa odzyskania niezweryfikowanej sieci restore drillu'
   done < <(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
+}
+
+assert_scratch_db_container() {
+  local -a container_ids networks
+  local container_id labels image mount_type mount_name mount_destination mount_source named_volume_count=0
+
+  mapfile -t container_ids < <(docker ps -q --filter "label=com.docker.compose.project=$RUN_PROJECT" --filter "label=com.docker.compose.service=restore-drill-db")
+  [ "${#container_ids[@]}" -eq 1 ] || die 'Wymagany jest dokładnie jeden kontener scratch PostgreSQL'
+  container_id="${container_ids[0]}"
+  image="$(docker inspect --format '{{.Config.Image}}' "$container_id")"
+  [ "$image" = "supabase/postgres:15.8.1.085" ] || die 'Kontener scratch PostgreSQL ma nieoczekiwany obraz'
+  labels="$(docker inspect --format '{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$container_id")"
+  [ "$labels" = "${INSTANCE_PROJECT_NAME}|${RUN_ID}|${RUN_PROJECT}|restore-drill-db" ] || die 'Kontener scratch PostgreSQL ma nieoczekiwane etykiety'
+  [ "$(docker inspect --format '{{json .NetworkSettings.Ports}}' "$container_id")" = "null" ] || die 'Kontener scratch PostgreSQL nie może publikować portów'
+
+  while IFS='|' read -r mount_type mount_name mount_destination mount_source; do
+    case "$mount_type" in
+      volume)
+        [ "$mount_name" = "restore-drill-postgres-${RUN_ID}" ] && [ "$mount_destination" = "/var/lib/postgresql/data" ] || die 'Kontener scratch PostgreSQL ma nieoczekiwany wolumen'
+        named_volume_count=$((named_volume_count + 1))
+        ;;
+      bind)
+        [ "$mount_destination" != "/var/lib/postgresql/data" ] && [[ "$mount_destination" = /docker-entrypoint-initdb.d/* ]] && [[ "$mount_source" = "$DEPLOY_DIR"/supabase/db/* ]] || die 'Kontener scratch PostgreSQL ma niedozwolony mount bind'
+        ;;
+      *) die 'Kontener scratch PostgreSQL ma niedozwolony mount' ;;
+    esac
+  done < <(docker inspect --format '{{range .Mounts}}{{printf "%s|%s|%s|%s\n" .Type .Name .Destination .Source}}{{end}}' "$container_id")
+  [ "$named_volume_count" -eq 1 ] || die 'Kontener scratch PostgreSQL musi mieć dokładnie jeden wolumen PGDATA'
+
+  mapfile -t networks < <(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$container_id")
+  [ "${#networks[@]}" -eq 1 ] && [ "${networks[0]}" = "restore-drill-scratch-${RUN_ID}" ] || die 'Kontener scratch PostgreSQL ma niedozwoloną sieć'
 }
 
 assert_verified_work_dirs() {
@@ -343,8 +372,6 @@ RESTORE_DRILL_ENABLED="$(resolve_config_value "RESTORE_DRILL_ENABLED" "false")"
 RESTORE_DRILL_ONCE="$(resolve_config_value "RESTORE_DRILL_ONCE" "false")"
 [ "$RESTORE_DRILL_ENABLED" = "true" ] || die 'RESTORE_DRILL_ENABLED must equal true'
 [ "$RESTORE_DRILL_ONCE" = "true" ] || die 'RESTORE_DRILL_ONCE must equal true'
-RESTORE_DRILL_REPORT_TOKEN="$(resolve_config_value "RESTORE_DRILL_REPORT_TOKEN" "")"
-[ -n "$RESTORE_DRILL_REPORT_TOKEN" ] || die 'Brak RESTORE_DRILL_REPORT_TOKEN'
 ADMINCORE_API_IMAGE="$(resolve_config_value "ADMINCORE_API_IMAGE" "admincore-api:local")"
 assert_admincore_archive_crypto_cli "$ADMINCORE_API_IMAGE"
 assert_restore_drill_disk_space
@@ -352,17 +379,6 @@ assert_restore_drill_disk_space
 RUN_ID="$(openssl rand -hex 16)"
 prepare_restore_drill_work_dir
 RUN_PROJECT="${INSTANCE_PROJECT_NAME}_restore_drill_${RUN_ID}"
-AUDIT_NETWORK="${INSTANCE_PROJECT_NAME}_restore_drill_audit"
-docker network inspect "$AUDIT_NETWORK" >/dev/null 2>&1 || die 'Brak prywatnej sieci audytowej restore drillu'
-
-mapfile -t API_CONTAINERS < <(docker ps -q --filter "label=com.docker.compose.project=$INSTANCE_PROJECT_NAME" --filter "label=com.docker.compose.service=admincore-api")
-[ "${#API_CONTAINERS[@]}" -eq 1 ] || die 'Wymagany jest dokładnie jeden uruchomiony kontener admincore-api'
-API_CONTAINER="${API_CONTAINERS[0]}"
-[ "$(docker inspect --format '{{.State.Health.Status}}' "$API_CONTAINER")" = "healthy" ] || die 'Kontener admincore-api nie jest zdrowy'
-docker inspect --format "{{with index .NetworkSettings.Networks \"$AUDIT_NETWORK\"}}{{range .Aliases}}{{println .}}{{end}}{{end}}" "$API_CONTAINER" | grep -Fxq 'restore-drill-api' || die 'admincore-api nie ma aliasu restore-drill-api w sieci audytowej'
-docker run --rm --network "$AUDIT_NETWORK" --cap-drop ALL --security-opt no-new-privileges:true --read-only \
-  --tmpfs /tmp:rw,noexec,nosuid,size=16m --pids-limit 32 --memory 64m --cpus 0.25 \
-  curlimages/curl:8.12.1 --fail --silent --show-error --max-time 10 http://restore-drill-api:8787/api/health >/dev/null || die 'Endpoint zdrowia admincore-api jest niedostępny w sieci audytowej'
 
 trap cleanup EXIT INT TERM
 umask 077
@@ -374,18 +390,19 @@ SCRATCH_JWT_SECRET="$(openssl rand -hex 32)"
 printf '%s\n' \
   "RESTORE_DRILL_RUN_ID=$RUN_ID" \
   "RESTORE_DRILL_INSTANCE_PROJECT=$INSTANCE_PROJECT_NAME" \
-  "RESTORE_DRILL_AUDIT_NETWORK=$AUDIT_NETWORK" \
   "RESTORE_DRILL_SCRATCH_PASSWORD=$SCRATCH_PASSWORD" \
   "RESTORE_DRILL_SCRATCH_JWT_SECRET=$SCRATCH_JWT_SECRET" \
   "RESTORE_DRILL_WORK_DIR=$WORK_DIR" \
   "RESTORE_DRILL_WORKER_UID=$RESTORE_DRILL_WORKER_UID" \
-  "RESTORE_DRILL_WORKER_GID=$RESTORE_DRILL_WORKER_GID" \
-  "RESTORE_DRILL_REPORT_TOKEN=$RESTORE_DRILL_REPORT_TOKEN" > "$RUN_ENV_FILE"
-unset RESTORE_DRILL_REPORT_TOKEN SCRATCH_PASSWORD SCRATCH_JWT_SECRET
+  "RESTORE_DRILL_WORKER_GID=$RESTORE_DRILL_WORKER_GID" > "$RUN_ENV_FILE"
+unset SCRATCH_PASSWORD SCRATCH_JWT_SECRET
 
 COMPOSE_CMD=(
   docker compose --project-name "$RUN_PROJECT" --env-file "$ENV_FILE" --env-file "$RUN_ENV_FILE"
   -f "${DEPLOY_DIR}/compose.restore-drill.yaml"
 )
 "${COMPOSE_CMD[@]}" up -d --wait --wait-timeout 120 restore-drill-db
-"${COMPOSE_CMD[@]}" run --rm --no-deps restore-drill-monthly
+assert_scratch_db_container
+"${COMPOSE_CMD[@]}" run --rm --no-deps restore-drill-runner --check-db
+"${COMPOSE_CMD[@]}" run --rm --no-deps restore-drill-fetcher
+"${COMPOSE_CMD[@]}" run --rm --no-deps restore-drill-runner
