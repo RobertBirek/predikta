@@ -145,6 +145,11 @@ networks:
 volumes:
   restore-drill-postgres:
     name: restore-drill-postgres-${RESTORE_DRILL_RUN_ID:?}
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=${RESTORE_DRILL_POSTGRES_TMPFS_BYTES:-8589934592},mode=0700,noswap
     labels:
       com.predikta.restore-drill.run: ${RESTORE_DRILL_RUN_ID:?}
       com.predikta.restore-drill.instance: ${RESTORE_DRILL_INSTANCE_PROJECT:?}

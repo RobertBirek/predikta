@@ -133,15 +133,15 @@ Zmienne: `BACKUP_NIGHTLY_HOUR`, `BACKUP_NIGHTLY_MINUTE`, `BACKUP_CRON_TZ`, `BACK
 
 Przed kontrolowanym drillem zastosuj wszystkie migracje przez `./deploy/scripts/apply-migrations.sh`. Nie uruchamiaj ręcznego `psql` ani restore wobec produkcyjnej bazy.
 
-Wrapper tworzy trzy izolowane usługi: `restore-drill-db`, fetcher i runner. Fetcher ma tylko egress do S3 oraz klucze kryptograficzne. Po weryfikacji podpisu, checksums i manifestu zapisuje `database.dump` do tmpfs. Runner i DB działają wyłącznie w wewnętrznej sieci scratch; runner odczytuje payload i uruchamia `pg_restore` do bazy `postgres`. Nie wykonuje `roles.sql`. Scratch DB nie publikuje portów, nie montuje danych produkcyjnych i ma wyłączone uruchamianie zadań `pg_cron`.
+Wrapper tworzy trzy izolowane usługi: `restore-drill-db`, fetcher i runner. Fetcher jest jedynym komponentem scratch z zewnętrznym egress i używa go do S3 oraz ma klucze kryptograficzne. Compose nie egzekwuje allowlisty domen docelowych. Po weryfikacji podpisu, checksums i manifestu fetcher zapisuje `database.dump` do tmpfs. Runner i DB działają wyłącznie w wewnętrznej sieci scratch; runner odczytuje payload i uruchamia `pg_restore` do bazy `postgres`. Nie wykonuje `roles.sql`. Scratch DB nie publikuje portów, nie montuje danych produkcyjnych i ma wyłączone uruchamianie zadań `pg_cron`.
 
-Drill jest domyślnie wyłączony. Ustaw `RESTORE_DRILL_ENABLED=true` i `RESTORE_DRILL_ONCE=true` tylko podczas kontrolowanego przebiegu. `RESTORE_DRILL_PAYLOAD_TMPFS_BYTES=2147483648` ogranicza rozmiar tmpfs payloadu, a `RESTORE_DRILL_TIMEOUT_SECONDS=3600` ogranicza czas całego drillu.
+Drill jest domyślnie wyłączony. Ustaw `RESTORE_DRILL_ENABLED=true` i `RESTORE_DRILL_ONCE=true` tylko podczas kontrolowanego przebiegu. `RESTORE_DRILL_PAYLOAD_TMPFS_BYTES=2147483648` ogranicza tmpfs payloadu, `RESTORE_DRILL_POSTGRES_TMPFS_BYTES=8589934592` ogranicza tmpfs PGDATA, a `RESTORE_DRILL_TIMEOUT_SECONDS=3600` ogranicza czas całego drillu. Wrapper wymaga dodatnich liczb całkowitych i przed probe Docker sprawdza `MemAvailable` hosta dla sumy obu limitów tmpfs.
 
 Domyślny harmonogram to pierwszy dzień miesiąca o 04:30 w `Europe/Warsaw`; zmienne `RESTORE_DRILL_DAY`, `RESTORE_DRILL_HOUR`, `RESTORE_DRILL_MINUTE` i `RESTORE_DRILL_CRON_TZ` pozwalają go zmienić. Monitoring uznaje drill za nieświeży po `RESTORE_DRILL_MAX_AGE_SECONDS` (domyślnie 35 dni).
 
-Przed włączeniem zapewnij miejsce na prywatny wolumen PostgreSQL, katalog roboczy fetchera i tmpfs payloadu. Wrapper wymaga co najmniej dwukrotności rozmiaru maksymalnego zaszyfrowanego archiwum, maksymalnego rozpakowanego payloadu oraz `RESTORE_DRILL_WORK_RESERVE_BYTES`. Produkcyjna baza pozostaje nienaruszona.
+Przed włączeniem zapewnij pamięć dla tmpfs PGDATA i payloadu oraz miejsce na katalog roboczy fetchera. Wrapper wymaga co najmniej dwukrotności rozmiaru maksymalnego zaszyfrowanego archiwum, maksymalnego rozpakowanego payloadu oraz `RESTORE_DRILL_WORK_RESERVE_BYTES`. Produkcyjna baza pozostaje nienaruszona.
 
-Wrapper zapisuje audit `started` przed pierwszym SQL. Zapisuje audit terminalny `succeeded` albo `failed` dopiero po potwierdzonym cleanupie kontenerów, sieci, wolumenów, tmpfs, katalogu roboczego i plaintextów runu. Po błędzie odtworzenia zapisuje zredagowaną diagnostykę w `${DATA_ROOT}/backup-health/backup-health.state.restore-diagnostic`.
+Wrapper zapisuje audit `started` po statycznym preflightcie, walidacji renderowanej konfiguracji i instalacji trapów, ale przed uruchomieniem scratch DB oraz pierwszym SQL. Zapisuje audit terminalny `succeeded` albo `failed` dopiero po potwierdzonym cleanupie kontenerów, sieci, wolumenów, tmpfs, katalogu roboczego i plaintextów runu. Po błędzie odtworzenia zapisuje zredagowaną diagnostykę w `${DATA_ROOT}/backup-health/backup-health.state.restore-diagnostic`.
 
 Najpierw utwórz backup scratch. Przy skonfigurowanym S3 oczekuj obiektu z prefiksem `scratch-full_`:
 
@@ -159,7 +159,14 @@ RESTORE_DRILL_ENABLED=true RESTORE_DRILL_ONCE=true \
   ./deploy/scripts/run-restore-drill.sh --confirm-scratch
 ```
 
-Sukces wymaga wpisów `drill_last_result=success`, `drill_cleanup_last_result=success` i `drill_audit_last_result=success` w stanie health, braku kontenerów, wolumenów, sieci, tmpfs, katalogów roboczych i plaintextów z run ID oraz zdrowego produkcyjnego Compose. Drill weryfikuje wyłącznie PostgreSQL. Raport zawiera `services_tested=false`, `storage_files_restored=false` i `vault_decryption_tested=false`; nie testuje usług Auth, REST, Storage ani Realtime i nie testuje odszyfrowania Vault.
+Sukces wrappera wymaga wpisów `drill_last_result=success`, `drill_cleanup_last_result=success` i `drill_audit_last_result=success` w stanie health oraz braku kontenerów, wolumenów, sieci, tmpfs, katalogów roboczych i plaintextów z run ID. Operator osobno akceptuje zdrowie produkcyjnego stacka po wrapperze:
+
+```bash
+./deploy/scripts/check-stack-health.sh
+docker compose --env-file deploy/.env -f deploy/compose.yaml ps
+```
+
+Wrapper nie gwarantuje zdrowia produkcyjnego Compose. Drill weryfikuje wyłącznie PostgreSQL. Raport zawiera `services_tested=false`, `storage_files_restored=false` i `vault_decryption_tested=false`; nie testuje usług Auth, REST, Storage ani Realtime i nie testuje odszyfrowania Vault.
 
 `COMPOSE_PROJECT_NAME`, `RESTORE_DRILL_ENABLED` i `RESTORE_DRILL_ONCE` przekazane jawnie w środowisku mają pierwszeństwo przed `deploy/.env`, tak jak w Docker Compose. Wrapper wymaga wartości `true` dla obu flag. Po awarii hosta lub `SIGKILL` sprawdź, że nie trwa aktywny drill, a potem uruchom recovery:
 

@@ -43,8 +43,12 @@ const restoreDrillComposeOverrideFile = join(process.cwd(), "deploy/compose.rest
 const envExampleFile = join(process.cwd(), "deploy/.env.example");
 const envTemplateFile = join(process.cwd(), "deploy/.env.template");
 const deployReadmeFile = join(process.cwd(), "deploy/README.md");
+const isolatedPostgresRestoreDesign = join(
+  process.cwd(),
+  "docs/superpowers/specs/2026-08-23-isolated-postgres-restore-design.md",
+);
 
-function readBackupNightlyEnvironmentFromCompose(once: string) {
+function readBackupNightlyEnvironmentFromCompose(once: string, restoreProfile = "runtime_live_v1") {
   const directory = mkdtempSync(join(tmpdir(), "predikta-compose-config-"));
   const envFile = join(directory, ".env");
 
@@ -68,6 +72,7 @@ function readBackupNightlyEnvironmentFromCompose(once: string) {
         "VITE_SUPABASE_URL=http://supabase.test",
         "VITE_SUPABASE_PUBLISHABLE_KEY=test-publishable-key",
         "VITE_SUPABASE_PROJECT_ID=test-project",
+        `BACKUP_RESTORE_PROFILE=${restoreProfile}`,
       ].join("\n"),
       "utf8",
     );
@@ -399,6 +404,12 @@ describe("backup health script helpers", () => {
     const environment = readBackupNightlyEnvironmentFromCompose("true");
 
     expect(environment.BACKUP_CRON_ONCE).toBe("true");
+  });
+
+  it("przekazuje profil backupu z deploy/.env do crona backup-nightly", () => {
+    const environment = readBackupNightlyEnvironmentFromCompose("false", "scratch_full_v1");
+
+    expect(environment.BACKUP_RESTORE_PROFILE).toBe("scratch_full_v1");
   });
 
   it("uzupełnia brakujący klucz anon i token raportu bez rotacji JWT ani ujawniania sekretów", () => {
@@ -1131,9 +1142,11 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(envExample).toContain("RESTORE_DRILL_MINUTE=30");
     expect(envExample).toContain("RESTORE_DRILL_CRON_TZ=Europe/Warsaw");
     expect(envExample).toContain("RESTORE_DRILL_ONCE=false");
+    expect(envExample).toContain("RESTORE_DRILL_POSTGRES_TMPFS_BYTES=8589934592");
     expect(envTemplate).toContain("RESTORE_DRILL_ENABLED=false");
     expect(envTemplate).toContain("RESTORE_DRILL_MAX_AGE_SECONDS=3024000");
     expect(envTemplate).toContain("RESTORE_DRILL_REPORT_TOKEN=__GENERATE_RESTORE_DRILL_REPORT_TOKEN__");
+    expect(envTemplate).toContain("RESTORE_DRILL_POSTGRES_TMPFS_BYTES=8589934592");
     expect(readme).toContain("RESTORE_DRILL_ENABLED=true");
     expect(readme).toContain("04:30");
     expect(readme).toContain("co najmniej dwukrotności rozmiaru");
@@ -1186,6 +1199,29 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(scratchCompose).toContain("size=${RESTORE_DRILL_PAYLOAD_TMPFS_BYTES:-2147483648}");
     expect(scratchCompose).toContain("mode=0700");
     expect(scratchCompose).toContain("internal: true");
+  });
+
+  it("ogranicza PGDATA scratch przez oznaczony wolumen tmpfs z noswap", () => {
+    const scratchCompose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const renderedConfig = wrapper.slice(
+      wrapper.indexOf("assert_resolved_compose_config()"),
+      wrapper.indexOf("assert_verified_work_dirs()"),
+    );
+
+    expect(scratchCompose).toContain("restore-drill-postgres:");
+    expect(scratchCompose).toContain("size=${RESTORE_DRILL_POSTGRES_TMPFS_BYTES:-8589934592},mode=0700,noswap");
+    expect(wrapper).toContain(
+      'RESTORE_DRILL_POSTGRES_TMPFS_BYTES="$(resolve_trusted_config_value "RESTORE_DRILL_POSTGRES_TMPFS_BYTES" "8589934592")"',
+    );
+    expect(wrapper).toContain(
+      'require_positive_integer "RESTORE_DRILL_POSTGRES_TMPFS_BYTES" "$RESTORE_DRILL_POSTGRES_TMPFS_BYTES"',
+    );
+    expect(wrapper).toContain("-u RESTORE_DRILL_POSTGRES_TMPFS_BYTES");
+    expect(renderedConfig).toContain("postgresTmpfsBytes: process.env.RESTORE_DRILL_EXPECTED_POSTGRES_TMPFS_BYTES");
+    expect(renderedConfig).toContain('volumes["restore-drill-postgres"]?.driver !== "local"');
+    expect(renderedConfig).toContain('volumes["restore-drill-postgres"]?.driver_opts?.type !== "tmpfs"');
+    expect(renderedConfig).toContain("expectedPostgresOptions");
   });
 
   it("izoluje scratch Supabase bez portów, produkcyjnych wolumenów i sieci produkcyjnej", () => {
@@ -1258,7 +1294,10 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).toContain("report_restore_drill started");
     expect(wrapper).toContain('report_restore_drill "$terminal_status" "$cleanup_result"');
     expect(wrapper.indexOf("report_restore_drill started")).toBeLessThan(
-      wrapper.indexOf("run --rm --no-deps restore-drill-fetcher"),
+      wrapper.indexOf("run_with_deadline run_restore_drill_compose up -d --wait --wait-timeout 120 restore-drill-db"),
+    );
+    expect(wrapper.lastIndexOf("assert_resolved_compose_config")).toBeLessThan(
+      wrapper.indexOf("report_restore_drill started"),
     );
     expect(wrapper.indexOf("run --rm --no-deps restore-drill-fetcher")).toBeLessThan(
       wrapper.lastIndexOf("run --rm --no-deps restore-drill-runner"),
@@ -1266,6 +1305,43 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper.indexOf("remove_current_run_resources")).toBeLessThan(
       wrapper.lastIndexOf('report_restore_drill "$terminal_status" "$cleanup_result"'),
     );
+  });
+
+  it("sprawdza pamięć hosta dla obu tmpfs przed uruchomieniem probe Docker", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+
+    expect(wrapper).toContain("assert_restore_drill_memory_capacity()");
+    expect(wrapper).toContain('readFileSync("/proc/meminfo", "utf8")');
+    expect(wrapper).toContain("RESTORE_DRILL_POSTGRES_TMPFS_BYTES");
+    expect(wrapper).toContain("RESTORE_DRILL_PAYLOAD_TMPFS_BYTES");
+    expect(wrapper.lastIndexOf("assert_restore_drill_memory_capacity")).toBeLessThan(
+      wrapper.lastIndexOf('assert_admincore_archive_crypto_cli "$ADMINCORE_API_IMAGE"'),
+    );
+  });
+
+  it("wywołuje walidację checksum przez ścieżkę fetchera scratch bez duplikowania hashowania", () => {
+    const fetcher = readFileSync(restoreDrillFetcherScript, "utf8");
+    const guards = readFileSync(restoreDrillGuardsLibrary, "utf8");
+    const payloadGuard = guards.slice(
+      guards.indexOf("restore_drill_validate_scratch_full_payload()"),
+      guards.indexOf("restore_drill_validate_scratch_full_manifest()"),
+    );
+
+    expect(fetcher).toContain('restore_drill_validate_scratch_full_payload "$restore_directory"');
+    expect(payloadGuard).toContain('restore_drill_validate_checksums "$directory"');
+    expect(fetcher).not.toContain("sha256sum");
+  });
+
+  it("dokumentuje egress fetchera i operatorową akceptację zdrowia stacka bez fałszywych gwarancji", () => {
+    const readme = readFileSync(deployReadmeFile, "utf8");
+    const design = readFileSync(isolatedPostgresRestoreDesign, "utf8");
+
+    for (const document of [readme, design]) {
+      expect(document).toContain("jedynym komponentem scratch z zewnętrznym egress");
+      expect(document).toContain("Compose nie egzekwuje allowlisty domen docelowych");
+      expect(document).toContain("check-stack-health.sh");
+      expect(document).toContain("docker compose --env-file deploy/.env -f deploy/compose.yaml ps");
+    }
   });
 
   it("chroni finalizator przed timeoutem workloadu i instaluje go przed katalogami runu", () => {

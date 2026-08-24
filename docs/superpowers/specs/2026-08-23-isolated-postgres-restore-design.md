@@ -35,7 +35,7 @@ Nocny `backup-nightly` pozostaje przy `BACKUP_RESTORE_PROFILE=runtime_live_v1`. 
 
 ## Izolowana instancja
 
-Każdy run tworzy nowy projekt Compose, prywatną sieć i unikalny wolumen `PGDATA`. Scratch używa tego samego obrazu `supabase/postgres` oraz init scripts co produkcyjna usługa `db`.
+Każdy run tworzy nowy projekt Compose, prywatną sieć i unikalny local-driver tmpfs dla `PGDATA`. Scratch używa tego samego obrazu `supabase/postgres` oraz init scripts co produkcyjna usługa `db`.
 
 Scratch DB:
 
@@ -45,8 +45,10 @@ Scratch DB:
 - używa losowego hasła i JWT przeznaczonych tylko dla runu,
 - należy wyłącznie do sieci `internal: true`,
 - nie ma egressu ani dostępu do sieci produkcyjnych,
-- ma limity CPU, pamięci, PID oraz miejsca na dedykowanym filesystemie,
+- ma limity CPU, pamięci, PID oraz `PGDATA` na tmpfs z `size`, `mode=0700` i `noswap`,
 - ma `pg_cron` dostępny, ale wyłączone wykonywanie background jobs.
+
+`RESTORE_DRILL_POSTGRES_TMPFS_BYTES=8589934592` ogranicza PGDATA, a `RESTORE_DRILL_PAYLOAD_TMPFS_BYTES=2147483648` ogranicza payload. Wrapper przyjmuje te wartości wyłącznie z `deploy/.env`, wymaga dodatnich liczb całkowitych i przed probe Docker sprawdza, czy `MemAvailable` hosta pokrywa sumę obu limitów.
 
 Bezpieczeństwo nie opiera się na nazwie bazy. Przed pierwszym SQL wrapper i runner sprawdzają:
 
@@ -63,7 +65,7 @@ Bezpieczeństwo nie opiera się na nazwie bazy. Przed pierwszym SQL wrapper i ru
 
 ### Fetcher
 
-Fetcher ma egress do S3 oraz klucze pobrania, odszyfrowania i podpisu. Pobiera artefakt strumieniowo, egzekwuje limity, weryfikuje format archiwum, HMAC, checksums i manifest. Nie ma dostępu do scratch DB.
+Fetcher jest jedynym komponentem scratch z zewnętrznym egress i używa go do S3 oraz ma klucze pobrania, odszyfrowania i podpisu. Compose nie egzekwuje allowlisty domen docelowych. Fetcher pobiera artefakt strumieniowo, egzekwuje limity, weryfikuje format archiwum, HMAC, checksums i manifest. Nie ma dostępu do scratch DB.
 
 Po poprawnej weryfikacji zapisuje `database.dump` oraz marker integralności do współdzielonego tmpfs. Tmpfs jest dostępny dla runnera tylko do odczytu i znika podczas cleanupu.
 
@@ -83,14 +85,14 @@ Nie wykonuje `roles.sql`, nie toleruje błędów SQL i nie usuwa bazy `postgres`
 
 Hostowy wrapper zarządza blokadą, run ID, zasobami Compose, preflightem, timeoutem oraz cleanupem.
 
-Audit `backup.restore_drill_started` powstaje przed pierwszym SQL. Terminalny audit `backup.restore_drill_succeeded` lub `backup.restore_drill_failed` powstaje dopiero po potwierdzeniu cleanupu wszystkich oznaczonych zasobów. Brak audytu oznacza niepowodzenie runu.
+Audit `backup.restore_drill_started` powstaje po statycznym preflightcie, walidacji renderowanej konfiguracji i instalacji trapów, ale przed uruchomieniem scratch DB oraz pierwszym SQL. Terminalny audit `backup.restore_drill_succeeded` lub `backup.restore_drill_failed` powstaje dopiero po potwierdzeniu cleanupu wszystkich oznaczonych zasobów. Brak audytu oznacza niepowodzenie runu.
 
 ## Przepływ
 
 1. Wrapper wymaga `--confirm-scratch`, podwójnego opt-in i blokady per instancja.
-2. Wrapper tworzy run ID, losowe credentials, tmpfs i izolowany scratch cluster.
-3. Wrapper weryfikuje kontener, mounty, sieci, marker i dostępne zasoby hosta.
-4. Wrapper zapisuje audit `started` przed pierwszym SQL.
+2. Wrapper tworzy run ID, losowe credentials i waliduje konfigurację tmpfs oraz `MemAvailable` hosta.
+3. Wrapper zapisuje audit `started` przed uruchomieniem scratch DB i pierwszym SQL.
+4. Wrapper uruchamia izolowany scratch cluster i weryfikuje kontener, mounty, sieci oraz marker.
 5. Fetcher pobiera oraz weryfikuje backup `scratch_full_v1`.
 6. Runner wykonuje `pg_restore` do scratch `postgres`.
 7. Walidator wykonuje testy akceptacyjne PostgreSQL.
@@ -145,7 +147,14 @@ RESTORE_DRILL_ENABLED=true RESTORE_DRILL_ONCE=true \
   ./deploy/scripts/run-restore-drill.sh --confirm-scratch
 ```
 
-Sukces wymaga w stanie health wartości `drill_last_result=success`, `drill_cleanup_last_result=success` i `drill_audit_last_result=success`, braku zasobów i plaintextów runu oraz zdrowego produkcyjnego Compose. Po przerwaniu hosta lub `SIGKILL` operator sprawdza brak aktywnego drillu, a potem uruchamia:
+Sukces wrappera wymaga w stanie health wartości `drill_last_result=success`, `drill_cleanup_last_result=success` i `drill_audit_last_result=success` oraz braku zasobów i plaintextów runu. Operator osobno akceptuje zdrowie produkcyjnego Compose po wrapperze:
+
+```bash
+./deploy/scripts/check-stack-health.sh
+docker compose --env-file deploy/.env -f deploy/compose.yaml ps
+```
+
+Wrapper nie gwarantuje zdrowia produkcyjnego Compose. Po przerwaniu hosta lub `SIGKILL` operator sprawdza brak aktywnego drillu, a potem uruchamia:
 
 ```bash
 ./deploy/scripts/run-restore-drill.sh --recover-scratch
