@@ -31,7 +31,7 @@ Tabele bez danych w tym profilu:
 - `public.migration_jobs`,
 - `public.restore_jobs`.
 
-Istniejący profil `runtime_live_v1` oraz jego `schema.sql` i `data.sql` pozostają bez zmian. Backup przeznaczony dla pełnego drillu deklaruje `restore_profile=scratch_full_v1` i wymaga `database.dump` w podpisanym manifeście oraz checksums.
+Nocny `backup-nightly` pozostaje przy `BACKUP_RESTORE_PROFILE=runtime_live_v1`. Operator tworzy `scratch_full_v1` wyłącznie przed kontrolowanym drillem. Backup przeznaczony dla pełnego drillu deklaruje `restore_profile=scratch_full_v1`, zawiera `database.dump` w podpisanym manifeście i trafia do S3 pod prefiksem `scratch-full_`.
 
 ## Izolowana instancja
 
@@ -81,7 +81,7 @@ Nie wykonuje `roles.sql`, nie toleruje błędów SQL i nie usuwa bazy `postgres`
 
 ### Wrapper i audit
 
-Hostowy wrapper zarządza blokadą, run ID, zasobami Compose, preflightem, timeoutem oraz cleanupem. Wywołuje backendowy endpoint audytu wewnątrz istniejącego kontenera `admincore-api`, bez tworzenia kolejnego kontenera i bez udostępniania API na hoście.
+Hostowy wrapper zarządza blokadą, run ID, zasobami Compose, preflightem, timeoutem oraz cleanupem.
 
 Audit `backup.restore_drill_started` powstaje przed pierwszym SQL. Terminalny audit `backup.restore_drill_succeeded` lub `backup.restore_drill_failed` powstaje dopiero po potwierdzeniu cleanupu wszystkich oznaczonych zasobów. Brak audytu oznacza niepowodzenie runu.
 
@@ -90,13 +90,13 @@ Audit `backup.restore_drill_started` powstaje przed pierwszym SQL. Terminalny au
 1. Wrapper wymaga `--confirm-scratch`, podwójnego opt-in i blokady per instancja.
 2. Wrapper tworzy run ID, losowe credentials, tmpfs i izolowany scratch cluster.
 3. Wrapper weryfikuje kontener, mounty, sieci, marker i dostępne zasoby hosta.
-4. Wrapper zapisuje audit `started` przez istniejący `admincore-api`.
+4. Wrapper zapisuje audit `started` przed pierwszym SQL.
 5. Fetcher pobiera oraz weryfikuje backup `scratch_full_v1`.
 6. Runner wykonuje `pg_restore` do scratch `postgres`.
 7. Walidator wykonuje testy akceptacyjne PostgreSQL.
 8. Wrapper zatrzymuje i usuwa runnera, fetchera, DB, sieci, wolumen oraz tmpfs.
 9. Wrapper sprawdza brak zasobów i plaintextów dla run ID.
-10. Wrapper zapisuje terminalny wynik przez istniejący `admincore-api`.
+10. Wrapper zapisuje terminalny wynik po zweryfikowanym cleanupie.
 
 ## Weryfikacja PostgreSQL
 
@@ -115,7 +115,7 @@ Sukces wymaga:
 - pustych tabel operacyjnych wykluczonych z danych,
 - zgodnej historii migracji.
 
-Raport jawnie zapisuje `services_tested=false`, `storage_files_restored=false` i `vault_decryption_tested=false`.
+Raport jawnie zapisuje `services_tested=false`, `storage_files_restored=false` i `vault_decryption_tested=false`. Drill nie testuje usług Auth, REST, Storage ani Realtime i nie testuje odszyfrowania Vault.
 
 ## Błędy i cleanup
 
@@ -124,6 +124,32 @@ Każdy błąd podpisu, manifestu, limitu, `pg_restore`, walidacji albo audytu ko
 Cleanup nie wykonuje `DROP DATABASE postgres`. Usuwa cały oznaczony projekt scratch. Po `SIGKILL` operator używa trybu recovery, który usuwa wyłącznie zasoby z poprawnymi etykietami instancji i run ID oraz zweryfikowane katalogi robocze.
 
 Terminalny sukces nie może powstać, dopóki istnieje kontener, sieć, wolumen, tmpfs, plik sekretów albo plaintext związany z runem.
+
+## Kontrolowany drill
+
+Operator najpierw aplikuje migracje. Nie uruchamia ręcznego `psql` ani restore wobec produkcyjnej bazy.
+
+Tworzenie artefaktu dla drillu:
+
+```bash
+docker compose --env-file deploy/.env -f deploy/compose.yaml run --rm \
+  -e BACKUP_CRON_ONCE=true \
+  -e BACKUP_RESTORE_PROFILE=scratch_full_v1 \
+  backup-nightly
+```
+
+Przy skonfigurowanym S3 uploader zapisuje artefakt pod prefiksem `scratch-full_`. Następnie operator uruchamia wyłącznie wrapper:
+
+```bash
+RESTORE_DRILL_ENABLED=true RESTORE_DRILL_ONCE=true \
+  ./deploy/scripts/run-restore-drill.sh --confirm-scratch
+```
+
+Sukces wymaga w stanie health wartości `drill_last_result=success`, `drill_cleanup_last_result=success` i `drill_audit_last_result=success`, braku zasobów i plaintextów runu oraz zdrowego produkcyjnego Compose. Po przerwaniu hosta lub `SIGKILL` operator sprawdza brak aktywnego drillu, a potem uruchamia:
+
+```bash
+./deploy/scripts/run-restore-drill.sh --recover-scratch
+```
 
 ## Testy
 

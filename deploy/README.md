@@ -123,36 +123,51 @@ COMPOSE_PROFILES=admin docker compose --env-file .env up -d --build
 
 ## Backupy nocne
 
-Usługa `backup-nightly` tworzy codziennie o 02:30 CET pełny backup aplikacyjny przez `POST /api/backups/create` i usuwa kopie starsze niż `BACKUP_RETENTION_DAYS` (domyślnie 14). Archiwa lądują w `volumes/backups/artifacts/` (zaszyfrowane AES-256-CBC kluczem `BACKUP_ENCRYPTION_KEY`, z `checksums.json` + `signature.json` HMAC-SHA256).
+Usługa `backup-nightly` tworzy codziennie o 02:30 CET backup aplikacyjny przez `POST /api/backups/create` i usuwa kopie starsze niż `BACKUP_RETENTION_DAYS` (domyślnie 14). Archiwa lądują w `volumes/backups/artifacts/` (zaszyfrowane AES-256-CBC kluczem `BACKUP_ENCRYPTION_KEY`, z `checksums.json` + `signature.json` HMAC-SHA256).
 
-Zmienne: `BACKUP_NIGHTLY_HOUR`, `BACKUP_NIGHTLY_MINUTE`, `BACKUP_CRON_TZ`, `BACKUP_RETENTION_DAYS`, `BACKUP_CRON_ONCE=true` (jednorazowy przebieg do testów), `BACKUP_INTERVAL_SECONDS` (tryb interwałowy).
+`BACKUP_RESTORE_PROFILE=runtime_live_v1` jest domyślnym profilem nocnego backupu i pozostaje nim po wdrożeniu restore drillu. `scratch_full_v1` tworzy odrębny artefakt przeznaczony wyłącznie do odtworzenia PostgreSQL w izolowanym drillu.
+
+Zmienne: `BACKUP_NIGHTLY_HOUR`, `BACKUP_NIGHTLY_MINUTE`, `BACKUP_CRON_TZ`, `BACKUP_RETENTION_DAYS`, `BACKUP_CRON_ONCE=true` (jednorazowy przebieg do testów), `BACKUP_INTERVAL_SECONDS` (tryb interwałowy), `BACKUP_RESTORE_PROFILE`.
 
 ### Miesięczny restore drill
 
-Wrapper restore drillu uruchamia prywatny `restore-drill-db`, a następnie osobny fetcher i runner. Fetcher pobiera oraz weryfikuje backup, natomiast runner ma wyłącznie scratch network i read-only payload, po czym wykonuje `pg_restore` do bazy `postgres`. Drill jest domyślnie wyłączony: ustaw `RESTORE_DRILL_ENABLED=true` i `RESTORE_DRILL_ONCE=true` dopiero po skonfigurowaniu backupu S3 i zweryfikowaniu połączenia z bazą.
+Przed kontrolowanym drillem zastosuj wszystkie migracje przez `./deploy/scripts/apply-migrations.sh`. Nie uruchamiaj ręcznego `psql` ani restore wobec produkcyjnej bazy.
+
+Wrapper tworzy trzy izolowane usługi: `restore-drill-db`, fetcher i runner. Fetcher ma tylko egress do S3 oraz klucze kryptograficzne. Po weryfikacji podpisu, checksums i manifestu zapisuje `database.dump` do tmpfs. Runner i DB działają wyłącznie w wewnętrznej sieci scratch; runner odczytuje payload i uruchamia `pg_restore` do bazy `postgres`. Nie wykonuje `roles.sql`. Scratch DB nie publikuje portów, nie montuje danych produkcyjnych i ma wyłączone uruchamianie zadań `pg_cron`.
+
+Drill jest domyślnie wyłączony. Ustaw `RESTORE_DRILL_ENABLED=true` i `RESTORE_DRILL_ONCE=true` tylko podczas kontrolowanego przebiegu. `RESTORE_DRILL_PAYLOAD_TMPFS_BYTES=2147483648` ogranicza rozmiar tmpfs payloadu, a `RESTORE_DRILL_TIMEOUT_SECONDS=3600` ogranicza czas całego drillu.
 
 Domyślny harmonogram to pierwszy dzień miesiąca o 04:30 w `Europe/Warsaw`; zmienne `RESTORE_DRILL_DAY`, `RESTORE_DRILL_HOUR`, `RESTORE_DRILL_MINUTE` i `RESTORE_DRILL_CRON_TZ` pozwalają go zmienić. Monitoring uznaje drill za nieświeży po `RESTORE_DRILL_MAX_AGE_SECONDS` (domyślnie 35 dni).
 
-Przed włączeniem zapewnij miejsce zarówno na prywatnym wolumenie Postgresa, jak i w katalogu roboczym workera. Wrapper wymaga co najmniej dwukrotności rozmiaru maksymalnego zaszyfrowanego archiwum, maksymalnego rozpakowanego payloadu oraz `RESTORE_DRILL_WORK_RESERVE_BYTES`; jedna kopia jest odszyfrowywana, druga rozpakowywana do bazy scratch, a produkcyjna baza pozostaje nienaruszona. `RESTORE_DRILL_REPORT_TOKEN` jest generowany przez `generate-secrets.sh` i przekazywany wyłącznie do `admincore-api` oraz workera restore drillu.
+Przed włączeniem zapewnij miejsce na prywatny wolumen PostgreSQL, katalog roboczy fetchera i tmpfs payloadu. Wrapper wymaga co najmniej dwukrotności rozmiaru maksymalnego zaszyfrowanego archiwum, maksymalnego rozpakowanego payloadu oraz `RESTORE_DRILL_WORK_RESERVE_BYTES`. Produkcyjna baza pozostaje nienaruszona.
 
-Po błędzie odtworzenia SQL worker zapisuje zredagowaną diagnostykę w `${DATA_ROOT}/backup-health/backup-health.state.restore-diagnostic`. Zawiera etap oraz, gdy `psql` je poda, SQLSTATE, numer linii i bezpieczny rodzaj polecenia; treść błędu ma stałą wartość `redacted`.
+Wrapper zapisuje audit `started` przed pierwszym SQL. Zapisuje audit terminalny `succeeded` albo `failed` dopiero po potwierdzonym cleanupie kontenerów, sieci, wolumenów, tmpfs, katalogu roboczego i plaintextów runu. Po błędzie odtworzenia zapisuje zredagowaną diagnostykę w `${DATA_ROOT}/backup-health/backup-health.state.restore-diagnostic`.
 
-Jednorazowy przebieg operatorski:
+Najpierw utwórz backup scratch. Przy skonfigurowanym S3 oczekuj obiektu z prefiksem `scratch-full_`:
+
+```bash
+docker compose --env-file deploy/.env -f deploy/compose.yaml run --rm \
+  -e BACKUP_CRON_ONCE=true \
+  -e BACKUP_RESTORE_PROFILE=scratch_full_v1 \
+  backup-nightly
+```
+
+Następnie wykonaj kontrolowany drill wyłącznie przez wrapper:
 
 ```bash
 RESTORE_DRILL_ENABLED=true RESTORE_DRILL_ONCE=true \
   ./deploy/scripts/run-restore-drill.sh --confirm-scratch
 ```
 
-Wrapper wymaga jawnego potwierdzenia i działającego produkcyjnego `admincore-api`, który tworzy prywatną sieć audytową. Uruchamia scratch w osobnym projekcie Compose, czeka na healthcheck bazy i uruchamia worker bez zależności; po każdym wyniku sprząta wyłącznie zasoby bieżącej instancji scratch. Baza scratch nie publikuje portu i używa osobnego nazwanego wolumenu. Worker montuje wyłącznie chroniony `${DATA_ROOT}/backup-health`, aby `check-stack-health.sh` odczytał wynik drillu, oraz jednorazowy katalog `/var/tmp/predikta-restore-drill/<instancja>/run-<id>` jako `/tmp`; nie montuje bazy, storage, runtime config ani backupów produkcji. Katalogi mają tryb `0700`, należą do UID/GID workera `node`, a wrapper sprawdza wolne miejsce przed startem. `RESTORE_DRILL_WORK_ROOT` może wskazać inny absolutny katalog poza repozytorium i `DATA_ROOT`.
+Sukces wymaga wpisów `drill_last_result=success`, `drill_cleanup_last_result=success` i `drill_audit_last_result=success` w stanie health, braku kontenerów, wolumenów, sieci, tmpfs, katalogów roboczych i plaintextów z run ID oraz zdrowego produkcyjnego Compose. Drill weryfikuje wyłącznie PostgreSQL. Raport zawiera `services_tested=false`, `storage_files_restored=false` i `vault_decryption_tested=false`; nie testuje usług Auth, REST, Storage ani Realtime i nie testuje odszyfrowania Vault.
 
-`COMPOSE_PROJECT_NAME`, `RESTORE_DRILL_ENABLED` i `RESTORE_DRILL_ONCE` przekazane jawnie w środowisku mają pierwszeństwo przed `deploy/.env`, tak jak w Docker Compose. Wrapper wymaga wartości `true` dla obu flag. Po awarii hosta lub `SIGKILL` uruchom wyłącznie po sprawdzeniu, że nie trwa aktywny drill:
+`COMPOSE_PROJECT_NAME`, `RESTORE_DRILL_ENABLED` i `RESTORE_DRILL_ONCE` przekazane jawnie w środowisku mają pierwszeństwo przed `deploy/.env`, tak jak w Docker Compose. Wrapper wymaga wartości `true` dla obu flag. Po awarii hosta lub `SIGKILL` sprawdź, że nie trwa aktywny drill, a potem uruchom recovery:
 
 ```bash
 ./deploy/scripts/run-restore-drill.sh --recover-scratch
 ```
 
-Polecenie usuwa tylko zasoby scratch oznaczone etykietami bieżącego `COMPOSE_PROJECT_NAME`, bezpieczne pliki środowiska oraz zweryfikowane, osierocone katalogi `run-<id>` z prywatnego katalogu `0700`; nie dotyka sieci audytowej, nieoznaczonych zasobów Docker ani innych ścieżek hosta.
+Polecenie usuwa tylko zweryfikowane zasoby scratch oznaczone etykietami bieżącego `COMPOSE_PROJECT_NAME`, pliki środowiska oraz osierocone katalogi `run-<id>` z prywatnego katalogu `0700`. Nie dotyka nieoznaczonych zasobów Docker ani innych ścieżek hosta.
 
 ### Off-site na S3 (opcjonalnie)
 
@@ -179,10 +194,6 @@ tar -tzf <archive>  # nie zadziała bez deszyfracji — archiwum jest zaszyfrowa
 # Deszyfracja: magic "Salted__" (8B) + salt (8B), PBKDF2-SHA256 200k iteracji
 # (48B: key 32B + iv 16B), AES-256-CBC — patrz server/backups/service.ts.
 ```
-
-### Drill restore z S3 do scratch DB
-
-Wykonuj drill przez `run-restore-drill.sh --confirm-scratch`. Wrapper tworzy prywatny `restore-drill-db`, a worker pobiera najnowszy backup z S3, weryfikuje podpis i checksumy, odtwarza `schema.sql` oraz `data.sql`, sprawdza wymagane schematy i liczniki, a następnie raportuje wynik przez backendową ścieżkę audytu. Nie uruchamiaj ręcznego restore ani `psql` wobec usługi produkcyjnej `db`.
 
 Nigdy nie commituj kluczy S3, `BACKUP_ENCRYPTION_KEY` ani odszyfrowanych artefaktów. Backupy lokalne i off-site pozostają zaszyfrowane.
 
