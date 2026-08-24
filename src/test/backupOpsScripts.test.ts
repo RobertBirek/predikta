@@ -1211,6 +1211,38 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).toContain("nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu");
   });
 
+  it("waliduje przed cleanupem dokładnie oznaczone wolumeny i sieci bieżącego runu", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const currentRunResources = wrapper.slice(
+      wrapper.indexOf("assert_current_run_resources()"),
+      wrapper.indexOf("assert_resolved_compose_config()"),
+    );
+
+    const instanceRunVolumeFilter =
+      'docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID"';
+    const instanceRunNetworkFilter =
+      'docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID"';
+    expect(
+      currentRunResources.match(new RegExp(instanceRunVolumeFilter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))
+        ?.length,
+    ).toBe(1);
+    expect(
+      currentRunResources.match(new RegExp(instanceRunNetworkFilter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))
+        ?.length,
+    ).toBe(1);
+    expect(currentRunResources).toContain(
+      'for expected_name in "restore-drill-postgres-${RUN_ID}" "restore-drill-payload-${RUN_ID}"',
+    );
+    expect(currentRunResources).toContain('docker volume ls -q --filter "name=$expected_name"');
+    expect(currentRunResources).toContain(
+      'for expected_name in "restore-drill-scratch-${RUN_ID}" "restore-drill-fetch-${RUN_ID}"',
+    );
+    expect(currentRunResources).toContain('docker network ls -q --filter "name=$expected_name"');
+    expect(currentRunResources).toContain('index .Labels "com.docker.compose.project"');
+    expect(currentRunResources).not.toContain('docker volume ls -q --filter "name=$RUN_ID"');
+    expect(currentRunResources).not.toContain('docker network ls -q --filter "name=$RUN_ID"');
+  });
+
   it("waliduje renderowany Compose przed startem db oraz sprawdza marker przed fetcherem", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
 
