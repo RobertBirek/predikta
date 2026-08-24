@@ -321,9 +321,9 @@ restore_drill_assert_run_id() {
 }
 
 restore_drill_write_payload_marker() {
-  local payload_directory="$1" run_id="$2" dump_path="$3"
+  local payload_directory="$1" run_id="$2" dump_path="$3" archive_key="$4"
   RESTORE_DRILL_PAYLOAD_DIRECTORY="$payload_directory" RESTORE_DRILL_RUN_ID="$run_id" \
-    RESTORE_DRILL_DUMP_PATH="$dump_path" node --input-type=module - <<'NODE'
+    RESTORE_DRILL_DUMP_PATH="$dump_path" RESTORE_DRILL_ARCHIVE_KEY="$archive_key" node --input-type=module - <<'NODE'
 import { createHash } from "node:crypto";
 import { chmodSync, createReadStream, existsSync, lstatSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
@@ -333,10 +333,12 @@ import { pipeline } from "node:stream/promises";
 const payloadDirectory = resolve(process.env.RESTORE_DRILL_PAYLOAD_DIRECTORY);
 const dumpPath = resolve(process.env.RESTORE_DRILL_DUMP_PATH);
 const runId = process.env.RESTORE_DRILL_RUN_ID ?? "";
+const archiveKey = process.env.RESTORE_DRILL_ARCHIVE_KEY ?? "";
 const markerPath = resolve(payloadDirectory, "integrity.json");
 const expectationsPath = resolve(payloadDirectory, "verification-expectations.json");
 if (
   !/^[a-f0-9]{32}$/.test(runId) ||
+  !/^scratch-full_[A-Za-z0-9._-]*\.tar\.gz$/.test(archiveKey) ||
   relative(payloadDirectory, dumpPath) !== "database.dump" ||
   relative(payloadDirectory, markerPath) !== "integrity.json" ||
   !lstatSync(dumpPath).isFile() ||
@@ -361,7 +363,7 @@ const marker = {
   profile: "scratch_full_v1",
   dump_file: "database.dump",
   dump_sha256: hash.digest("hex"),
-  verification_expectations_file: "verification-expectations.json",
+  archive_key_hash: createHash("sha256").update(archiveKey, "utf8").digest("hex"),
 };
 writeFileSync(markerPath, JSON.stringify(marker), { encoding: "utf8", flag: "wx", mode: 0o400 });
 chmodSync(markerPath, 0o400);

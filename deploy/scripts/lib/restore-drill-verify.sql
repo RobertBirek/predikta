@@ -46,13 +46,14 @@ BEGIN
   IF coalesce(encode(digest(current_setting('app.settings.jwt_secret', true), 'sha256'), 'hex'), '') <> current_setting('predikta.restore_drill_jwt_sha256', true) THEN RAISE EXCEPTION 'restore_drill_jwt_secret_mismatch'; END IF;
   IF current_setting('predikta.restore_drill_jwt_sha256', true) <> expected.jwt_sha256 THEN RAISE EXCEPTION 'restore_drill_jwt_hash_mismatch'; END IF;
 
-  FOREACH required_schema IN ARRAY ARRAY['auth', 'storage', 'realtime', 'vault', 'net', 'extensions', 'supabase_migrations'] LOOP
+  FOREACH required_schema IN ARRAY ARRAY['public', 'auth', 'storage', '_realtime', 'extensions', 'supabase_functions', 'vault', 'net', 'supabase_migrations'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = required_schema) THEN RAISE EXCEPTION 'restore_drill_schema_missing'; END IF;
   END LOOP;
-  FOREACH required_role IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'authenticator', 'supabase_auth_admin', 'supabase_storage_admin'] LOOP
+  FOREACH required_role IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'authenticator', 'supabase_admin', 'supabase_auth_admin', 'supabase_storage_admin', 'supabase_functions_admin', 'pgbouncer'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = required_role) THEN RAISE EXCEPTION 'restore_drill_role_missing'; END IF;
   END LOOP;
-  FOREACH required_extension IN ARRAY ARRAY['pg_net', 'pg_cron', 'pgcrypto', 'supabase_vault'] LOOP
+  IF NOT pg_has_role('authenticator', 'anon', 'member') OR NOT pg_has_role('authenticator', 'authenticated', 'member') OR NOT pg_has_role('authenticator', 'service_role', 'member') THEN RAISE EXCEPTION 'restore_drill_authenticator_membership_missing'; END IF;
+  FOREACH required_extension IN ARRAY ARRAY['pg_cron', 'pg_graphql', 'pg_net', 'pg_stat_statements', 'pgcrypto', 'pgjwt', 'plpgsql', 'supabase_vault', 'uuid-ossp'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = required_extension) THEN RAISE EXCEPTION 'restore_drill_extension_missing'; END IF;
   END LOOP;
   IF to_regclass('public.profiles') IS NULL OR to_regclass('public.notifications') IS NULL OR to_regclass('public.user_draw_journal') IS NULL OR to_regclass('public.draw_games') IS NULL OR to_regclass('public.draw_results') IS NULL OR to_regclass('public.draw_result_tiers') IS NULL OR to_regclass('public.app_settings') IS NULL OR to_regclass('public.auth_providers') IS NULL OR to_regclass('public.audit_logs') IS NULL OR to_regclass('auth.users') IS NULL OR to_regclass('storage.buckets') IS NULL OR to_regclass('storage.objects') IS NULL OR to_regclass('supabase_migrations.schema_migrations') IS NULL THEN RAISE EXCEPTION 'restore_drill_table_missing'; END IF;
@@ -60,6 +61,20 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'user_roles' AND t.tgname = 'trg_prevent_last_super_admin_loss' AND t.tgenabled = 'O') THEN RAISE EXCEPTION 'restore_drill_super_admin_trigger_missing'; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'auth_providers' AND t.tgname = 'trg_prevent_last_auth_provider_disabled' AND t.tgenabled = 'O') THEN RAISE EXCEPTION 'restore_drill_auth_provider_trigger_missing'; END IF;
   IF has_table_privilege('authenticated', 'public.audit_logs', 'INSERT') THEN RAISE EXCEPTION 'restore_drill_audit_insert_granted'; END IF;
+  IF has_table_privilege('anon', 'public.audit_logs', 'INSERT') THEN RAISE EXCEPTION 'restore_drill_anon_audit_insert_granted'; END IF;
+  FOREACH counted_table IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
+    IF NOT has_schema_privilege(counted_table, 'public', 'USAGE') THEN RAISE EXCEPTION 'restore_drill_public_usage_missing'; END IF;
+  END LOOP;
+  FOREACH counted_table IN ARRAY ARRAY['profiles', 'notifications', 'user_draw_journal', 'audit_logs'] LOOP
+    IF NOT has_table_privilege('service_role', format('public.%I', counted_table), 'SELECT,INSERT,UPDATE,DELETE') THEN RAISE EXCEPTION 'restore_drill_service_role_acl_missing'; END IF;
+  END LOOP;
+  FOREACH counted_table IN ARRAY ARRAY['profiles', 'notifications', 'user_draw_journal'] LOOP
+    IF NOT has_table_privilege('authenticated', format('public.%I', counted_table), 'SELECT') THEN RAISE EXCEPTION 'restore_drill_authenticated_select_missing'; END IF;
+  END LOOP;
+  IF NOT has_table_privilege('supabase_auth_admin', 'auth.users', 'SELECT,INSERT,UPDATE,DELETE') THEN RAISE EXCEPTION 'restore_drill_auth_admin_acl_missing'; END IF;
+  FOREACH counted_table IN ARRAY ARRAY['buckets', 'objects'] LOOP
+    IF NOT has_table_privilege('supabase_storage_admin', format('storage.%I', counted_table), 'SELECT,INSERT,UPDATE,DELETE') THEN RAISE EXCEPTION 'restore_drill_storage_admin_acl_missing'; END IF;
+  END LOOP;
 
   FOREACH counted_table IN ARRAY ARRAY['profiles', 'notifications', 'user_draw_journal'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = counted_table AND c.relrowsecurity) THEN RAISE EXCEPTION 'restore_drill_rls_disabled'; END IF;

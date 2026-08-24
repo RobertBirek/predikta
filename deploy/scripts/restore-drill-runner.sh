@@ -58,13 +58,13 @@ import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 const marker = JSON.parse(readFileSync(process.env.RESTORE_DRILL_MARKER_PATH, "utf8"));
-const expectedKeys = ["dump_file", "dump_sha256", "profile", "run_id", "verification_expectations_file"];
+const expectedKeys = ["archive_key_hash", "dump_file", "dump_sha256", "profile", "run_id"];
 if (
   Object.keys(marker).sort().join(",") !== expectedKeys.join(",") ||
   marker.run_id !== process.env.RESTORE_DRILL_RUN_ID ||
   marker.profile !== "scratch_full_v1" ||
   marker.dump_file !== "database.dump" ||
-  marker.verification_expectations_file !== "verification-expectations.json" ||
+  !/^[a-f0-9]{64}$/.test(marker.archive_key_hash) ||
   !/^[a-f0-9]{64}$/.test(marker.dump_sha256) ||
   !lstatSync(process.env.RESTORE_DRILL_DUMP_PATH).isFile()
 ) process.exit(1);

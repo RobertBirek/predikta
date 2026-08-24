@@ -89,7 +89,7 @@ restore_drill_write_verification_expectations "$restore_directory" "$PAYLOAD_DIR
   rm -f -- "$PAYLOAD_DIRECTORY/database.dump"
   die "Nie można zapisać oczekiwań weryfikacji payloadu"
 }
-restore_drill_write_payload_marker "$PAYLOAD_DIRECTORY" "$RUN_ID" "$PAYLOAD_DIRECTORY/database.dump" || {
+restore_drill_write_payload_marker "$PAYLOAD_DIRECTORY" "$RUN_ID" "$PAYLOAD_DIRECTORY/database.dump" "$archive_key" || {
   rm -f -- "$PAYLOAD_DIRECTORY/database.dump" "$PAYLOAD_DIRECTORY/verification-expectations.json"
   die "Nie można zapisać markera integralności payloadu"
 }

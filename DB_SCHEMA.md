@@ -17,6 +17,7 @@
 - logical delete dla użytkownika (`profiles.deleted_at`)
 - sekrety nie wracają do klienta — SMTP password, webhook secrets i AI provider keys są w `vault.secrets`; payment provider secrets są wyłącznie w env/runtime; API keys są hashowane w DB
 - settings krytyczne wymagają audit log (obecnie inline w handlerach UI, brak triggerów aktywnych w `public`)
+- bezpośredni `INSERT` do `public.audit_logs` jest odebrany rolom `anon` i `authenticated`; audit trafia wyłącznie przez zaufane funkcje, triggery lub backend service role
 
 ## Zarządzanie schematem
 

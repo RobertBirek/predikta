@@ -22,6 +22,10 @@ const restoreDrillCronScript = join(process.cwd(), "deploy/scripts/restore-drill
 const restoreDrillFetcherScript = join(process.cwd(), "deploy/scripts/restore-drill-fetcher.sh");
 const restoreDrillRunnerScript = join(process.cwd(), "deploy/scripts/restore-drill-runner.sh");
 const restoreDrillVerifierScript = join(process.cwd(), "deploy/scripts/lib/restore-drill-verify.sql");
+const revokeAuditInsertMigration = join(
+  process.cwd(),
+  "supabase/migrations/20260824220000_revoke_direct_audit_log_insert.sql",
+);
 const runRestoreDrillScript = join(process.cwd(), "deploy/scripts/run-restore-drill.sh");
 const inspectRestoreSchemaFailureScript = join(process.cwd(), "deploy/scripts/inspect-restore-schema-failure.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
@@ -625,14 +629,14 @@ restore_drill_validate_scratch_full_payload ${JSON.stringify(directory)}
 restore_drill_validate_scratch_full_manifest ${JSON.stringify(directory)} 60
 install -m 0400 ${JSON.stringify(join(directory, "database.dump"))} ${JSON.stringify(join(payloadDirectory, "database.dump"))}
 restore_drill_write_verification_expectations ${JSON.stringify(directory)} ${JSON.stringify(payloadDirectory)}
-      restore_drill_write_payload_marker ${JSON.stringify(payloadDirectory)} ${runId} ${JSON.stringify(join(payloadDirectory, "database.dump"))}`);
+      restore_drill_write_payload_marker ${JSON.stringify(payloadDirectory)} ${runId} ${JSON.stringify(join(payloadDirectory, "database.dump"))} scratch-full_example.tar.gz`);
 
       expect(JSON.parse(readFileSync(join(payloadDirectory, "integrity.json"), "utf8"))).toEqual({
         run_id: runId,
         profile: "scratch_full_v1",
         dump_file: "database.dump",
         dump_sha256: createHash("sha256").update("custom pg dump").digest("hex"),
-        verification_expectations_file: "verification-expectations.json",
+        archive_key_hash: createHash("sha256").update("scratch-full_example.tar.gz").digest("hex"),
       });
       expect(statSync(join(payloadDirectory, "database.dump")).mode & 0o777).toBe(0o400);
       expect(statSync(join(payloadDirectory, "integrity.json")).mode & 0o777).toBe(0o400);
@@ -1738,15 +1742,42 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(verifier).toContain("trg_prevent_last_super_admin_loss");
     expect(verifier).toContain("trg_prevent_last_auth_provider_disabled");
     expect(verifier).toContain("has_table_privilege('authenticated', 'public.audit_logs', 'INSERT')");
+    expect(verifier).toContain("ARRAY['public', 'auth', 'storage', '_realtime', 'extensions', 'supabase_functions'");
+    expect(verifier).toContain("'supabase_admin'");
+    expect(verifier).toContain("'supabase_functions_admin'");
+    expect(verifier).toContain("'pgbouncer'");
+    expect(verifier).toContain("pg_has_role('authenticator', 'anon', 'member')");
+    expect(verifier).toContain("ARRAY['anon', 'authenticated', 'service_role']");
+    expect(verifier).toContain("has_schema_privilege(counted_table, 'public', 'USAGE')");
+    expect(verifier).toContain(
+      "has_table_privilege('supabase_auth_admin', 'auth.users', 'SELECT,INSERT,UPDATE,DELETE')",
+    );
+    expect(verifier).toContain("ARRAY['buckets', 'objects']");
+    expect(verifier).toContain(
+      "has_table_privilege('supabase_storage_admin', format('storage.%I', counted_table), 'SELECT,INSERT,UPDATE,DELETE')",
+    );
+    expect(verifier).toContain(
+      "'pg_graphql', 'pg_net', 'pg_stat_statements', 'pgcrypto', 'pgjwt', 'plpgsql', 'supabase_vault', 'uuid-ossp'",
+    );
     expect(verifier).toContain("predikta.restore_drill_jwt_sha256");
     expect(verifier).toContain("cron.launch_active_jobs");
     expect(verifier).toContain("user_draw_journal");
     expect(verifier).toContain("RAISE EXCEPTION 'restore_drill_");
     expect(runner).toContain("verification-expectations.json");
+    expect(runner).toContain("archive_key_hash");
+    expect(runner).not.toContain("verification_expectations_file");
     expect(runner).toContain("restore-drill-verify.sql");
     expect(runner).toContain("--no-psqlrc");
     expect(runner).toContain("stage=verify result=success");
     expect(runner).toContain("fail verify verification_failed");
+  });
+
+  it("odbiera anon i authenticated bezpośredni INSERT do audytu bez naruszenia trusted paths", () => {
+    const migration = readFileSync(revokeAuditInsertMigration, "utf8");
+
+    expect(migration.trim()).toBe("REVOKE INSERT ON TABLE public.audit_logs FROM anon, authenticated;");
+    expect(migration).not.toContain("service_role");
+    expect(migration).not.toContain("FUNCTION");
   });
 
   it("odrzuca restore drill, gdy record_counts manifestu nie zgadzają się ze scratch DB", () => {

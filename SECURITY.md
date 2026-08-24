@@ -195,6 +195,8 @@ Tabela `public.audit_logs` nie ma już polityki `INSERT` dla roli `authenticated
 
 4. **Zaufane inserty backend/Edge** — np. `admin-users` oraz `dispatch-webhook` zapisują zdarzenia przez klienta service-level po przejściu własnych guardów autoryzacji.
 
+Migracja `20260824220000_revoke_direct_audit_log_insert.sql` dodatkowo odbiera tabelowe `INSERT` rolom `anon` i `authenticated`; nie zmienia uprawnień `service_role` ani `EXECUTE` zaufanych funkcji.
+
 UI nie wykonuje już ręcznego audytu operacji administracyjnych (`AdminUsers`, `AdminRoles`, `AdminModules`, test dispatch webhooka, import WidgetLab) — źródłem prawdy są trusted paths backend/DB. Dzięki migracji cleanup triggerów (`20260609231000`) usunięto też historyczne duplikaty wpisów.
 
 Akcje audytowane przez edge function `admin-users` (bezpośredni INSERT do `audit_logs` z IP requestera):
