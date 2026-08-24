@@ -11,6 +11,10 @@
 export type RequiredBackupFile = (typeof REQUIRED_BACKUP_FILES)[number];
 
 export type BackupRestoreProfile = "runtime_live_v1" | "scratch_full_v1";
+export type RuntimeRecordCountTable = "draw_results" | "draw_result_tiers" | "profiles" | "draw_games";
+export type ScratchFullRecordCountTable = RuntimeRecordCountTable | "notifications" | "user_draw_journal";
+export type RuntimeRecordCounts = Record<RuntimeRecordCountTable, number>;
+export type ScratchFullRecordCounts = Record<ScratchFullRecordCountTable, number>;
 
 export type BackupCatalogRow = {
   id: string;
@@ -45,7 +49,7 @@ export type BackupManifest = {
   includes_schema: boolean;
   includes_data: boolean;
   includes_storage: boolean;
-  record_counts: Record<"draw_results" | "draw_result_tiers" | "profiles" | "draw_games", number>;
+  record_counts: RuntimeRecordCounts | ScratchFullRecordCounts;
   live_restore_safe?: boolean;
   // Archiwa sprzed wprowadzenia profili nie mają tego pola; preflight traktuje je jako runtime_live_v1.
   restore_profile?: BackupRestoreProfile;
@@ -65,6 +69,7 @@ export type BackupManifest = {
   };
   migration_history: {
     count: number;
+    latest_version?: string;
     index_file: "migration-history/index.json";
   };
   storage: {

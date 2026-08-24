@@ -275,7 +275,7 @@ const excludedTableData = [
   "public.app_releases", "public.audit_logs", "public.backup_catalog", "public.connection_profiles_meta",
   "public.migration_jobs", "public.restore_jobs",
 ];
-const countedTables = ["draw_results", "draw_result_tiers", "profiles", "draw_games"];
+const countedTables = ["draw_results", "draw_result_tiers", "profiles", "draw_games", "notifications", "user_draw_journal"];
 const hasExactMembers = (actual, expected) =>
   Array.isArray(actual) && actual.length === expected.length && new Set(actual).size === actual.length && expected.every((value) => actual.includes(value));
 
@@ -300,6 +300,8 @@ if (
   manifest.migration_history?.index_file !== "migration-history/index.json" ||
   !Number.isSafeInteger(manifest.migration_history?.count) ||
   manifest.migration_history.count < 0 ||
+  typeof manifest.migration_history?.latest_version !== "string" ||
+  !/^[A-Za-z0-9._-]+$/.test(manifest.migration_history.latest_version) ||
   !hasExactMembers(manifest.required_files, requiredFiles) ||
   !hasExactMembers(manifest.excluded_table_data, excludedTableData)
 ) process.exit(1);
@@ -307,7 +309,7 @@ if (typeof manifest.created_at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:
 const createdAt = Date.parse(manifest.created_at);
 const age = Date.now() - createdAt;
 if (!Number.isFinite(createdAt) || age < 0 || age > maxAgeSeconds * 1000) process.exit(1);
-if (!manifest.record_counts || typeof manifest.record_counts !== "object" || Array.isArray(manifest.record_counts)) process.exit(1);
+if (!manifest.record_counts || typeof manifest.record_counts !== "object" || Array.isArray(manifest.record_counts) || Object.keys(manifest.record_counts).length !== countedTables.length || Object.keys(manifest.record_counts).some((key) => !countedTables.includes(key))) process.exit(1);
 for (const table of countedTables) {
   if (!Number.isSafeInteger(manifest.record_counts[table]) || manifest.record_counts[table] < 0) process.exit(1);
 }
@@ -332,11 +334,14 @@ const payloadDirectory = resolve(process.env.RESTORE_DRILL_PAYLOAD_DIRECTORY);
 const dumpPath = resolve(process.env.RESTORE_DRILL_DUMP_PATH);
 const runId = process.env.RESTORE_DRILL_RUN_ID ?? "";
 const markerPath = resolve(payloadDirectory, "integrity.json");
+const expectationsPath = resolve(payloadDirectory, "verification-expectations.json");
 if (
   !/^[a-f0-9]{32}$/.test(runId) ||
   relative(payloadDirectory, dumpPath) !== "database.dump" ||
   relative(payloadDirectory, markerPath) !== "integrity.json" ||
   !lstatSync(dumpPath).isFile() ||
+  relative(payloadDirectory, expectationsPath) !== "verification-expectations.json" ||
+  !lstatSync(expectationsPath).isFile() ||
   existsSync(markerPath)
 ) process.exit(1);
 
@@ -356,9 +361,41 @@ const marker = {
   profile: "scratch_full_v1",
   dump_file: "database.dump",
   dump_sha256: hash.digest("hex"),
+  verification_expectations_file: "verification-expectations.json",
 };
 writeFileSync(markerPath, JSON.stringify(marker), { encoding: "utf8", flag: "wx", mode: 0o400 });
 chmodSync(markerPath, 0o400);
+NODE
+}
+
+restore_drill_write_verification_expectations() {
+  local directory="$1" payload_directory="$2"
+  RESTORE_DRILL_DIRECTORY="$directory" RESTORE_DRILL_PAYLOAD_DIRECTORY="$payload_directory" node --input-type=module - <<'NODE'
+import { chmodSync, existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
+
+const directory = resolve(process.env.RESTORE_DRILL_DIRECTORY);
+const payloadDirectory = resolve(process.env.RESTORE_DRILL_PAYLOAD_DIRECTORY);
+const output = resolve(payloadDirectory, "verification-expectations.json");
+const countTables = ["draw_results", "draw_result_tiers", "profiles", "draw_games", "notifications", "user_draw_journal"];
+const manifest = JSON.parse(readFileSync(resolve(directory, "manifest.json"), "utf8"));
+const counts = manifest?.record_counts;
+const migration = manifest?.migration_history;
+if (
+  relative(payloadDirectory, output) !== "verification-expectations.json" ||
+  existsSync(output) ||
+  !lstatSync(payloadDirectory).isDirectory() ||
+  !counts || typeof counts !== "object" || Array.isArray(counts) ||
+  Object.keys(counts).length !== countTables.length || Object.keys(counts).some((key) => !countTables.includes(key)) ||
+  countTables.some((table) => !Number.isSafeInteger(counts[table]) || counts[table] < 0) ||
+  !migration || !Number.isSafeInteger(migration.count) || migration.count < 0 ||
+  typeof migration.latest_version !== "string" || !/^[A-Za-z0-9._-]+$/.test(migration.latest_version)
+) process.exit(1);
+writeFileSync(output, JSON.stringify({
+  record_counts: Object.fromEntries(countTables.map((table) => [table, counts[table]])),
+  migration_history: { count: migration.count, latest_version: migration.latest_version },
+}), { encoding: "utf8", flag: "wx", mode: 0o400 });
+chmodSync(output, 0o400);
 NODE
 }
 
@@ -480,6 +517,7 @@ for (const entry of index.migrations) {
 }
 
 if (actualFiles.length !== indexedFiles.size || actualFiles.some((file) => !indexedFiles.has(file))) process.exit(1);
+if (manifest.migration_history.latest_version !== undefined && manifest.migration_history.latest_version !== actualFiles.at(-1)?.replace(/\.sql$/, "")) process.exit(1);
 NODE
 }
 

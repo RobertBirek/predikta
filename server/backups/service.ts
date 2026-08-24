@@ -28,6 +28,7 @@ import {
   MANIFEST_FILE,
   MIGRATION_INDEX_FILE,
   SCRATCH_FULL_RESTORE_PROFILE,
+  SCRATCH_FULL_RECORD_COUNT_TABLES,
   SIGNATURE_FILE,
   STORAGE_ARCHIVE_FILE,
   STORAGE_MANIFEST_FILE,
@@ -542,8 +543,9 @@ async function createBackupArtifact(input: CreateBackupInput & { backupsRoot: st
     const migrationHistory = await createMigrationHistorySnapshot(payloadDir);
     const storageExport = await exportStorageObjects(input.serviceClient, payloadDir);
 
-    const recordCounts = {} as BackupManifest["record_counts"];
-    for (const table of BACKUP_RECORD_COUNT_TABLES) {
+    const recordCountTables = isScratchFullBackup ? SCRATCH_FULL_RECORD_COUNT_TABLES : BACKUP_RECORD_COUNT_TABLES;
+    const recordCounts: Record<string, number> = {};
+    for (const table of recordCountTables) {
       const { count, error } = await input.serviceClient.from(table).select("*", { count: "exact", head: true });
       if (error || count === null) {
         throw new ApiError(
@@ -567,7 +569,7 @@ async function createBackupArtifact(input: CreateBackupInput & { backupsRoot: st
       includes_schema: !isScratchFullBackup,
       includes_data: !isScratchFullBackup,
       includes_storage: true,
-      record_counts: recordCounts,
+      record_counts: recordCounts as BackupManifest["record_counts"],
       live_restore_safe: !isScratchFullBackup,
       restore_profile: restoreProfile,
       ...(isScratchFullBackup
@@ -599,6 +601,7 @@ async function createBackupArtifact(input: CreateBackupInput & { backupsRoot: st
       },
       migration_history: {
         count: migrationHistory.count,
+        latest_version: migrationHistory.latestVersion,
         index_file: "migration-history/index.json",
       },
       storage: {

@@ -375,6 +375,7 @@ run_restore_drill_compose() {
     -u RESTORE_DRILL_INSTANCE_PROJECT \
     -u RESTORE_DRILL_SCRATCH_PASSWORD \
     -u RESTORE_DRILL_SCRATCH_JWT_SECRET \
+    -u RESTORE_DRILL_SCRATCH_JWT_SHA256 \
     -u RESTORE_DRILL_WORK_DIR \
     -u RESTORE_DRILL_WORKER_UID \
     -u RESTORE_DRILL_WORKER_GID \
@@ -413,6 +414,7 @@ process.stdin.on("end", () => {
       workDir: process.env.RESTORE_DRILL_EXPECTED_WORK_DIR,
       password: process.env.RESTORE_DRILL_EXPECTED_PASSWORD,
       jwtSecret: process.env.RESTORE_DRILL_EXPECTED_JWT_SECRET,
+      jwtSha256: process.env.RESTORE_DRILL_EXPECTED_JWT_SHA256,
       apiImage: process.env.RESTORE_DRILL_EXPECTED_API_IMAGE,
       postgresPort: process.env.RESTORE_DRILL_EXPECTED_POSTGRES_PORT,
       jwtExpiry: process.env.RESTORE_DRILL_EXPECTED_JWT_EXPIRY,
@@ -448,7 +450,7 @@ process.stdin.on("end", () => {
     if (
       !exact(keys, expectedServices) || !db || !fetcher || !runner ||
       config.name !== expected.project ||
-      db.image !== "supabase/postgres:15.8.1.085" || !hasRunLabels(db) || db.environment?.POSTGRES_PORT !== expected.postgresPort || String(db.environment?.JWT_EXP) !== expected.jwtExpiry || db.environment?.POSTGRES_PASSWORD !== expected.password || db.environment?.JWT_SECRET !== expected.jwtSecret || db.environment?.["RESTORE_DRILL_RUN_ID"] !== undefined || (db.ports?.length ?? 0) !== 0 || !hasNetwork(db, "restore-drill-scratch") || !dbHasOnlyScratchMounts || db.pids_limit !== 256 || db.mem_limit !== 2147483648 || db.cpus !== 2 || networks["restore-drill-scratch"]?.name !== `restore-drill-scratch-${expected.runId}` || networks["restore-drill-scratch"]?.internal !== true || networks["restore-drill-fetch"]?.name !== `restore-drill-fetch-${expected.runId}` ||
+       db.image !== "supabase/postgres:15.8.1.085" || !hasRunLabels(db) || db.environment?.POSTGRES_PORT !== expected.postgresPort || String(db.environment?.JWT_EXP) !== expected.jwtExpiry || db.environment?.POSTGRES_PASSWORD !== expected.password || db.environment?.JWT_SECRET !== expected.jwtSecret || !db.command?.includes(`predikta.restore_drill_run_id=${expected.runId}`) || !db.command?.includes(`predikta.restore_drill_jwt_sha256=${expected.jwtSha256}`) || db.environment?.["RESTORE_DRILL_RUN_ID"] !== undefined || (db.ports?.length ?? 0) !== 0 || !hasNetwork(db, "restore-drill-scratch") || !dbHasOnlyScratchMounts || db.pids_limit !== 256 || db.mem_limit !== 2147483648 || db.cpus !== 2 || networks["restore-drill-scratch"]?.name !== `restore-drill-scratch-${expected.runId}` || networks["restore-drill-scratch"]?.internal !== true || networks["restore-drill-fetch"]?.name !== `restore-drill-fetch-${expected.runId}` ||
       volumes["restore-drill-postgres"]?.name !== `restore-drill-postgres-${expected.runId}` || !hasRunLabels(volumes["restore-drill-postgres"]) || volumes["restore-drill-payload"]?.name !== `restore-drill-payload-${expected.runId}` || !hasRunLabels(volumes["restore-drill-payload"]) || !hasRunLabels(networks["restore-drill-scratch"]) || !hasRunLabels(networks["restore-drill-fetch"]) ||
       volumes["restore-drill-payload"]?.driver_opts?.type !== "tmpfs" || volumes["restore-drill-payload"]?.driver_opts?.device !== "tmpfs" || !exact([...payloadOptions].sort(), [...expectedPayloadOptions].sort()) ||
       !hardened(fetcher) || fetcher.image !== expected.apiImage || fetcher.user !== `${expected.workerUid}:${expected.workerGid}` || !hasRunLabels(fetcher) || fetcher.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_BYTES) !== expected.maxArchiveBytes || String(fetcher.environment?.RESTORE_DRILL_MAX_DECOMPRESSED_BYTES) !== expected.maxDecompressedBytes || String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_FILES) !== expected.maxArchiveFiles || String(fetcher.environment?.RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS) !== expected.maxBackupAgeSeconds || fetcher.pids_limit !== 128 || fetcher.mem_limit !== 805306368 || fetcher.cpus !== 1 || !hasNetwork(fetcher, "restore-drill-fetch") || !mount(fetcher, "restore-drill-payload", "/payload", false) || !mount(fetcher, expected.workDir, "/work", false) || !mount(fetcher, scriptsDirectory, "/app/deploy/scripts", true) || fetcherEnvironment.some((key) => key.startsWith("POSTGRES_")) ||
@@ -609,11 +611,14 @@ RUN_ENV_FILE="${SCRATCH_TMP_DIR}/run-${RUN_ID}.env"
 chmod 600 "$RUN_ENV_FILE"
 SCRATCH_PASSWORD="$(openssl rand -hex 32)"
 SCRATCH_JWT_SECRET="$(openssl rand -hex 32)"
+SCRATCH_JWT_SHA256="$(printf %s "$SCRATCH_JWT_SECRET" | openssl dgst -sha256 -hex | cut -d ' ' -f2)"
+[[ "$SCRATCH_JWT_SHA256" =~ ^[a-f0-9]{64}$ ]] || die 'Nie udało się wyliczyć hasha scratch JWT'
 printf '%s\n' \
   "RESTORE_DRILL_RUN_ID=$RUN_ID" \
   "RESTORE_DRILL_INSTANCE_PROJECT=$INSTANCE_PROJECT_NAME" \
   "RESTORE_DRILL_SCRATCH_PASSWORD=$SCRATCH_PASSWORD" \
   "RESTORE_DRILL_SCRATCH_JWT_SECRET=$SCRATCH_JWT_SECRET" \
+  "RESTORE_DRILL_SCRATCH_JWT_SHA256=$SCRATCH_JWT_SHA256" \
   "RESTORE_DRILL_WORK_DIR=$WORK_DIR" \
   "RESTORE_DRILL_WORKER_UID=$RESTORE_DRILL_WORKER_UID" \
   "RESTORE_DRILL_WORKER_GID=$RESTORE_DRILL_WORKER_GID" \
@@ -641,6 +646,7 @@ export RESTORE_DRILL_EXPECTED_PROJECT="$RUN_PROJECT"
 export RESTORE_DRILL_EXPECTED_WORK_DIR="$WORK_DIR"
 export RESTORE_DRILL_EXPECTED_PASSWORD="$SCRATCH_PASSWORD"
 export RESTORE_DRILL_EXPECTED_JWT_SECRET="$SCRATCH_JWT_SECRET"
+export RESTORE_DRILL_EXPECTED_JWT_SHA256="$SCRATCH_JWT_SHA256"
 export RESTORE_DRILL_EXPECTED_API_IMAGE="$ADMINCORE_API_IMAGE"
 export RESTORE_DRILL_EXPECTED_POSTGRES_PORT="$POSTGRES_PORT"
 export RESTORE_DRILL_EXPECTED_JWT_EXPIRY="$JWT_EXPIRY"
@@ -652,7 +658,7 @@ export RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES="$RESTORE_DRILL_PAYLOAD_TMPFS_
 export RESTORE_DRILL_EXPECTED_WORKER_UID="$RESTORE_DRILL_WORKER_UID"
 export RESTORE_DRILL_EXPECTED_WORKER_GID="$RESTORE_DRILL_WORKER_GID"
 assert_resolved_compose_config
-unset RESTORE_DRILL_DEPLOY_DIR RESTORE_DRILL_EXPECTED_RUN_ID RESTORE_DRILL_EXPECTED_INSTANCE RESTORE_DRILL_EXPECTED_PROJECT RESTORE_DRILL_EXPECTED_WORK_DIR RESTORE_DRILL_EXPECTED_PASSWORD RESTORE_DRILL_EXPECTED_JWT_SECRET RESTORE_DRILL_EXPECTED_API_IMAGE RESTORE_DRILL_EXPECTED_POSTGRES_PORT RESTORE_DRILL_EXPECTED_JWT_EXPIRY RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES RESTORE_DRILL_EXPECTED_MAX_DECOMPRESSED_BYTES RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_FILES RESTORE_DRILL_EXPECTED_MAX_BACKUP_AGE_SECONDS RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES RESTORE_DRILL_EXPECTED_WORKER_UID RESTORE_DRILL_EXPECTED_WORKER_GID SCRATCH_PASSWORD SCRATCH_JWT_SECRET
+unset RESTORE_DRILL_DEPLOY_DIR RESTORE_DRILL_EXPECTED_RUN_ID RESTORE_DRILL_EXPECTED_INSTANCE RESTORE_DRILL_EXPECTED_PROJECT RESTORE_DRILL_EXPECTED_WORK_DIR RESTORE_DRILL_EXPECTED_PASSWORD RESTORE_DRILL_EXPECTED_JWT_SECRET RESTORE_DRILL_EXPECTED_JWT_SHA256 RESTORE_DRILL_EXPECTED_API_IMAGE RESTORE_DRILL_EXPECTED_POSTGRES_PORT RESTORE_DRILL_EXPECTED_JWT_EXPIRY RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES RESTORE_DRILL_EXPECTED_MAX_DECOMPRESSED_BYTES RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_FILES RESTORE_DRILL_EXPECTED_MAX_BACKUP_AGE_SECONDS RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES RESTORE_DRILL_EXPECTED_WORKER_UID RESTORE_DRILL_EXPECTED_WORKER_GID SCRATCH_PASSWORD SCRATCH_JWT_SECRET SCRATCH_JWT_SHA256
 run_restore_drill_compose up -d --wait --wait-timeout 120 restore-drill-db
 assert_scratch_db_container
 # This constrained runner path checks the PostgreSQL marker before the fetcher gains access to S3.

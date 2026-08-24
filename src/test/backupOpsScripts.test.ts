@@ -21,6 +21,7 @@ const restoreDrillGuardsLibrary = join(process.cwd(), "deploy/scripts/lib/restor
 const restoreDrillCronScript = join(process.cwd(), "deploy/scripts/restore-drill-cron.sh");
 const restoreDrillFetcherScript = join(process.cwd(), "deploy/scripts/restore-drill-fetcher.sh");
 const restoreDrillRunnerScript = join(process.cwd(), "deploy/scripts/restore-drill-runner.sh");
+const restoreDrillVerifierScript = join(process.cwd(), "deploy/scripts/lib/restore-drill-verify.sql");
 const runRestoreDrillScript = join(process.cwd(), "deploy/scripts/run-restore-drill.sh");
 const inspectRestoreSchemaFailureScript = join(process.cwd(), "deploy/scripts/inspect-restore-schema-failure.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
@@ -249,6 +250,7 @@ function createProducerMigrationHistory(directory: string, signingKey = "test-si
 
 function createScratchFullRestoreFixture(directory: string, signingKey = "test-signing-key") {
   createRestoreFixture(directory, signingKey);
+  const migrations = createProducerMigrationHistory(directory, signingKey);
   writeFileSync(join(directory, "database.dump"), "custom pg dump", "utf8");
   writeFileSync(join(directory, "storage.tar.gz"), "storage", "utf8");
   writeFileSync(join(directory, "storage-manifest.json"), "{}", "utf8");
@@ -273,6 +275,15 @@ function createScratchFullRestoreFixture(directory: string, signingKey = "test-s
       "public.migration_jobs",
       "public.restore_jobs",
     ],
+    record_counts: {
+      ...manifest.record_counts,
+      notifications: 0,
+      user_draw_journal: 0,
+    },
+    migration_history: {
+      ...manifest.migration_history,
+      latest_version: migrations.at(-1)!.replace(/\.sql$/, ""),
+    },
     required_files: [
       "manifest.json",
       "roles.sql",
@@ -613,6 +624,7 @@ restore_drill_require_backup_files ${JSON.stringify(directory)}`,
 restore_drill_validate_scratch_full_payload ${JSON.stringify(directory)}
 restore_drill_validate_scratch_full_manifest ${JSON.stringify(directory)} 60
 install -m 0400 ${JSON.stringify(join(directory, "database.dump"))} ${JSON.stringify(join(payloadDirectory, "database.dump"))}
+restore_drill_write_verification_expectations ${JSON.stringify(directory)} ${JSON.stringify(payloadDirectory)}
       restore_drill_write_payload_marker ${JSON.stringify(payloadDirectory)} ${runId} ${JSON.stringify(join(payloadDirectory, "database.dump"))}`);
 
       expect(JSON.parse(readFileSync(join(payloadDirectory, "integrity.json"), "utf8"))).toEqual({
@@ -620,9 +632,41 @@ install -m 0400 ${JSON.stringify(join(directory, "database.dump"))} ${JSON.strin
         profile: "scratch_full_v1",
         dump_file: "database.dump",
         dump_sha256: createHash("sha256").update("custom pg dump").digest("hex"),
+        verification_expectations_file: "verification-expectations.json",
       });
       expect(statSync(join(payloadDirectory, "database.dump")).mode & 0o777).toBe(0o400);
       expect(statSync(join(payloadDirectory, "integrity.json")).mode & 0o777).toBe(0o400);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("przenosi wyłącznie znormalizowane podpisane oczekiwania scratch do payloadu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-expectations-"));
+    const payloadDirectory = join(directory, "payload");
+
+    try {
+      mkdirSync(payloadDirectory, { mode: 0o700 });
+      createScratchFullRestoreFixture(directory);
+      runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
+restore_drill_validate_signature ${JSON.stringify(directory)} test-signing-key
+restore_drill_validate_scratch_full_payload ${JSON.stringify(directory)}
+restore_drill_validate_scratch_full_manifest ${JSON.stringify(directory)} 60
+restore_drill_validate_migration_history ${JSON.stringify(directory)} 4096
+restore_drill_write_verification_expectations ${JSON.stringify(directory)} ${JSON.stringify(payloadDirectory)}`);
+
+      expect(JSON.parse(readFileSync(join(payloadDirectory, "verification-expectations.json"), "utf8"))).toEqual({
+        record_counts: {
+          draw_results: 0,
+          draw_result_tiers: 0,
+          profiles: 0,
+          draw_games: 0,
+          notifications: 0,
+          user_draw_journal: 0,
+        },
+        migration_history: { count: 2, latest_version: "20260102000000_second" },
+      });
+      expect(statSync(join(payloadDirectory, "verification-expectations.json")).mode & 0o777).toBe(0o400);
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
@@ -1109,6 +1153,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(fetcher).toContain('node "${SCRIPT_DIR}/s3-backup-sync.mjs" --latest-key --prefix scratch-full_');
     expect(fetcher).toContain("restore_drill_validate_scratch_full_manifest");
     expect(fetcher).toContain("restore_drill_write_payload_marker");
+    expect(fetcher).toContain("restore_drill_write_verification_expectations");
     expect(fetcher).not.toContain("POSTGRES_HOST");
     expect(fetcher).not.toContain("POSTGRES_PASSWORD");
     expect(fetcher).not.toContain('roles.sql"');
@@ -1123,6 +1168,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(runnerService).toContain("- restore-drill-scratch");
     expect(runnerService).not.toContain("restore-drill-fetch:");
     expect(runner).not.toContain("S3_BACKUP_");
+    expect(runner).not.toContain("RESTORE_DRILL_SCRATCH_JWT_SECRET");
     expect(scratchCompose).toContain("restore-drill-payload:");
     expect(scratchCompose).toContain("type: tmpfs");
     expect(scratchCompose).toContain("size=${RESTORE_DRILL_PAYLOAD_TMPFS_BYTES:-2147483648}");
@@ -1148,6 +1194,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(service).not.toContain("${DATA_ROOT:-./volumes}");
     expect(service).toContain("- ssl=off");
     expect(service).toContain("- predikta.restore_drill_run_id=${RESTORE_DRILL_RUN_ID:?}");
+    expect(service).toContain("- predikta.restore_drill_jwt_sha256=${RESTORE_DRILL_SCRATCH_JWT_SHA256:?}");
     expect(service).toContain("- cron.database_name=postgres");
     expect(service).toContain("- cron.launch_active_jobs=off");
     expect(service).toContain("pids_limit:");
@@ -1679,6 +1726,27 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
+  });
+
+  it("weryfikuje odtworzony scratch przez plik SQL bez interpolacji wewnątrz DO", () => {
+    const verifier = readFileSync(restoreDrillVerifierScript, "utf8");
+    const runner = readFileSync(restoreDrillRunnerScript, "utf8");
+
+    expect(verifier).toContain("CREATE TEMP TABLE restore_drill_expectations");
+    expect(verifier).toContain("DO $$");
+    expect(verifier.indexOf("CREATE TEMP TABLE restore_drill_expectations")).toBeLessThan(verifier.indexOf("DO $$"));
+    expect(verifier).toContain("trg_prevent_last_super_admin_loss");
+    expect(verifier).toContain("trg_prevent_last_auth_provider_disabled");
+    expect(verifier).toContain("has_table_privilege('authenticated', 'public.audit_logs', 'INSERT')");
+    expect(verifier).toContain("predikta.restore_drill_jwt_sha256");
+    expect(verifier).toContain("cron.launch_active_jobs");
+    expect(verifier).toContain("user_draw_journal");
+    expect(verifier).toContain("RAISE EXCEPTION 'restore_drill_");
+    expect(runner).toContain("verification-expectations.json");
+    expect(runner).toContain("restore-drill-verify.sql");
+    expect(runner).toContain("--no-psqlrc");
+    expect(runner).toContain("stage=verify result=success");
+    expect(runner).toContain("fail verify verification_failed");
   });
 
   it("odrzuca restore drill, gdy record_counts manifestu nie zgadzają się ze scratch DB", () => {

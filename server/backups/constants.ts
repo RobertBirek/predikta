@@ -15,6 +15,14 @@ export const LIVE_RESTORE_PROFILE = "runtime_live_v1";
 export const SCRATCH_FULL_RESTORE_PROFILE = "scratch_full_v1";
 export const DATABASE_DUMP_FILE = "database.dump";
 export const BACKUP_RECORD_COUNT_TABLES = ["draw_results", "draw_result_tiers", "profiles", "draw_games"] as const;
+export const SCRATCH_FULL_RECORD_COUNT_TABLES = [
+  "draw_results",
+  "draw_result_tiers",
+  "profiles",
+  "draw_games",
+  "notifications",
+  "user_draw_journal",
+] as const;
 export const LIVE_RESTORE_EXCLUDED_TABLES = [
   "public.app_releases",
   "public.audit_logs",

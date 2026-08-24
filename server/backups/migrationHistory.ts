@@ -8,7 +8,7 @@ import { ensureDir, nowIso, sha256File } from "./utils";
 export async function createMigrationHistorySnapshot(
   outputRoot: string,
   migrationsRoot = resolve(process.cwd(), "supabase", "migrations"),
-): Promise<{ count: number }> {
+): Promise<{ count: number; latestVersion: string }> {
   const outputDir = resolve(outputRoot, MIGRATION_HISTORY_DIR);
 
   try {
@@ -40,7 +40,7 @@ export async function createMigrationHistorySnapshot(
       "utf8",
     );
 
-    return { count: migrations.length };
+    return { count: migrations.length, latestVersion: sqlFiles.at(-1)!.replace(/\.sql$/, "") };
   } catch (error) {
     if (error instanceof ApiError) {
       throw error;

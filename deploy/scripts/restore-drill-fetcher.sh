@@ -36,7 +36,7 @@ restore_drill_assert_run_id "$RUN_ID" || die "Nieprawidłowy identyfikator runu 
 [ -d "$WORK_DIRECTORY" ] && [ ! -L "$WORK_DIRECTORY" ] || die "Katalog roboczy fetchera jest niebezpieczny"
 [ -d "$PAYLOAD_DIRECTORY" ] && [ ! -L "$PAYLOAD_DIRECTORY" ] || die "Payload fetchera jest niebezpieczny"
 [ "$(stat -c '%a' "$PAYLOAD_DIRECTORY")" = "700" ] || die "Payload fetchera musi mieć tryb 0700"
-[ ! -e "$PAYLOAD_DIRECTORY/database.dump" ] && [ ! -e "$PAYLOAD_DIRECTORY/integrity.json" ] || die "Payload fetchera nie jest pusty"
+[ ! -e "$PAYLOAD_DIRECTORY/database.dump" ] && [ ! -e "$PAYLOAD_DIRECTORY/integrity.json" ] && [ ! -e "$PAYLOAD_DIRECTORY/verification-expectations.json" ] || die "Payload fetchera nie jest pusty"
 
 RESTORE_DRILL_MAX_ARCHIVE_BYTES="${RESTORE_DRILL_MAX_ARCHIVE_BYTES:-10737418240}"
 RESTORE_DRILL_MAX_DECOMPRESSED_BYTES="${RESTORE_DRILL_MAX_DECOMPRESSED_BYTES:-21474836480}"
@@ -85,7 +85,11 @@ restore_drill_validate_migration_history "$restore_directory" "$RESTORE_DRILL_MA
 
 install -m 0400 "$restore_directory/database.dump" "$PAYLOAD_DIRECTORY/database.dump" ||
   die "Nie można opublikować zweryfikowanego dumpu"
-restore_drill_write_payload_marker "$PAYLOAD_DIRECTORY" "$RUN_ID" "$PAYLOAD_DIRECTORY/database.dump" || {
+restore_drill_write_verification_expectations "$restore_directory" "$PAYLOAD_DIRECTORY" || {
   rm -f -- "$PAYLOAD_DIRECTORY/database.dump"
+  die "Nie można zapisać oczekiwań weryfikacji payloadu"
+}
+restore_drill_write_payload_marker "$PAYLOAD_DIRECTORY" "$RUN_ID" "$PAYLOAD_DIRECTORY/database.dump" || {
+  rm -f -- "$PAYLOAD_DIRECTORY/database.dump" "$PAYLOAD_DIRECTORY/verification-expectations.json"
   die "Nie można zapisać markera integralności payloadu"
 }

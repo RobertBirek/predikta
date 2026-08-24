@@ -44,6 +44,8 @@ services:
       - -c
       - predikta.restore_drill_run_id=${RESTORE_DRILL_RUN_ID:?}
       - -c
+      - predikta.restore_drill_jwt_sha256=${RESTORE_DRILL_SCRATCH_JWT_SHA256:?}
+      - -c
       - cron.database_name=postgres
       - -c
       - cron.launch_active_jobs=off

@@ -15,7 +15,11 @@ function createBackupClient(): SupabaseClient {
       listBuckets: async () => ({ data: [], error: null }),
     },
     from(table: string) {
-      if (["draw_results", "draw_result_tiers", "profiles", "draw_games"].includes(table)) {
+      if (
+        ["draw_results", "draw_result_tiers", "profiles", "draw_games", "notifications", "user_draw_journal"].includes(
+          table,
+        )
+      ) {
         return {
           select: async () => ({ count: 0, error: null }),
         };
@@ -202,6 +206,14 @@ describe("eksport archiwum backupu", () => {
           format: "custom",
           preserves_acl: true,
           restores_owner: false,
+        },
+        record_counts: {
+          draw_results: 0,
+          draw_result_tiers: 0,
+          profiles: 0,
+          draw_games: 0,
+          notifications: 0,
+          user_draw_journal: 0,
         },
       });
       expect(manifest.excluded_table_data).toContain("public.audit_logs");
