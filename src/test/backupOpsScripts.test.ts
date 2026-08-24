@@ -1641,7 +1641,24 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(finalizer).toContain('[ "$OUTBOX_REMOVED" = true ]');
   });
 
-  it("recovery domyka started na podstawie markera i nie usuwa go przy niedostępnym API", () => {
+  it("utrwala rzeczywisty czas terminalny przed pierwszą próbą raportu i używa go w retry", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const finalizer = wrapper.slice(wrapper.indexOf("finish_restore_drill()"), wrapper.indexOf('if [ "$#"'));
+    const report = wrapper.slice(
+      wrapper.indexOf("report_restore_drill()"),
+      wrapper.indexOf("reconcile_audit_outbox()"),
+    );
+
+    expect(wrapper).toContain('"terminal_duration_ms":terminalDuration');
+    expect(wrapper).toContain("TERMINAL_DURATION_MS");
+    expect(finalizer.indexOf('TERMINAL_DURATION_MS="$(elapsed_duration_ms)"')).toBeLessThan(
+      finalizer.indexOf('report_restore_drill "$terminal_status" "$cleanup_result"'),
+    );
+    expect(report).toContain('duration="${TERMINAL_DURATION_MS:-0}"');
+    expect(report).not.toContain("duration=0");
+  });
+
+  it("recovery zachowuje marker przy niedostępnym API", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
     const recovery = wrapper.slice(wrapper.indexOf('if [ "$1" = "--recover-scratch" ]; then'));
 
@@ -1649,21 +1666,36 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).toContain("assert_verified_audit_outbox_files");
     expect(wrapper).toContain("reconcile_audit_outbox");
     expect(recovery).toContain("reconcile_audit_outbox");
-    expect(wrapper).toContain('"$OUTBOX_DESIRED_TERMINAL_STATUS" = "succeeded"');
-    expect(wrapper).toContain('"$OUTBOX_CLEANUP_RESULT" = "success"');
+    expect(wrapper).toContain("report_restore_drill_exact_terminal || terminal_retry_after_started=true");
+    expect(wrapper).toContain("ensure_restore_drill_started || return 1");
   });
 
-  it("nie pozwala recovery fabrykować sukcesu bez zapisanego succeeded i cleanup success", () => {
+  it("nie pozwala recovery fabrykować sukcesu bez zapisanego terminala", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
     const reconcile = wrapper.slice(
       wrapper.indexOf("reconcile_audit_outbox()"),
       wrapper.indexOf("assert_no_instance_orphans()"),
     );
 
-    expect(reconcile).toContain('"$OUTBOX_DESIRED_TERMINAL_STATUS" = "succeeded"');
-    expect(reconcile).toContain('"$OUTBOX_CLEANUP_RESULT" = "success"');
-    expect(reconcile).toContain("terminal_status=failed");
-    expect(reconcile).toContain('terminal_cleanup_result="$OUTBOX_CLEANUP_RESULT"');
+    expect(reconcile).toContain('DESIRED_TERMINAL_STATUS="$OUTBOX_DESIRED_TERMINAL_STATUS"');
+    expect(reconcile).toContain("DESIRED_TERMINAL_STATUS=failed");
+    expect(reconcile).toContain("terminal_cleanup_result=success");
+  });
+
+  it("recovery najpierw odtwarza zapisany terminal, a started wysyła tylko jako bounded fallback", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const reconcile = wrapper.slice(
+      wrapper.indexOf("reconcile_audit_outbox()"),
+      wrapper.indexOf("assert_no_instance_orphans()"),
+    );
+
+    expect(reconcile).toContain("OUTBOX_TERMINAL_DURATION_MS");
+    expect(reconcile).toContain("report_restore_drill_exact_terminal");
+    expect(reconcile.indexOf("report_restore_drill_exact_terminal")).toBeLessThan(
+      reconcile.indexOf("ensure_restore_drill_started"),
+    );
+    expect(reconcile).toContain("ensure_restore_drill_started");
+    expect(reconcile).toContain("terminal_retry_after_started");
   });
 
   it("ogranicza deadline'em wszystkie listy i inspecty scratch DB bez process substitution", () => {

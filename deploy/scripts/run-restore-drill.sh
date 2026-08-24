@@ -27,6 +27,7 @@ TERMINAL_REPORT_SENT=false
 OUTBOX_REMOVED=false
 DESIRED_TERMINAL_STATUS=""
 OUTBOX_CLEANUP_RESULT=pending
+TERMINAL_DURATION_MS=""
 RESTORE_DRILL_TIMEOUT_SECONDS=""
 RESTORE_DRILL_CLEANUP_TIMEOUT_SECONDS=30
 
@@ -320,9 +321,10 @@ write_audit_outbox() {
   [ -n "$AUDIT_OUTBOX_FILE" ] || return 1
   temporary="$(mktemp "${SCRATCH_TMP_DIR}/.pending-audit-${RUN_ID}.tmp.XXXXXX")" || return 1
   chmod 600 "$temporary" || return 1
-  INSTANCE_PROJECT_NAME="$INSTANCE_PROJECT_NAME" RUN_ID="$RUN_ID" STARTED_AT_MS="$STARTED_AT_MS" START_REPORT_ATTEMPTED="$START_REPORT_ATTEMPTED" START_REPORT_SENT="$START_REPORT_SENT" BACKUP_ID_HASH="$BACKUP_ID_HASH" CURRENT_STAGE="$CURRENT_STAGE" DESIRED_TERMINAL_STATUS="$DESIRED_TERMINAL_STATUS" OUTBOX_CLEANUP_RESULT="$OUTBOX_CLEANUP_RESULT" node --input-type=module - <<'NODE' > "$temporary" || { rm -f -- "$temporary"; return 1; }
+  INSTANCE_PROJECT_NAME="$INSTANCE_PROJECT_NAME" RUN_ID="$RUN_ID" STARTED_AT_MS="$STARTED_AT_MS" START_REPORT_ATTEMPTED="$START_REPORT_ATTEMPTED" START_REPORT_SENT="$START_REPORT_SENT" BACKUP_ID_HASH="$BACKUP_ID_HASH" CURRENT_STAGE="$CURRENT_STAGE" DESIRED_TERMINAL_STATUS="$DESIRED_TERMINAL_STATUS" OUTBOX_CLEANUP_RESULT="$OUTBOX_CLEANUP_RESULT" TERMINAL_DURATION_MS="$TERMINAL_DURATION_MS" node --input-type=module - <<'NODE' > "$temporary" || { rm -f -- "$temporary"; return 1; }
 const startedAt = Number(process.env.STARTED_AT_MS);
-if (!Number.isSafeInteger(startedAt) || startedAt < 0) process.exit(1);
+const terminalDuration = process.env.TERMINAL_DURATION_MS === "" ? null : Number(process.env.TERMINAL_DURATION_MS);
+if (!Number.isSafeInteger(startedAt) || startedAt < 0 || !(terminalDuration === null || (Number.isSafeInteger(terminalDuration) && terminalDuration >= 0 && terminalDuration <= 14_400_000))) process.exit(1);
 process.stdout.write(JSON.stringify({
   version: 1,
   instance: process.env.INSTANCE_PROJECT_NAME,
@@ -334,6 +336,7 @@ process.stdout.write(JSON.stringify({
   stage: process.env.CURRENT_STAGE,
   desired_terminal_status: process.env.DESIRED_TERMINAL_STATUS || null,
   cleanup_result: process.env.OUTBOX_CLEANUP_RESULT,
+  "terminal_duration_ms":terminalDuration,
 }) + "\n");
 NODE
   [ -f "$temporary" ] && [ ! -L "$temporary" ] && [ "$(stat -c '%u' "$temporary")" = "$(id -u)" ] && [ "$(stat -c '%a' "$temporary")" = 600 ] || { rm -f -- "$temporary"; return 1; }
@@ -352,14 +355,15 @@ read_audit_outbox() {
 import { lstatSync, readFileSync } from "node:fs";
 const file = process.argv[2];
 const value = JSON.parse(readFileSync(file, "utf8"));
-const keys = ["version", "instance", "run_id", "started_at_ms", "start_attempted", "start_confirmed", "backup_id_hash", "stage", "desired_terminal_status", "cleanup_result"];
-if (lstatSync(file).isSymbolicLink() || Object.keys(value).length !== keys.length || !keys.every((key) => Object.hasOwn(value, key)) || value.version !== 1 || value.instance !== process.env.INSTANCE_PROJECT_NAME || value.run_id !== process.env.EXPECTED_RUN_ID || !Number.isSafeInteger(value.started_at_ms) || value.started_at_ms < 0 || typeof value.start_attempted !== "boolean" || typeof value.start_confirmed !== "boolean" || !(value.backup_id_hash === null || /^[a-f0-9]{64}$/.test(value.backup_id_hash)) || !["preflight", "fetch", "restore", "verify", "cleanup"].includes(value.stage) || !(value.desired_terminal_status === null || ["succeeded", "failed"].includes(value.desired_terminal_status)) || !["pending", "success", "failed"].includes(value.cleanup_result)) process.exit(1);
-process.stdout.write([value.started_at_ms, value.start_attempted, value.start_confirmed, value.backup_id_hash ?? "", value.stage, value.desired_terminal_status ?? "", value.cleanup_result].join("\n"));
+const keys = ["version", "instance", "run_id", "started_at_ms", "start_attempted", "start_confirmed", "backup_id_hash", "stage", "desired_terminal_status", "cleanup_result", "terminal_duration_ms"];
+if (lstatSync(file).isSymbolicLink() || Object.keys(value).length !== keys.length || !keys.every((key) => Object.hasOwn(value, key)) || value.version !== 1 || value.instance !== process.env.INSTANCE_PROJECT_NAME || value.run_id !== process.env.EXPECTED_RUN_ID || !Number.isSafeInteger(value.started_at_ms) || value.started_at_ms < 0 || typeof value.start_attempted !== "boolean" || typeof value.start_confirmed !== "boolean" || !(value.backup_id_hash === null || /^[a-f0-9]{64}$/.test(value.backup_id_hash)) || !["preflight", "fetch", "restore", "verify", "cleanup"].includes(value.stage) || !(value.desired_terminal_status === null || ["succeeded", "failed"].includes(value.desired_terminal_status)) || !["pending", "success", "failed"].includes(value.cleanup_result) || !(value.terminal_duration_ms === null || (Number.isSafeInteger(value.terminal_duration_ms) && value.terminal_duration_ms >= 0 && value.terminal_duration_ms <= 14_400_000))) process.exit(1);
+process.stdout.write([value.started_at_ms, value.start_attempted, value.start_confirmed, value.backup_id_hash ?? "", value.stage, value.desired_terminal_status ?? "", value.cleanup_result, value.terminal_duration_ms === null ? "null" : String(value.terminal_duration_ms)].join("\n"));
 NODE
 )" || return 1
   mapfile -t OUTBOX_VALUES <<< "$output"
-  [ "${#OUTBOX_VALUES[@]}" -eq 7 ] || return 1
-  OUTBOX_STARTED_AT_MS="${OUTBOX_VALUES[0]}"; OUTBOX_START_ATTEMPTED="${OUTBOX_VALUES[1]}"; OUTBOX_START_CONFIRMED="${OUTBOX_VALUES[2]}"; OUTBOX_BACKUP_ID_HASH="${OUTBOX_VALUES[3]}"; OUTBOX_STAGE="${OUTBOX_VALUES[4]}"; OUTBOX_DESIRED_TERMINAL_STATUS="${OUTBOX_VALUES[5]}"; OUTBOX_CLEANUP_RESULT="${OUTBOX_VALUES[6]}"
+  [ "${#OUTBOX_VALUES[@]}" -eq 8 ] || return 1
+  OUTBOX_STARTED_AT_MS="${OUTBOX_VALUES[0]}"; OUTBOX_START_ATTEMPTED="${OUTBOX_VALUES[1]}"; OUTBOX_START_CONFIRMED="${OUTBOX_VALUES[2]}"; OUTBOX_BACKUP_ID_HASH="${OUTBOX_VALUES[3]}"; OUTBOX_STAGE="${OUTBOX_VALUES[4]}"; OUTBOX_DESIRED_TERMINAL_STATUS="${OUTBOX_VALUES[5]}"; OUTBOX_CLEANUP_RESULT="${OUTBOX_VALUES[6]}"; OUTBOX_TERMINAL_DURATION_MS="${OUTBOX_VALUES[7]}"
+  [ "$OUTBOX_TERMINAL_DURATION_MS" != null ] || OUTBOX_TERMINAL_DURATION_MS=""
 }
 
 remove_audit_outbox() {
@@ -759,10 +763,12 @@ drill_health_set() {
 }
 
 elapsed_duration_ms() {
-  local now
+  local now duration
   now="$(date +%s%3N)"
   if [[ "$STARTED_AT_MS" =~ ^[0-9]+$ ]] && [ "$now" -ge "$STARTED_AT_MS" ]; then
-    printf '%s' "$((10#$now - 10#$STARTED_AT_MS))"
+    duration="$((10#$now - 10#$STARTED_AT_MS))"
+    [ "$duration" -le 14400000 ] || duration=14400000
+    printf '%s' "$duration"
   else
     printf '0'
   fi
@@ -770,8 +776,7 @@ elapsed_duration_ms() {
 
 report_restore_drill() {
   local status="$1" cleanup_result="$2" duration payload
-  # The marker has no terminal duration field, so this must stay stable across exact retries.
-  duration=0
+  duration="${TERMINAL_DURATION_MS:-0}"
   payload="$(RESTORE_DRILL_STATUS="$status" RESTORE_DRILL_RUN_ID="$RUN_ID" RESTORE_DRILL_BACKUP_ID_HASH="$BACKUP_ID_HASH" RESTORE_DRILL_STAGE="$CURRENT_STAGE" RESTORE_DRILL_DURATION_MS="$duration" RESTORE_DRILL_CLEANUP_RESULT="$cleanup_result" node --input-type=module - <<'NODE'
 const duration = Number(process.env.RESTORE_DRILL_DURATION_MS);
 const hash = process.env.RESTORE_DRILL_BACKUP_ID_HASH || null;
@@ -800,31 +805,50 @@ if (!response.ok) process.exit(1);
 ' >/dev/null
 }
 
+ensure_restore_drill_started() {
+  local saved_backup_id_hash="$BACKUP_ID_HASH" saved_stage="$CURRENT_STAGE" saved_terminal_duration="$TERMINAL_DURATION_MS"
+  BACKUP_ID_HASH=""
+  CURRENT_STAGE=preflight
+  TERMINAL_DURATION_MS=""
+  report_restore_drill started pending
+  local status=$?
+  BACKUP_ID_HASH="$saved_backup_id_hash"
+  CURRENT_STAGE="$saved_stage"
+  TERMINAL_DURATION_MS="$saved_terminal_duration"
+  return "$status"
+}
+
+report_restore_drill_exact_terminal() {
+  report_restore_drill "$DESIRED_TERMINAL_STATUS" "$OUTBOX_CLEANUP_RESULT"
+}
+
 reconcile_audit_outbox() {
-  local file="$1" run_id terminal_status=failed terminal_cleanup_result
+  local file="$1" run_id terminal_cleanup_result terminal_retry_after_started=false
   run_id="${file##*/pending-audit-}"
   run_id="${run_id%.json}"
   read_audit_outbox "$file" "$run_id" || return 1
   RUN_ID="$run_id"
   AUDIT_OUTBOX_FILE="$file"
   STARTED_AT_MS="$OUTBOX_STARTED_AT_MS"
-  BACKUP_ID_HASH=""
-  CURRENT_STAGE=preflight
-  report_restore_drill started pending || return 1
-  START_REPORT_ATTEMPTED=true
-  START_REPORT_SENT=true
-  terminal_cleanup_result="$OUTBOX_CLEANUP_RESULT"
-  [ "$terminal_cleanup_result" = pending ] && terminal_cleanup_result=success
-  if [ "$OUTBOX_DESIRED_TERMINAL_STATUS" = "succeeded" ] && [ "$OUTBOX_CLEANUP_RESULT" = "success" ] && [[ "$OUTBOX_BACKUP_ID_HASH" =~ ^[a-f0-9]{64}$ ]]; then
-    terminal_status=succeeded
-  fi
   BACKUP_ID_HASH="$OUTBOX_BACKUP_ID_HASH"
   CURRENT_STAGE="$OUTBOX_STAGE"
-  [ "$terminal_status" = succeeded ] && CURRENT_STAGE=cleanup
-  DESIRED_TERMINAL_STATUS="$terminal_status"
-  OUTBOX_CLEANUP_RESULT="$terminal_cleanup_result"
-  write_audit_outbox || return 1
-  report_restore_drill "$terminal_status" "$terminal_cleanup_result" || return 1
+  DESIRED_TERMINAL_STATUS="$OUTBOX_DESIRED_TERMINAL_STATUS"
+  OUTBOX_CLEANUP_RESULT="$OUTBOX_CLEANUP_RESULT"
+  TERMINAL_DURATION_MS="$OUTBOX_TERMINAL_DURATION_MS"
+  if [ -n "$DESIRED_TERMINAL_STATUS" ] && [ -n "$TERMINAL_DURATION_MS" ]; then
+    report_restore_drill_exact_terminal || terminal_retry_after_started=true
+  else
+    terminal_cleanup_result=success
+    DESIRED_TERMINAL_STATUS=failed
+    OUTBOX_CLEANUP_RESULT="$terminal_cleanup_result"
+    TERMINAL_DURATION_MS="$(elapsed_duration_ms)"
+    write_audit_outbox || return 1
+    terminal_retry_after_started=true
+  fi
+  if [ "$terminal_retry_after_started" = true ]; then
+    ensure_restore_drill_started || return 1
+    report_restore_drill_exact_terminal || return 1
+  fi
   assert_no_instance_resources || return 1
   remove_audit_outbox
 }
@@ -883,6 +907,7 @@ finish_restore_drill() {
     fi
     DESIRED_TERMINAL_STATUS="$terminal_status"
     OUTBOX_CLEANUP_RESULT="$cleanup_result"
+    TERMINAL_DURATION_MS="$(elapsed_duration_ms)"
     write_audit_outbox || terminal_exit=1
     if report_restore_drill "$terminal_status" "$cleanup_result"; then
       TERMINAL_REPORT_SENT=true
