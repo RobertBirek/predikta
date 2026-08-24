@@ -1193,6 +1193,44 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).not.toContain("down -v --remove-orphans");
   });
 
+  it("czyści normalny run wyłącznie po etykietach instancji i bieżącego runu", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+
+    expect(wrapper).toContain("remove_current_run_resources");
+    expect(wrapper).toContain("label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME");
+    expect(wrapper).toContain("label=com.predikta.restore-drill.run=$RUN_ID");
+    expect(wrapper).toContain("assert_current_run_resources");
+    expect(wrapper).toContain("assert_verified_instance_resources");
+    expect(wrapper).toContain("restore-drill-db");
+    expect(wrapper).toContain("restore-drill-fetcher");
+    expect(wrapper).toContain("restore-drill-runner");
+    expect(wrapper).toContain("restore-drill-postgres-${RUN_ID}");
+    expect(wrapper).toContain("restore-drill-payload-${RUN_ID}");
+    expect(wrapper).toContain("restore-drill-scratch-${RUN_ID}");
+    expect(wrapper).toContain("restore-drill-fetch-${RUN_ID}");
+    expect(wrapper).toContain("nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu");
+  });
+
+  it("waliduje renderowany Compose przed startem db oraz sprawdza marker przed fetcherem", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+
+    expect(wrapper).toContain("assert_resolved_compose_config");
+    expect(wrapper).toContain("config --format json");
+    expect(wrapper).toContain("JSON.parse");
+    expect(wrapper).toContain('"restore-drill-db", "restore-drill-fetcher", "restore-drill-runner"');
+    expect(wrapper).toContain("restore-drill-payload");
+    expect(wrapper).toContain("restore-drill-scratch");
+    expect(wrapper).toContain("restore-drill-fetch");
+    expect(wrapper).toContain("assert_scratch_db_container");
+    expect(wrapper).toContain("restore-drill-runner --check-db");
+    expect(wrapper.indexOf("assert_resolved_compose_config")).toBeLessThan(
+      wrapper.indexOf("up -d --wait --wait-timeout 120 restore-drill-db"),
+    );
+    expect(wrapper.indexOf("restore-drill-runner --check-db")).toBeLessThan(
+      wrapper.indexOf("run --rm --no-deps restore-drill-fetcher"),
+    );
+  });
+
   it("montuje katalog roboczy wyłącznie do fetchera oraz sprawdza miejsce na dysku", () => {
     const scratchCompose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");

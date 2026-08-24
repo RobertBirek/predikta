@@ -194,6 +194,21 @@ is_valid_run_id() {
   [[ "$1" =~ ^[a-f0-9]{32}$ ]]
 }
 
+is_expected_current_service() {
+  case "$1" in
+    restore-drill-db|restore-drill-fetcher|restore-drill-runner) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+is_expected_current_volume() {
+  [ "$1" = "restore-drill-postgres-${RUN_ID}" ] || [ "$1" = "restore-drill-payload-${RUN_ID}" ]
+}
+
+is_expected_current_network() {
+  [ "$1" = "restore-drill-scratch-${RUN_ID}" ] || [ "$1" = "restore-drill-fetch-${RUN_ID}" ]
+}
+
 assert_verified_instance_resources() {
   local id expected_name run_id labels
   while IFS= read -r id; do
@@ -245,6 +260,72 @@ assert_scratch_db_container() {
 
   mapfile -t networks < <(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$container_id")
   [ "${#networks[@]}" -eq 1 ] && [ "${networks[0]}" = "restore-drill-scratch-${RUN_ID}" ] || die 'Kontener scratch PostgreSQL ma niedozwoloną sieć'
+}
+
+assert_current_run_resources() {
+  local id labels instance run_id project service container_name name filter
+  local -A seen_containers=()
+
+  # Docker Compose labels every managed container; the prefix filter catches a partial create before labels are written.
+  for filter in "label=com.docker.compose.project=$RUN_PROJECT" "name=$RUN_PROJECT"; do
+    for id in $(docker ps -aq --filter "$filter"); do
+      [ -n "${seen_containers[$id]+x}" ] && continue
+      seen_containers["$id"]=1
+      labels="$(docker inspect --format '{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$id")"
+      IFS='|' read -r instance run_id project service <<< "$labels"
+      container_name="$(docker inspect --format '{{.Name}}' "$id")"
+      [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] && is_expected_current_service "$service" && [[ "$container_name" = "/${RUN_PROJECT}-${service}-"* ]] || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
+    done
+  done
+
+  while IFS= read -r id; do
+    [ -z "$id" ] && continue
+    labels="$(docker volume inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}' "$id")"
+    IFS='|' read -r name instance run_id <<< "$labels"
+    [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && is_expected_current_volume "$name" || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
+  done < <(docker volume ls -q --filter "name=$RUN_ID")
+
+  while IFS= read -r id; do
+    [ -z "$id" ] && continue
+    labels="$(docker network inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}' "$id")"
+    IFS='|' read -r name instance run_id <<< "$labels"
+    [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && is_expected_current_network "$name" || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
+  done < <(docker network ls -q --filter "name=$RUN_ID")
+}
+
+assert_resolved_compose_config() {
+  "${COMPOSE_CMD[@]}" config --format json | node --input-type=module -e '
+let input = "";
+process.stdin.on("data", (chunk) => { input += chunk; });
+process.stdin.on("end", () => {
+  try {
+    const config = JSON.parse(input);
+    const services = config.services ?? {};
+    const expectedServices = ["restore-drill-db", "restore-drill-fetcher", "restore-drill-runner"];
+    const keys = Object.keys(services).sort();
+    const exact = (actual, expected) => actual.length === expected.length && actual.every((value, index) => value === expected[index]);
+    const hasNetwork = (service, name) => Object.keys(service.networks ?? {}).length === 1 && Object.hasOwn(service.networks ?? {}, name);
+    const mount = (service, source, target, readOnly) => (service.volumes ?? []).find((entry) => entry.source === source && entry.target === target && entry.read_only === readOnly);
+    const hardened = (service) => service.read_only === true && service.cap_drop?.includes("ALL") && service.security_opt?.includes("no-new-privileges:true") && Number(service.pids_limit) > 0 && Number(service.mem_limit) > 0 && Number(service.cpus) > 0;
+    const db = services["restore-drill-db"];
+    const fetcher = services["restore-drill-fetcher"];
+    const runner = services["restore-drill-runner"];
+    const runnerEnvironment = Object.keys(runner?.environment ?? {});
+    const fetcherEnvironment = Object.keys(fetcher?.environment ?? {});
+    const scriptsDirectory = process.env.RESTORE_DRILL_DEPLOY_DIR + "/scripts";
+    const dbMounts = db?.volumes ?? [];
+    const dbHasOnlyScratchMounts = dbMounts.filter((entry) => entry.type === "volume").length === 1 && mount(db, "restore-drill-postgres", "/var/lib/postgresql/data", false) && dbMounts.every((entry) => (entry.type === "volume" && entry.source === "restore-drill-postgres") || (entry.type === "bind" && entry.target?.startsWith("/docker-entrypoint-initdb.d/") && entry.source?.startsWith(process.env.RESTORE_DRILL_DEPLOY_DIR + "/supabase/db/")));
+    if (
+      !exact(keys, expectedServices) || !db || !fetcher || !runner ||
+      db.image !== "supabase/postgres:15.8.1.085" || (db.ports?.length ?? 0) !== 0 || !hasNetwork(db, "restore-drill-scratch") || !dbHasOnlyScratchMounts || Number(db.pids_limit) <= 0 || Number(db.mem_limit) <= 0 || Number(db.cpus) <= 0 || config.networks?.["restore-drill-scratch"]?.internal !== true ||
+      !hardened(fetcher) || !hasNetwork(fetcher, "restore-drill-fetch") || !mount(fetcher, "restore-drill-payload", "/payload", false) || !mount(fetcher, scriptsDirectory, "/app/deploy/scripts", true) || fetcherEnvironment.some((key) => key.startsWith("POSTGRES_")) ||
+      !hardened(runner) || !hasNetwork(runner, "restore-drill-scratch") || !mount(runner, "restore-drill-payload", "/payload", true) || !mount(runner, scriptsDirectory, "/app/deploy/scripts", true) || runnerEnvironment.some((key) => /^(S3_|BACKUP_|RESTORE_DRILL_REPORT_TOKEN$)/.test(key))
+    ) process.exit(1);
+  } catch {
+    process.exit(1);
+  }
+});
+' >/dev/null || die 'Renderowana konfiguracja Compose restore drillu jest niebezpieczna'
 }
 
 assert_verified_work_dirs() {
@@ -310,6 +391,23 @@ remove_verified_instance_resources() {
   [ "$cleanup_failed" = false ]
 }
 
+remove_current_run_resources() {
+  local id cleanup_failed=false
+  assert_current_run_resources
+  while IFS= read -r id; do
+    [ -z "$id" ] || docker rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
+  done < <(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
+  while IFS= read -r id; do
+    [ -z "$id" ] || docker volume rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
+  done < <(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
+  while IFS= read -r id; do
+    [ -z "$id" ] || docker network rm "$id" >/dev/null 2>&1 || cleanup_failed=true
+  done < <(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
+  [ -z "$WORK_DIR" ] || [ ! -e "$WORK_DIR" ] || { assert_private_worker_directory "$WORK_DIR" && rm -rf -- "$WORK_DIR"; } || cleanup_failed=true
+  [ -z "$RUN_ENV_FILE" ] || [ ! -e "$RUN_ENV_FILE" ] || rm -f -- "$RUN_ENV_FILE" || cleanup_failed=true
+  [ "$cleanup_failed" = false ]
+}
+
 assert_no_instance_orphans() {
   has_instance_orphans || return 0
   assert_verified_instance_resources
@@ -322,14 +420,7 @@ cleanup() {
   local exit_code="$?" cleanup_code=0
   trap - EXIT INT TERM
   set +e
-  remove_verified_instance_resources || cleanup_code=$?
-  if [ -n "$WORK_DIR" ] && [ -e "$WORK_DIR" ]; then
-    assert_verified_work_dirs || cleanup_code=1
-    rm -rf -- "$WORK_DIR" || cleanup_code=1
-  fi
-  if [ -n "$RUN_ENV_FILE" ] && [ -f "$RUN_ENV_FILE" ]; then
-    rm -f -- "$RUN_ENV_FILE" || cleanup_code=1
-  fi
+  remove_current_run_resources || cleanup_code=$?
   if [ "$exit_code" -ne 0 ]; then
     exit "$exit_code"
   fi
@@ -401,8 +492,13 @@ COMPOSE_CMD=(
   docker compose --project-name "$RUN_PROJECT" --env-file "$ENV_FILE" --env-file "$RUN_ENV_FILE"
   -f "${DEPLOY_DIR}/compose.restore-drill.yaml"
 )
+# Resolve and validate the isolated topology before any container is created.
+export RESTORE_DRILL_DEPLOY_DIR="$DEPLOY_DIR"
+assert_resolved_compose_config
+unset RESTORE_DRILL_DEPLOY_DIR
 "${COMPOSE_CMD[@]}" up -d --wait --wait-timeout 120 restore-drill-db
 assert_scratch_db_container
+# This constrained runner path checks the PostgreSQL marker before the fetcher gains access to S3.
 "${COMPOSE_CMD[@]}" run --rm --no-deps restore-drill-runner --check-db
 "${COMPOSE_CMD[@]}" run --rm --no-deps restore-drill-fetcher
 "${COMPOSE_CMD[@]}" run --rm --no-deps restore-drill-runner
