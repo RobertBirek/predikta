@@ -47,9 +47,11 @@ describe("backups restore drill report route", () => {
     vi.clearAllMocks();
     mockReadLimitedJsonBody.mockResolvedValue({
       status: "succeeded",
-      archive_key: "daily/backup-2026-08-19.tar.gz.enc",
-      stage: "verify",
+      run_id: "0123456789abcdef0123456789abcdef",
+      backup_id_hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      stage: "cleanup",
       duration_ms: 42_000,
+      cleanup_result: "success",
     });
     mockClaimRateLimit.mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
     mockRequireAdminContext.mockRejectedValue(new ApiError(403, "forbidden", "Admin required."));
@@ -87,9 +89,11 @@ describe("backups restore drill report route", () => {
     expect(mockRequireAdminContext).not.toHaveBeenCalled();
     expect(reportRestoreDrill).toHaveBeenCalledWith({
       status: "succeeded",
-      archiveKey: "daily/backup-2026-08-19.tar.gz.enc",
-      stage: "verify",
+      runId: "0123456789abcdef0123456789abcdef",
+      backupIdHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      stage: "cleanup",
       durationMs: 42_000,
+      cleanupResult: "success",
       serviceClient,
     });
   });

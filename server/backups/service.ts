@@ -136,9 +136,11 @@ type UploadArchiveInput = {
 
 type RestoreDrillReportInput = {
   status: string;
-  archiveKey: string | null;
+  runId: string;
+  backupIdHash: string | null;
   stage: string;
   durationMs: number;
+  cleanupResult: string;
   serviceClient: SupabaseClient;
 };
 
@@ -919,29 +921,43 @@ export class BackupsService {
   }
 
   async reportRestoreDrill(input: RestoreDrillReportInput): Promise<void> {
-    const validStatuses = new Set(["succeeded", "failed"]);
-    const validStages = new Set([
-      "preflight",
-      "download",
-      "decrypt",
-      "signature",
-      "checksums",
-      "schema",
-      "data",
-      "verify",
-      "cleanup",
-    ]);
-    const validArchiveKey =
-      typeof input.archiveKey === "string" &&
-      input.archiveKey.length >= 1 &&
-      input.archiveKey.length <= 512 &&
-      !/[\p{Cc}]/u.test(input.archiveKey);
-    const isFailedReport = input.status === "failed";
-    const validStage = validStages.has(input.stage) || (isFailedReport && input.stage === "unknown");
-    const validReportArchiveKey = validArchiveKey || (isFailedReport && input.archiveKey === null);
+    const validStatuses = new Set(["started", "succeeded", "failed"]);
+    const validStages = new Set(["preflight", "fetch", "restore", "verify", "cleanup"]);
+    const validCleanupResults = new Set(["pending", "success", "failed"]);
+    const validRunId = typeof input.runId === "string" && /^[a-f0-9]{32}$/.test(input.runId);
+    const validBackupIdHash =
+      input.backupIdHash === null ||
+      (typeof input.backupIdHash === "string" && /^[a-f0-9]{64}$/.test(input.backupIdHash));
     const validDuration = Number.isInteger(input.durationMs) && input.durationMs >= 0 && input.durationMs <= 14_400_000;
+    const isStarted = input.status === "started";
+    const isSucceeded = input.status === "succeeded";
+    const validTransition =
+      (isStarted && input.stage === "preflight" && input.cleanupResult === "pending" && input.backupIdHash === null) ||
+      (isSucceeded && input.stage === "cleanup" && input.cleanupResult === "success" && input.backupIdHash !== null) ||
+      (input.status === "failed" && input.cleanupResult !== "pending");
+    const allowedInputKeys = new Set([
+      "status",
+      "runId",
+      "backupIdHash",
+      "stage",
+      "durationMs",
+      "cleanupResult",
+      "serviceClient",
+    ]);
+    const hasExactInputKeys =
+      Object.keys(input).length === allowedInputKeys.size &&
+      Object.keys(input).every((key) => allowedInputKeys.has(key));
 
-    if (!validStatuses.has(input.status) || !validReportArchiveKey || !validStage || !validDuration) {
+    if (
+      !validStatuses.has(input.status) ||
+      !validRunId ||
+      !validBackupIdHash ||
+      !validStages.has(input.stage) ||
+      !validCleanupResults.has(input.cleanupResult) ||
+      !validDuration ||
+      !validTransition ||
+      !hasExactInputKeys
+    ) {
       throw new ApiError(400, "invalid_restore_drill_report", "Nieprawidłowy raport restore drill.");
     }
 
@@ -949,14 +965,19 @@ export class BackupsService {
       await writeAuditLog({
         serviceClient: input.serviceClient,
         actorUserId: null,
-        action: input.status === "succeeded" ? "backup.restore_drill_succeeded" : "backup.restore_drill_failed",
+        action: `backup.restore_drill_${input.status}`,
         entityType: "backup_restore_drill",
         entityId: null,
         details: {
-          actor_kind: "restore_drill_worker",
-          archive_key: input.archiveKey,
+          actor: "restore_drill_worker",
+          run_id: input.runId,
+          backup_id_hash: input.backupIdHash,
           stage: input.stage,
           duration_ms: input.durationMs,
+          cleanup_result: input.cleanupResult,
+          services_tested: false,
+          storage_files_restored: false,
+          vault_decryption_tested: false,
         },
         includeRequestMetadata: false,
       });
@@ -965,7 +986,6 @@ export class BackupsService {
         status: input.status,
         stage: input.stage,
         duration_ms: input.durationMs,
-        archive_key_length: input.archiveKey?.length ?? 0,
         error_code: error instanceof ApiError ? error.code : "unexpected_error",
       });
       throw new ApiError(500, "audit_write_failed", "Nie udało się zapisać raportu restore drill w audycie.");

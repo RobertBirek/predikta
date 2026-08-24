@@ -121,13 +121,25 @@ NODE
 main() {
   [[ "${RESTORE_DRILL_RUN_ID:-}" =~ ^[a-f0-9]{32}$ ]] || fail preflight invalid_run_id
   [ "$#" -le 1 ] || fail preflight invalid_arguments
-  [ "${1:-}" = "" ] || [ "${1:-}" = "--check-db" ] || fail preflight invalid_arguments
+  [ "${1:-}" = "" ] || [ "${1:-}" = "--check-db" ] || [ "${1:-}" = "--backup-id-hash" ] || fail preflight invalid_arguments
   require_command node
   require_command psql
   assert_connection
 
   if [ "${1:-}" = "--check-db" ]; then
     printf 'stage=preflight result=success\n'
+    return
+  fi
+
+  if [ "${1:-}" = "--backup-id-hash" ]; then
+    assert_payload
+    RESTORE_DRILL_MARKER_PATH="$MARKER_PATH" node --input-type=module <<'NODE'
+import { readFileSync } from "node:fs";
+
+const marker = JSON.parse(readFileSync(process.env.RESTORE_DRILL_MARKER_PATH, "utf8"));
+if (!/^[a-f0-9]{64}$/.test(marker.archive_key_hash)) process.exit(1);
+process.stdout.write(`${marker.archive_key_hash}\n`);
+NODE
     return
   fi
 

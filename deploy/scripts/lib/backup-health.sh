@@ -27,13 +27,16 @@ backup_health_safe_value() {
       ;;
     *_last_error_stage|*_last_stage)
       case "$value" in
-        auth|create|prune|upload|download|decrypt|signature|checksums|schema|data|verify|cleanup|unconfigured|unknown)
+        auth|create|prune|upload|download|decrypt|signature|checksums|schema|data|fetch|preflight|restore|verify|cleanup|unconfigured|unknown)
           printf '%s' "$value"
           ;;
         *)
           printf '%s' redacted
           ;;
       esac
+      ;;
+    drill_last_run_id)
+      [[ "$value" =~ ^[a-f0-9]{32}$ ]] && printf '%s' "$value" || printf '%s' redacted
       ;;
     *)
       printf '%s' redacted

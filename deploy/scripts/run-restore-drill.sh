@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PROJECT_ROOT="$(cd "${DEPLOY_DIR}/.." && pwd -P)"
+source "${SCRIPT_DIR}/lib/backup-health.sh"
 ENV_FILE="${DEPLOY_DIR}/.env"
 RUN_ENV_FILE=""
 RUN_ID=""
@@ -15,6 +16,13 @@ RESTORE_DRILL_WORKER_GID=""
 WORK_PARENT=""
 WORK_DIR=""
 DATA_ROOT=""
+BACKUP_HEALTH_FILE=""
+CURRENT_STAGE="preflight"
+BACKUP_ID_HASH=""
+STARTED_AT_MS=0
+START_REPORT_SENT=false
+TERMINAL_REPORT_SENT=false
+RESTORE_DRILL_TIMEOUT_SECONDS=""
 
 usage() {
   printf '%s\n' 'usage: run-restore-drill.sh --confirm-scratch|--recover-scratch' >&2
@@ -80,9 +88,16 @@ resolve_restore_drill_base_inputs() {
   DATA_ROOT="$(resolve_trusted_config_value "DATA_ROOT" "./volumes")"
   RESTORE_DRILL_WORKER_UID="$(resolve_trusted_config_value "RESTORE_DRILL_WORKER_UID" "1000")"
   RESTORE_DRILL_WORKER_GID="$(resolve_trusted_config_value "RESTORE_DRILL_WORKER_GID" "1000")"
+  RESTORE_DRILL_TIMEOUT_SECONDS="$(resolve_trusted_config_value "RESTORE_DRILL_TIMEOUT_SECONDS" "3600")"
   [[ "$INSTANCE_PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]] && [ "${#INSTANCE_PROJECT_NAME}" -le 39 ] || die 'COMPOSE_PROJECT_NAME zawiera niedozwolone znaki'
   require_positive_integer "RESTORE_DRILL_WORKER_UID" "$RESTORE_DRILL_WORKER_UID"
   require_positive_integer "RESTORE_DRILL_WORKER_GID" "$RESTORE_DRILL_WORKER_GID"
+  require_positive_integer "RESTORE_DRILL_TIMEOUT_SECONDS" "$RESTORE_DRILL_TIMEOUT_SECONDS"
+  [ "$RESTORE_DRILL_TIMEOUT_SECONDS" -le 14400 ] || die 'RESTORE_DRILL_TIMEOUT_SECONDS jest poza zakresem'
+  local data_root
+  data_root="$DATA_ROOT"
+  [[ "$data_root" = /* ]] || data_root="${DEPLOY_DIR}/${data_root}"
+  BACKUP_HEALTH_FILE="$(realpath -m -- "$data_root")/backup-health/backup-health.state"
 }
 
 resolve_restore_drill_compose_inputs() {
@@ -396,6 +411,7 @@ run_restore_drill_compose() {
     -u S3_BACKUP_REGION \
     -u S3_BACKUP_ACCESS_KEY \
     -u S3_BACKUP_SECRET_KEY \
+    -u RESTORE_DRILL_REPORT_TOKEN \
     docker compose --project-name "$RUN_PROJECT" --env-file "$ENV_FILE" --env-file "$RUN_ENV_FILE" \
       -f "${DEPLOY_DIR}/compose.restore-drill.yaml" "$@"
 }
@@ -543,6 +559,57 @@ remove_current_run_resources() {
   [ "$cleanup_failed" = false ]
 }
 
+assert_current_run_removed() {
+  [ -z "$(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")" ] || return 1
+  [ -z "$(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")" ] || return 1
+  [ -z "$(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")" ] || return 1
+  [ -z "$RUN_ENV_FILE" ] || [ ! -e "$RUN_ENV_FILE" ] || return 1
+  [ -z "$WORK_DIR" ] || [ ! -e "$WORK_DIR" ] || return 1
+}
+
+drill_health_set() {
+  backup_health_set "$BACKUP_HEALTH_FILE" "$1" "$2"
+}
+
+elapsed_duration_ms() {
+  local now
+  now="$(date +%s%3N)"
+  if [[ "$STARTED_AT_MS" =~ ^[0-9]+$ ]] && [ "$now" -ge "$STARTED_AT_MS" ]; then
+    printf '%s' "$((10#$now - 10#$STARTED_AT_MS))"
+  else
+    printf '0'
+  fi
+}
+
+report_restore_drill() {
+  local status="$1" cleanup_result="$2" duration payload
+  duration="$(elapsed_duration_ms)"
+  payload="$(RESTORE_DRILL_STATUS="$status" RESTORE_DRILL_RUN_ID="$RUN_ID" RESTORE_DRILL_BACKUP_ID_HASH="$BACKUP_ID_HASH" RESTORE_DRILL_STAGE="$CURRENT_STAGE" RESTORE_DRILL_DURATION_MS="$duration" RESTORE_DRILL_CLEANUP_RESULT="$cleanup_result" node --input-type=module - <<'NODE'
+const duration = Number(process.env.RESTORE_DRILL_DURATION_MS);
+const hash = process.env.RESTORE_DRILL_BACKUP_ID_HASH || null;
+process.stdout.write(JSON.stringify({
+  status: process.env.RESTORE_DRILL_STATUS,
+  run_id: process.env.RESTORE_DRILL_RUN_ID,
+  backup_id_hash: hash,
+  stage: process.env.RESTORE_DRILL_STAGE,
+  duration_ms: Number.isSafeInteger(duration) && duration >= 0 && duration <= 14_400_000 ? duration : 0,
+  cleanup_result: process.env.RESTORE_DRILL_CLEANUP_RESULT,
+}));
+NODE
+)" || return 1
+  # Token remains inside the already-running API container; it never crosses the host boundary.
+  printf '%s' "$payload" | docker compose --env-file "$ENV_FILE" -f "${DEPLOY_DIR}/compose.yaml" exec -T admincore-api node --input-type=module -e '
+let payload = "";
+for await (const chunk of process.stdin) payload += chunk;
+const response = await fetch(`http://127.0.0.1:${process.env.API_PORT ?? "8787"}/api/backups/drills/report`, {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-restore-drill-token": process.env.RESTORE_DRILL_REPORT_TOKEN ?? "" },
+  body: payload,
+});
+if (!response.ok) process.exit(1);
+' >/dev/null
+}
+
 assert_no_instance_orphans() {
   has_instance_orphans || return 0
   assert_verified_instance_resources
@@ -552,14 +619,52 @@ assert_no_instance_orphans() {
 }
 
 cleanup() {
-  local exit_code="$?" cleanup_code=0
-  trap - EXIT INT TERM
+  local cleanup_code=0
   set +e
   remove_current_run_resources || cleanup_code=$?
-  if [ "$exit_code" -ne 0 ]; then
-    exit "$exit_code"
+  assert_current_run_removed || cleanup_code=1
+  return "$cleanup_code"
+}
+
+finish_restore_drill() {
+  local workload_exit="$?" cleanup_result=success terminal_status=failed terminal_exit=0
+  trap - EXIT INT TERM
+  set +e
+
+  if ! cleanup; then
+    cleanup_result=failed
+    CURRENT_STAGE=cleanup
   fi
-  exit "$cleanup_code"
+
+  if [ "$workload_exit" -eq 0 ] && [ "$cleanup_result" = success ]; then
+    CURRENT_STAGE=cleanup
+    terminal_status=succeeded
+  fi
+
+  drill_health_set drill_cleanup_last_result "$cleanup_result" || terminal_exit=1
+  drill_health_set drill_last_run_id "$RUN_ID" || terminal_exit=1
+  drill_health_set drill_last_stage "$CURRENT_STAGE" || terminal_exit=1
+
+  if [ "$START_REPORT_SENT" = true ]; then
+    if report_restore_drill "$terminal_status" "$cleanup_result"; then
+      TERMINAL_REPORT_SENT=true
+      drill_health_set drill_audit_last_result success || terminal_exit=1
+    else
+      drill_health_set drill_audit_last_result failed || true
+      terminal_exit=1
+    fi
+  fi
+
+  if [ "$terminal_status" = succeeded ] && [ "$TERMINAL_REPORT_SENT" = true ] && [ "$terminal_exit" -eq 0 ]; then
+    drill_health_set drill_success_at "$(date +%s)" || terminal_exit=1
+    [ "$terminal_exit" -ne 0 ] || drill_health_set drill_last_result success || terminal_exit=1
+  else
+    drill_health_set drill_last_result failed || true
+  fi
+
+  if [ "$workload_exit" -ne 0 ] || [ "$cleanup_result" != success ] || [ "$terminal_exit" -ne 0 ]; then
+    exit 1
+  fi
 }
 
 if [ "$#" -ne 1 ] || { [ "${1:-}" != "--confirm-scratch" ] && [ "${1:-}" != "--recover-scratch" ]; }; then
@@ -577,8 +682,14 @@ require_cmd df
 require_cmd node
 require_cmd chown
 require_cmd chmod
+require_cmd timeout
 
 resolve_restore_drill_base_inputs
+
+if [ "${RESTORE_DRILL_TIMEOUT_ACTIVE:-false}" != true ]; then
+  exec env -u RESTORE_DRILL_REPORT_TOKEN RESTORE_DRILL_TIMEOUT_ACTIVE=true timeout --foreground --kill-after=30s --signal=TERM "${RESTORE_DRILL_TIMEOUT_SECONDS}s" "$0" "$@"
+fi
+
 prepare_scratch_tmp_dir
 prepare_restore_drill_work_parent
 
@@ -604,7 +715,9 @@ RUN_ID="$(openssl rand -hex 16)"
 prepare_restore_drill_work_dir
 RUN_PROJECT="${INSTANCE_PROJECT_NAME}_restore_drill_${RUN_ID}"
 
-trap cleanup EXIT INT TERM
+trap finish_restore_drill EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 umask 077
 RUN_ENV_FILE="${SCRATCH_TMP_DIR}/run-${RUN_ID}.env"
 (set -o noclobber; : > "$RUN_ENV_FILE") || die 'Nie można utworzyć pliku środowiska restore drillu'
@@ -663,5 +776,16 @@ run_restore_drill_compose up -d --wait --wait-timeout 120 restore-drill-db
 assert_scratch_db_container
 # This constrained runner path checks the PostgreSQL marker before the fetcher gains access to S3.
 run_restore_drill_compose run --rm --no-deps restore-drill-runner --check-db
+CURRENT_STAGE=preflight
+STARTED_AT_MS="$(date +%s%3N)"
+drill_health_set drill_last_attempt_at "$(date +%s)"
+drill_health_set drill_last_run_id "$RUN_ID"
+drill_health_set drill_last_stage "$CURRENT_STAGE"
+report_restore_drill started pending
+START_REPORT_SENT=true
+CURRENT_STAGE=fetch
 run_restore_drill_compose run --rm --no-deps restore-drill-fetcher
+BACKUP_ID_HASH="$(run_restore_drill_compose run --rm --no-deps restore-drill-runner --backup-id-hash)"
+[[ "$BACKUP_ID_HASH" =~ ^[a-f0-9]{64}$ ]] || die 'Nieprawidłowy hash backupu restore drillu'
+CURRENT_STAGE=restore
 run_restore_drill_compose run --rm --no-deps restore-drill-runner

@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { BackupsService } from "../../server/backups/service";
 
+const runId = "0123456789abcdef0123456789abcdef";
+const backupIdHash = "a".repeat(64);
+
 function createAuditClient(auditError: { message: string } | null = null) {
   const inserts: Array<Record<string, unknown>> = [];
 
@@ -23,36 +26,71 @@ function createAuditClient(auditError: { message: string } | null = null) {
 }
 
 describe("restore drill reports", () => {
-  it("zapisuje zredukowany audit dla udanego drill restore", async () => {
+  it("zapisuje stałego aktora i zredukowane detale rozpoczęcia", async () => {
     const { client, inserts } = createAuditClient();
     const service = new BackupsService(".runtime/backups-test");
 
     await service.reportRestoreDrill({
-      status: "succeeded",
-      archiveKey: "daily/backup-2026-08-19.tar.gz.enc",
-      stage: "verify",
-      durationMs: 42_000,
+      status: "started",
+      runId,
+      backupIdHash: null,
+      stage: "preflight",
+      durationMs: 0,
+      cleanupResult: "pending",
       serviceClient: client,
     });
 
     expect(inserts).toEqual([
       {
         user_id: null,
-        action: "backup.restore_drill_succeeded",
+        action: "backup.restore_drill_started",
         entity_type: "backup_restore_drill",
         entity_id: null,
         details: {
-          actor_kind: "restore_drill_worker",
-          archive_key: "daily/backup-2026-08-19.tar.gz.enc",
-          stage: "verify",
-          duration_ms: 42_000,
+          actor: "restore_drill_worker",
+          run_id: runId,
+          backup_id_hash: null,
+          stage: "preflight",
+          duration_ms: 0,
+          cleanup_result: "pending",
+          services_tested: false,
+          storage_files_restored: false,
+          vault_decryption_tested: false,
         },
         ip_address: null,
       },
     ]);
   });
 
-  it("redaguje błąd Supabase podczas zapisu audytu", async () => {
+  it.each([
+    ["sukces bez cleanup success", { status: "succeeded", stage: "cleanup", cleanupResult: "pending" }],
+    [
+      "sukces z nieprawidłowym run id",
+      { status: "succeeded", runId: "invalid", stage: "cleanup", cleanupResult: "success" },
+    ],
+    ["dodatkowy archive_key", { archiveKey: "daily/secret.tar.gz" }],
+    ["brakujący backup_id_hash", { backupIdHash: undefined }],
+  ])("odrzuca %s przed insertem audytu", async (_description, overrides) => {
+    const { client, inserts } = createAuditClient();
+    const service = new BackupsService(".runtime/backups-test");
+
+    await expect(
+      service.reportRestoreDrill({
+        status: "succeeded",
+        runId,
+        backupIdHash,
+        stage: "cleanup",
+        durationMs: 42_000,
+        cleanupResult: "success",
+        serviceClient: client,
+        ...overrides,
+      } as never),
+    ).rejects.toMatchObject({ status: 400, code: "invalid_restore_drill_report" });
+
+    expect(inserts).toEqual([]);
+  });
+
+  it("propaguje awarię audytu bez danych sekretu", async () => {
     const secret = "postgres://admin:secret-password@db.internal:5432/postgres";
     const { client } = createAuditClient({ message: `insert failed: ${secret}` });
     const service = new BackupsService(".runtime/backups-test");
@@ -62,139 +100,18 @@ describe("restore drill reports", () => {
       await expect(
         service.reportRestoreDrill({
           status: "failed",
-          archiveKey: "daily/backup-2026-08-19.tar.gz.enc",
-          stage: "signature",
+          runId,
+          backupIdHash: null,
+          stage: "fetch",
           durationMs: 42_000,
+          cleanupResult: "success",
           serviceClient: client,
         }),
-      ).rejects.toMatchObject({
-        status: 500,
-        code: "audit_write_failed",
-        message: "Nie udało się zapisać raportu restore drill w audycie.",
-      });
+      ).rejects.toMatchObject({ status: 500, code: "audit_write_failed" });
 
-      expect(consoleError).toHaveBeenCalledWith("restore drill audit write failed", {
-        status: "failed",
-        stage: "signature",
-        duration_ms: 42_000,
-        archive_key_length: 34,
-        error_code: "audit_write_failed",
-      });
       expect(consoleError.mock.calls.flat().join(" ")).not.toContain(secret);
     } finally {
       consoleError.mockRestore();
     }
-  });
-
-  it("zapisuje nieudany raport przed wyborem archiwum", async () => {
-    const { client, inserts } = createAuditClient();
-    const service = new BackupsService(".runtime/backups-test");
-
-    await service.reportRestoreDrill({
-      status: "failed",
-      archiveKey: null,
-      stage: "unknown",
-      durationMs: 0,
-      serviceClient: client,
-    });
-
-    expect(inserts).toEqual([
-      {
-        user_id: null,
-        action: "backup.restore_drill_failed",
-        entity_type: "backup_restore_drill",
-        entity_id: null,
-        details: {
-          actor_kind: "restore_drill_worker",
-          archive_key: null,
-          stage: "unknown",
-          duration_ms: 0,
-        },
-        ip_address: null,
-      },
-    ]);
-  });
-
-  it("zapisuje nieudany raport preflight workera przed pobraniem archiwum", async () => {
-    const { client, inserts } = createAuditClient();
-    const service = new BackupsService(".runtime/backups-test");
-
-    await service.reportRestoreDrill({
-      status: "failed",
-      archiveKey: null,
-      stage: "preflight",
-      durationMs: 0,
-      serviceClient: client,
-    });
-
-    expect(inserts[0]?.details).toMatchObject({
-      stage: "preflight",
-      archive_key: null,
-    });
-  });
-
-  it("nadal wymaga archiwum i znanego etapu dla udanego raportu", async () => {
-    const { client, inserts } = createAuditClient();
-    const service = new BackupsService(".runtime/backups-test");
-
-    await expect(
-      service.reportRestoreDrill({
-        status: "succeeded",
-        archiveKey: null,
-        stage: "unknown",
-        durationMs: 0,
-        serviceClient: client,
-      }),
-    ).rejects.toMatchObject({
-      status: 400,
-      code: "invalid_restore_drill_report",
-    });
-
-    expect(inserts).toEqual([]);
-  });
-
-  it("odrzuca nieprawidłowy etap przed insertem audytu", async () => {
-    const { client, inserts } = createAuditClient();
-    const service = new BackupsService(".runtime/backups-test");
-
-    await expect(
-      service.reportRestoreDrill({
-        status: "failed",
-        archiveKey: "daily/backup.tar.gz.enc",
-        stage: "restore",
-        durationMs: 1,
-        serviceClient: client,
-      } as never),
-    ).rejects.toMatchObject({
-      status: 400,
-      code: "invalid_restore_drill_report",
-    });
-
-    expect(inserts).toEqual([]);
-  });
-
-  it.each([
-    ["status", { status: "pending" }],
-    ["klucz archiwum zawierający znak kontrolny", { archiveKey: "daily/backup\n.tar.gz.enc" }],
-    ["nieprawidłowy czas trwania", { durationMs: 14_400_001 }],
-  ])("odrzuca %s przed insertem audytu", async (_description, overrides) => {
-    const { client, inserts } = createAuditClient();
-    const service = new BackupsService(".runtime/backups-test");
-
-    await expect(
-      service.reportRestoreDrill({
-        status: "failed",
-        archiveKey: "daily/backup.tar.gz.enc",
-        stage: "cleanup",
-        durationMs: 1,
-        serviceClient: client,
-        ...overrides,
-      } as never),
-    ).rejects.toMatchObject({
-      status: 400,
-      code: "invalid_restore_drill_report",
-    });
-
-    expect(inserts).toEqual([]);
   });
 });

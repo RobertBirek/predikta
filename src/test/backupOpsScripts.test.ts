@@ -1244,6 +1244,35 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).not.toContain("down -v --remove-orphans");
   });
 
+  it("raportuje started przed fetcherem, a raport terminalny dopiero po cleanupie", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+
+    expect(wrapper).toContain("report_restore_drill started");
+    expect(wrapper).toContain('report_restore_drill "$terminal_status" "$cleanup_result"');
+    expect(wrapper.indexOf("report_restore_drill started")).toBeLessThan(
+      wrapper.indexOf("run --rm --no-deps restore-drill-fetcher"),
+    );
+    expect(wrapper.indexOf("run --rm --no-deps restore-drill-fetcher")).toBeLessThan(
+      wrapper.lastIndexOf("run --rm --no-deps restore-drill-runner"),
+    );
+    expect(wrapper.indexOf("remove_current_run_resources")).toBeLessThan(
+      wrapper.lastIndexOf('report_restore_drill "$terminal_status" "$cleanup_result"'),
+    );
+  });
+
+  it("nie przekazuje tokenu ani sieci audytu do zasobów scratch", () => {
+    const compose = readFileSync(composeFile, "utf8");
+    const scratchCompose = readFileSync(restoreDrillComposeOverrideFile, "utf8");
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+
+    expect(compose).not.toContain("restore-drill-audit:");
+    expect(scratchCompose).not.toContain("RESTORE_DRILL_REPORT_TOKEN");
+    expect(scratchCompose).not.toContain("restore-drill-audit");
+    expect(wrapper).toContain("exec -T admincore-api node");
+    expect(wrapper).toContain("RESTORE_DRILL_TIMEOUT_SECONDS");
+    expect(wrapper).not.toContain("RESTORE_DRILL_REPORT_TOKEN=$");
+  });
+
   it("czyści normalny run wyłącznie po etykietach instancji i bieżącego runu", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
 
@@ -1481,7 +1510,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(source).toContain("run --rm --no-deps restore-drill-fetcher");
     expect(source).toContain("run --rm --no-deps restore-drill-runner");
     expect(source).toContain('docker compose --project-name "$RUN_PROJECT"');
-    expect(source).toContain("trap cleanup EXIT INT TERM");
+    expect(source).toContain("trap finish_restore_drill EXIT");
   });
 
   it("sprawdza obsługę tmpfs noswap przed utworzeniem zasobów scratch", () => {

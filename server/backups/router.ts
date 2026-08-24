@@ -75,16 +75,18 @@ function parseRestoreProfile(value: unknown): BackupRestoreProfile {
 
 function parseRestoreDrillReport(body: unknown): {
   status: unknown;
-  archiveKey: unknown;
+  runId: unknown;
+  backupIdHash: unknown;
   stage: unknown;
   durationMs: unknown;
+  cleanupResult: unknown;
 } {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw new ApiError(400, "invalid_restore_drill_report", "Nieprawidłowy raport restore drill.");
   }
 
   const record = body as Record<string, unknown>;
-  const allowedKeys = new Set(["status", "archive_key", "stage", "duration_ms"]);
+  const allowedKeys = new Set(["status", "run_id", "backup_id_hash", "stage", "duration_ms", "cleanup_result"]);
   const keys = Object.keys(record);
   if (keys.length !== allowedKeys.size || keys.some((key) => !allowedKeys.has(key))) {
     throw new ApiError(400, "invalid_restore_drill_report", "Nieprawidłowy raport restore drill.");
@@ -92,9 +94,11 @@ function parseRestoreDrillReport(body: unknown): {
 
   return {
     status: record.status,
-    archiveKey: record.archive_key,
+    runId: record.run_id,
+    backupIdHash: record.backup_id_hash,
     stage: record.stage,
     durationMs: record.duration_ms,
+    cleanupResult: record.cleanup_result,
   };
 }
 
@@ -135,9 +139,11 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
       const report = parseRestoreDrillReport(await readLimitedJsonBody(req));
       await backupsService.reportRestoreDrill({
         status: report.status as string,
-        archiveKey: report.archiveKey as string | null,
+        runId: report.runId as string,
+        backupIdHash: report.backupIdHash as string | null,
         stage: report.stage as string,
         durationMs: report.durationMs as number,
+        cleanupResult: report.cleanupResult as string,
         serviceClient: auth.serviceClient,
       });
       writeJson(req, res, 200, { success: true });

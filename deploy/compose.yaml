@@ -92,9 +92,6 @@ services:
       start_period: 5s
     networks:
       internal: {}
-      restore-drill-audit:
-        aliases:
-          - restore-drill-api
 
     # ---- Sync crons ----
     # Universal script: deploy/scripts/sync-draws-cron.sh
@@ -735,6 +732,3 @@ networks:
     driver: bridge
   proxy:
     external: true
-  restore-drill-audit:
-    name: ${COMPOSE_PROJECT_NAME:-admincore}_restore_drill_audit
-    driver: bridge
