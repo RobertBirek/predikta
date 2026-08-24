@@ -122,18 +122,20 @@ DO $$
 DECLARE
   fixture_user_a uuid := '9e2f9c8a-2c8e-4b04-9d9a-000000000001';
   fixture_user_b uuid := '9e2f9c8a-2c8e-4b04-9d9a-000000000002';
+  fixture_user_c uuid := '9e2f9c8a-2c8e-4b04-9d9a-000000000008';
   fixture_game uuid := '9e2f9c8a-2c8e-4b04-9d9a-000000000003';
   fixture_provider_a uuid := '9e2f9c8a-2c8e-4b04-9d9a-000000000004';
   fixture_provider_b uuid := '9e2f9c8a-2c8e-4b04-9d9a-000000000005';
-  fixture_super_admin_a uuid := '9e2f9c8a-2c8e-4b04-9d9a-000000000006';
-  fixture_super_admin_b uuid := '9e2f9c8a-2c8e-4b04-9d9a-000000000007';
+  fixture_super_admin_b uuid := '9e2f9c8a-2c8e-4b04-9d9a-000000000006';
+  fixture_super_admin_c uuid := '9e2f9c8a-2c8e-4b04-9d9a-000000000007';
   rows_affected integer;
   visible_rows integer;
 BEGIN
   INSERT INTO auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
   VALUES
     (fixture_user_a, 'authenticated', 'authenticated', 'restore-drill-a@example.invalid', '{}', '{}', now(), now()),
-    (fixture_user_b, 'authenticated', 'authenticated', 'restore-drill-b@example.invalid', '{}', '{}', now(), now());
+    (fixture_user_b, 'authenticated', 'authenticated', 'restore-drill-b@example.invalid', '{}', '{}', now(), now()),
+    (fixture_user_c, 'authenticated', 'authenticated', 'restore-drill-c@example.invalid', '{}', '{}', now(), now());
   INSERT INTO public.draw_games (id, key, name, main_numbers_count, main_numbers_max)
   VALUES (fixture_game, 'restore_drill_fixture', 'Restore drill fixture', 5, 50);
   INSERT INTO public.notifications (user_id, title) VALUES
@@ -154,17 +156,29 @@ BEGIN
   EXCEPTION WHEN others THEN
     IF SQLERRM <> 'Nie można wyłączyć ostatniej aktywnej metody logowania' THEN RAISE; END IF;
   END;
+  BEGIN
+    DELETE FROM public.auth_providers WHERE id = fixture_provider_a;
+    RAISE EXCEPTION 'restore_drill_last_auth_provider_not_protected';
+  EXCEPTION WHEN others THEN
+    IF SQLERRM <> 'Nie można usunąć ostatniej aktywnej metody logowania' THEN RAISE; END IF;
+  END;
 
   INSERT INTO public.user_roles (id, user_id, role) VALUES
-    (fixture_super_admin_a, fixture_user_a, 'super_admin'),
-    (fixture_super_admin_b, fixture_user_b, 'super_admin');
-  DELETE FROM public.user_roles WHERE role = 'super_admin' AND id NOT IN (fixture_super_admin_a, fixture_super_admin_b);
-  DELETE FROM public.user_roles WHERE id = fixture_super_admin_b;
+    (fixture_super_admin_b, fixture_user_b, 'super_admin'),
+    (fixture_super_admin_c, fixture_user_c, 'super_admin');
+  DELETE FROM public.user_roles WHERE role = 'super_admin' AND id NOT IN (fixture_super_admin_b, fixture_super_admin_c);
+  DELETE FROM public.user_roles WHERE id = fixture_super_admin_c;
   BEGIN
-    DELETE FROM public.user_roles WHERE id = fixture_super_admin_a;
+    DELETE FROM public.user_roles WHERE id = fixture_super_admin_b;
     RAISE EXCEPTION 'restore_drill_last_super_admin_not_protected';
   EXCEPTION WHEN others THEN
     IF SQLERRM <> 'Nie można usunąć ostatniego super_admina' THEN RAISE; END IF;
+  END;
+  BEGIN
+    UPDATE public.user_roles SET role = 'admin' WHERE id = fixture_super_admin_b;
+    RAISE EXCEPTION 'restore_drill_last_super_admin_not_protected';
+  EXCEPTION WHEN others THEN
+    IF SQLERRM <> 'Nie można zmienić roli ostatniego super_admina' THEN RAISE; END IF;
   END;
 
   SET LOCAL ROLE authenticated;
@@ -203,7 +217,7 @@ BEGIN
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_rls_cross_user_allowed'; END IF;
   BEGIN
-    INSERT INTO public.notifications (user_id, title) VALUES (fixture_user_b, 'restore-drill-cross-user');
+    INSERT INTO public.notifications (user_id, title) VALUES (fixture_user_b, 'restore-drill-regular-cross-user');
     RAISE EXCEPTION 'restore_drill_rls_cross_user_allowed';
   EXCEPTION WHEN insufficient_privilege OR check_violation THEN NULL;
   END;
@@ -227,6 +241,13 @@ BEGIN
     RAISE EXCEPTION 'restore_drill_rls_cross_user_allowed';
   EXCEPTION WHEN insufficient_privilege OR check_violation THEN NULL;
   END;
+
+  RESET ROLE;
+  INSERT INTO public.user_roles (user_id, role) VALUES (fixture_user_a, 'admin');
+  SET LOCAL ROLE authenticated;
+  INSERT INTO public.notifications (user_id, title) VALUES (fixture_user_b, 'restore-drill-admin-cross-user');
+  GET DIAGNOSTICS rows_affected = ROW_COUNT;
+  IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_admin_notification_insert_denied'; END IF;
 END;
 $$;
 

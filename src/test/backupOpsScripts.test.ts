@@ -762,12 +762,26 @@ restore_drill_write_verification_expectations ${JSON.stringify(directory)} ${JSO
     expect(verifier).toContain("t.tgfoid = 'public.prevent_last_auth_provider_disabled()'::regprocedure");
     expect(verifier).toContain("BEGIN;");
     expect(verifier).toContain("SET LOCAL ROLE authenticated");
+    expect((verifier.match(/SET LOCAL ROLE authenticated/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(verifier).toContain("RESET ROLE;");
     expect(verifier).toContain("request.jwt.claim.sub");
     expect(verifier).toContain("restore_drill_rls_cross_user_allowed");
+    expect(verifier).toContain("restore-drill-regular-cross-user");
+    expect(verifier).toContain("restore-drill-admin-cross-user");
+    expect(verifier).toContain("restore_drill_admin_notification_insert_denied");
+    expect(verifier).toContain("(fixture_user_a, 'admin')");
+    expect(verifier.indexOf("restore-drill-regular-cross-user")).toBeLessThan(verifier.indexOf("RESET ROLE;"));
+    expect(verifier.indexOf("RESET ROLE;")).toBeLessThan(verifier.indexOf("restore-drill-admin-cross-user"));
     expect(verifier).toContain("restore_drill_last_super_admin_not_protected");
     expect(verifier).toContain("restore_drill_last_auth_provider_not_protected");
+    expect(verifier).toContain("UPDATE public.auth_providers SET is_enabled = false WHERE id = fixture_provider_a");
+    expect(verifier).toContain("DELETE FROM public.auth_providers WHERE id = fixture_provider_a");
+    expect(verifier).toContain("DELETE FROM public.user_roles WHERE id = fixture_super_admin_b");
+    expect(verifier).toContain("UPDATE public.user_roles SET role = 'admin' WHERE id = fixture_super_admin_b");
     expect(verifier).toContain("Nie można usunąć ostatniego super_admina");
+    expect(verifier).toContain("Nie można zmienić roli ostatniego super_admina");
     expect(verifier).toContain("Nie można wyłączyć ostatniej aktywnej metody logowania");
+    expect(verifier).toContain("Nie można usunąć ostatniej aktywnej metody logowania");
     expect(verifier).toContain("ROLLBACK;");
   });
 
