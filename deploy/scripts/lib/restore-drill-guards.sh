@@ -485,14 +485,16 @@ const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8
 const expectedCount = manifest?.migration_history?.count;
 if (!Number.isSafeInteger(expectedCount) || expectedCount < 0 || expectedCount + 11 > maxArchiveFiles) process.exit(1);
 
-let projectMigrationCount;
+let projectFiles;
 try {
-  projectMigrationCount = readdirSync(resolve(process.cwd(), "supabase", "migrations"), { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".sql")).length;
+  projectFiles = readdirSync(resolve(process.cwd(), "supabase", "migrations"), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".sql"))
+    .map((entry) => entry.name)
+    .sort();
 } catch {
   process.exit(1);
 }
-if (projectMigrationCount > 0 && expectedCount === 0) process.exit(1);
+if (projectFiles.length === 0 || expectedCount !== projectFiles.length) process.exit(1);
 
 const checksums = JSON.parse(readFileSync(join(directory, "checksums.json"), "utf8"));
 if ((checksums.files ?? []).filter((entry) => entry?.path === "migration-history/index.json").length !== 1) process.exit(1);
@@ -506,7 +508,7 @@ if (
 ) process.exit(1);
 const migrationFiles = readdirSync(migrationDirectory, { withFileTypes: true });
 if (migrationFiles.some((entry) => !entry.isFile() || (entry.name !== "index.json" && !/^[^/]+\.sql$/.test(entry.name)))) process.exit(1);
-const actualFiles = migrationFiles.filter((entry) => entry.name.endsWith(".sql")).map((entry) => entry.name).sort();
+const archiveFiles = migrationFiles.filter((entry) => entry.name.endsWith(".sql")).map((entry) => entry.name).sort();
 const indexedFiles = new Set();
 
 for (const entry of index.migrations) {
@@ -518,8 +520,14 @@ for (const entry of index.migrations) {
   if (!timingSafeEqual(Buffer.from(actual, "hex"), Buffer.from(entry.checksum_sha256, "hex"))) process.exit(1);
 }
 
-if (actualFiles.length !== indexedFiles.size || actualFiles.some((file) => !indexedFiles.has(file))) process.exit(1);
-if (manifest.migration_history.latest_version !== undefined && manifest.migration_history.latest_version !== actualFiles.at(-1)?.replace(/\.sql$/, "")) process.exit(1);
+if (archiveFiles.length !== indexedFiles.size || archiveFiles.some((file) => !indexedFiles.has(file))) process.exit(1);
+if (projectFiles.length !== archiveFiles.length || projectFiles.some((file, index) => file !== archiveFiles[index])) process.exit(1);
+for (const file of projectFiles) {
+  const projectChecksum = await hashFile(resolve(process.cwd(), "supabase", "migrations", file));
+  const archiveChecksum = await hashFile(resolve(migrationDirectory, file));
+  if (!timingSafeEqual(Buffer.from(projectChecksum, "hex"), Buffer.from(archiveChecksum, "hex"))) process.exit(1);
+}
+if (manifest.migration_history.latest_version !== undefined && manifest.migration_history.latest_version !== archiveFiles.at(-1)?.replace(/\.sql$/, "")) process.exit(1);
 NODE
 }
 

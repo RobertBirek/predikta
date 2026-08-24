@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -43,6 +44,7 @@ const restoreDrillComposeOverrideFile = join(process.cwd(), "deploy/compose.rest
 const envExampleFile = join(process.cwd(), "deploy/.env.example");
 const envTemplateFile = join(process.cwd(), "deploy/.env.template");
 const deployReadmeFile = join(process.cwd(), "deploy/README.md");
+const projectMigrationsDirectory = join(process.cwd(), "supabase/migrations");
 const isolatedPostgresRestoreDesign = join(
   process.cwd(),
   "docs/superpowers/specs/2026-08-23-isolated-postgres-restore-design.md",
@@ -221,11 +223,14 @@ function createRestoreFixture(
   );
 }
 
-function createProducerMigrationHistory(directory: string, signingKey = "test-signing-key") {
+function createProjectMigrationHistory(directory: string, signingKey = "test-signing-key") {
   const migrationDirectory = join(directory, "migration-history");
-  const migrations = ["20260101000000_first.sql", "20260102000000_second.sql"];
+  const migrations = readdirSync(projectMigrationsDirectory, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".sql"))
+    .map((entry) => entry.name)
+    .sort();
   for (const migration of migrations) {
-    writeFileSync(join(migrationDirectory, migration), `-- ${migration}\n`, "utf8");
+    copyFileSync(join(projectMigrationsDirectory, migration), join(migrationDirectory, migration));
   }
   const migrationIndex = {
     created_at: new Date().toISOString(),
@@ -267,7 +272,7 @@ function createProducerMigrationHistory(directory: string, signingKey = "test-si
 
 function createScratchFullRestoreFixture(directory: string, signingKey = "test-signing-key") {
   createRestoreFixture(directory, signingKey);
-  const migrations = createProducerMigrationHistory(directory, signingKey);
+  const migrations = createProjectMigrationHistory(directory, signingKey);
   writeFileSync(join(directory, "database.dump"), "custom pg dump", "utf8");
   writeFileSync(join(directory, "storage.tar.gz"), "storage", "utf8");
   writeFileSync(join(directory, "storage-manifest.json"), "{}", "utf8");
@@ -678,6 +683,10 @@ restore_drill_validate_scratch_full_manifest ${JSON.stringify(directory)} 60
 restore_drill_validate_migration_history ${JSON.stringify(directory)} 4096
 restore_drill_write_verification_expectations ${JSON.stringify(directory)} ${JSON.stringify(payloadDirectory)}`);
 
+      const projectMigrations = readdirSync(projectMigrationsDirectory, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith(".sql"))
+        .map((entry) => entry.name)
+        .sort();
       expect(JSON.parse(readFileSync(join(payloadDirectory, "verification-expectations.json"), "utf8"))).toEqual({
         record_counts: {
           draw_results: 0,
@@ -687,7 +696,10 @@ restore_drill_write_verification_expectations ${JSON.stringify(directory)} ${JSO
           notifications: 0,
           user_draw_journal: 0,
         },
-        migration_history: { count: 2, latest_version: "20260102000000_second" },
+        migration_history: {
+          count: projectMigrations.length,
+          latest_version: projectMigrations.at(-1)!.replace(/\.sql$/, ""),
+        },
       });
       expect(statSync(join(payloadDirectory, "verification-expectations.json")).mode & 0o777).toBe(0o400);
     } finally {
@@ -717,6 +729,59 @@ restore_drill_write_verification_expectations ${JSON.stringify(directory)} ${JSO
     expect(checksumGuard).not.toContain("readFileSync(path)");
     expect(migrationGuard).not.toContain("readFileSync(path)");
     expect(markerGuard).not.toContain("readFileSync(dumpPath)");
+  });
+
+  it("wymaga pełnej zgodności nazw i hashy historii migracji z repozytorium", () => {
+    const guards = readFileSync(restoreDrillGuardsLibrary, "utf8");
+    const migrationGuard = guards.slice(
+      guards.indexOf("restore_drill_validate_migration_history()"),
+      guards.indexOf("restore_drill_record_counts()"),
+    );
+
+    expect(migrationGuard).toContain('resolve(process.cwd(), "supabase", "migrations")');
+    expect(migrationGuard).toContain("projectFiles");
+    expect(migrationGuard).toContain("archiveFiles");
+    expect(migrationGuard).toContain("projectFiles.length !== archiveFiles.length");
+    expect(migrationGuard).toContain(
+      'timingSafeEqual(Buffer.from(projectChecksum, "hex"), Buffer.from(archiveChecksum, "hex"))',
+    );
+  });
+
+  it("weryfikuje ACL, RLS i triggery restore drillu zachowaniowo w rollbacku", () => {
+    const verifier = readFileSync(restoreDrillVerifierScript, "utf8");
+
+    expect(verifier).not.toMatch(/has_table_privilege\([^\n]+['"](?:SELECT|INSERT|UPDATE|DELETE),/);
+    for (const privilege of ["SELECT", "INSERT", "UPDATE", "DELETE"]) {
+      expect(verifier).toContain(`'${privilege}'`);
+    }
+    expect(verifier).toContain("p.polcmd IN ('a', '*')");
+    expect(verifier).toContain("0 = ANY(p.polroles)");
+    expect(verifier).toContain("(SELECT oid FROM pg_roles WHERE rolname = 'authenticated') = ANY(p.polroles)");
+    expect(verifier).toContain("t.tgenabled IN ('O', 'A')");
+    expect(verifier).toContain("t.tgfoid = 'public.prevent_last_super_admin_loss()'::regprocedure");
+    expect(verifier).toContain("t.tgfoid = 'public.prevent_last_auth_provider_disabled()'::regprocedure");
+    expect(verifier).toContain("BEGIN;");
+    expect(verifier).toContain("SET LOCAL ROLE authenticated");
+    expect(verifier).toContain("request.jwt.claim.sub");
+    expect(verifier).toContain("restore_drill_rls_cross_user_allowed");
+    expect(verifier).toContain("restore_drill_last_super_admin_not_protected");
+    expect(verifier).toContain("restore_drill_last_auth_provider_not_protected");
+    expect(verifier).toContain("Nie można usunąć ostatniego super_admina");
+    expect(verifier).toContain("Nie można wyłączyć ostatniej aktywnej metody logowania");
+    expect(verifier).toContain("ROLLBACK;");
+  });
+
+  it("ustawia limit plików archiwum powyżej migracji i stałego overheadu", () => {
+    const migrationCount = readdirSync(projectMigrationsDirectory, { withFileTypes: true }).filter(
+      (entry) => entry.isFile() && entry.name.endsWith(".sql"),
+    ).length;
+    const requiredMinimum = migrationCount + 11;
+
+    for (const file of [envExampleFile, envTemplateFile]) {
+      const match = readFileSync(file, "utf8").match(/^RESTORE_DRILL_MAX_ARCHIVE_FILES=(\d+)$/m);
+      expect(match).not.toBeNull();
+      expect(Number(match![1])).toBeGreaterThanOrEqual(requiredMinimum);
+    }
   });
 
   it("akceptuje świeży podpisany manifest API backupu bez signature.json w required_files", () => {
@@ -890,7 +955,7 @@ restore_drill_validate_archive ${JSON.stringify(archive)} 1024 16`);
         "./migration-history",
       ]);
       runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
-restore_drill_validate_scratch_full_archive ${JSON.stringify(archive)} 1048576 32`);
+      restore_drill_validate_scratch_full_archive ${JSON.stringify(archive)} 1048576 4096`);
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
@@ -985,19 +1050,19 @@ restore_drill_validate_scratch_full_archive ${JSON.stringify(archive)} 1048576 3
     }
   });
 
-  it("akceptuje i weryfikuje podpisaną historię migracji producenta API", () => {
+  it("akceptuje i weryfikuje podpisaną historię migracji zgodną z repozytorium", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-migrations-"));
     const archive = join(tmpdir(), `predikta-restore-drill-migrations-${Date.now()}.tar.gz`);
 
     try {
       createRestoreFixture(directory);
-      const migrations = createProducerMigrationHistory(directory);
+      const migrations = createProjectMigrationHistory(directory);
       writeFileSync(join(directory, "storage.tar.gz"), "storage", "utf8");
       writeFileSync(join(directory, "storage-manifest.json"), "{}", "utf8");
       execFileSync("tar", ["-czf", archive, "-C", directory, "."]);
 
       runBackupHealthScript(`source ${JSON.stringify(restoreDrillGuardsLibrary)}
-restore_drill_validate_archive ${JSON.stringify(archive)} 4096 64
+restore_drill_validate_archive ${JSON.stringify(archive)} 10485760 4096
 restore_drill_validate_signature ${JSON.stringify(directory)} test-signing-key
 restore_drill_validate_restore_payload ${JSON.stringify(directory)}
 restore_drill_validate_manifest ${JSON.stringify(directory)} 60
@@ -1013,6 +1078,21 @@ restore_drill_validate_migration_history ${JSON.stringify(directory)}`);
         { encoding: "utf8" },
       );
       expect(mismatch.status).not.toBe(0);
+
+      copyFileSync(
+        join(projectMigrationsDirectory, migrations[0]),
+        join(directory, "migration-history", migrations[0]),
+      );
+      rmSync(join(directory, "migration-history", migrations.at(-1)!));
+      const stale = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(restoreDrillGuardsLibrary)}\nrestore_drill_validate_migration_history ${JSON.stringify(directory)}`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(stale.status).not.toBe(0);
     } finally {
       rmSync(archive, { force: true });
       rmSync(directory, { force: true, recursive: true });
@@ -2047,12 +2127,11 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(verifier).toContain("pg_has_role('authenticator', 'anon', 'member')");
     expect(verifier).toContain("ARRAY['anon', 'authenticated', 'service_role']");
     expect(verifier).toContain("has_schema_privilege(counted_table, 'public', 'USAGE')");
-    expect(verifier).toContain(
-      "has_table_privilege('supabase_auth_admin', 'auth.users', 'SELECT,INSERT,UPDATE,DELETE')",
-    );
+    expect(verifier).toContain("FOREACH required_privilege IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']");
+    expect(verifier).toContain("has_table_privilege('supabase_auth_admin', 'auth.users', required_privilege)");
     expect(verifier).toContain("ARRAY['buckets', 'objects']");
     expect(verifier).toContain(
-      "has_table_privilege('supabase_storage_admin', format('storage.%I', counted_table), 'SELECT,INSERT,UPDATE,DELETE')",
+      "has_table_privilege('supabase_storage_admin', format('storage.%I', counted_table), required_privilege)",
     );
     expect(verifier).toContain(
       "'pg_graphql', 'pg_net', 'pg_stat_statements', 'pgcrypto', 'pgjwt', 'plpgsql', 'supabase_vault', 'uuid-ossp'",
