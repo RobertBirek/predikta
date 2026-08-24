@@ -26,6 +26,10 @@ const revokeAuditInsertMigration = join(
   process.cwd(),
   "supabase/migrations/20260824220000_revoke_direct_audit_log_insert.sql",
 );
+const restoreDrillAuditStateMigration = join(
+  process.cwd(),
+  "supabase/migrations/20260824221000_restore_drill_audit_state.sql",
+);
 const runRestoreDrillScript = join(process.cwd(), "deploy/scripts/run-restore-drill.sh");
 const inspectRestoreSchemaFailureScript = join(process.cwd(), "deploy/scripts/inspect-restore-schema-failure.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
@@ -1257,6 +1261,71 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     );
     expect(wrapper.indexOf("remove_current_run_resources")).toBeLessThan(
       wrapper.lastIndexOf('report_restore_drill "$terminal_status" "$cleanup_result"'),
+    );
+  });
+
+  it("chroni finalizator przed timeoutem workloadu i instaluje go przed katalogami runu", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+
+    expect(wrapper).toContain("run_with_deadline");
+    expect(wrapper).not.toContain("exec env -u RESTORE_DRILL_REPORT_TOKEN RESTORE_DRILL_TIMEOUT_ACTIVE=true timeout");
+    expect(wrapper.indexOf("trap finish_restore_drill EXIT")).toBeLessThan(wrapper.lastIndexOf("prepare_run_work_dir"));
+    expect(wrapper).toContain("assert_no_instance_orphans");
+    expect(wrapper).toContain("assert_no_instance_resources");
+  });
+
+  it("ogranicza osobno operacje Dockera podczas cleanupu, nie kończąc wrappera", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const cleanup = wrapper.slice(
+      wrapper.indexOf("remove_verified_instance_resources()"),
+      wrapper.indexOf("assert_current_run_removed()"),
+    );
+
+    expect(wrapper).toContain("run_cleanup_command()");
+    expect(wrapper).toContain(
+      'timeout --foreground --kill-after=30s --signal=TERM "${RESTORE_DRILL_CLEANUP_TIMEOUT_SECONDS}s" "$@"',
+    );
+    expect(cleanup).toContain('run_cleanup_command docker rm -f "$id"');
+    expect(cleanup).toContain('run_cleanup_command docker volume rm -f "$id"');
+    expect(cleanup).toContain('run_cleanup_command docker network rm "$id"');
+    expect(wrapper).not.toContain("RESTORE_DRILL_TIMEOUT_ACTIVE=true timeout");
+  });
+
+  it("wymaga zera zasobów i zweryfikowanych plików po recovery", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const zeroCheck = wrapper.slice(
+      wrapper.indexOf("assert_no_instance_resources()"),
+      wrapper.indexOf("drill_health_set()"),
+    );
+
+    expect(wrapper).toContain("assert_no_instance_resources || die");
+    expect(zeroCheck).toContain(
+      'docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME"',
+    );
+    expect(zeroCheck).toContain(
+      'docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME"',
+    );
+    expect(zeroCheck).toContain(
+      'docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME"',
+    );
+    expect(zeroCheck).toContain("! has_instance_orphans");
+  });
+
+  it("definiuje atomowy, service-role-only kontrakt przejść audytu restore drillu", () => {
+    const migration = readFileSync(restoreDrillAuditStateMigration, "utf8");
+
+    expect(migration).toContain("SECURITY DEFINER");
+    expect(migration).toContain("auth.role() <> 'service_role'");
+    expect(migration).toContain("pg_advisory_xact_lock(hashtextextended(_run_id, 842021))");
+    expect(migration).toContain("prior_events");
+    expect(migration).toContain("prior_started <> 1 OR prior_terminal <> 0 OR prior_events <> 1");
+    expect(migration).toContain("'system_actor','restore_drill_worker'");
+    expect(migration).toContain("CASE _status");
+    expect(migration).toContain(
+      "REVOKE ALL ON FUNCTION public.record_restore_drill_audit(text,text,text,text,integer,text) FROM PUBLIC, anon, authenticated",
+    );
+    expect(migration).toContain(
+      "GRANT EXECUTE ON FUNCTION public.record_restore_drill_audit(text,text,text,text,integer,text) TO service_role",
     );
   });
 

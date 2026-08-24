@@ -193,7 +193,9 @@ Tabela `public.audit_logs` nie ma już polityki `INSERT` dla roli `authenticated
 
 3. **Funkcja `public.log_audit_event_as(_actor_id, ...)`** — `SECURITY DEFINER`, dostępna tylko dla `service_role`; używana przez Edge Functions zapisujące audit z jawnym aktorem.
 
-4. **Zaufane inserty backend/Edge** — np. `admin-users` oraz `dispatch-webhook` zapisują zdarzenia przez klienta service-level po przejściu własnych guardów autoryzacji.
+4. **Funkcja `public.record_restore_drill_audit(...)`** — `SECURITY DEFINER`, dostępna wyłącznie dla `service_role`; używa advisory locka per `run_id`, atomowo waliduje sekwencję `started` → `succeeded|failed` i zapisuje zredagowany raport z `user_id = NULL`, `details.system_actor = 'restore_drill_worker'` oraz bez IP lub kluczy.
+
+5. **Zaufane inserty backend/Edge** — np. `admin-users` oraz `dispatch-webhook` zapisują zdarzenia przez klienta service-level po przejściu własnych guardów autoryzacji.
 
 Migracja `20260824220000_revoke_direct_audit_log_insert.sql` dodatkowo odbiera tabelowe `INSERT` rolom `anon` i `authenticated`; nie zmienia uprawnień `service_role` ani `EXECUTE` zaufanych funkcji.
 

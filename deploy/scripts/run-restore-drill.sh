@@ -23,6 +23,7 @@ STARTED_AT_MS=0
 START_REPORT_SENT=false
 TERMINAL_REPORT_SENT=false
 RESTORE_DRILL_TIMEOUT_SECONDS=""
+RESTORE_DRILL_CLEANUP_TIMEOUT_SECONDS=30
 
 usage() {
   printf '%s\n' 'usage: run-restore-drill.sh --confirm-scratch|--recover-scratch' >&2
@@ -132,6 +133,19 @@ resolve_restore_drill_compose_inputs() {
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "Brak wymaganej komendy: $1"
+}
+
+run_with_deadline() {
+  local now remaining
+  local -a timeout_options=(--foreground --kill-after=30s --signal=TERM)
+  now="$(date +%s)"
+  remaining=$((DEADLINE_EPOCH - now))
+  [ "$remaining" -gt 0 ] || return 124
+  timeout "${timeout_options[@]}" "${remaining}s" "$@"
+}
+
+run_cleanup_command() {
+  timeout --foreground --kill-after=30s --signal=TERM "${RESTORE_DRILL_CLEANUP_TIMEOUT_SECONDS}s" "$@"
 }
 
 assert_admincore_archive_crypto_cli() {
@@ -245,7 +259,7 @@ NODE
   fi
 }
 
-prepare_restore_drill_work_dir() {
+prepare_run_work_dir() {
   WORK_DIR="$WORK_PARENT/run-$RUN_ID"
   [ ! -e "$WORK_DIR" ] || die 'Katalog roboczy bieżącego restore drillu już istnieje'
   (umask 077 && mkdir -- "$WORK_DIR") || die 'Nie można utworzyć katalogu bieżącego restore drillu'
@@ -417,7 +431,7 @@ run_restore_drill_compose() {
 }
 
 assert_resolved_compose_config() {
-  run_restore_drill_compose config --format json | node --input-type=module -e '
+  run_with_deadline run_restore_drill_compose config --format json | node --input-type=module -e '
 let input = "";
 process.stdin.on("data", (chunk) => { input += chunk; });
 process.stdin.on("end", () => {
@@ -521,13 +535,13 @@ remove_verified_instance_resources() {
   assert_verified_env_files
   assert_verified_work_dirs
   while IFS= read -r id; do
-    [ -z "$id" ] || docker rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
+    [ -z "$id" ] || run_cleanup_command docker rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
   done < <(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
   while IFS= read -r id; do
-    [ -z "$id" ] || docker volume rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
+    [ -z "$id" ] || run_cleanup_command docker volume rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
   done < <(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
   while IFS= read -r id; do
-    [ -z "$id" ] || docker network rm "$id" >/dev/null 2>&1 || cleanup_failed=true
+    [ -z "$id" ] || run_cleanup_command docker network rm "$id" >/dev/null 2>&1 || cleanup_failed=true
   done < <(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
   shopt -s nullglob
   for file in "$SCRATCH_TMP_DIR"/run-*.env; do
@@ -546,13 +560,13 @@ remove_current_run_resources() {
   local id cleanup_failed=false
   assert_current_run_resources
   while IFS= read -r id; do
-    [ -z "$id" ] || docker rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
+    [ -z "$id" ] || run_cleanup_command docker rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
   done < <(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
   while IFS= read -r id; do
-    [ -z "$id" ] || docker volume rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
+    [ -z "$id" ] || run_cleanup_command docker volume rm -f "$id" >/dev/null 2>&1 || cleanup_failed=true
   done < <(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
   while IFS= read -r id; do
-    [ -z "$id" ] || docker network rm "$id" >/dev/null 2>&1 || cleanup_failed=true
+    [ -z "$id" ] || run_cleanup_command docker network rm "$id" >/dev/null 2>&1 || cleanup_failed=true
   done < <(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
   [ -z "$WORK_DIR" ] || [ ! -e "$WORK_DIR" ] || { assert_private_worker_directory "$WORK_DIR" && rm -rf -- "$WORK_DIR"; } || cleanup_failed=true
   [ -z "$RUN_ENV_FILE" ] || [ ! -e "$RUN_ENV_FILE" ] || rm -f -- "$RUN_ENV_FILE" || cleanup_failed=true
@@ -565,6 +579,13 @@ assert_current_run_removed() {
   [ -z "$(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")" ] || return 1
   [ -z "$RUN_ENV_FILE" ] || [ ! -e "$RUN_ENV_FILE" ] || return 1
   [ -z "$WORK_DIR" ] || [ ! -e "$WORK_DIR" ] || return 1
+}
+
+assert_no_instance_resources() {
+  [ -z "$(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")" ] || return 1
+  [ -z "$(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")" ] || return 1
+  [ -z "$(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")" ] || return 1
+  ! has_instance_orphans
 }
 
 drill_health_set() {
@@ -686,10 +707,6 @@ require_cmd timeout
 
 resolve_restore_drill_base_inputs
 
-if [ "${RESTORE_DRILL_TIMEOUT_ACTIVE:-false}" != true ]; then
-  exec env -u RESTORE_DRILL_REPORT_TOKEN RESTORE_DRILL_TIMEOUT_ACTIVE=true timeout --foreground --kill-after=30s --signal=TERM "${RESTORE_DRILL_TIMEOUT_SECONDS}s" "$0" "$@"
-fi
-
 prepare_scratch_tmp_dir
 prepare_restore_drill_work_parent
 
@@ -699,6 +716,7 @@ flock -n "$LOCK_FD" || die 'Restore drill już działa dla tej instancji'
 if [ "$1" = "--recover-scratch" ]; then
   has_instance_orphans || exit 0
   remove_verified_instance_resources
+  assert_no_instance_resources || die 'Nie udało się usunąć wszystkich zasobów restore drillu'
   exit 0
 fi
 
@@ -712,12 +730,13 @@ assert_admincore_archive_crypto_cli "$ADMINCORE_API_IMAGE"
 assert_restore_drill_disk_space
 
 RUN_ID="$(openssl rand -hex 16)"
-prepare_restore_drill_work_dir
 RUN_PROJECT="${INSTANCE_PROJECT_NAME}_restore_drill_${RUN_ID}"
-
 trap finish_restore_drill EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+DEADLINE_EPOCH=$(( $(date +%s) + RESTORE_DRILL_TIMEOUT_SECONDS ))
+# prepare_restore_drill_work_dir is intentionally reached only after the finalizer.
+prepare_run_work_dir
 umask 077
 RUN_ENV_FILE="${SCRATCH_TMP_DIR}/run-${RUN_ID}.env"
 (set -o noclobber; : > "$RUN_ENV_FILE") || die 'Nie można utworzyć pliku środowiska restore drillu'
@@ -772,10 +791,10 @@ export RESTORE_DRILL_EXPECTED_WORKER_UID="$RESTORE_DRILL_WORKER_UID"
 export RESTORE_DRILL_EXPECTED_WORKER_GID="$RESTORE_DRILL_WORKER_GID"
 assert_resolved_compose_config
 unset RESTORE_DRILL_DEPLOY_DIR RESTORE_DRILL_EXPECTED_RUN_ID RESTORE_DRILL_EXPECTED_INSTANCE RESTORE_DRILL_EXPECTED_PROJECT RESTORE_DRILL_EXPECTED_WORK_DIR RESTORE_DRILL_EXPECTED_PASSWORD RESTORE_DRILL_EXPECTED_JWT_SECRET RESTORE_DRILL_EXPECTED_JWT_SHA256 RESTORE_DRILL_EXPECTED_API_IMAGE RESTORE_DRILL_EXPECTED_POSTGRES_PORT RESTORE_DRILL_EXPECTED_JWT_EXPIRY RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES RESTORE_DRILL_EXPECTED_MAX_DECOMPRESSED_BYTES RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_FILES RESTORE_DRILL_EXPECTED_MAX_BACKUP_AGE_SECONDS RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES RESTORE_DRILL_EXPECTED_WORKER_UID RESTORE_DRILL_EXPECTED_WORKER_GID SCRATCH_PASSWORD SCRATCH_JWT_SECRET SCRATCH_JWT_SHA256
-run_restore_drill_compose up -d --wait --wait-timeout 120 restore-drill-db
+run_with_deadline run_restore_drill_compose up -d --wait --wait-timeout 120 restore-drill-db
 assert_scratch_db_container
 # This constrained runner path checks the PostgreSQL marker before the fetcher gains access to S3.
-run_restore_drill_compose run --rm --no-deps restore-drill-runner --check-db
+run_with_deadline run_restore_drill_compose run --rm --no-deps restore-drill-runner --check-db
 CURRENT_STAGE=preflight
 STARTED_AT_MS="$(date +%s%3N)"
 drill_health_set drill_last_attempt_at "$(date +%s)"
@@ -784,8 +803,8 @@ drill_health_set drill_last_stage "$CURRENT_STAGE"
 report_restore_drill started pending
 START_REPORT_SENT=true
 CURRENT_STAGE=fetch
-run_restore_drill_compose run --rm --no-deps restore-drill-fetcher
-BACKUP_ID_HASH="$(run_restore_drill_compose run --rm --no-deps restore-drill-runner --backup-id-hash)"
+run_with_deadline run_restore_drill_compose run --rm --no-deps restore-drill-fetcher
+BACKUP_ID_HASH="$(run_with_deadline run_restore_drill_compose run --rm --no-deps restore-drill-runner --backup-id-hash)"
 [[ "$BACKUP_ID_HASH" =~ ^[a-f0-9]{64}$ ]] || die 'Nieprawidłowy hash backupu restore drillu'
 CURRENT_STAGE=restore
-run_restore_drill_compose run --rm --no-deps restore-drill-runner
+run_with_deadline run_restore_drill_compose run --rm --no-deps restore-drill-runner

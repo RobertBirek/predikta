@@ -273,6 +273,16 @@ function toStringOrNull(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
+function isRestoreDrillInvalidTransition(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string" &&
+    error.message.includes("restore_drill_invalid_transition")
+  );
+}
+
 function mapCatalogRow(row: Record<string, unknown>): BackupCatalogRow {
   return {
     id: String(row.id),
@@ -962,26 +972,20 @@ export class BackupsService {
     }
 
     try {
-      await writeAuditLog({
-        serviceClient: input.serviceClient,
-        actorUserId: null,
-        action: `backup.restore_drill_${input.status}`,
-        entityType: "backup_restore_drill",
-        entityId: null,
-        details: {
-          actor: "restore_drill_worker",
-          run_id: input.runId,
-          backup_id_hash: input.backupIdHash,
-          stage: input.stage,
-          duration_ms: input.durationMs,
-          cleanup_result: input.cleanupResult,
-          services_tested: false,
-          storage_files_restored: false,
-          vault_decryption_tested: false,
-        },
-        includeRequestMetadata: false,
+      const { error } = await input.serviceClient.rpc("record_restore_drill_audit", {
+        _status: input.status,
+        _run_id: input.runId,
+        _backup_id_hash: input.backupIdHash,
+        _stage: input.stage,
+        _duration_ms: input.durationMs,
+        _cleanup_result: input.cleanupResult,
       });
+      if (error) throw error;
     } catch (error: unknown) {
+      if (error instanceof ApiError && error.code === "invalid_restore_drill_transition") throw error;
+      if (isRestoreDrillInvalidTransition(error)) {
+        throw new ApiError(409, "invalid_restore_drill_transition", "Niedozwolone przejście raportu restore drill.");
+      }
       console.error("restore drill audit write failed", {
         status: input.status,
         stage: input.stage,

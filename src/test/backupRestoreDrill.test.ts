@@ -6,20 +6,16 @@ import { BackupsService } from "../../server/backups/service";
 const runId = "0123456789abcdef0123456789abcdef";
 const backupIdHash = "a".repeat(64);
 
-function createAuditClient(auditError: { message: string } | null = null) {
-  const inserts: Array<Record<string, unknown>> = [];
+function createAuditClient(auditError: { message: string } | null = null, thrownError: Error | null = null) {
+  const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 
   return {
-    inserts,
+    calls,
     client: {
-      from(table: string) {
-        expect(table).toBe("audit_logs");
-        return {
-          insert: async (payload: Record<string, unknown>) => {
-            inserts.push(payload);
-            return { error: auditError };
-          },
-        };
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        calls.push({ fn, args });
+        if (thrownError) throw thrownError;
+        return { error: auditError };
       },
     } as unknown as SupabaseClient,
   };
@@ -27,7 +23,7 @@ function createAuditClient(auditError: { message: string } | null = null) {
 
 describe("restore drill reports", () => {
   it("zapisuje stałego aktora i zredukowane detale rozpoczęcia", async () => {
-    const { client, inserts } = createAuditClient();
+    const { client, calls } = createAuditClient();
     const service = new BackupsService(".runtime/backups-test");
 
     await service.reportRestoreDrill({
@@ -40,24 +36,17 @@ describe("restore drill reports", () => {
       serviceClient: client,
     });
 
-    expect(inserts).toEqual([
+    expect(calls).toEqual([
       {
-        user_id: null,
-        action: "backup.restore_drill_started",
-        entity_type: "backup_restore_drill",
-        entity_id: null,
-        details: {
-          actor: "restore_drill_worker",
-          run_id: runId,
-          backup_id_hash: null,
-          stage: "preflight",
-          duration_ms: 0,
-          cleanup_result: "pending",
-          services_tested: false,
-          storage_files_restored: false,
-          vault_decryption_tested: false,
+        fn: "record_restore_drill_audit",
+        args: {
+          _status: "started",
+          _run_id: runId,
+          _backup_id_hash: null,
+          _stage: "preflight",
+          _duration_ms: 0,
+          _cleanup_result: "pending",
         },
-        ip_address: null,
       },
     ]);
   });
@@ -71,7 +60,7 @@ describe("restore drill reports", () => {
     ["dodatkowy archive_key", { archiveKey: "daily/secret.tar.gz" }],
     ["brakujący backup_id_hash", { backupIdHash: undefined }],
   ])("odrzuca %s przed insertem audytu", async (_description, overrides) => {
-    const { client, inserts } = createAuditClient();
+    const { client, calls } = createAuditClient();
     const service = new BackupsService(".runtime/backups-test");
 
     await expect(
@@ -87,7 +76,41 @@ describe("restore drill reports", () => {
       } as never),
     ).rejects.toMatchObject({ status: 400, code: "invalid_restore_drill_report" });
 
-    expect(inserts).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it("mapuje atomowo odrzucone przejście na stabilne 409", async () => {
+    const { client } = createAuditClient({ message: "restore_drill_invalid_transition" });
+    const service = new BackupsService(".runtime/backups-test");
+
+    await expect(
+      service.reportRestoreDrill({
+        status: "succeeded",
+        runId,
+        backupIdHash,
+        stage: "cleanup",
+        durationMs: 42_000,
+        cleanupResult: "success",
+        serviceClient: client,
+      }),
+    ).rejects.toMatchObject({ status: 409, code: "invalid_restore_drill_transition" });
+  });
+
+  it("mapuje wyjątek RPC dla odrzuconego przejścia na stabilne 409", async () => {
+    const { client } = createAuditClient(null, new Error("restore_drill_invalid_transition"));
+    const service = new BackupsService(".runtime/backups-test");
+
+    await expect(
+      service.reportRestoreDrill({
+        status: "succeeded",
+        runId,
+        backupIdHash,
+        stage: "cleanup",
+        durationMs: 42_000,
+        cleanupResult: "success",
+        serviceClient: client,
+      }),
+    ).rejects.toMatchObject({ status: 409, code: "invalid_restore_drill_transition" });
   });
 
   it("propaguje awarię audytu bez danych sekretu", async () => {
