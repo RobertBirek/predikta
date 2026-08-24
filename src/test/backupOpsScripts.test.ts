@@ -30,6 +30,10 @@ const restoreDrillAuditStateMigration = join(
   process.cwd(),
   "supabase/migrations/20260824221000_restore_drill_audit_state.sql",
 );
+const restoreDrillAuditRequiredArgsMigration = join(
+  process.cwd(),
+  "supabase/migrations/20260824222000_restore_drill_audit_required_args.sql",
+);
 const runRestoreDrillScript = join(process.cwd(), "deploy/scripts/run-restore-drill.sh");
 const inspectRestoreSchemaFailureScript = join(process.cwd(), "deploy/scripts/inspect-restore-schema-failure.sh");
 const stackHealthScript = join(process.cwd(), "deploy/scripts/check-stack-health.sh");
@@ -1326,6 +1330,25 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     );
     expect(migration).toContain(
       "GRANT EXECUTE ON FUNCTION public.record_restore_drill_audit(text,text,text,text,integer,text) TO service_role",
+    );
+  });
+
+  it("odrzuca NULL dla wymaganych argumentów RPC audytu restore drillu", () => {
+    const migration = readFileSync(restoreDrillAuditRequiredArgsMigration, "utf8");
+
+    expect(migration).toContain(
+      "IF _status IS NULL OR _run_id IS NULL OR _stage IS NULL OR _duration_ms IS NULL OR _cleanup_result IS NULL",
+    );
+    expect(migration).toContain("OR _status NOT IN ('started','succeeded','failed')");
+    expect(migration).toContain("OR _run_id !~ '^[a-f0-9]{32}$'");
+    expect(migration).toContain("OR _stage NOT IN ('preflight','fetch','restore','verify','cleanup')");
+    expect(migration).toContain("OR _cleanup_result NOT IN ('pending','success','failed')");
+    expect(migration).toContain("OR (_backup_id_hash IS NOT NULL AND _backup_id_hash !~ '^[a-f0-9]{64}$')");
+    expect(migration).toContain(
+      "OR (_status = 'started' AND NOT (_stage = 'preflight' AND _cleanup_result = 'pending' AND _backup_id_hash IS NULL))",
+    );
+    expect(migration).toContain(
+      "OR (_status = 'succeeded' AND NOT (_stage = 'cleanup' AND _cleanup_result = 'success' AND _backup_id_hash IS NOT NULL))",
     );
   });
 
