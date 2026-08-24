@@ -1211,6 +1211,20 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     expect(wrapper).toContain("nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu");
   });
 
+  it("weryfikuje projekt Compose dla każdego zasobu podczas recovery", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const recoveryResources = wrapper.slice(
+      wrapper.indexOf("assert_verified_instance_resources()"),
+      wrapper.indexOf("assert_scratch_db_container()"),
+    );
+    const expectedProjectCheck = '[ "$project" = "${INSTANCE_PROJECT_NAME}_restore_drill_${run_id}" ]';
+
+    expect(recoveryResources).toContain('index .Labels "com.docker.compose.project"');
+    expect(
+      recoveryResources.match(new RegExp(expectedProjectCheck.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))?.length,
+    ).toBe(3);
+  });
+
   it("waliduje przed cleanupem dokładnie oznaczone wolumeny i sieci bieżącego runu", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
     const currentRunResources = wrapper.slice(

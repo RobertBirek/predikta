@@ -219,15 +219,15 @@ assert_verified_instance_resources() {
   done < <(docker ps -aq --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
   while IFS= read -r id; do
     [ -z "$id" ] && continue
-    labels="$(docker volume inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}' "$id")"
-    IFS='|' read -r name instance run_id <<< "$labels"
-    is_valid_run_id "$run_id" && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && { [ "$name" = "restore-drill-postgres-${run_id}" ] || [ "$name" = "restore-drill-payload-${run_id}" ]; } || die 'Odmowa odzyskania niezweryfikowanego wolumenu restore drillu'
+    labels="$(docker volume inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")"
+    IFS='|' read -r name instance run_id project <<< "$labels"
+    is_valid_run_id "$run_id" && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$project" = "${INSTANCE_PROJECT_NAME}_restore_drill_${run_id}" ] && { [ "$name" = "restore-drill-postgres-${run_id}" ] || [ "$name" = "restore-drill-payload-${run_id}" ]; } || die 'Odmowa odzyskania niezweryfikowanego wolumenu restore drillu'
   done < <(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
   while IFS= read -r id; do
     [ -z "$id" ] && continue
-    labels="$(docker network inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}' "$id")"
-    IFS='|' read -r name instance run_id <<< "$labels"
-    is_valid_run_id "$run_id" && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && { [ "$name" = "restore-drill-scratch-${run_id}" ] || [ "$name" = "restore-drill-fetch-${run_id}" ]; } || die 'Odmowa odzyskania niezweryfikowanej sieci restore drillu'
+    labels="$(docker network inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")"
+    IFS='|' read -r name instance run_id project <<< "$labels"
+    is_valid_run_id "$run_id" && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$project" = "${INSTANCE_PROJECT_NAME}_restore_drill_${run_id}" ] && { [ "$name" = "restore-drill-scratch-${run_id}" ] || [ "$name" = "restore-drill-fetch-${run_id}" ]; } || die 'Odmowa odzyskania niezweryfikowanej sieci restore drillu'
   done < <(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME")
 }
 
