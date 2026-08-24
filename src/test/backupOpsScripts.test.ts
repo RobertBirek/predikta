@@ -1239,6 +1239,8 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     );
     expect(currentRunResources).toContain('docker network ls -q --filter "name=$expected_name"');
     expect(currentRunResources).toContain('index .Labels "com.docker.compose.project"');
+    expect(currentRunResources).toContain('[ "$project" = "$RUN_PROJECT" ]');
+    expect(currentRunResources).not.toContain('[ -z "$project" ] ||');
     expect(currentRunResources).not.toContain('docker volume ls -q --filter "name=$RUN_ID"');
     expect(currentRunResources).not.toContain('docker network ls -q --filter "name=$RUN_ID"');
   });

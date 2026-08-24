@@ -282,7 +282,7 @@ assert_current_run_resources() {
     [ -z "$id" ] && continue
     labels="$(docker volume inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")"
     IFS='|' read -r name instance run_id project <<< "$labels"
-    [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && { [ -z "$project" ] || [ "$project" = "$RUN_PROJECT" ]; } && is_expected_current_volume "$name" || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
+    [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] && is_expected_current_volume "$name" || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
   done < <(docker volume ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
 
   for expected_name in "restore-drill-postgres-${RUN_ID}" "restore-drill-payload-${RUN_ID}"; do
@@ -291,7 +291,7 @@ assert_current_run_resources() {
       labels="$(docker volume inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")"
       IFS='|' read -r name instance run_id project <<< "$labels"
       [ "$name" = "$expected_name" ] || continue
-      [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && { [ -z "$project" ] || [ "$project" = "$RUN_PROJECT" ]; } || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
+      [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
     done < <(docker volume ls -q --filter "name=$expected_name")
   done
 
@@ -299,7 +299,7 @@ assert_current_run_resources() {
     [ -z "$id" ] && continue
     labels="$(docker network inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")"
     IFS='|' read -r name instance run_id project <<< "$labels"
-    [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && { [ -z "$project" ] || [ "$project" = "$RUN_PROJECT" ]; } && is_expected_current_network "$name" || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
+    [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] && is_expected_current_network "$name" || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
   done < <(docker network ls -q --filter "label=com.predikta.restore-drill.instance=$INSTANCE_PROJECT_NAME" --filter "label=com.predikta.restore-drill.run=$RUN_ID")
 
   for expected_name in "restore-drill-scratch-${RUN_ID}" "restore-drill-fetch-${RUN_ID}"; do
@@ -308,7 +308,7 @@ assert_current_run_resources() {
       labels="$(docker network inspect --format '{{ .Name }}|{{ index .Labels "com.predikta.restore-drill.instance" }}|{{ index .Labels "com.predikta.restore-drill.run" }}|{{ index .Labels "com.docker.compose.project" }}' "$id")"
       IFS='|' read -r name instance run_id project <<< "$labels"
       [ "$name" = "$expected_name" ] || continue
-      [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && { [ -z "$project" ] || [ "$project" = "$RUN_PROJECT" ]; } || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
+      [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] || die 'Wykryto nieoznaczony lub nieoczekiwany zasób bieżącego restore drillu'
     done < <(docker network ls -q --filter "name=$expected_name")
   done
 }
