@@ -121,6 +121,7 @@ require_cmd() {
 
 assert_admincore_archive_crypto_cli() {
   local image="$1"
+  # Capability probe, not a runtime worker: keep this intentionally tighter than Compose services.
   docker image inspect "$image" >/dev/null 2>&1 ||
     die "Brak lokalnego obrazu admincore-api: $image. Zbuduj lub pobierz właściwy obraz przed uruchomieniem restore drillu."
   docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true --read-only --user node:node \
@@ -416,7 +417,12 @@ process.stdin.on("end", () => {
       postgresPort: process.env.RESTORE_DRILL_EXPECTED_POSTGRES_PORT,
       jwtExpiry: process.env.RESTORE_DRILL_EXPECTED_JWT_EXPIRY,
       maxArchiveBytes: process.env.RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES,
+      maxDecompressedBytes: process.env.RESTORE_DRILL_EXPECTED_MAX_DECOMPRESSED_BYTES,
+      maxArchiveFiles: process.env.RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_FILES,
+      maxBackupAgeSeconds: process.env.RESTORE_DRILL_EXPECTED_MAX_BACKUP_AGE_SECONDS,
       payloadTmpfsBytes: process.env.RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES,
+      workerUid: process.env.RESTORE_DRILL_EXPECTED_WORKER_UID,
+      workerGid: process.env.RESTORE_DRILL_EXPECTED_WORKER_GID,
     };
     const services = config.services ?? {};
     const volumes = config.volumes ?? {};
@@ -428,7 +434,7 @@ process.stdin.on("end", () => {
     const mount = (service, source, target, readOnly) => (service.volumes ?? []).find((entry) => entry.source === source && entry.target === target && (entry.read_only ?? false) === readOnly);
     const labels = (service) => service.labels ?? {};
     const hasRunLabels = (service) => labels(service)["com.predikta.restore-drill.run"] === expected.runId && labels(service)["com.predikta.restore-drill.instance"] === expected.instance;
-    const hardened = (service) => service.read_only === true && service.cap_drop?.includes("ALL") && service.security_opt?.includes("no-new-privileges:true") && Number(service.pids_limit) > 0 && Number(service.mem_limit) > 0 && Number(service.cpus) > 0;
+    const hardened = (service) => service.read_only === true && service.cap_drop?.includes("ALL") && service.security_opt?.includes("no-new-privileges:true");
     const db = services["restore-drill-db"];
     const fetcher = services["restore-drill-fetcher"];
     const runner = services["restore-drill-runner"];
@@ -437,14 +443,16 @@ process.stdin.on("end", () => {
     const scriptsDirectory = process.env.RESTORE_DRILL_DEPLOY_DIR + "/scripts";
     const dbMounts = db?.volumes ?? [];
     const dbHasOnlyScratchMounts = dbMounts.filter((entry) => entry.type === "volume").length === 1 && mount(db, "restore-drill-postgres", "/var/lib/postgresql/data", false) && dbMounts.every((entry) => (entry.type === "volume" && entry.source === "restore-drill-postgres") || (entry.type === "bind" && entry.target?.startsWith("/docker-entrypoint-initdb.d/") && entry.source?.startsWith(process.env.RESTORE_DRILL_DEPLOY_DIR + "/supabase/db/")));
+    const payloadOptions = new Set(String(volumes["restore-drill-payload"]?.driver_opts?.o ?? "").split(","));
+    const expectedPayloadOptions = new Set([`size=${expected.payloadTmpfsBytes}`, "mode=0700", `uid=${expected.workerUid}`, `gid=${expected.workerGid}`, "noswap"]);
     if (
       !exact(keys, expectedServices) || !db || !fetcher || !runner ||
       config.name !== expected.project ||
-      db.image !== "supabase/postgres:15.8.1.085" || !hasRunLabels(db) || db.environment?.POSTGRES_PORT !== expected.postgresPort || String(db.environment?.JWT_EXP) !== expected.jwtExpiry || db.environment?.POSTGRES_PASSWORD !== expected.password || db.environment?.JWT_SECRET !== expected.jwtSecret || db.environment?.["RESTORE_DRILL_RUN_ID"] !== undefined || (db.ports?.length ?? 0) !== 0 || !hasNetwork(db, "restore-drill-scratch") || !dbHasOnlyScratchMounts || Number(db.pids_limit) <= 0 || Number(db.mem_limit) <= 0 || Number(db.cpus) <= 0 || networks["restore-drill-scratch"]?.name !== `restore-drill-scratch-${expected.runId}` || networks["restore-drill-scratch"]?.internal !== true || networks["restore-drill-fetch"]?.name !== `restore-drill-fetch-${expected.runId}` ||
+      db.image !== "supabase/postgres:15.8.1.085" || !hasRunLabels(db) || db.environment?.POSTGRES_PORT !== expected.postgresPort || String(db.environment?.JWT_EXP) !== expected.jwtExpiry || db.environment?.POSTGRES_PASSWORD !== expected.password || db.environment?.JWT_SECRET !== expected.jwtSecret || db.environment?.["RESTORE_DRILL_RUN_ID"] !== undefined || (db.ports?.length ?? 0) !== 0 || !hasNetwork(db, "restore-drill-scratch") || !dbHasOnlyScratchMounts || db.pids_limit !== 256 || db.mem_limit !== 2147483648 || db.cpus !== 2 || networks["restore-drill-scratch"]?.name !== `restore-drill-scratch-${expected.runId}` || networks["restore-drill-scratch"]?.internal !== true || networks["restore-drill-fetch"]?.name !== `restore-drill-fetch-${expected.runId}` ||
       volumes["restore-drill-postgres"]?.name !== `restore-drill-postgres-${expected.runId}` || !hasRunLabels(volumes["restore-drill-postgres"]) || volumes["restore-drill-payload"]?.name !== `restore-drill-payload-${expected.runId}` || !hasRunLabels(volumes["restore-drill-payload"]) || !hasRunLabels(networks["restore-drill-scratch"]) || !hasRunLabels(networks["restore-drill-fetch"]) ||
-      volumes["restore-drill-payload"]?.driver_opts?.type !== "tmpfs" || volumes["restore-drill-payload"]?.driver_opts?.device !== "tmpfs" || !String(volumes["restore-drill-payload"]?.driver_opts?.o ?? "").includes(`size=${expected.payloadTmpfsBytes}`) ||
-      !hardened(fetcher) || fetcher.image !== expected.apiImage || !hasRunLabels(fetcher) || fetcher.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_BYTES) !== expected.maxArchiveBytes || !hasNetwork(fetcher, "restore-drill-fetch") || !mount(fetcher, "restore-drill-payload", "/payload", false) || !mount(fetcher, expected.workDir, "/work", false) || !mount(fetcher, scriptsDirectory, "/app/deploy/scripts", true) || fetcherEnvironment.some((key) => key.startsWith("POSTGRES_")) ||
-      !hardened(runner) || runner.image !== expected.apiImage || !hasRunLabels(runner) || runner.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || String(runner.environment?.POSTGRES_PORT) !== expected.postgresPort || runner.environment?.POSTGRES_PASSWORD !== expected.password || !hasNetwork(runner, "restore-drill-scratch") || !mount(runner, "restore-drill-payload", "/payload", true) || !mount(runner, scriptsDirectory, "/app/deploy/scripts", true) || runnerEnvironment.some((key) => /^(S3_|BACKUP_|RESTORE_DRILL_REPORT_TOKEN$)/.test(key))
+      volumes["restore-drill-payload"]?.driver_opts?.type !== "tmpfs" || volumes["restore-drill-payload"]?.driver_opts?.device !== "tmpfs" || !exact([...payloadOptions].sort(), [...expectedPayloadOptions].sort()) ||
+      !hardened(fetcher) || fetcher.image !== expected.apiImage || fetcher.user !== `${expected.workerUid}:${expected.workerGid}` || !hasRunLabels(fetcher) || fetcher.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_BYTES) !== expected.maxArchiveBytes || String(fetcher.environment?.RESTORE_DRILL_MAX_DECOMPRESSED_BYTES) !== expected.maxDecompressedBytes || String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_FILES) !== expected.maxArchiveFiles || String(fetcher.environment?.RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS) !== expected.maxBackupAgeSeconds || fetcher.pids_limit !== 128 || fetcher.mem_limit !== 805306368 || fetcher.cpus !== 1 || !hasNetwork(fetcher, "restore-drill-fetch") || !mount(fetcher, "restore-drill-payload", "/payload", false) || !mount(fetcher, expected.workDir, "/work", false) || !mount(fetcher, scriptsDirectory, "/app/deploy/scripts", true) || fetcherEnvironment.some((key) => key.startsWith("POSTGRES_")) ||
+      !hardened(runner) || runner.image !== expected.apiImage || runner.user !== `${expected.workerUid}:${expected.workerGid}` || !hasRunLabels(runner) || runner.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || String(runner.environment?.POSTGRES_PORT) !== expected.postgresPort || runner.environment?.POSTGRES_PASSWORD !== expected.password || runner.pids_limit !== 128 || runner.mem_limit !== 805306368 || runner.cpus !== 1 || !hasNetwork(runner, "restore-drill-scratch") || !mount(runner, "restore-drill-payload", "/payload", true) || !mount(runner, scriptsDirectory, "/app/deploy/scripts", true) || runnerEnvironment.some((key) => /^(S3_|BACKUP_|RESTORE_DRILL_REPORT_TOKEN$)/.test(key))
     ) process.exit(1);
   } catch {
     process.exit(1);
@@ -616,6 +624,7 @@ printf '%s\n' \
   "RESTORE_DRILL_MAX_DECOMPRESSED_BYTES=$RESTORE_DRILL_MAX_DECOMPRESSED_BYTES" \
   "RESTORE_DRILL_MAX_ARCHIVE_FILES=$RESTORE_DRILL_MAX_ARCHIVE_FILES" \
   "RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS=$RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS" \
+  "RESTORE_DRILL_WORK_RESERVE_BYTES=$RESTORE_DRILL_WORK_RESERVE_BYTES" \
   "RESTORE_DRILL_PAYLOAD_TMPFS_BYTES=$RESTORE_DRILL_PAYLOAD_TMPFS_BYTES" \
   "BACKUP_ENCRYPTION_KEY=$BACKUP_ENCRYPTION_KEY" \
   "BACKUP_SIGNING_KEY=$BACKUP_SIGNING_KEY" \
@@ -636,9 +645,14 @@ export RESTORE_DRILL_EXPECTED_API_IMAGE="$ADMINCORE_API_IMAGE"
 export RESTORE_DRILL_EXPECTED_POSTGRES_PORT="$POSTGRES_PORT"
 export RESTORE_DRILL_EXPECTED_JWT_EXPIRY="$JWT_EXPIRY"
 export RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES="$RESTORE_DRILL_MAX_ARCHIVE_BYTES"
+export RESTORE_DRILL_EXPECTED_MAX_DECOMPRESSED_BYTES="$RESTORE_DRILL_MAX_DECOMPRESSED_BYTES"
+export RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_FILES="$RESTORE_DRILL_MAX_ARCHIVE_FILES"
+export RESTORE_DRILL_EXPECTED_MAX_BACKUP_AGE_SECONDS="$RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS"
 export RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES="$RESTORE_DRILL_PAYLOAD_TMPFS_BYTES"
+export RESTORE_DRILL_EXPECTED_WORKER_UID="$RESTORE_DRILL_WORKER_UID"
+export RESTORE_DRILL_EXPECTED_WORKER_GID="$RESTORE_DRILL_WORKER_GID"
 assert_resolved_compose_config
-unset RESTORE_DRILL_DEPLOY_DIR RESTORE_DRILL_EXPECTED_RUN_ID RESTORE_DRILL_EXPECTED_INSTANCE RESTORE_DRILL_EXPECTED_PROJECT RESTORE_DRILL_EXPECTED_WORK_DIR RESTORE_DRILL_EXPECTED_PASSWORD RESTORE_DRILL_EXPECTED_JWT_SECRET RESTORE_DRILL_EXPECTED_API_IMAGE RESTORE_DRILL_EXPECTED_POSTGRES_PORT RESTORE_DRILL_EXPECTED_JWT_EXPIRY RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES SCRATCH_PASSWORD SCRATCH_JWT_SECRET
+unset RESTORE_DRILL_DEPLOY_DIR RESTORE_DRILL_EXPECTED_RUN_ID RESTORE_DRILL_EXPECTED_INSTANCE RESTORE_DRILL_EXPECTED_PROJECT RESTORE_DRILL_EXPECTED_WORK_DIR RESTORE_DRILL_EXPECTED_PASSWORD RESTORE_DRILL_EXPECTED_JWT_SECRET RESTORE_DRILL_EXPECTED_API_IMAGE RESTORE_DRILL_EXPECTED_POSTGRES_PORT RESTORE_DRILL_EXPECTED_JWT_EXPIRY RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES RESTORE_DRILL_EXPECTED_MAX_DECOMPRESSED_BYTES RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_FILES RESTORE_DRILL_EXPECTED_MAX_BACKUP_AGE_SECONDS RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES RESTORE_DRILL_EXPECTED_WORKER_UID RESTORE_DRILL_EXPECTED_WORKER_GID SCRATCH_PASSWORD SCRATCH_JWT_SECRET
 run_restore_drill_compose up -d --wait --wait-timeout 120 restore-drill-db
 assert_scratch_db_container
 # This constrained runner path checks the PostgreSQL marker before the fetcher gains access to S3.

@@ -1291,6 +1291,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
       "RESTORE_DRILL_MAX_DECOMPRESSED_BYTES",
       "RESTORE_DRILL_MAX_ARCHIVE_FILES",
       "RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS",
+      "RESTORE_DRILL_WORK_RESERVE_BYTES",
       "S3_BACKUP_REGION",
       "RESTORE_DRILL_PAYLOAD_TMPFS_BYTES",
     ];
@@ -1342,6 +1343,31 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
       "String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_BYTES) !== expected.maxArchiveBytes",
     );
     expect(wrapper).toContain('volumes["restore-drill-payload"]?.driver_opts?.o');
+    expect(wrapper).toContain("maxDecompressedBytes: process.env.RESTORE_DRILL_EXPECTED_MAX_DECOMPRESSED_BYTES");
+    expect(wrapper).toContain("maxArchiveFiles: process.env.RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_FILES");
+    expect(wrapper).toContain("maxBackupAgeSeconds: process.env.RESTORE_DRILL_EXPECTED_MAX_BACKUP_AGE_SECONDS");
+    expect(wrapper).toContain("workerUid: process.env.RESTORE_DRILL_EXPECTED_WORKER_UID");
+    expect(wrapper).toContain("workerGid: process.env.RESTORE_DRILL_EXPECTED_WORKER_GID");
+    expect(wrapper).toContain("fetcher.environment?.RESTORE_DRILL_MAX_DECOMPRESSED_BYTES");
+    expect(wrapper).toContain("fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_FILES");
+    expect(wrapper).toContain("fetcher.environment?.RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS");
+    expect(wrapper).toContain("fetcher.user !== `${expected.workerUid}:${expected.workerGid}`");
+    expect(wrapper).toContain("runner.user !== `${expected.workerUid}:${expected.workerGid}`");
+    expect(wrapper).toContain(
+      'const payloadOptions = new Set(String(volumes["restore-drill-payload"]?.driver_opts?.o ?? "").split(","));',
+    );
+    expect(wrapper).toContain(
+      'new Set([`size=${expected.payloadTmpfsBytes}`, "mode=0700", `uid=${expected.workerUid}`, `gid=${expected.workerGid}`, "noswap"])',
+    );
+    expect(wrapper).toContain("db.pids_limit !== 256");
+    expect(wrapper).toContain("db.mem_limit !== 2147483648");
+    expect(wrapper).toContain("db.cpus !== 2");
+    expect(wrapper).toContain("fetcher.pids_limit !== 128");
+    expect(wrapper).toContain("fetcher.mem_limit !== 805306368");
+    expect(wrapper).toContain("fetcher.cpus !== 1");
+    expect(wrapper).toContain("runner.pids_limit !== 128");
+    expect(wrapper).toContain("runner.mem_limit !== 805306368");
+    expect(wrapper).toContain("runner.cpus !== 1");
     expect(wrapper).toContain("assert_scratch_db_container");
     expect(wrapper).toContain("restore-drill-runner --check-db");
     expect(wrapper.indexOf("assert_resolved_compose_config")).toBeLessThan(
