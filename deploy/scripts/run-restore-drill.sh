@@ -712,7 +712,7 @@ process.stdin.on("end", () => {
 
 assert_verified_work_dirs() {
   local directory run_id
-  assert_private_worker_directory "$RESTORE_DRILL_WORK_ROOT"
+  assert_safe_work_root
   assert_private_worker_directory "$WORK_PARENT"
   shopt -s nullglob
   for directory in "$WORK_PARENT"/run-*; do

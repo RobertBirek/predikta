@@ -1,6 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+  chownSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -1990,7 +1991,7 @@ exit 99
           `RESTORE_DRILL_WORK_ROOT=${workRoot}`,
           "RESTORE_DRILL_WORKER_UID=1000",
           "RESTORE_DRILL_WORKER_GID=1000",
-          "RESTORE_DRILL_TIMEOUT_SECONDS=1",
+          "RESTORE_DRILL_TIMEOUT_SECONDS=2",
           "POSTGRES_PORT=5432",
           "JWT_EXPIRY=3600",
           "ADMINCORE_API_IMAGE=admincore-api:local",
@@ -2006,7 +2007,7 @@ exit 99
       writeFileSync(
         join(binDirectory, "docker"),
         `#!/usr/bin/env bash
-if [ "$1" = image ] && [ "$2" = inspect ]; then exec bash -c 'trap "" TERM INT HUP; (trap "" TERM INT HUP; printf "%s" "$BASHPID" > "$CHILD_PID_FILE"; sleep 2; : > "$CHILD_MARKER") & while :; do sleep 1; done'; fi
+if [ "$1" = image ] && [ "$2" = inspect ]; then exec bash -c 'trap "" TERM INT HUP; (trap "" TERM INT HUP; printf "%s" "$BASHPID" > "$CHILD_PID_FILE"; sleep 3; : > "$CHILD_MARKER") & while :; do sleep 1; done'; fi
 if [ "$1" = ps ] || [ "$1" = volume ] || [ "$1" = network ]; then exit 0; fi
 exit 99
 `,
@@ -2035,7 +2036,7 @@ exit 99
       expect(existsSync(childPidFile)).toBe(true);
       const childPid = Number(readFileSync(childPidFile, "utf8"));
       expect(() => process.kill(childPid, 0)).toThrow();
-      spawnSync("sleep", ["3"]);
+      spawnSync("sleep", ["4"]);
       expect(existsSync(delayedMarker)).toBe(false);
     } finally {
       rmSync(directory, { force: true, recursive: true });
@@ -2101,6 +2102,68 @@ printf 'chmod %s\\n' "$*" >> "$MUTATION_LOG"
         expect(result.stderr).toContain("RESTORE_DRILL_WORK_ROOT");
         expect(existsSync(mutationLog) ? readFileSync(mutationLog, "utf8") : "").toBe("");
       }
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("recovery akceptuje bezpieczną bazę katalogu roboczego i prywatny katalog instancji", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-recovery-root-"));
+    const deployDirectory = join(directory, "project", "deploy");
+    const scriptsDirectory = join(deployDirectory, "scripts");
+    const libraryDirectory = join(scriptsDirectory, "lib");
+    const binDirectory = join(directory, "bin");
+    const script = join(scriptsDirectory, "run-restore-drill.sh");
+    const workRoot = join(directory, "work-root");
+    const workParent = join(workRoot, "recovery-test");
+    const runDirectory = join(workParent, "run-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    const currentUid = process.getuid?.() ?? 1000;
+    const currentGid = process.getgid?.() ?? 1000;
+    const uid = currentUid || 1000;
+    const gid = currentGid || 1000;
+
+    try {
+      mkdirSync(libraryDirectory, { recursive: true });
+      mkdirSync(binDirectory);
+      mkdirSync(workRoot, { mode: 0o755 });
+      mkdirSync(workParent, { mode: 0o700 });
+      mkdirSync(runDirectory, { mode: 0o700 });
+      if (currentUid === 0) {
+        chownSync(workParent, uid, gid);
+        chownSync(runDirectory, uid, gid);
+      }
+      copyFileSync(runRestoreDrillScript, script);
+      copyFileSync(backupHealthLibrary, join(libraryDirectory, "backup-health.sh"));
+      writeFileSync(
+        join(deployDirectory, ".env"),
+        [
+          "COMPOSE_PROJECT_NAME=recovery-test",
+          "DATA_ROOT=./data",
+          `RESTORE_DRILL_WORK_ROOT=${workRoot}`,
+          `RESTORE_DRILL_WORKER_UID=${uid}`,
+          `RESTORE_DRILL_WORKER_GID=${gid}`,
+          "RESTORE_DRILL_TIMEOUT_SECONDS=60",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(binDirectory, "docker"),
+        `#!/usr/bin/env bash
+if [ "$1" = ps ] || [ "$1" = volume ] || [ "$1" = network ]; then exit 0; fi
+exit 99
+`,
+        { encoding: "utf8", mode: 0o755 },
+      );
+
+      const result = spawnSync("bash", [script, "--recover-scratch"], {
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${binDirectory}:${process.env.PATH}`, TMPDIR: directory },
+      });
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(statSync(workRoot).mode & 0o777).toBe(0o755);
+      expect(existsSync(workParent)).toBe(true);
+      expect(existsSync(runDirectory)).toBe(false);
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
