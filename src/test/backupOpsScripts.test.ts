@@ -2693,6 +2693,7 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(verifier).toContain("'permissions'");
     expect(verifier).toContain("Admins can read permissions");
     expect(verifier).toContain("Super admins can manage permissions");
+    expect(verifier).toContain("'user_draw_journal', 'Users can CRUD own journal entries', '*', 'owner'");
     expect(verifier).toContain("restore_drill_critical_policy_public_or_anon");
     expect(verifier).toContain("restore_drill_critical_policy_contract_mismatch");
     expect(verifier).toContain("normalized_using text");
@@ -2700,6 +2701,15 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(verifier).toContain("effective_check text");
     expect(verifier).toContain("using_matches boolean");
     expect(verifier).toContain("effective_check_matches boolean");
+    expect(verifier).toContain("'user_id=auth.uid()'");
+    expect(verifier).toContain("'(user_id=auth.uid())'");
+    expect(verifier).toContain("'(user_id=auth.uid())oris_admin(auth.uid())'");
+    expect(verifier).toContain("'((user_id=auth.uid())oris_admin(auth.uid()))'");
+    const predicateMatcher = verifier.slice(
+      verifier.indexOf("using_matches :="),
+      verifier.indexOf("IF expected_policy.policy_command = 'r'"),
+    );
+    expect(predicateMatcher).not.toContain("'true'");
     expect(verifier).not.toContain("coalesce(pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck");
     expect(verifier).toContain("IF normalized_using = '' OR normalized_with_check <> '' THEN");
     expect(verifier).toContain(

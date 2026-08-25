@@ -153,12 +153,12 @@ BEGIN
       IF normalized_using = '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch'; END IF;
       effective_check := CASE WHEN normalized_with_check = '' THEN normalized_using ELSE normalized_with_check END;
     END IF;
-    using_matches := (expected_policy.predicate_kind = 'owner' AND normalized_using IN ('auth.uid()=user_id', '(auth.uid()=user_id)'))
-      OR (expected_policy.predicate_kind = 'owner_or_admin' AND normalized_using IN ('(auth.uid()=user_id)oris_admin(auth.uid())', '((auth.uid()=user_id)oris_admin(auth.uid()))'))
+    using_matches := (expected_policy.predicate_kind = 'owner' AND normalized_using IN ('auth.uid()=user_id', '(auth.uid()=user_id)', 'user_id=auth.uid()', '(user_id=auth.uid())'))
+      OR (expected_policy.predicate_kind = 'owner_or_admin' AND normalized_using IN ('(auth.uid()=user_id)oris_admin(auth.uid())', '((auth.uid()=user_id)oris_admin(auth.uid()))', '(user_id=auth.uid())oris_admin(auth.uid())', '((user_id=auth.uid())oris_admin(auth.uid()))'))
       OR (expected_policy.predicate_kind = 'admin' AND normalized_using IN ('is_admin(auth.uid())', 'public.is_admin(auth.uid())'))
       OR (expected_policy.predicate_kind = 'super_admin' AND normalized_using IN ('has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::app_role)'));
-    effective_check_matches := (expected_policy.predicate_kind = 'owner' AND effective_check IN ('auth.uid()=user_id', '(auth.uid()=user_id)'))
-      OR (expected_policy.predicate_kind = 'owner_or_admin' AND effective_check IN ('(auth.uid()=user_id)oris_admin(auth.uid())', '((auth.uid()=user_id)oris_admin(auth.uid()))'))
+    effective_check_matches := (expected_policy.predicate_kind = 'owner' AND effective_check IN ('auth.uid()=user_id', '(auth.uid()=user_id)', 'user_id=auth.uid()', '(user_id=auth.uid())'))
+      OR (expected_policy.predicate_kind = 'owner_or_admin' AND effective_check IN ('(auth.uid()=user_id)oris_admin(auth.uid())', '((auth.uid()=user_id)oris_admin(auth.uid()))', '(user_id=auth.uid())oris_admin(auth.uid())', '((user_id=auth.uid())oris_admin(auth.uid()))'))
       OR (expected_policy.predicate_kind = 'admin' AND effective_check IN ('is_admin(auth.uid())', 'public.is_admin(auth.uid())'))
       OR (expected_policy.predicate_kind = 'super_admin' AND effective_check IN ('has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::app_role)'));
     IF expected_policy.policy_command = 'r' AND NOT using_matches THEN
