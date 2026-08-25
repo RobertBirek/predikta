@@ -168,7 +168,7 @@ require_cmd() {
 
 run_with_deadline() {
   local now remaining
-  local -a timeout_options=(--foreground --signal=KILL)
+  local -a timeout_options=(--signal=KILL)
   now="$(date +%s)"
   remaining=$((DEADLINE_EPOCH - now))
   [ "$remaining" -gt 0 ] || return 124
@@ -227,6 +227,22 @@ path_is_within() {
   [ "$path" = "$parent" ] || [[ "$path" = "$parent"/* ]]
 }
 
+is_system_work_root() {
+  case "$1" in
+    /|/bin|/boot|/dev|/etc|/home|/lib|/lib64|/media|/mnt|/opt|/proc|/root|/run|/sbin|/srv|/sys|/tmp|/usr|/var|/var/tmp) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+assert_safe_work_root() {
+  local owner mode
+  [ -d "$RESTORE_DRILL_WORK_ROOT" ] && [ ! -L "$RESTORE_DRILL_WORK_ROOT" ] || die 'RESTORE_DRILL_WORK_ROOT musi wskazywać istniejący katalog bez symlinków'
+  owner="$(stat -c '%u' "$RESTORE_DRILL_WORK_ROOT")"
+  mode="$(stat -c '%a' "$RESTORE_DRILL_WORK_ROOT")"
+  [[ "$mode" =~ ^[0-7]{3,4}$ ]] && [ "$owner" = "$(id -u)" ] && (( (8#$mode & 8#022) == 0 )) ||
+    die 'RESTORE_DRILL_WORK_ROOT musi należeć do bieżącego użytkownika i nie może być zapisywalny przez grupę ani innych'
+}
+
 assert_private_worker_directory() {
   local directory="$1" owner group mode
   [ -d "$directory" ] && [ ! -L "$directory" ] || die 'Katalog roboczy restore drillu jest niebezpieczny'
@@ -275,14 +291,18 @@ NODE
 prepare_restore_drill_work_parent() {
   local configured_root data_root
   [[ "$RESTORE_DRILL_WORK_ROOT" = /* ]] || die 'RESTORE_DRILL_WORK_ROOT musi być ścieżką absolutną'
-  RESTORE_DRILL_WORK_ROOT="$(realpath -m -- "$RESTORE_DRILL_WORK_ROOT")" || die 'Nie można znormalizować RESTORE_DRILL_WORK_ROOT'
+  [ ! -L "$RESTORE_DRILL_WORK_ROOT" ] || die 'RESTORE_DRILL_WORK_ROOT nie może być symlinkiem'
+  RESTORE_DRILL_WORK_ROOT="$(realpath -e -- "$RESTORE_DRILL_WORK_ROOT")" || die 'RESTORE_DRILL_WORK_ROOT musi wskazywać istniejący katalog'
   data_root="$DATA_ROOT"
   [[ "$data_root" = /* ]] || data_root="${DEPLOY_DIR}/${data_root}"
   data_root="$(realpath -m -- "$data_root")" || die 'Nie można znormalizować DATA_ROOT'
+  is_system_work_root "$RESTORE_DRILL_WORK_ROOT" && die 'RESTORE_DRILL_WORK_ROOT nie może wskazywać katalogu systemowego ani jego przodka'
   path_is_within "$RESTORE_DRILL_WORK_ROOT" "$PROJECT_ROOT" && die 'RESTORE_DRILL_WORK_ROOT musi znajdować się poza repozytorium'
   path_is_within "$RESTORE_DRILL_WORK_ROOT" "$data_root" && die 'RESTORE_DRILL_WORK_ROOT nie może wskazywać DATA_ROOT ani mountów produkcyjnych'
+  path_is_within "$PROJECT_ROOT" "$RESTORE_DRILL_WORK_ROOT" && die 'RESTORE_DRILL_WORK_ROOT nie może być przodkiem repozytorium'
+  path_is_within "$data_root" "$RESTORE_DRILL_WORK_ROOT" && die 'RESTORE_DRILL_WORK_ROOT nie może być przodkiem DATA_ROOT'
+  assert_safe_work_root
 
-  create_private_worker_directory "$RESTORE_DRILL_WORK_ROOT"
   WORK_PARENT="$RESTORE_DRILL_WORK_ROOT/$INSTANCE_PROJECT_NAME"
   create_private_worker_directory "$WORK_PARENT"
 }

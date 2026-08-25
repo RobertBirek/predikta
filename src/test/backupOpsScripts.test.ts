@@ -1857,6 +1857,7 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     try {
       mkdirSync(libraryDirectory, { recursive: true });
       mkdirSync(binDirectory);
+      mkdirSync(workRoot, { recursive: true, mode: 0o755 });
       copyFileSync(runRestoreDrillScript, script);
       copyFileSync(backupHealthLibrary, join(libraryDirectory, "backup-health.sh"));
       copyFileSync(restoreDrillComposeOverrideFile, join(deployDirectory, "compose.restore-drill.yaml"));
@@ -1971,10 +1972,13 @@ exit 99
     const binDirectory = join(directory, "bin");
     const script = join(scriptsDirectory, "run-restore-drill.sh");
     const workRoot = join("/var/tmp", `predikta-restore-drill-deadline-${directory.split("/").at(-1)}`);
+    const delayedMarker = join(directory, "delayed-child-marker");
+    const childPidFile = join(directory, "child.pid");
 
     try {
       mkdirSync(libraryDirectory, { recursive: true });
       mkdirSync(binDirectory);
+      mkdirSync(workRoot, { recursive: true, mode: 0o755 });
       copyFileSync(runRestoreDrillScript, script);
       copyFileSync(backupHealthLibrary, join(libraryDirectory, "backup-health.sh"));
       copyFileSync(restoreDrillComposeOverrideFile, join(deployDirectory, "compose.restore-drill.yaml"));
@@ -2002,7 +2006,7 @@ exit 99
       writeFileSync(
         join(binDirectory, "docker"),
         `#!/usr/bin/env bash
-if [ "$1" = image ] && [ "$2" = inspect ]; then exec bash -c 'trap "" TERM; while :; do sleep 1; done'; fi
+if [ "$1" = image ] && [ "$2" = inspect ]; then exec bash -c 'trap "" TERM INT HUP; (trap "" TERM INT HUP; printf "%s" "$BASHPID" > "$CHILD_PID_FILE"; sleep 2; : > "$CHILD_MARKER") & while :; do sleep 1; done'; fi
 if [ "$1" = ps ] || [ "$1" = volume ] || [ "$1" = network ]; then exit 0; fi
 exit 99
 `,
@@ -2018,6 +2022,8 @@ exit 99
           RESTORE_DRILL_ENABLED: "true",
           RESTORE_DRILL_ONCE: "true",
           TMPDIR: directory,
+          CHILD_MARKER: delayedMarker,
+          CHILD_PID_FILE: childPidFile,
         },
         timeout: 5_000,
       });
@@ -2026,9 +2032,77 @@ exit 99
       expect(result.status).not.toBe(0);
       expect(Date.now() - startedAt).toBeLessThan(4_000);
       expect(result.stderr).toContain("Brak lokalnego obrazu");
+      expect(existsSync(childPidFile)).toBe(true);
+      const childPid = Number(readFileSync(childPidFile, "utf8"));
+      expect(() => process.kill(childPid, 0)).toThrow();
+      spawnSync("sleep", ["3"]);
+      expect(existsSync(delayedMarker)).toBe(false);
     } finally {
       rmSync(directory, { force: true, recursive: true });
       rmSync(workRoot, { force: true, recursive: true });
+    }
+  });
+
+  it("odrzuca niebezpieczne bazy katalogu roboczego bez ich mutowania", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-work-root-"));
+    const projectDirectory = join(directory, "project");
+    const deployDirectory = join(projectDirectory, "deploy");
+    const scriptsDirectory = join(deployDirectory, "scripts");
+    const libraryDirectory = join(scriptsDirectory, "lib");
+    const binDirectory = join(directory, "bin");
+    const script = join(scriptsDirectory, "run-restore-drill.sh");
+    const mutationLog = join(directory, "mutations.log");
+
+    try {
+      mkdirSync(libraryDirectory, { recursive: true });
+      mkdirSync(binDirectory);
+      copyFileSync(runRestoreDrillScript, script);
+      copyFileSync(backupHealthLibrary, join(libraryDirectory, "backup-health.sh"));
+      writeFileSync(
+        join(binDirectory, "chown"),
+        `#!/usr/bin/env bash
+printf 'chown %s\\n' "$*" >> "$MUTATION_LOG"
+`,
+        { encoding: "utf8", mode: 0o755 },
+      );
+      writeFileSync(
+        join(binDirectory, "chmod"),
+        `#!/usr/bin/env bash
+printf 'chmod %s\\n' "$*" >> "$MUTATION_LOG"
+`,
+        { encoding: "utf8", mode: 0o755 },
+      );
+
+      for (const workRoot of ["/", "/opt", "/var", projectDirectory, join(deployDirectory, "data"), directory]) {
+        writeFileSync(
+          join(deployDirectory, ".env"),
+          [
+            "COMPOSE_PROJECT_NAME=work-root-test",
+            "DATA_ROOT=./data",
+            `RESTORE_DRILL_WORK_ROOT=${workRoot}`,
+            "RESTORE_DRILL_WORKER_UID=1000",
+            "RESTORE_DRILL_WORKER_GID=1000",
+            "RESTORE_DRILL_TIMEOUT_SECONDS=60",
+          ].join("\n"),
+          "utf8",
+        );
+        rmSync(mutationLog, { force: true });
+        const result = spawnSync("bash", [script, "--confirm-scratch"], {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            MUTATION_LOG: mutationLog,
+            PATH: `${binDirectory}:${process.env.PATH}`,
+            TMPDIR: directory,
+          },
+        });
+
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("RESTORE_DRILL_WORK_ROOT");
+        expect(existsSync(mutationLog) ? readFileSync(mutationLog, "utf8") : "").toBe("");
+      }
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
     }
   });
 
@@ -2240,12 +2314,42 @@ exit 99
 
   it("odrzuca stary obraz API bez CLI odszyfrowywania przed utworzeniem zasobów scratch", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-preflight-"));
+    const deployDirectory = join(directory, "project", "deploy");
+    const scriptsDirectory = join(deployDirectory, "scripts");
+    const libraryDirectory = join(scriptsDirectory, "lib");
     const binDirectory = join(directory, "bin");
     const dockerLog = join(directory, "docker.log");
     const dockerStub = join(binDirectory, "docker");
+    const script = join(scriptsDirectory, "run-restore-drill.sh");
+    const workRoot = join(directory, "work-root");
 
     try {
+      mkdirSync(libraryDirectory, { recursive: true });
       mkdirSync(binDirectory);
+      mkdirSync(workRoot, { mode: 0o755 });
+      copyFileSync(runRestoreDrillScript, script);
+      copyFileSync(backupHealthLibrary, join(libraryDirectory, "backup-health.sh"));
+      writeFileSync(
+        join(deployDirectory, ".env"),
+        [
+          "COMPOSE_PROJECT_NAME=preflight-test",
+          "DATA_ROOT=./data",
+          `RESTORE_DRILL_WORK_ROOT=${workRoot}`,
+          "RESTORE_DRILL_WORKER_UID=1000",
+          "RESTORE_DRILL_WORKER_GID=1000",
+          "RESTORE_DRILL_TIMEOUT_SECONDS=60",
+          "POSTGRES_PORT=5432",
+          "JWT_EXPIRY=3600",
+          "ADMINCORE_API_IMAGE=admincore-api:local",
+          "BACKUP_ENCRYPTION_KEY=test-encryption-key",
+          "BACKUP_SIGNING_KEY=test-signing-key",
+          "S3_BACKUP_ENDPOINT=https://s3.example.test",
+          "S3_BACKUP_BUCKET=backup-bucket",
+          "S3_BACKUP_ACCESS_KEY=test-access-key",
+          "S3_BACKUP_SECRET_KEY=test-secret-key",
+        ].join("\n"),
+        "utf8",
+      );
       writeFileSync(
         dockerStub,
         `#!/bin/sh
@@ -2259,7 +2363,7 @@ exit 99
         { encoding: "utf8", mode: 0o755 },
       );
 
-      const result = spawnSync("bash", [runRestoreDrillScript, "--confirm-scratch"], {
+      const result = spawnSync("bash", [script, "--confirm-scratch"], {
         encoding: "utf8",
         env: {
           ...process.env,
