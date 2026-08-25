@@ -2698,13 +2698,15 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(verifier).toContain("normalized_using text");
     expect(verifier).toContain("normalized_with_check text");
     expect(verifier).toContain("effective_check text");
+    expect(verifier).toContain("using_matches boolean");
+    expect(verifier).toContain("effective_check_matches boolean");
     expect(verifier).not.toContain("coalesce(pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck");
     expect(verifier).toContain("IF normalized_using = '' OR normalized_with_check <> '' THEN");
     expect(verifier).toContain(
       "effective_check := CASE WHEN normalized_with_check = '' THEN normalized_using ELSE normalized_with_check END",
     );
     expect(verifier).toContain(
-      "IF NOT predicate_matches THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch'",
+      "IF expected_policy.policy_command IN ('w', '*') AND (NOT using_matches OR NOT effective_check_matches) THEN",
     );
     expect(verifier).toContain("restore_drill_service_role_bypass_missing");
     expect(verifier).toContain("SET LOCAL ROLE anon");

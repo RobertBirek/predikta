@@ -46,7 +46,8 @@ DECLARE
   normalized_using text;
   normalized_with_check text;
   effective_check text;
-  predicate_matches boolean;
+  using_matches boolean;
+  effective_check_matches boolean;
 BEGIN
   SELECT * INTO expected FROM restore_drill_expectations;
 
@@ -152,11 +153,23 @@ BEGIN
       IF normalized_using = '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch'; END IF;
       effective_check := CASE WHEN normalized_with_check = '' THEN normalized_using ELSE normalized_with_check END;
     END IF;
-    predicate_matches := (expected_policy.predicate_kind = 'owner' AND effective_check IN ('auth.uid()=user_id', '(auth.uid()=user_id)'))
+    using_matches := (expected_policy.predicate_kind = 'owner' AND normalized_using IN ('auth.uid()=user_id', '(auth.uid()=user_id)'))
+      OR (expected_policy.predicate_kind = 'owner_or_admin' AND normalized_using IN ('(auth.uid()=user_id)oris_admin(auth.uid())', '((auth.uid()=user_id)oris_admin(auth.uid()))'))
+      OR (expected_policy.predicate_kind = 'admin' AND normalized_using IN ('is_admin(auth.uid())', 'public.is_admin(auth.uid())'))
+      OR (expected_policy.predicate_kind = 'super_admin' AND normalized_using IN ('has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::app_role)'));
+    effective_check_matches := (expected_policy.predicate_kind = 'owner' AND effective_check IN ('auth.uid()=user_id', '(auth.uid()=user_id)'))
       OR (expected_policy.predicate_kind = 'owner_or_admin' AND effective_check IN ('(auth.uid()=user_id)oris_admin(auth.uid())', '((auth.uid()=user_id)oris_admin(auth.uid()))'))
       OR (expected_policy.predicate_kind = 'admin' AND effective_check IN ('is_admin(auth.uid())', 'public.is_admin(auth.uid())'))
       OR (expected_policy.predicate_kind = 'super_admin' AND effective_check IN ('has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::app_role)'));
-    IF NOT predicate_matches THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch'; END IF;
+    IF expected_policy.policy_command = 'r' AND NOT using_matches THEN
+      RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch';
+    END IF;
+    IF expected_policy.policy_command = 'a' AND NOT effective_check_matches THEN
+      RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch';
+    END IF;
+    IF expected_policy.policy_command IN ('w', '*') AND (NOT using_matches OR NOT effective_check_matches) THEN
+      RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch';
+    END IF;
   END LOOP;
   IF EXISTS (
     SELECT 1 FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace
