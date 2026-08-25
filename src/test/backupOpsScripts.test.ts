@@ -2521,8 +2521,11 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(verifier).toContain("string_agg(version, E'\\n' ORDER BY version)");
     expect(verifier).toContain("restore_drill_migration_versions_mismatch");
     expect(verifier).toContain(
-      "ARRAY['user_roles', 'role_permissions', 'app_settings', 'auth_providers', 'smtp_settings', 'webhooks', 'setting_history', 'audit_logs', 'profiles', 'notifications', 'user_draw_journal']",
+      "ARRAY['user_roles', 'permissions', 'role_permissions', 'app_settings', 'auth_providers', 'smtp_settings', 'webhooks', 'setting_history', 'audit_logs', 'profiles', 'notifications', 'user_draw_journal']",
     );
+    expect(verifier).toContain("'permissions'");
+    expect(verifier).toContain("Admins can read permissions");
+    expect(verifier).toContain("Super admins can manage permissions");
     expect(verifier).toContain("restore_drill_critical_policy_public_or_anon");
     expect(verifier).toContain("restore_drill_critical_policy_contract_mismatch");
     expect(verifier).toContain("restore_drill_service_role_bypass_missing");
@@ -2534,6 +2537,16 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(verifier).toContain("restore_drill_regular_auth_provider_mutation_allowed");
     expect(verifier).toContain("restore_drill_regular_smtp_mutation_allowed");
     expect(verifier).toContain("restore_drill_regular_webhook_mutation_allowed");
+    expect(verifier).toContain("restore_drill_regular_permission_access_allowed");
+    expect(verifier).toContain("restore_drill_regular_permission_mutation_allowed");
+    expect(verifier).toContain("restore_drill_admin_permission_read_denied");
+    expect(verifier).toContain("restore_drill_admin_permission_mutation_allowed");
+    expect(verifier).toContain("restore_drill_admin_journal_cross_insert_allowed");
+    expect(verifier).toContain("restore_drill_admin_journal_cross_update_allowed");
+    expect(verifier).toContain("restore_drill_admin_journal_cross_delete_allowed");
+    expect(verifier).toContain("restore_drill_super_admin_permission_mutation_denied");
+    expect(verifier).toContain("restore_drill_super_admin_webhook_mutation_denied");
+    expect(verifier).toContain("restore_drill_super_admin_auth_provider_mutation_denied");
     expect(runner).toContain("expected_jwt_expiry");
     expect(runner).toContain('"count,latest_version,versions_sha256"');
     expect(runner).toContain("expected_migration_versions_sha256");
@@ -2547,6 +2560,17 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(runner).toContain("--no-psqlrc");
     expect(runner).toContain("stage=verify result=success");
     expect(runner).toContain("fail verify verification_failed");
+  });
+
+  it("uwzględnia końcową politykę insert notifications z kolejności migracji", () => {
+    const migration = readFileSync(
+      join(process.cwd(), "supabase/migrations/20260403104118_73590b81-45bf-46c5-871e-94a9ea30248d.sql"),
+      "utf8",
+    );
+
+    expect(migration).toContain('DROP POLICY "System can insert notifications" ON public.notifications');
+    expect(migration).toContain('CREATE POLICY "Admins or self can insert notifications"');
+    expect(readFileSync(restoreDrillVerifierScript, "utf8")).toContain("Admins or self can insert notifications");
   });
 
   it("odbiera anon i authenticated bezpośredni INSERT do audytu bez naruszenia trusted paths", () => {

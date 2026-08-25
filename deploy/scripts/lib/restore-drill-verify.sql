@@ -66,7 +66,7 @@ BEGIN
   FOREACH required_extension IN ARRAY ARRAY['pg_cron', 'pg_graphql', 'pg_net', 'pg_stat_statements', 'pgcrypto', 'pgjwt', 'plpgsql', 'supabase_vault', 'uuid-ossp'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = required_extension) THEN RAISE EXCEPTION 'restore_drill_extension_missing'; END IF;
   END LOOP;
-  IF to_regclass('public.profiles') IS NULL OR to_regclass('public.notifications') IS NULL OR to_regclass('public.user_draw_journal') IS NULL OR to_regclass('public.draw_games') IS NULL OR to_regclass('public.draw_results') IS NULL OR to_regclass('public.draw_result_tiers') IS NULL OR to_regclass('public.app_settings') IS NULL OR to_regclass('public.auth_providers') IS NULL OR to_regclass('public.smtp_settings') IS NULL OR to_regclass('public.webhooks') IS NULL OR to_regclass('public.setting_history') IS NULL OR to_regclass('public.audit_logs') IS NULL OR to_regclass('public.user_roles') IS NULL OR to_regclass('public.role_permissions') IS NULL OR to_regclass('auth.users') IS NULL OR to_regclass('storage.buckets') IS NULL OR to_regclass('storage.objects') IS NULL OR to_regclass('supabase_migrations.schema_migrations') IS NULL THEN RAISE EXCEPTION 'restore_drill_table_missing'; END IF;
+  IF to_regclass('public.profiles') IS NULL OR to_regclass('public.notifications') IS NULL OR to_regclass('public.user_draw_journal') IS NULL OR to_regclass('public.draw_games') IS NULL OR to_regclass('public.draw_results') IS NULL OR to_regclass('public.draw_result_tiers') IS NULL OR to_regclass('public.app_settings') IS NULL OR to_regclass('public.auth_providers') IS NULL OR to_regclass('public.smtp_settings') IS NULL OR to_regclass('public.webhooks') IS NULL OR to_regclass('public.setting_history') IS NULL OR to_regclass('public.audit_logs') IS NULL OR to_regclass('public.user_roles') IS NULL OR to_regclass('public.permissions') IS NULL OR to_regclass('public.role_permissions') IS NULL OR to_regclass('auth.users') IS NULL OR to_regclass('storage.buckets') IS NULL OR to_regclass('storage.objects') IS NULL OR to_regclass('supabase_migrations.schema_migrations') IS NULL THEN RAISE EXCEPTION 'restore_drill_table_missing'; END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'user_roles' AND t.tgname = 'trg_prevent_last_super_admin_loss' AND t.tgenabled IN ('O', 'A') AND t.tgfoid = 'public.prevent_last_super_admin_loss()'::regprocedure) THEN RAISE EXCEPTION 'restore_drill_super_admin_trigger_missing'; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'auth_providers' AND t.tgname = 'trg_prevent_last_auth_provider_disabled' AND t.tgenabled IN ('O', 'A') AND t.tgfoid = 'public.prevent_last_auth_provider_disabled()'::regprocedure) THEN RAISE EXCEPTION 'restore_drill_auth_provider_trigger_missing'; END IF;
@@ -78,7 +78,7 @@ BEGIN
     IF NOT has_schema_privilege(counted_table, 'public', 'USAGE') THEN RAISE EXCEPTION 'restore_drill_public_usage_missing'; END IF;
   END LOOP;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role' AND rolbypassrls) THEN RAISE EXCEPTION 'restore_drill_service_role_bypass_missing'; END IF;
-  FOREACH counted_table IN ARRAY ARRAY['user_roles', 'role_permissions', 'app_settings', 'auth_providers', 'smtp_settings', 'webhooks', 'setting_history', 'audit_logs', 'profiles', 'notifications', 'user_draw_journal'] LOOP
+  FOREACH counted_table IN ARRAY ARRAY['user_roles', 'permissions', 'role_permissions', 'app_settings', 'auth_providers', 'smtp_settings', 'webhooks', 'setting_history', 'audit_logs', 'profiles', 'notifications', 'user_draw_journal'] LOOP
     FOREACH required_privilege IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE'] LOOP
       IF NOT has_table_privilege('service_role', format('public.%I', counted_table), required_privilege) THEN RAISE EXCEPTION 'restore_drill_service_role_acl_missing'; END IF;
     END LOOP;
@@ -95,7 +95,7 @@ BEGIN
     END LOOP;
   END LOOP;
 
-  FOREACH counted_table IN ARRAY ARRAY['user_roles', 'role_permissions', 'app_settings', 'auth_providers', 'smtp_settings', 'webhooks', 'setting_history', 'audit_logs', 'profiles', 'notifications', 'user_draw_journal'] LOOP
+  FOREACH counted_table IN ARRAY ARRAY['user_roles', 'permissions', 'role_permissions', 'app_settings', 'auth_providers', 'smtp_settings', 'webhooks', 'setting_history', 'audit_logs', 'profiles', 'notifications', 'user_draw_journal'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = counted_table AND c.relrowsecurity) THEN RAISE EXCEPTION 'restore_drill_rls_disabled'; END IF;
     IF EXISTS (SELECT 1 FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = counted_table AND (0 = ANY(p.polroles) OR (SELECT oid FROM pg_roles WHERE rolname = 'anon') = ANY(p.polroles))) THEN RAISE EXCEPTION 'restore_drill_critical_policy_public_or_anon'; END IF;
   END LOOP;
@@ -104,6 +104,8 @@ BEGIN
   FOR expected_policy IN
     SELECT * FROM (VALUES
       ('user_roles', 'Users can view own roles', 'r', 'owner_or_admin'),
+      ('permissions', 'Admins can read permissions', 'r', 'admin'),
+      ('permissions', 'Super admins can manage permissions', '*', 'super_admin'),
       ('role_permissions', 'Admins can read role_permissions', 'r', 'admin'),
       ('role_permissions', 'Super admins can manage role_permissions', '*', 'super_admin'),
       ('app_settings', 'Admins can read app settings', 'r', 'admin'),
@@ -143,10 +145,10 @@ BEGIN
   END LOOP;
   IF EXISTS (
     SELECT 1 FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public' AND c.relname = ANY (ARRAY['user_roles', 'role_permissions', 'app_settings', 'auth_providers', 'smtp_settings', 'webhooks', 'setting_history', 'audit_logs', 'profiles', 'notifications', 'user_draw_journal'])
+    WHERE n.nspname = 'public' AND c.relname = ANY (ARRAY['user_roles', 'permissions', 'role_permissions', 'app_settings', 'auth_providers', 'smtp_settings', 'webhooks', 'setting_history', 'audit_logs', 'profiles', 'notifications', 'user_draw_journal'])
       AND NOT EXISTS (
         SELECT 1 FROM (VALUES
-          ('user_roles', 'Users can view own roles', 'r'), ('role_permissions', 'Admins can read role_permissions', 'r'), ('role_permissions', 'Super admins can manage role_permissions', '*'),
+          ('user_roles', 'Users can view own roles', 'r'), ('permissions', 'Admins can read permissions', 'r'), ('permissions', 'Super admins can manage permissions', '*'), ('role_permissions', 'Admins can read role_permissions', 'r'), ('role_permissions', 'Super admins can manage role_permissions', '*'),
           ('app_settings', 'Admins can read app settings', 'r'), ('app_settings', 'Super admins can manage app settings', '*'), ('auth_providers', 'Super admins can read auth providers', 'r'), ('auth_providers', 'Super admins can manage auth providers', '*'),
           ('smtp_settings', 'Super admins can read smtp settings', 'r'), ('smtp_settings', 'Super admins can manage smtp settings', '*'), ('webhooks', 'Admins can read webhooks', 'r'),
           ('webhooks', 'Super admins can manage webhooks', '*'), ('setting_history', 'Admins can read setting history', 'r'), ('audit_logs', 'Admins can read audit logs', 'r'), ('audit_logs', 'Users can read own audit logs', 'r'),
@@ -195,6 +197,8 @@ DECLARE
   fixture_provider_b uuid := '9e2f9c8a-2c8e-4b04-9d9a-000000000005';
   fixture_super_admin_b uuid := '9e2f9c8a-2c8e-4b04-9d9a-000000000006';
   fixture_super_admin_c uuid := '9e2f9c8a-2c8e-4b04-9d9a-000000000007';
+  fixture_super_permission uuid;
+  fixture_super_webhook uuid;
   rows_affected integer;
   visible_rows integer;
 BEGIN
@@ -341,6 +345,8 @@ BEGIN
   IF visible_rows <> 1 THEN RAISE EXCEPTION 'restore_drill_regular_own_audit_unavailable'; END IF;
   SELECT count(*) INTO visible_rows FROM public.audit_logs WHERE user_id = fixture_user_b;
   IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_regular_cross_user_audit_allowed'; END IF;
+  SELECT count(*) INTO visible_rows FROM public.permissions WHERE code = 'restore_drill.fixture';
+  IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_regular_permission_access_allowed'; END IF;
   UPDATE public.app_settings SET value = '{"fixture":false}' WHERE key = 'restore_drill_fixture';
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_regular_settings_mutation_allowed'; END IF;
@@ -353,6 +359,9 @@ BEGIN
   UPDATE public.webhooks SET is_active = false WHERE name = 'restore-drill-fixture';
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_regular_webhook_mutation_allowed'; END IF;
+  UPDATE public.permissions SET name = 'restore-drill-regular' WHERE code = 'restore_drill.fixture';
+  GET DIAGNOSTICS rows_affected = ROW_COUNT;
+  IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_regular_permission_mutation_allowed'; END IF;
 
   RESET ROLE;
   INSERT INTO public.user_roles (user_id, role) VALUES (fixture_user_a, 'admin');
@@ -364,6 +373,8 @@ BEGIN
   IF visible_rows <> 1 THEN RAISE EXCEPTION 'restore_drill_admin_role_read_denied'; END IF;
   SELECT count(*) INTO visible_rows FROM public.role_permissions WHERE role = 'admin';
   IF visible_rows <> 1 THEN RAISE EXCEPTION 'restore_drill_admin_role_permission_read_denied'; END IF;
+  SELECT count(*) INTO visible_rows FROM public.permissions WHERE code = 'restore_drill.fixture';
+  IF visible_rows <> 1 THEN RAISE EXCEPTION 'restore_drill_admin_permission_read_denied'; END IF;
   SELECT count(*) INTO visible_rows FROM public.app_settings WHERE key = 'restore_drill_fixture';
   IF visible_rows <> 1 THEN RAISE EXCEPTION 'restore_drill_admin_settings_read_denied'; END IF;
   SELECT count(*) INTO visible_rows FROM public.webhooks WHERE name = 'restore-drill-fixture';
@@ -379,8 +390,23 @@ BEGIN
   UPDATE public.app_settings SET value = '{"fixture":false}' WHERE key = 'restore_drill_fixture';
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_admin_super_admin_setting_mutation_allowed'; END IF;
+  UPDATE public.permissions SET name = 'restore-drill-admin' WHERE code = 'restore_drill.fixture';
+  GET DIAGNOSTICS rows_affected = ROW_COUNT;
+  IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_admin_permission_mutation_allowed'; END IF;
   SELECT count(*) INTO visible_rows FROM public.user_draw_journal WHERE user_id = fixture_user_b;
   IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_admin_journal_cross_user_allowed'; END IF;
+  BEGIN
+    INSERT INTO public.user_draw_journal (user_id, game_id, title, main_numbers)
+    VALUES (fixture_user_b, fixture_game, 'restore-drill-admin-cross-user', ARRAY[1, 2, 3, 4, 5]);
+    RAISE EXCEPTION 'restore_drill_admin_journal_cross_insert_allowed';
+  EXCEPTION WHEN insufficient_privilege OR check_violation THEN NULL;
+  END;
+  UPDATE public.user_draw_journal SET title = 'restore-drill-admin-cross-update' WHERE user_id = fixture_user_b;
+  GET DIAGNOSTICS rows_affected = ROW_COUNT;
+  IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_admin_journal_cross_update_allowed'; END IF;
+  DELETE FROM public.user_draw_journal WHERE user_id = fixture_user_b;
+  GET DIAGNOSTICS rows_affected = ROW_COUNT;
+  IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_admin_journal_cross_delete_allowed'; END IF;
 
   RESET ROLE;
   SET LOCAL ROLE authenticated;
@@ -392,12 +418,39 @@ BEGIN
   UPDATE public.app_settings SET value = '{"fixture":false}' WHERE key = 'restore_drill_fixture';
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_super_admin_access_denied'; END IF;
+  INSERT INTO public.permissions (code, name) VALUES ('restore_drill.super', 'Restore drill super permission')
+  RETURNING id INTO fixture_super_permission;
+  UPDATE public.permissions SET name = 'Restore drill super permission updated' WHERE id = fixture_super_permission;
+  GET DIAGNOSTICS rows_affected = ROW_COUNT;
+  IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_super_admin_permission_mutation_denied'; END IF;
+  INSERT INTO public.role_permissions (role, permission_id) VALUES ('user', fixture_super_permission);
+  GET DIAGNOSTICS rows_affected = ROW_COUNT;
+  IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_super_admin_permission_mutation_denied'; END IF;
+  DELETE FROM public.role_permissions WHERE role = 'user' AND permission_id = fixture_super_permission;
+  GET DIAGNOSTICS rows_affected = ROW_COUNT;
+  IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_super_admin_permission_mutation_denied'; END IF;
+  DELETE FROM public.permissions WHERE id = fixture_super_permission;
+  GET DIAGNOSTICS rows_affected = ROW_COUNT;
+  IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_super_admin_permission_mutation_denied'; END IF;
+  INSERT INTO public.webhooks (name, url) VALUES ('restore-drill-super-webhook', 'https://restore-drill.invalid/super')
+  RETURNING id INTO fixture_super_webhook;
+  UPDATE public.webhooks SET name = 'restore-drill-super-webhook-updated' WHERE id = fixture_super_webhook;
+  GET DIAGNOSTICS rows_affected = ROW_COUNT;
+  IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_super_admin_webhook_mutation_denied'; END IF;
+  DELETE FROM public.webhooks WHERE id = fixture_super_webhook;
+  GET DIAGNOSTICS rows_affected = ROW_COUNT;
+  IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_super_admin_webhook_mutation_denied'; END IF;
+  UPDATE public.auth_providers SET display_order = 1 WHERE id = fixture_provider_b;
+  GET DIAGNOSTICS rows_affected = ROW_COUNT;
+  IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_super_admin_auth_provider_mutation_denied'; END IF;
 
   RESET ROLE;
   SET LOCAL ROLE anon;
   SELECT count(*) INTO visible_rows FROM public.profiles WHERE user_id = fixture_user_a;
   IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
   SELECT count(*) INTO visible_rows FROM public.user_roles WHERE user_id = fixture_user_a;
+  IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
+  SELECT count(*) INTO visible_rows FROM public.permissions WHERE code = 'restore_drill.fixture';
   IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
   SELECT count(*) INTO visible_rows FROM public.app_settings WHERE key = 'restore_drill_fixture';
   IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
