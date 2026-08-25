@@ -43,7 +43,10 @@ DECLARE
   actual_versions_sha256 text;
   critical_table text;
   expected_policy record;
-  normalized_predicate text;
+  normalized_using text;
+  normalized_with_check text;
+  effective_check text;
+  predicate_matches boolean;
 BEGIN
   SELECT * INTO expected FROM restore_drill_expectations;
 
@@ -128,20 +131,32 @@ BEGIN
       ('user_draw_journal', 'Users can CRUD own journal entries', '*', 'owner')
     ) AS contract(table_name, policy_name, policy_command, predicate_kind)
   LOOP
-    SELECT regexp_replace(lower(coalesce(pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid), '')), '[[:space:]]+', '', 'g')
-      INTO normalized_predicate
+    SELECT
+      regexp_replace(lower(coalesce(pg_get_expr(p.polqual, p.polrelid), '')), '[[:space:]]+', '', 'g'),
+      regexp_replace(lower(coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '')), '[[:space:]]+', '', 'g')
+      INTO normalized_using, normalized_with_check
       FROM pg_policy p
       JOIN pg_class c ON c.oid = p.polrelid
       JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'public' AND c.relname = expected_policy.table_name
+    WHERE n.nspname = 'public' AND c.relname = expected_policy.table_name
         AND p.polname = expected_policy.policy_name AND p.polcmd = expected_policy.policy_command
         AND p.polroles = ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'authenticated')];
     IF NOT FOUND THEN RAISE EXCEPTION 'restore_drill_critical_policy_contract_mismatch'; END IF;
-    IF (expected_policy.predicate_kind = 'owner' AND normalized_predicate NOT IN ('auth.uid()=user_id', '(auth.uid()=user_id)'))
-      OR (expected_policy.predicate_kind = 'owner_or_admin' AND normalized_predicate NOT IN ('(auth.uid()=user_id)oris_admin(auth.uid())', '((auth.uid()=user_id)oris_admin(auth.uid()))'))
-      OR (expected_policy.predicate_kind = 'admin' AND normalized_predicate NOT IN ('is_admin(auth.uid())', 'public.is_admin(auth.uid())'))
-      OR (expected_policy.predicate_kind = 'super_admin' AND normalized_predicate NOT IN ('has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::app_role)'))
-    THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch'; END IF;
+    IF expected_policy.policy_command = 'r' THEN
+      IF normalized_using = '' OR normalized_with_check <> '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch'; END IF;
+      effective_check := normalized_using;
+    ELSIF expected_policy.policy_command = 'a' THEN
+      IF normalized_using <> '' OR normalized_with_check = '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch'; END IF;
+      effective_check := normalized_with_check;
+    ELSE
+      IF normalized_using = '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch'; END IF;
+      effective_check := CASE WHEN normalized_with_check = '' THEN normalized_using ELSE normalized_with_check END;
+    END IF;
+    predicate_matches := (expected_policy.predicate_kind = 'owner' AND effective_check IN ('auth.uid()=user_id', '(auth.uid()=user_id)'))
+      OR (expected_policy.predicate_kind = 'owner_or_admin' AND effective_check IN ('(auth.uid()=user_id)oris_admin(auth.uid())', '((auth.uid()=user_id)oris_admin(auth.uid()))'))
+      OR (expected_policy.predicate_kind = 'admin' AND effective_check IN ('is_admin(auth.uid())', 'public.is_admin(auth.uid())'))
+      OR (expected_policy.predicate_kind = 'super_admin' AND effective_check IN ('has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::app_role)'));
+    IF NOT predicate_matches THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch'; END IF;
   END LOOP;
   IF EXISTS (
     SELECT 1 FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -276,6 +291,11 @@ BEGIN
   UPDATE public.profiles SET first_name = 'restore-drill-a' WHERE user_id = fixture_user_a;
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_rls_own_profile_mutation_denied'; END IF;
+  BEGIN
+    UPDATE public.profiles SET user_id = fixture_user_b WHERE user_id = fixture_user_a;
+    RAISE EXCEPTION 'restore_drill_rls_owner_change_allowed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   UPDATE public.profiles SET first_name = 'restore-drill-b' WHERE user_id = fixture_user_b;
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_rls_cross_user_allowed'; END IF;
@@ -285,7 +305,7 @@ BEGIN
   BEGIN
     INSERT INTO public.profiles (user_id) VALUES (fixture_user_b) ON CONFLICT (user_id) DO NOTHING;
     RAISE EXCEPTION 'restore_drill_rls_cross_user_allowed';
-  EXCEPTION WHEN insufficient_privilege OR check_violation THEN NULL;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 
   SELECT count(*) INTO visible_rows FROM public.notifications WHERE user_id = fixture_user_a;
@@ -295,6 +315,11 @@ BEGIN
   UPDATE public.notifications SET is_read = true WHERE user_id = fixture_user_a;
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_rls_own_notification_mutation_denied'; END IF;
+  BEGIN
+    UPDATE public.notifications SET user_id = fixture_user_b WHERE user_id = fixture_user_a;
+    RAISE EXCEPTION 'restore_drill_rls_owner_change_allowed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   UPDATE public.notifications SET is_read = true WHERE user_id = fixture_user_b;
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_rls_cross_user_allowed'; END IF;
@@ -304,7 +329,7 @@ BEGIN
   BEGIN
     INSERT INTO public.notifications (user_id, title) VALUES (fixture_user_b, 'restore-drill-regular-cross-user');
     RAISE EXCEPTION 'restore_drill_rls_cross_user_allowed';
-  EXCEPTION WHEN insufficient_privilege OR check_violation THEN NULL;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 
   SELECT count(*) INTO visible_rows FROM public.user_draw_journal WHERE user_id = fixture_user_a;
@@ -314,6 +339,11 @@ BEGIN
   UPDATE public.user_draw_journal SET title = 'restore-drill-a-updated' WHERE user_id = fixture_user_a;
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_rls_own_journal_mutation_denied'; END IF;
+  BEGIN
+    UPDATE public.user_draw_journal SET user_id = fixture_user_b WHERE user_id = fixture_user_a;
+    RAISE EXCEPTION 'restore_drill_rls_owner_change_allowed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   UPDATE public.user_draw_journal SET title = 'restore-drill-b-updated' WHERE user_id = fixture_user_b;
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_rls_cross_user_allowed'; END IF;
@@ -324,7 +354,7 @@ BEGIN
     INSERT INTO public.user_draw_journal (user_id, game_id, title, main_numbers)
     VALUES (fixture_user_b, fixture_game, 'restore-drill-cross-user', ARRAY[1, 2, 3, 4, 5]);
     RAISE EXCEPTION 'restore_drill_rls_cross_user_allowed';
-  EXCEPTION WHEN insufficient_privilege OR check_violation THEN NULL;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 
   SELECT count(*) INTO visible_rows FROM public.user_roles WHERE user_id = fixture_user_a;
@@ -399,11 +429,14 @@ BEGIN
     INSERT INTO public.user_draw_journal (user_id, game_id, title, main_numbers)
     VALUES (fixture_user_b, fixture_game, 'restore-drill-admin-cross-user', ARRAY[1, 2, 3, 4, 5]);
     RAISE EXCEPTION 'restore_drill_admin_journal_cross_insert_allowed';
-  EXCEPTION WHEN insufficient_privilege OR check_violation THEN NULL;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   UPDATE public.user_draw_journal SET title = 'restore-drill-admin-cross-update' WHERE user_id = fixture_user_b;
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_admin_journal_cross_update_allowed'; END IF;
+  UPDATE public.user_draw_journal SET user_id = fixture_user_a WHERE user_id = fixture_user_b;
+  GET DIAGNOSTICS rows_affected = ROW_COUNT;
+  IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_admin_journal_owner_change_allowed'; END IF;
   DELETE FROM public.user_draw_journal WHERE user_id = fixture_user_b;
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_admin_journal_cross_delete_allowed'; END IF;

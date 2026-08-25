@@ -2695,6 +2695,17 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(verifier).toContain("Super admins can manage permissions");
     expect(verifier).toContain("restore_drill_critical_policy_public_or_anon");
     expect(verifier).toContain("restore_drill_critical_policy_contract_mismatch");
+    expect(verifier).toContain("normalized_using text");
+    expect(verifier).toContain("normalized_with_check text");
+    expect(verifier).toContain("effective_check text");
+    expect(verifier).not.toContain("coalesce(pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck");
+    expect(verifier).toContain("IF normalized_using = '' OR normalized_with_check <> '' THEN");
+    expect(verifier).toContain(
+      "effective_check := CASE WHEN normalized_with_check = '' THEN normalized_using ELSE normalized_with_check END",
+    );
+    expect(verifier).toContain(
+      "IF NOT predicate_matches THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch'",
+    );
     expect(verifier).toContain("restore_drill_service_role_bypass_missing");
     expect(verifier).toContain("SET LOCAL ROLE anon");
     expect(verifier).toContain("restore_drill_anon_access_allowed");
@@ -2714,6 +2725,9 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(verifier).toContain("restore_drill_super_admin_permission_mutation_denied");
     expect(verifier).toContain("restore_drill_super_admin_webhook_mutation_denied");
     expect(verifier).toContain("restore_drill_super_admin_auth_provider_mutation_denied");
+    expect(verifier).toContain("restore_drill_rls_owner_change_allowed");
+    expect(verifier).toContain("restore_drill_admin_journal_owner_change_allowed");
+    expect(verifier).not.toContain("OR check_violation");
     expect(runner).toContain("expected_jwt_expiry");
     expect(runner).toContain('"count,latest_version,versions_sha256"');
     expect(runner).toContain("expected_migration_versions_sha256");
