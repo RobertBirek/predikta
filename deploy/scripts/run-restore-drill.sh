@@ -168,7 +168,7 @@ require_cmd() {
 
 run_with_deadline() {
   local now remaining
-  local -a timeout_options=(--foreground --kill-after=30s --signal=TERM)
+  local -a timeout_options=(--foreground --signal=KILL)
   now="$(date +%s)"
   remaining=$((DEADLINE_EPOCH - now))
   [ "$remaining" -gt 0 ] || return 124

@@ -1999,7 +1999,7 @@ exit 99
       writeFileSync(
         join(binDirectory, "docker"),
         `#!/usr/bin/env bash
-if [ "$1" = image ] && [ "$2" = inspect ]; then exec sleep 10; fi
+if [ "$1" = image ] && [ "$2" = inspect ]; then exec bash -c 'trap "" TERM; while :; do sleep 1; done'; fi
 if [ "$1" = ps ] || [ "$1" = volume ] || [ "$1" = network ]; then exit 0; fi
 exit 99
 `,
