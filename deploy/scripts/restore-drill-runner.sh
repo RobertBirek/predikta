@@ -103,19 +103,21 @@ if (
   Object.keys(expectations.record_counts).length !== tables.length || Object.keys(expectations.record_counts).some((key) => !tables.includes(key)) ||
   tables.some((table) => !Number.isSafeInteger(expectations.record_counts[table]) || expectations.record_counts[table] < 0) ||
   !expectations.migration_history || typeof expectations.migration_history !== "object" || Array.isArray(expectations.migration_history) ||
-  Object.keys(expectations.migration_history).sort().join(",") !== "count,latest_version" ||
+  Object.keys(expectations.migration_history).sort().join(",") !== "count,latest_version,versions_sha256" ||
   !Number.isSafeInteger(expectations.migration_history.count) || expectations.migration_history.count < 0 ||
-  typeof expectations.migration_history.latest_version !== "string" || !/^[A-Za-z0-9._-]+$/.test(expectations.migration_history.latest_version)
+  typeof expectations.migration_history.latest_version !== "string" || !/^[A-Za-z0-9._-]+$/.test(expectations.migration_history.latest_version) ||
+  typeof expectations.migration_history.versions_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(expectations.migration_history.versions_sha256)
 ) process.exit(1);
 process.stdout.write([
   expectations.migration_history.count,
   expectations.migration_history.latest_version,
+  expectations.migration_history.versions_sha256,
   ...tables.map((table) => expectations.record_counts[table]),
 ].join("\n"));
 NODE
 )" || fail payload invalid_expectations
   mapfile -t EXPECTATION_VALUES <<< "$values"
-  [ "${#EXPECTATION_VALUES[@]}" -eq 8 ] || fail payload invalid_expectations
+  [ "${#EXPECTATION_VALUES[@]}" -eq 9 ] || fail payload invalid_expectations
 }
 
 main() {
@@ -165,8 +167,8 @@ NODE
   PGPASSWORD="$POSTGRES_PASSWORD" psql -X --no-psqlrc \
     --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" --username postgres --dbname "$RESTORE_DRILL_DATABASE" \
     -v ON_ERROR_STOP=1 -v expected_run_id="$RESTORE_DRILL_RUN_ID" -v expected_jwt_sha256="$JWT_SHA256" -v expected_jwt_expiry="$JWT_EXPIRY" \
-    -v expected_migration_count="${EXPECTATION_VALUES[0]}" -v expected_migration_latest_version="${EXPECTATION_VALUES[1]}" \
-    -v expected_draw_results_count="${EXPECTATION_VALUES[2]}" -v expected_draw_result_tiers_count="${EXPECTATION_VALUES[3]}" -v expected_profiles_count="${EXPECTATION_VALUES[4]}" -v expected_draw_games_count="${EXPECTATION_VALUES[5]}" -v expected_notifications_count="${EXPECTATION_VALUES[6]}" -v expected_user_draw_journal_count="${EXPECTATION_VALUES[7]}" \
+    -v expected_migration_count="${EXPECTATION_VALUES[0]}" -v expected_migration_latest_version="${EXPECTATION_VALUES[1]}" -v expected_migration_versions_sha256="${EXPECTATION_VALUES[2]}" \
+    -v expected_draw_results_count="${EXPECTATION_VALUES[3]}" -v expected_draw_result_tiers_count="${EXPECTATION_VALUES[4]}" -v expected_profiles_count="${EXPECTATION_VALUES[5]}" -v expected_draw_games_count="${EXPECTATION_VALUES[6]}" -v expected_notifications_count="${EXPECTATION_VALUES[7]}" -v expected_user_draw_journal_count="${EXPECTATION_VALUES[8]}" \
     --file "$VERIFIER_PATH" >/dev/null 2>&1 || fail verify verification_failed
   printf 'stage=verify result=success\n'
 }

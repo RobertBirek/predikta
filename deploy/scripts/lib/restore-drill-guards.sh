@@ -373,6 +373,7 @@ NODE
 restore_drill_write_verification_expectations() {
   local directory="$1" payload_directory="$2"
   RESTORE_DRILL_DIRECTORY="$directory" RESTORE_DRILL_PAYLOAD_DIRECTORY="$payload_directory" node --input-type=module - <<'NODE'
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
@@ -383,6 +384,10 @@ const countTables = ["draw_results", "draw_result_tiers", "profiles", "draw_game
 const manifest = JSON.parse(readFileSync(resolve(directory, "manifest.json"), "utf8"));
 const counts = manifest?.record_counts;
 const migration = manifest?.migration_history;
+const migrationIndex = JSON.parse(readFileSync(resolve(directory, "migration-history/index.json"), "utf8"));
+const versions = Array.isArray(migrationIndex?.migrations)
+  ? migrationIndex.migrations.map((entry) => entry?.file?.replace(/\.sql$/, "")).sort()
+  : [];
 if (
   relative(payloadDirectory, output) !== "verification-expectations.json" ||
   existsSync(output) ||
@@ -391,11 +396,17 @@ if (
   Object.keys(counts).length !== countTables.length || Object.keys(counts).some((key) => !countTables.includes(key)) ||
   countTables.some((table) => !Number.isSafeInteger(counts[table]) || counts[table] < 0) ||
   !migration || !Number.isSafeInteger(migration.count) || migration.count < 0 ||
-  typeof migration.latest_version !== "string" || !/^[A-Za-z0-9._-]+$/.test(migration.latest_version)
+  typeof migration.latest_version !== "string" || !/^[A-Za-z0-9._-]+$/.test(migration.latest_version) ||
+  versions.length !== migration.count || versions.some((version) => typeof version !== "string" || !/^[A-Za-z0-9._-]+$/.test(version)) ||
+  new Set(versions).size !== versions.length || migration.latest_version !== versions.at(-1)
 ) process.exit(1);
 writeFileSync(output, JSON.stringify({
   record_counts: Object.fromEntries(countTables.map((table) => [table, counts[table]])),
-  migration_history: { count: migration.count, latest_version: migration.latest_version },
+  migration_history: {
+    count: migration.count,
+    latest_version: migration.latest_version,
+    versions_sha256: createHash("sha256").update(versions.join("\n"), "utf8").digest("hex"),
+  },
 }), { encoding: "utf8", flag: "wx", mode: 0o400 });
 chmodSync(output, 0o400);
 NODE

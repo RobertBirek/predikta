@@ -707,6 +707,9 @@ restore_drill_write_verification_expectations ${JSON.stringify(directory)} ${JSO
         migration_history: {
           count: projectMigrations.length,
           latest_version: projectMigrations.at(-1)!.replace(/\.sql$/, ""),
+          versions_sha256: createHash("sha256")
+            .update(projectMigrations.map((file) => file.replace(/\.sql$/, "")).join("\n"))
+            .digest("hex"),
         },
       });
       expect(statSync(join(payloadDirectory, "verification-expectations.json")).mode & 0o777).toBe(0o400);
@@ -2514,7 +2517,26 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
       "current_setting('predikta.restore_drill_jwt_sha256', true) IS DISTINCT FROM expected.jwt_sha256",
     );
     expect(verifier).toContain("current_setting('app.settings.jwt_exp', true) IS DISTINCT FROM expected.jwt_expiry");
+    expect(verifier).toContain("migration_versions_sha256 text NOT NULL");
+    expect(verifier).toContain("string_agg(version, E'\\n' ORDER BY version)");
+    expect(verifier).toContain("restore_drill_migration_versions_mismatch");
+    expect(verifier).toContain(
+      "ARRAY['user_roles', 'role_permissions', 'app_settings', 'auth_providers', 'smtp_settings', 'webhooks', 'setting_history', 'audit_logs', 'profiles', 'notifications', 'user_draw_journal']",
+    );
+    expect(verifier).toContain("restore_drill_critical_policy_public_or_anon");
+    expect(verifier).toContain("restore_drill_critical_policy_contract_mismatch");
+    expect(verifier).toContain("restore_drill_service_role_bypass_missing");
+    expect(verifier).toContain("SET LOCAL ROLE anon");
+    expect(verifier).toContain("restore_drill_anon_access_allowed");
+    expect(verifier).toContain("restore_drill_admin_journal_cross_user_allowed");
+    expect(verifier).toContain("restore_drill_super_admin_access_denied");
+    expect(verifier).toContain("restore_drill_regular_settings_mutation_allowed");
+    expect(verifier).toContain("restore_drill_regular_auth_provider_mutation_allowed");
+    expect(verifier).toContain("restore_drill_regular_smtp_mutation_allowed");
+    expect(verifier).toContain("restore_drill_regular_webhook_mutation_allowed");
     expect(runner).toContain("expected_jwt_expiry");
+    expect(runner).toContain('"count,latest_version,versions_sha256"');
+    expect(runner).toContain("expected_migration_versions_sha256");
     expect(verifier).toContain("cron.launch_active_jobs");
     expect(verifier).toContain("user_draw_journal");
     expect(verifier).toContain("RAISE EXCEPTION 'restore_drill_");
