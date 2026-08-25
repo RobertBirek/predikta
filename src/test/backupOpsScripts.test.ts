@@ -1846,8 +1846,10 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
     const libraryDirectory = join(scriptsDirectory, "lib");
     const binDirectory = join(directory, "bin");
     const dockerLog = join(directory, "docker.log");
+    const dockerState = join(directory, "docker.state");
     const script = join(scriptsDirectory, "run-restore-drill.sh");
     const workRoot = join("/var/tmp", `predikta-restore-drill-timeout-${directory.split("/").at(-1)}`);
+    const realDocker = execFileSync("sh", ["-c", "command -v docker"], { encoding: "utf8" }).trim();
 
     try {
       mkdirSync(libraryDirectory, { recursive: true });
@@ -1882,8 +1884,36 @@ restore_drill_validate_schedule 29 03 05 Europe/Warsaw`,
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
 if [ "$1" = image ] && [ "$2" = inspect ]; then printf '%s\\n' 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; exit 0; fi
 if [ "$1" = run ]; then exit 0; fi
-if [ "$1" = compose ]; then exit 0; fi
-if [ "$1" = ps ] || [ "$1" = volume ] || [ "$1" = network ]; then exit 0; fi
+if [ "$1" = compose ]; then
+  run_env=""; previous=""
+  for argument in "$@"; do
+    if [ "$previous" = --env-file ]; then run_env="$argument"; fi
+    previous="$argument"
+  done
+  case " $* " in
+    *" config "*) exec "$REAL_DOCKER" "$@" ;;
+    *" create "*) cp "$run_env" "$DOCKER_STATE"; exit 0 ;;
+    *" exec "*) exit 1 ;;
+  esac
+fi
+if [ "$1" = ps ]; then
+  if [ -f "$DOCKER_STATE" ] && [[ "$*" = *"label=com.docker.compose.project="* ]]; then printf '%s\\n' fetcher-id runner-id; fi
+  exit 0
+fi
+if [ "$1" = inspect ]; then
+  . "$DOCKER_STATE"
+  project="\${RESTORE_DRILL_INSTANCE_PROJECT}_restore_drill_\${RESTORE_DRILL_RUN_ID}"
+  case "$*" in
+    *'{{.Image}}|{{.State.Running}}'*)
+      service=restore-drill-fetcher
+      [[ "$*" = *runner-id ]] && service=restore-drill-runner
+      printf '%s|false|%s|%s|%s|%s\\n' "$RESTORE_DRILL_API_IMAGE_ID" "$RESTORE_DRILL_INSTANCE_PROJECT" "$RESTORE_DRILL_RUN_ID" "$project" "$service"
+      ;;
+  esac
+  exit 0
+fi
+if [ "$1" = rm ]; then rm -f "$DOCKER_STATE"; exit 0; fi
+if [ "$1" = volume ] || [ "$1" = network ]; then exit 0; fi
 exit 99
 `,
         { encoding: "utf8", mode: 0o755 },
@@ -1894,6 +1924,8 @@ exit 99
         env: {
           ...process.env,
           DOCKER_LOG: dockerLog,
+          DOCKER_STATE: dockerState,
+          REAL_DOCKER: realDocker,
           PATH: `${binDirectory}:${process.env.PATH}`,
           RESTORE_DRILL_ENABLED: "true",
           RESTORE_DRILL_ONCE: "true",
@@ -1903,7 +1935,11 @@ exit 99
 
       expect(result.status).not.toBe(0);
       expect(result.stderr).not.toMatch(/failed to run command.*run_restore_drill_compose/);
-      expect(readFileSync(dockerLog, "utf8")).toContain("compose");
+      const dockerCalls = readFileSync(dockerLog, "utf8");
+      expect(dockerCalls).toContain("create --no-build --no-deps restore-drill-fetcher restore-drill-runner");
+      expect(dockerCalls).toContain("rm -f fetcher-id");
+      expect(dockerCalls).toContain("rm -f runner-id");
+      expect(dockerCalls.indexOf("create --no-build --no-deps")).toBeLessThan(dockerCalls.indexOf(" exec "));
     } finally {
       rmSync(directory, { force: true, recursive: true });
       rmSync(workRoot, { force: true, recursive: true });
@@ -1918,8 +1954,79 @@ exit 99
     );
     expect(wrapper).toContain('AUDIT_OUTBOX_FILE="${AUDIT_OUTBOX_DIR}/pending-audit-${RUN_ID}.json"');
     expect(wrapper).toContain('mkdir -p -- "$AUDIT_OUTBOX_DIR"');
-    expect(wrapper).toContain('sync -d "$AUDIT_OUTBOX_DIR"');
+    expect(wrapper).toContain('openSync(directory, "r")');
+    expect(wrapper).toContain("fsyncSync(descriptor)");
+    expect(wrapper).toContain('fsync_audit_outbox_dir "$AUDIT_OUTBOX_DIR"');
     expect(wrapper).not.toContain('"$SCRATCH_TMP_DIR"/pending-audit-*.json');
+  });
+
+  it("kończy zablokowany probe Dockera wraz z globalnym deadline", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-deadline-"));
+    const deployDirectory = join(directory, "deploy");
+    const scriptsDirectory = join(deployDirectory, "scripts");
+    const libraryDirectory = join(scriptsDirectory, "lib");
+    const binDirectory = join(directory, "bin");
+    const script = join(scriptsDirectory, "run-restore-drill.sh");
+    const workRoot = join("/var/tmp", `predikta-restore-drill-deadline-${directory.split("/").at(-1)}`);
+
+    try {
+      mkdirSync(libraryDirectory, { recursive: true });
+      mkdirSync(binDirectory);
+      copyFileSync(runRestoreDrillScript, script);
+      copyFileSync(backupHealthLibrary, join(libraryDirectory, "backup-health.sh"));
+      copyFileSync(restoreDrillComposeOverrideFile, join(deployDirectory, "compose.restore-drill.yaml"));
+      writeFileSync(
+        join(deployDirectory, ".env"),
+        [
+          "COMPOSE_PROJECT_NAME=deadline-test",
+          "DATA_ROOT=./volumes",
+          `RESTORE_DRILL_WORK_ROOT=${workRoot}`,
+          "RESTORE_DRILL_WORKER_UID=1000",
+          "RESTORE_DRILL_WORKER_GID=1000",
+          "RESTORE_DRILL_TIMEOUT_SECONDS=1",
+          "POSTGRES_PORT=5432",
+          "JWT_EXPIRY=3600",
+          "ADMINCORE_API_IMAGE=admincore-api:local",
+          "BACKUP_ENCRYPTION_KEY=test-encryption-key",
+          "BACKUP_SIGNING_KEY=test-signing-key",
+          "S3_BACKUP_ENDPOINT=https://s3.example.test",
+          "S3_BACKUP_BUCKET=backup-bucket",
+          "S3_BACKUP_ACCESS_KEY=test-access-key",
+          "S3_BACKUP_SECRET_KEY=test-secret-key",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(binDirectory, "docker"),
+        `#!/usr/bin/env bash
+if [ "$1" = image ] && [ "$2" = inspect ]; then exec sleep 10; fi
+if [ "$1" = ps ] || [ "$1" = volume ] || [ "$1" = network ]; then exit 0; fi
+exit 99
+`,
+        { encoding: "utf8", mode: 0o755 },
+      );
+
+      const startedAt = Date.now();
+      const result = spawnSync("bash", [script, "--confirm-scratch"], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${binDirectory}:${process.env.PATH}`,
+          RESTORE_DRILL_ENABLED: "true",
+          RESTORE_DRILL_ONCE: "true",
+          TMPDIR: directory,
+        },
+        timeout: 5_000,
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(result.status).not.toBe(0);
+      expect(Date.now() - startedAt).toBeLessThan(4_000);
+      expect(result.stderr).toContain("Brak lokalnego obrazu");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+      rmSync(workRoot, { force: true, recursive: true });
+    }
   });
 
   it("przypina obrazy scratch do lokalnych digestów obrazu przed uruchomieniem", () => {
@@ -2045,13 +2152,13 @@ exit 99
       'new Set([`size=${expected.payloadTmpfsBytes}`, "mode=0700", `uid=${expected.workerUid}`, `gid=${expected.workerGid}`, "noswap"])',
     );
     expect(wrapper).toContain("db.pids_limit !== 256");
-    expect(wrapper).toContain("db.mem_limit !== 2147483648");
+    expect(wrapper).toContain("Number(db.mem_limit) !== 2147483648");
     expect(wrapper).toContain("db.cpus !== 2");
     expect(wrapper).toContain("fetcher.pids_limit !== 128");
-    expect(wrapper).toContain("fetcher.mem_limit !== 805306368");
+    expect(wrapper).toContain("Number(fetcher.mem_limit) !== 805306368");
     expect(wrapper).toContain("fetcher.cpus !== 1");
     expect(wrapper).toContain("runner.pids_limit !== 128");
-    expect(wrapper).toContain("runner.mem_limit !== 805306368");
+    expect(wrapper).toContain("Number(runner.mem_limit) !== 805306368");
     expect(wrapper).toContain("runner.cpus !== 1");
     expect(wrapper).toContain("assert_scratch_db_container");
     expect(wrapper).toContain("restore-drill-runner --check-db");

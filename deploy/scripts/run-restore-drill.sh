@@ -345,6 +345,20 @@ is_valid_instance_project_name() {
   [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ ]] && [ "${#1}" -le 39 ]
 }
 
+fsync_audit_outbox_dir() {
+  node --input-type=module - "$1" <<'NODE'
+import { closeSync, fsyncSync, openSync } from "node:fs";
+
+const directory = process.argv[2];
+const descriptor = openSync(directory, "r");
+try {
+  fsyncSync(descriptor);
+} finally {
+  closeSync(descriptor);
+}
+NODE
+}
+
 write_audit_outbox() {
   local temporary
   [ -n "$AUDIT_OUTBOX_FILE" ] || return 1
@@ -370,7 +384,7 @@ process.stdout.write(JSON.stringify({
 }) + "\n");
 NODE
   [ -f "$temporary" ] && [ ! -L "$temporary" ] && [ "$(stat -c '%u' "$temporary")" = "$(id -u)" ] && [ "$(stat -c '%a' "$temporary")" = 600 ] || { rm -f -- "$temporary"; return 1; }
-  sync -f "$temporary" && mv -f -- "$temporary" "$AUDIT_OUTBOX_FILE" && sync -f "$AUDIT_OUTBOX_FILE" && sync -d "$AUDIT_OUTBOX_DIR"
+  sync -f "$temporary" && mv -f -- "$temporary" "$AUDIT_OUTBOX_FILE" && sync -f "$AUDIT_OUTBOX_FILE" && fsync_audit_outbox_dir "$AUDIT_OUTBOX_DIR"
 }
 
 assert_audit_outbox_file() {
@@ -397,7 +411,7 @@ NODE
 }
 
 remove_audit_outbox() {
-  assert_audit_outbox_file "$AUDIT_OUTBOX_FILE" "$RUN_ID" && run_cleanup_command rm -f -- "$AUDIT_OUTBOX_FILE" && [ ! -e "$AUDIT_OUTBOX_FILE" ] || return 1
+  assert_audit_outbox_file "$AUDIT_OUTBOX_FILE" "$RUN_ID" && run_cleanup_command rm -f -- "$AUDIT_OUTBOX_FILE" && fsync_audit_outbox_dir "$AUDIT_OUTBOX_DIR" && [ ! -e "$AUDIT_OUTBOX_FILE" ] || return 1
   OUTBOX_REMOVED=true
 }
 
@@ -476,6 +490,44 @@ assert_scratch_db_container() {
   networks=()
   [ -z "$result" ] || mapfile -t networks <<< "$result"
   [ "${#networks[@]}" -eq 1 ] && [ "${networks[0]}" = "restore-drill-scratch-${RUN_ID}" ] || die 'Kontener scratch PostgreSQL ma niedozwoloną sieć'
+}
+
+assert_api_preflight_containers() {
+  local result id image running instance run_id project service
+  local -a container_ids
+  local -A seen_services=()
+
+  result="$(run_with_deadline docker ps -aq --filter "label=com.docker.compose.project=$RUN_PROJECT")" || die 'Przekroczono deadline podczas walidacji kontenerów preflight API'
+  container_ids=()
+  [ -z "$result" ] || mapfile -t container_ids <<< "$result"
+  [ "${#container_ids[@]}" -eq 2 ] || die 'Preflight API wymaga dokładnie kontenerów fetchera i runnera'
+  for id in "${container_ids[@]}"; do
+    result="$(run_with_deadline docker inspect --format '{{.Image}}|{{.State.Running}}|{{ index .Config.Labels "com.predikta.restore-drill.instance" }}|{{ index .Config.Labels "com.predikta.restore-drill.run" }}|{{ index .Config.Labels "com.docker.compose.project" }}|{{ index .Config.Labels "com.docker.compose.service" }}' "$id")" || die 'Przekroczono deadline podczas inspekcji kontenera preflight API'
+    IFS='|' read -r image running instance run_id project service <<< "$result"
+    [ "$image" = "$RESTORE_DRILL_API_IMAGE_ID" ] && [ "$running" = false ] && [ "$instance" = "$INSTANCE_PROJECT_NAME" ] && [ "$run_id" = "$RUN_ID" ] && [ "$project" = "$RUN_PROJECT" ] || die 'Kontener preflight API ma nieoczekiwany obraz, stan lub etykiety'
+    case "$service" in
+      restore-drill-fetcher|restore-drill-runner)
+        [ -z "${seen_services[$service]+x}" ] || die 'Preflight API zawiera zduplikowaną usługę'
+        seen_services["$service"]=1
+        ;;
+      *) die 'Preflight API zawiera nieoczekiwaną usługę' ;;
+    esac
+  done
+  [ "${seen_services[restore-drill-fetcher]+x}" ] && [ "${seen_services[restore-drill-runner]+x}" ] || die 'Preflight API nie utworzył wymaganych usług'
+}
+
+remove_api_preflight_containers() {
+  local result id
+  local -a container_ids
+
+  assert_api_preflight_containers
+  result="$(run_with_deadline docker ps -aq --filter "label=com.docker.compose.project=$RUN_PROJECT")" || die 'Przekroczono deadline podczas usuwania kontenerów preflight API'
+  container_ids=()
+  [ -z "$result" ] || mapfile -t container_ids <<< "$result"
+  [ "${#container_ids[@]}" -eq 2 ] || die 'Kontenery preflight API zmieniły się przed usunięciem'
+  for id in "${container_ids[@]}"; do
+    run_with_deadline docker rm -f "$id" >/dev/null || die 'Nie można usunąć kontenera preflight API'
+  done
 }
 
 assert_current_run_resources() {
@@ -625,11 +677,11 @@ process.stdin.on("end", () => {
     if (
       !exact(keys, expectedServices) || !db || !fetcher || !runner ||
       config.name !== expected.project ||
-       db.image !== expected.postgresImage || !hasRunLabels(db) || db.environment?.POSTGRES_PORT !== expected.postgresPort || String(db.environment?.JWT_EXP) !== expected.jwtExpiry || db.environment?.POSTGRES_PASSWORD !== expected.password || db.environment?.JWT_SECRET !== expected.jwtSecret || !db.command?.includes(`predikta.restore_drill_run_id=${expected.runId}`) || !db.command?.includes(`predikta.restore_drill_jwt_sha256=${expected.jwtSha256}`) || !db.command?.includes(`predikta.restore_drill_jwt_exp=${expected.jwtExpiry}`) || db.environment?.["RESTORE_DRILL_RUN_ID"] !== undefined || (db.ports?.length ?? 0) !== 0 || !hasNetwork(db, "restore-drill-scratch") || !dbHasOnlyScratchMounts || db.pids_limit !== 256 || db.mem_limit !== 2147483648 || db.cpus !== 2 || networks["restore-drill-scratch"]?.name !== `restore-drill-scratch-${expected.runId}` || networks["restore-drill-scratch"]?.internal !== true || networks["restore-drill-fetch"]?.name !== `restore-drill-fetch-${expected.runId}` ||
+       db.image !== expected.postgresImage || !hasRunLabels(db) || db.environment?.POSTGRES_PORT !== expected.postgresPort || String(db.environment?.JWT_EXP) !== expected.jwtExpiry || db.environment?.POSTGRES_PASSWORD !== expected.password || db.environment?.JWT_SECRET !== expected.jwtSecret || !db.command?.includes(`predikta.restore_drill_run_id=${expected.runId}`) || !db.command?.includes(`predikta.restore_drill_jwt_sha256=${expected.jwtSha256}`) || !db.command?.includes(`predikta.restore_drill_jwt_exp=${expected.jwtExpiry}`) || db.environment?.["RESTORE_DRILL_RUN_ID"] !== undefined || (db.ports?.length ?? 0) !== 0 || !hasNetwork(db, "restore-drill-scratch") || !dbHasOnlyScratchMounts || db.pids_limit !== 256 || Number(db.mem_limit) !== 2147483648 || db.cpus !== 2 || networks["restore-drill-scratch"]?.name !== `restore-drill-scratch-${expected.runId}` || networks["restore-drill-scratch"]?.internal !== true || networks["restore-drill-fetch"]?.name !== `restore-drill-fetch-${expected.runId}` ||
       volumes["restore-drill-postgres"]?.name !== `restore-drill-postgres-${expected.runId}` || !hasRunLabels(volumes["restore-drill-postgres"]) || volumes["restore-drill-postgres"]?.driver !== "local" || volumes["restore-drill-postgres"]?.driver_opts?.type !== "tmpfs" || volumes["restore-drill-postgres"]?.driver_opts?.device !== "tmpfs" || !exact([...postgresOptions].sort(), [...expectedPostgresOptions].sort()) || volumes["restore-drill-payload"]?.name !== `restore-drill-payload-${expected.runId}` || !hasRunLabels(volumes["restore-drill-payload"]) || !hasRunLabels(networks["restore-drill-scratch"]) || !hasRunLabels(networks["restore-drill-fetch"]) ||
       volumes["restore-drill-payload"]?.driver_opts?.type !== "tmpfs" || volumes["restore-drill-payload"]?.driver_opts?.device !== "tmpfs" || !exact([...payloadOptions].sort(), [...expectedPayloadOptions].sort()) ||
-      !hardened(fetcher) || fetcher.image !== expected.apiImage || fetcher.user !== `${expected.workerUid}:${expected.workerGid}` || !hasRunLabels(fetcher) || fetcher.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_BYTES) !== expected.maxArchiveBytes || String(fetcher.environment?.RESTORE_DRILL_MAX_DECOMPRESSED_BYTES) !== expected.maxDecompressedBytes || String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_FILES) !== expected.maxArchiveFiles || String(fetcher.environment?.RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS) !== expected.maxBackupAgeSeconds || fetcher.pids_limit !== 128 || fetcher.mem_limit !== 805306368 || fetcher.cpus !== 1 || !hasNetwork(fetcher, "restore-drill-fetch") || !mount(fetcher, "restore-drill-payload", "/payload", false) || !mount(fetcher, expected.workDir, "/work", false) || !mount(fetcher, scriptsDirectory, "/app/deploy/scripts", true) || fetcherEnvironment.some((key) => key.startsWith("POSTGRES_")) ||
-      !hardened(runner) || runner.image !== expected.apiImage || runner.user !== `${expected.workerUid}:${expected.workerGid}` || !hasRunLabels(runner) || runner.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || String(runner.environment?.POSTGRES_PORT) !== expected.postgresPort || runner.environment?.POSTGRES_PASSWORD !== expected.password || runner.pids_limit !== 128 || runner.mem_limit !== 805306368 || runner.cpus !== 1 || !hasNetwork(runner, "restore-drill-scratch") || !mount(runner, "restore-drill-payload", "/payload", true) || !mount(runner, scriptsDirectory, "/app/deploy/scripts", true) || runnerEnvironment.some((key) => /^(S3_|BACKUP_|RESTORE_DRILL_REPORT_TOKEN$)/.test(key))
+       !hardened(fetcher) || fetcher.image !== expected.apiImage || fetcher.user !== `${expected.workerUid}:${expected.workerGid}` || !hasRunLabels(fetcher) || fetcher.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_BYTES) !== expected.maxArchiveBytes || String(fetcher.environment?.RESTORE_DRILL_MAX_DECOMPRESSED_BYTES) !== expected.maxDecompressedBytes || String(fetcher.environment?.RESTORE_DRILL_MAX_ARCHIVE_FILES) !== expected.maxArchiveFiles || String(fetcher.environment?.RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS) !== expected.maxBackupAgeSeconds || fetcher.pids_limit !== 128 || Number(fetcher.mem_limit) !== 805306368 || fetcher.cpus !== 1 || !hasNetwork(fetcher, "restore-drill-fetch") || !mount(fetcher, "restore-drill-payload", "/payload", false) || !mount(fetcher, expected.workDir, "/work", false) || !mount(fetcher, scriptsDirectory, "/app/deploy/scripts", true) || fetcherEnvironment.some((key) => key.startsWith("POSTGRES_")) ||
+       !hardened(runner) || runner.image !== expected.apiImage || runner.user !== `${expected.workerUid}:${expected.workerGid}` || !hasRunLabels(runner) || runner.environment?.RESTORE_DRILL_RUN_ID !== expected.runId || String(runner.environment?.POSTGRES_PORT) !== expected.postgresPort || runner.environment?.POSTGRES_PASSWORD !== expected.password || runner.pids_limit !== 128 || Number(runner.mem_limit) !== 805306368 || runner.cpus !== 1 || !hasNetwork(runner, "restore-drill-scratch") || !mount(runner, "restore-drill-payload", "/payload", true) || !mount(runner, scriptsDirectory, "/app/deploy/scripts", true) || runnerEnvironment.some((key) => /^(S3_|BACKUP_|RESTORE_DRILL_REPORT_TOKEN$)/.test(key))
     ) process.exit(1);
   } catch {
     process.exit(1);
@@ -1092,6 +1144,8 @@ export RESTORE_DRILL_EXPECTED_POSTGRES_TMPFS_BYTES="$RESTORE_DRILL_POSTGRES_TMPF
 export RESTORE_DRILL_EXPECTED_WORKER_UID="$RESTORE_DRILL_WORKER_UID"
 export RESTORE_DRILL_EXPECTED_WORKER_GID="$RESTORE_DRILL_WORKER_GID"
 assert_resolved_compose_config
+run_restore_drill_compose create --no-build --no-deps restore-drill-fetcher restore-drill-runner
+remove_api_preflight_containers
 unset RESTORE_DRILL_DEPLOY_DIR RESTORE_DRILL_EXPECTED_RUN_ID RESTORE_DRILL_EXPECTED_INSTANCE RESTORE_DRILL_EXPECTED_PROJECT RESTORE_DRILL_EXPECTED_WORK_DIR RESTORE_DRILL_EXPECTED_PASSWORD RESTORE_DRILL_EXPECTED_JWT_SECRET RESTORE_DRILL_EXPECTED_JWT_SHA256 RESTORE_DRILL_EXPECTED_API_IMAGE RESTORE_DRILL_EXPECTED_POSTGRES_IMAGE RESTORE_DRILL_EXPECTED_POSTGRES_PORT RESTORE_DRILL_EXPECTED_JWT_EXPIRY RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_BYTES RESTORE_DRILL_EXPECTED_MAX_DECOMPRESSED_BYTES RESTORE_DRILL_EXPECTED_MAX_ARCHIVE_FILES RESTORE_DRILL_EXPECTED_MAX_BACKUP_AGE_SECONDS RESTORE_DRILL_EXPECTED_PAYLOAD_TMPFS_BYTES RESTORE_DRILL_EXPECTED_POSTGRES_TMPFS_BYTES RESTORE_DRILL_EXPECTED_WORKER_UID RESTORE_DRILL_EXPECTED_WORKER_GID SCRATCH_PASSWORD SCRATCH_JWT_SECRET SCRATCH_JWT_SHA256
 CURRENT_STAGE=preflight
 STARTED_AT_MS="$(date +%s%3N)"
