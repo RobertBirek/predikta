@@ -23,8 +23,15 @@ sync_service_role_vault_secret() {
     return
   fi
 
-  "${COMPOSE_CMD[@]}" exec -T db psql -U postgres -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1 -v service_role_key="${SERVICE_ROLE_KEY}" <<'SQL'
-SELECT set_config('app.service_role_key', :'service_role_key', false);
+  [[ "${SERVICE_ROLE_KEY}" =~ ^[A-Za-z0-9._-]+$ ]] || {
+    printf 'SERVICE_ROLE_KEY ma nieprawidlowy format.\n' >&2
+    exit 1
+  }
+
+  {
+    printf "\\set service_role_key '%s'\n" "${SERVICE_ROLE_KEY}"
+    cat <<'SQL'
+SELECT set_config('app.service_role_key', :'service_role_key', false) AS service_role_setting \gset
 
 DO $$
 DECLARE
@@ -57,6 +64,7 @@ BEGIN
   END IF;
 END $$;
 SQL
+  } | "${COMPOSE_CMD[@]}" exec -T db psql -U postgres -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1
 }
 
 if [ ! -f "${ENV_FILE}" ]; then

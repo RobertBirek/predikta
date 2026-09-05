@@ -18,20 +18,25 @@ services:
       - ./supabase/db/logs.sql:/docker-entrypoint-initdb.d/migrations/99-logs.sql:ro
       - restore-drill-postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
-      interval: 10s
+      test:
+        [
+          "CMD-SHELL",
+          'psql -X --no-psqlrc -h 127.0.0.1 -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -tAc "SELECT CASE WHEN (SELECT count(*) FROM pg_roles WHERE rolname IN (''supabase_auth_admin'', ''supabase_storage_admin'', ''supabase_functions_admin'')) = 3 AND EXISTS (SELECT 1 FROM pg_database WHERE datname = ''_supabase'') AND EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = ''_realtime'') AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ''supabase_admin'' AND rolsuper) THEN 1 ELSE 0 END" 2>/dev/null | grep -qx 1',
+        ]
+      interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 12
+      start_period: 30s
     environment:
       POSTGRES_HOST: /var/run/postgresql
       POSTGRES_USER: supabase_admin
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
       POSTGRES_DB: postgres
-      POSTGRES_PASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD:?}
+      POSTGRES_PASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD-}
       PGPORT: ${POSTGRES_PORT:-5432}
-      PGPASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD:?}
+      PGPASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD-}
       PGDATABASE: postgres
-      JWT_SECRET: ${RESTORE_DRILL_SCRATCH_JWT_SECRET:?}
+      JWT_SECRET: ${RESTORE_DRILL_SCRATCH_JWT_SECRET-}
       JWT_EXP: ${JWT_EXPIRY:-3600}
     command:
       - postgres
@@ -44,13 +49,17 @@ services:
       - -c
       - predikta.restore_drill_run_id=${RESTORE_DRILL_RUN_ID:?}
       - -c
-      - predikta.restore_drill_jwt_sha256=${RESTORE_DRILL_SCRATCH_JWT_SHA256:?}
+      - predikta.restore_drill_jwt_sha256=${RESTORE_DRILL_SCRATCH_JWT_SHA256-}
       - -c
       - predikta.restore_drill_jwt_exp=${JWT_EXPIRY:-3600}
       - -c
-      - cron.database_name=postgres
+      - cron.database_name=predikta_restore_drill
       - -c
       - cron.launch_active_jobs=off
+      - -c
+      - app.settings.jwt_secret=${RESTORE_DRILL_SCRATCH_JWT_SECRET-}
+      - -c
+      - app.settings.jwt_exp=${JWT_EXPIRY:-3600}
     networks:
       - restore-drill-scratch
 
@@ -76,16 +85,18 @@ services:
       RESTORE_DRILL_MAX_DECOMPRESSED_BYTES: "${RESTORE_DRILL_MAX_DECOMPRESSED_BYTES:-21474836480}"
       RESTORE_DRILL_MAX_ARCHIVE_FILES: "${RESTORE_DRILL_MAX_ARCHIVE_FILES:-4096}"
       RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS: "${RESTORE_DRILL_MAX_BACKUP_AGE_SECONDS:-604800}"
-      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?}
-      BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:?}
-      S3_BACKUP_ENDPOINT: ${S3_BACKUP_ENDPOINT:?}
-      S3_BACKUP_BUCKET: ${S3_BACKUP_BUCKET:?}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY-}
+      BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY-}
+      S3_BACKUP_ENDPOINT: ${S3_BACKUP_ENDPOINT-}
+      S3_BACKUP_BUCKET: ${S3_BACKUP_BUCKET-}
       S3_BACKUP_REGION: "${S3_BACKUP_REGION:-us-east-1}"
-      S3_BACKUP_ACCESS_KEY: ${S3_BACKUP_ACCESS_KEY:?}
-      S3_BACKUP_SECRET_KEY: ${S3_BACKUP_SECRET_KEY:?}
+      S3_BACKUP_ACCESS_KEY: ${S3_BACKUP_ACCESS_KEY-}
+      S3_BACKUP_SECRET_KEY: ${S3_BACKUP_SECRET_KEY-}
     command: ["bash", "/app/deploy/scripts/restore-drill-fetcher.sh"]
     volumes:
-      - ./scripts:/app/deploy/scripts:ro
+      - ./scripts/restore-drill-fetcher.sh:/app/deploy/scripts/restore-drill-fetcher.sh:ro
+      - ./scripts/lib/restore-drill-guards.sh:/app/deploy/scripts/lib/restore-drill-guards.sh:ro
+      - ./scripts/s3-backup-sync.mjs:/app/deploy/scripts/s3-backup-sync.mjs:ro
       - ${RESTORE_DRILL_WORK_DIR:?}:/work:rw
       - restore-drill-payload:/payload:rw
     networks:
@@ -112,12 +123,23 @@ services:
     environment:
       POSTGRES_HOST: restore-drill-db
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
-      POSTGRES_PASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD:?}
+      POSTGRES_PASSWORD: ${RESTORE_DRILL_SCRATCH_PASSWORD-}
       RESTORE_DRILL_RUN_ID: ${RESTORE_DRILL_RUN_ID:?}
-    command: ["bash", "/app/deploy/scripts/restore-drill-runner.sh"]
+    command: ["sleep", "infinity"]
+    healthcheck:
+      disable: true
     volumes:
-      - ./scripts:/app/deploy/scripts:ro
+      - ./scripts/restore-drill-runner.sh:/app/deploy/scripts/restore-drill-runner.sh:ro
+      - ./scripts/lib/pg-restore-diagnostic-parser.mjs:/app/deploy/scripts/lib/pg-restore-diagnostic-parser.mjs:ro
+      - ./scripts/lib/restore-drill-verify-diagnostic-parser.mjs:/app/deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs:ro
+      - ./scripts/lib/restore-drill-toc-filter.mjs:/app/deploy/scripts/lib/restore-drill-toc-filter.mjs:ro
+      - ./scripts/lib/restore-drill-bootstrap.sql:/app/deploy/scripts/lib/restore-drill-bootstrap.sql:ro
+      - ./scripts/lib/restore-drill-technical-acl.sql:/app/deploy/scripts/lib/restore-drill-technical-acl.sql:ro
+      - ./scripts/lib/restore-drill-technical-acl-verify.sql:/app/deploy/scripts/lib/restore-drill-technical-acl-verify.sql:ro
+      - ./scripts/lib/restore-drill-verify.sql:/app/deploy/scripts/lib/restore-drill-verify.sql:ro
       - restore-drill-payload:/payload:ro
+    tmpfs:
+      - /tmp:rw,size=16m,mode=0700,uid=${RESTORE_DRILL_WORKER_UID:-1000},gid=${RESTORE_DRILL_WORKER_GID:-1000}
     networks:
       - restore-drill-scratch
 

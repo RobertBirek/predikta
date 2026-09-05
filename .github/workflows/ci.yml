@@ -16,6 +16,10 @@ jobs:
     env:
       VITE_SUPABASE_URL: http://localhost:54321
       VITE_SUPABASE_PUBLISHABLE_KEY: test-publishable-key
+      PREDIKTA_TEST_POSTGRES_IMAGE_REF: ${{ vars.PREDIKTA_TEST_POSTGRES_IMAGE_REF }}
+      PREDIKTA_TEST_POSTGRES_IMAGE_ID: ${{ vars.PREDIKTA_TEST_POSTGRES_IMAGE_ID }}
+      PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF: ${{ vars.PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF }}
+      PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID: ${{ vars.PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -28,6 +32,26 @@ jobs:
 
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
+
+      - name: Load pinned PostgreSQL image for ACL harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PREDIKTA_TEST_POSTGRES_IMAGE_REF" =~ @sha256:[a-f0-9]{64}$ ]]
+          [[ "$PREDIKTA_TEST_POSTGRES_IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker pull "$PREDIKTA_TEST_POSTGRES_IMAGE_REF"
+           actual_id="$(docker image inspect --format '{{.Id}}' "$PREDIKTA_TEST_POSTGRES_IMAGE_REF")"
+           [ "$actual_id" = "$PREDIKTA_TEST_POSTGRES_IMAGE_ID" ]
+
+      - name: Load pinned image for trust-root harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF" =~ @sha256:[a-f0-9]{64}$ ]]
+          [[ "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker pull "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF"
+          actual_id="$(docker image inspect --format '{{.Id}}' "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF")"
+          [ "$actual_id" = "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID" ]
 
       - name: Typecheck
         run: npm run typecheck

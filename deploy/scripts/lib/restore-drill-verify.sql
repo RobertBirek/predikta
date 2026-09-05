@@ -1,3 +1,7 @@
+BEGIN;
+
+SET LOCAL search_path = pg_catalog;
+
 CREATE TEMP TABLE restore_drill_expectations (
   run_id text NOT NULL,
   jwt_sha256 text NOT NULL,
@@ -51,24 +55,60 @@ DECLARE
 BEGIN
   SELECT * INTO expected FROM restore_drill_expectations;
 
-  IF current_database() <> 'postgres' THEN RAISE EXCEPTION 'restore_drill_wrong_database'; END IF;
+  IF current_database() <> 'predikta_restore_drill' THEN RAISE EXCEPTION 'restore_drill_wrong_database'; END IF;
   IF current_setting('predikta.restore_drill_run_id', true) IS DISTINCT FROM expected.run_id THEN RAISE EXCEPTION 'restore_drill_wrong_run_marker'; END IF;
-  IF current_setting('cron.database_name', true) IS DISTINCT FROM 'postgres' THEN RAISE EXCEPTION 'restore_drill_wrong_cron_database'; END IF;
+  IF current_setting('cron.database_name', true) IS DISTINCT FROM 'predikta_restore_drill' THEN RAISE EXCEPTION 'restore_drill_wrong_cron_database'; END IF;
   IF current_setting('cron.launch_active_jobs', true) IS DISTINCT FROM 'off' THEN RAISE EXCEPTION 'restore_drill_cron_jobs_enabled'; END IF;
   IF current_setting('predikta.restore_drill_jwt_sha256', true) IS NULL OR current_setting('predikta.restore_drill_jwt_sha256', true) !~ '^[a-f0-9]{64}$' THEN RAISE EXCEPTION 'restore_drill_invalid_jwt_marker'; END IF;
-  IF coalesce(encode(digest(current_setting('app.settings.jwt_secret', true), 'sha256'), 'hex'), '') IS DISTINCT FROM current_setting('predikta.restore_drill_jwt_sha256', true) THEN RAISE EXCEPTION 'restore_drill_jwt_secret_mismatch'; END IF;
+  IF NOT EXISTS (
+    SELECT 1
+      FROM pg_extension extension
+      JOIN pg_namespace extension_schema ON extension_schema.oid = extension.extnamespace
+     WHERE extension.extname = 'pgcrypto'
+       AND extension_schema.nspname = 'extensions'
+  ) THEN RAISE EXCEPTION 'restore_drill_pgcrypto_schema_invalid'; END IF;
+  IF coalesce(encode(extensions.digest(current_setting('app.settings.jwt_secret', true), 'sha256'), 'hex'), '') IS DISTINCT FROM current_setting('predikta.restore_drill_jwt_sha256', true) THEN RAISE EXCEPTION 'restore_drill_jwt_secret_mismatch'; END IF;
   IF current_setting('predikta.restore_drill_jwt_sha256', true) IS DISTINCT FROM expected.jwt_sha256 THEN RAISE EXCEPTION 'restore_drill_jwt_hash_mismatch'; END IF;
   IF current_setting('app.settings.jwt_exp', true) IS DISTINCT FROM expected.jwt_expiry THEN RAISE EXCEPTION 'restore_drill_jwt_expiry_mismatch'; END IF;
 
   FOREACH required_schema IN ARRAY ARRAY['public', 'auth', 'storage', '_realtime', 'extensions', 'supabase_functions', 'vault', 'net', 'supabase_migrations'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = required_schema) THEN RAISE EXCEPTION 'restore_drill_schema_missing'; END IF;
   END LOOP;
-  FOREACH required_role IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'authenticator', 'supabase_admin', 'supabase_auth_admin', 'supabase_storage_admin', 'supabase_functions_admin', 'pgbouncer'] LOOP
+  FOREACH required_role IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'authenticator', 'supabase_admin', 'supabase_auth_admin', 'supabase_storage_admin', 'supabase_functions_admin', 'supabase_realtime_admin', 'pgbouncer'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = required_role) THEN RAISE EXCEPTION 'restore_drill_role_missing'; END IF;
   END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_realtime_admin' AND NOT rolsuper AND NOT rolinherit AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolcanlogin AND NOT rolreplication AND NOT rolbypassrls AND rolconnlimit = -1) THEN RAISE EXCEPTION 'restore_drill_realtime_role_invalid'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_auth_members membership JOIN pg_roles parent ON parent.oid = membership.roleid JOIN pg_roles member ON member.oid = membership.member WHERE parent.rolname = 'supabase_realtime_admin' AND member.rolname = 'postgres' AND NOT membership.admin_option) THEN RAISE EXCEPTION 'restore_drill_realtime_role_membership_invalid'; END IF;
   IF NOT pg_has_role('authenticator', 'anon', 'member') OR NOT pg_has_role('authenticator', 'authenticated', 'member') OR NOT pg_has_role('authenticator', 'service_role', 'member') THEN RAISE EXCEPTION 'restore_drill_authenticator_membership_missing'; END IF;
   FOREACH required_extension IN ARRAY ARRAY['pg_cron', 'pg_graphql', 'pg_net', 'pg_stat_statements', 'pgcrypto', 'pgjwt', 'plpgsql', 'supabase_vault', 'uuid-ossp'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = required_extension) THEN RAISE EXCEPTION 'restore_drill_extension_missing'; END IF;
+  END LOOP;
+  IF to_regprocedure('graphql_public.graphql(text,text,jsonb,jsonb)') IS NULL
+     OR NOT EXISTS (
+       SELECT 1
+         FROM pg_proc procedure
+         JOIN pg_roles owner ON owner.oid = procedure.proowner
+         JOIN pg_depend dependency ON dependency.classid = 'pg_proc'::regclass
+           AND dependency.objid = procedure.oid
+           AND dependency.refclassid = 'pg_extension'::regclass
+           AND dependency.refobjid = (SELECT oid FROM pg_extension WHERE extname = 'pg_graphql')
+           AND dependency.deptype = 'e'
+        WHERE procedure.oid = 'graphql_public.graphql(text,text,jsonb,jsonb)'::regprocedure
+          AND procedure.prokind = 'f'
+          AND procedure.prorettype = 'jsonb'::regtype
+          AND procedure.proargnames = ARRAY['operationName', 'query', 'variables', 'extensions']
+          AND procedure.prolang = (SELECT oid FROM pg_language WHERE lanname = 'sql')
+          AND NOT procedure.prosecdef
+          AND regexp_replace(pg_get_expr(procedure.proargdefaults, 0), '[[:space:]]+', '', 'g') = 'NULL::text,NULL::text,NULL::jsonb,NULL::jsonb'
+          AND owner.rolname = 'supabase_admin'
+          AND position('graphql.resolve' IN lower(procedure.prosrc)) > 0
+     ) THEN
+    RAISE EXCEPTION 'restore_drill_pg_graphql_wrapper_invalid';
+  END IF;
+  FOREACH required_role IN ARRAY ARRAY['postgres', 'anon', 'authenticated', 'service_role', 'supabase_admin'] LOOP
+    IF NOT has_function_privilege(required_role, 'graphql_public.graphql(text,text,jsonb,jsonb)'::regprocedure, 'EXECUTE') THEN
+      RAISE EXCEPTION 'restore_drill_pg_graphql_wrapper_execute_missing';
+    END IF;
   END LOOP;
   IF to_regclass('public.profiles') IS NULL OR to_regclass('public.notifications') IS NULL OR to_regclass('public.user_draw_journal') IS NULL OR to_regclass('public.draw_games') IS NULL OR to_regclass('public.draw_results') IS NULL OR to_regclass('public.draw_result_tiers') IS NULL OR to_regclass('public.app_settings') IS NULL OR to_regclass('public.auth_providers') IS NULL OR to_regclass('public.smtp_settings') IS NULL OR to_regclass('public.webhooks') IS NULL OR to_regclass('public.setting_history') IS NULL OR to_regclass('public.audit_logs') IS NULL OR to_regclass('public.user_roles') IS NULL OR to_regclass('public.permissions') IS NULL OR to_regclass('public.role_permissions') IS NULL OR to_regclass('auth.users') IS NULL OR to_regclass('storage.buckets') IS NULL OR to_regclass('storage.objects') IS NULL OR to_regclass('supabase_migrations.schema_migrations') IS NULL THEN RAISE EXCEPTION 'restore_drill_table_missing'; END IF;
 
@@ -90,15 +130,6 @@ BEGIN
   FOREACH counted_table IN ARRAY ARRAY['profiles', 'notifications', 'user_draw_journal'] LOOP
     IF NOT has_table_privilege('authenticated', format('public.%I', counted_table), 'SELECT') THEN RAISE EXCEPTION 'restore_drill_authenticated_select_missing'; END IF;
   END LOOP;
-  FOREACH required_privilege IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE'] LOOP
-    IF NOT has_table_privilege('supabase_auth_admin', 'auth.users', required_privilege) THEN RAISE EXCEPTION 'restore_drill_auth_admin_acl_missing'; END IF;
-  END LOOP;
-  FOREACH counted_table IN ARRAY ARRAY['buckets', 'objects'] LOOP
-    FOREACH required_privilege IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE'] LOOP
-      IF NOT has_table_privilege('supabase_storage_admin', format('storage.%I', counted_table), required_privilege) THEN RAISE EXCEPTION 'restore_drill_storage_admin_acl_missing'; END IF;
-    END LOOP;
-  END LOOP;
-
   FOREACH counted_table IN ARRAY ARRAY['user_roles', 'permissions', 'role_permissions', 'app_settings', 'auth_providers', 'smtp_settings', 'webhooks', 'setting_history', 'audit_logs', 'profiles', 'notifications', 'user_draw_journal'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = counted_table AND c.relrowsecurity) THEN RAISE EXCEPTION 'restore_drill_rls_disabled'; END IF;
     IF EXISTS (SELECT 1 FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = counted_table AND (0 = ANY(p.polroles) OR (SELECT oid FROM pg_roles WHERE rolname = 'anon') = ANY(p.polroles))) THEN RAISE EXCEPTION 'restore_drill_critical_policy_public_or_anon'; END IF;
@@ -193,7 +224,7 @@ BEGIN
     IF actual_count <> 0 THEN RAISE EXCEPTION 'restore_drill_excluded_table_not_empty'; END IF;
   END LOOP;
 
-  SELECT count(*), coalesce(max(version), ''), coalesce(encode(digest(string_agg(version, E'\n' ORDER BY version), 'sha256'), 'hex'), encode(digest('', 'sha256'), 'hex'))
+  SELECT count(*), coalesce(max(version), ''), coalesce(encode(extensions.digest(string_agg(version, E'\n' ORDER BY version), 'sha256'), 'hex'), encode(extensions.digest('', 'sha256'), 'hex'))
     INTO actual_count, actual_latest_version, actual_versions_sha256 FROM supabase_migrations.schema_migrations;
   IF actual_count <> expected.migration_count OR actual_latest_version <> expected.migration_latest_version THEN RAISE EXCEPTION 'restore_drill_migration_history_mismatch'; END IF;
   IF actual_versions_sha256 <> expected.migration_versions_sha256 THEN RAISE EXCEPTION 'restore_drill_migration_versions_mismatch'; END IF;
@@ -212,6 +243,10 @@ BEGIN
   END LOOP;
 END;
 $$;
+
+\ir restore-drill-technical-acl-verify.sql
+
+ROLLBACK;
 
 BEGIN;
 

@@ -73,7 +73,7 @@ psql_scratch() {
 
 restore_drill_store_diagnostic() {
   local diagnostic="$1" diagnostic_file tmp
-  diagnostic_file="${BACKUP_HEALTH_FILE}.restore-diagnostic"
+  diagnostic_file="${BACKUP_HEALTH_FILE}.legacy-restore-diagnostic"
   (
     umask 077
     mkdir -p "$(dirname "$diagnostic_file")" || exit 1
@@ -469,7 +469,7 @@ run_restore() {
   trap 'handle_signal 130' INT
   trap 'handle_signal 143' TERM
   TMP_DIR="$(mktemp -d)"
-  rm -f "${BACKUP_HEALTH_FILE}.restore-diagnostic"
+  rm -f "${BACKUP_HEALTH_FILE}.legacy-restore-diagnostic"
   ARCHIVE_PATH="$TMP_DIR/backup.tar.gz.enc"
   DECRYPTED_ARCHIVE_PATH="$TMP_DIR/backup.tar.gz"
   RESTORE_DIR="$TMP_DIR/restore"

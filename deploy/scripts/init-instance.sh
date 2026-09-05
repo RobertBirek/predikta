@@ -17,6 +17,8 @@ require_cmd() {
 require_cmd docker
 require_cmd mkdir
 require_cmd cp
+require_cmd chown
+require_cmd chmod
 
 if [ ! -f "${ENV_FILE}" ]; then
   cp "${ENV_EXAMPLE}" "${ENV_FILE}"
@@ -39,6 +41,9 @@ mkdir -p \
   "${DATA_ROOT}/backups" \
   "${DATA_ROOT}/logs/api" \
   "${DATA_ROOT}/snippets"
+
+chown 1000:1000 "${DATA_ROOT}/runtime" "${DATA_ROOT}/runtime-config"
+chmod 700 "${DATA_ROOT}/runtime" "${DATA_ROOT}/runtime-config"
 
 printf 'Przygotowano katalogi danych w %s\n' "${DATA_ROOT}"
 printf 'Następne kroki:\n'

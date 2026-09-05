@@ -53,6 +53,7 @@ done
 umask 077
 TMP_DIRECTORY="$(mktemp -d "${WORK_DIRECTORY}/fetch.XXXXXX")" || die "Nie można utworzyć katalogu fetchera"
 trap cleanup EXIT INT TERM
+export TMPDIR="$TMP_DIRECTORY"
 
 archive_key="$(node "${SCRIPT_DIR}/s3-backup-sync.mjs" --latest-key --prefix scratch-full_ 2>/dev/null)" ||
   die "Nie można wybrać backupu scratch z S3"

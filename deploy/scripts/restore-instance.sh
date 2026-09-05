@@ -16,6 +16,7 @@ require_cmd docker
 require_cmd tar
 require_cmd mktemp
 require_cmd cp
+require_cmd chown
 require_cmd openssl
 require_cmd sha256sum
 require_cmd find
@@ -44,6 +45,14 @@ BACKUP_ENCRYPTION_KEY="${BACKUP_ENCRYPTION_KEY:-${BACKUP_SIGNING_KEY:-${BOOTSTRA
 DATA_ROOT_PATH="${DEPLOY_DIR}/${DATA_ROOT#./}"
 COMPOSE_CMD=(docker compose --env-file "${ENV_FILE}" -f "${DEPLOY_DIR}/compose.yaml")
 TMP_DIR="$(mktemp -d)"
+
+normalize_runtime_config_permissions() {
+  if [ -d "${DATA_ROOT_PATH}/runtime-config" ]; then
+    chown -R 1000:1000 "${DATA_ROOT_PATH}/runtime-config"
+    find "${DATA_ROOT_PATH}/runtime-config" -type d -exec chmod 700 {} +
+    find "${DATA_ROOT_PATH}/runtime-config" -type f -exec chmod 600 {} +
+  fi
+}
 
 cleanup() {
   rm -rf "${TMP_DIR}"
@@ -163,6 +172,7 @@ if [ -d "${RESTORE_DIR}/runtime-config" ]; then
   rm -rf "${DATA_ROOT_PATH}/runtime-config"
   cp -a "${RESTORE_DIR}/runtime-config" "${DATA_ROOT_PATH}/runtime-config"
 fi
+normalize_runtime_config_permissions
 
 if [ -d "${RESTORE_DIR}/runtime" ]; then
   rm -rf "${DATA_ROOT_PATH}/runtime"
