@@ -5042,7 +5042,7 @@ if [ "$1" = compose ]; then
     *" up "*) exit 0 ;;
     *" exec "*)
       case " $* " in
-        *" --prepare-db"*) printf '%s\\n' 'stage=prepare result=success'; exit 0 ;;
+        *" --prepare-db"*) printf '%s' "$PREPARE_RUNNER_OUTPUT"; exit "\${PREPARE_RUNNER_EXIT:-0}" ;;
         *" --backup-id-hash"*) printf '%s\\n' "$HASH_RUNNER_OUTPUT"; exit "\${HASH_RUNNER_EXIT:-0}" ;;
         *" --restore"*) printf '%s' "$RESTORE_RUNNER_OUTPUT"; exit "\${RESTORE_RUNNER_EXIT:-0}" ;;
         *" --verify"*)
@@ -5100,6 +5100,35 @@ exec /usr/bin/date "$@"
           DATE_COUNTER: dateCounter,
           SCRATCH_HEALTHCHECK_TEST: JSON.stringify(["CMD-SHELL", scratchDbReadyHealthcheckCommand]),
         })!;
+
+      for (const [output, expectedStdout] of [
+        ["stage=prepare result=failed code=target_exists\n", "stage=prepare result=failed code=target_exists\n"],
+        ["stage=prepare result=failed code=target_exists\nraw-prepare-secret\n", ""],
+      ] as const) {
+        rmSync(outboxDirectory, { force: true, recursive: true });
+        rmSync(reportCount, { force: true });
+        rmSync(dateCounter, { force: true });
+        const result = runWrapper({
+          ...process.env,
+          PATH: `${binDirectory}:${process.env.PATH}`,
+          VOLUME_STATE: volumeState,
+          PREFLIGHT_STATE: preflightState,
+          COMPOSE_ENV_STATE: composeEnvState,
+          REPORT_COUNT: reportCount,
+          REPORT_PAYLOAD_DIRECTORY: reportPayloadDirectory,
+          DOCKER_LOG: dockerLog,
+          PREPARE_RUNNER_OUTPUT: output,
+          PREPARE_RUNNER_EXIT: "1",
+          RESTORE_DRILL_ENABLED: "true",
+          RESTORE_DRILL_ONCE: "true",
+          RESTORE_DRILL_REPORT_TOKEN: "test-report-token",
+          TMPDIR: directory,
+        });
+
+        expect(result.status).not.toBe(0);
+        expect(result.stdout).toBe(expectedStdout);
+        expect(`${result.stdout}\n${result.stderr}`).not.toContain("raw-prepare-secret");
+      }
 
       for (const [output, exitCode] of [
         ["stage=payload result=failed code=missing_dump", "1"],
@@ -8062,8 +8091,10 @@ exit 99
       wrapper.indexOf("run --rm --no-deps restore-drill-fetcher"),
     );
     expect(prepareStage).toContain('[ "$prepare_output" = "stage=prepare result=success" ]');
+    expect(wrapper).toContain("is_safe_prepare_failure_output()");
+    expect(prepareStage).toContain('if is_safe_prepare_failure_output "$prepare_output"; then');
+    expect(prepareStage).toContain("printf '%s\\n' \"$prepare_output\"");
     expect(prepareStage).toContain("write_audit_outbox");
-    expect(prepareStage).not.toContain("printf '%s\\n' \"$prepare_output\"");
     expect(wrapper.indexOf("run --rm --no-deps restore-drill-fetcher")).toBeLessThan(
       wrapper.indexOf("restore-drill-runner bash /app/deploy/scripts/restore-drill-runner.sh --backup-id-hash"),
     );

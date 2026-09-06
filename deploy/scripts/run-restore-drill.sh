@@ -1543,6 +1543,10 @@ is_safe_payload_failure_output() {
   [[ "$1" =~ ^stage=payload\ result=failed\ code=(unsafe_directory|missing_dump|missing_marker|missing_expectations|invalid_marker)$ ]]
 }
 
+is_safe_prepare_failure_output() {
+  [[ "$1" =~ ^stage=prepare\ result=failed\ code=[a-z_]+$ ]]
+}
+
 is_expected_restore_success_output() {
   [ "$1" = "stage=restore result=success" ]
 }
@@ -2203,6 +2207,9 @@ assert_scratch_runner_container
 run_restore_drill_compose exec -T restore-drill-runner bash /app/deploy/scripts/restore-drill-runner.sh --check-db
 prepare_output=""
 if ! prepare_output="$(run_restore_drill_compose exec -T restore-drill-runner bash /app/deploy/scripts/restore-drill-runner.sh --prepare-db)"; then
+  if is_safe_prepare_failure_output "$prepare_output"; then
+    printf '%s\n' "$prepare_output"
+  fi
   die 'Nie można przygotować docelowej bazy restore drillu'
 fi
 [ "$prepare_output" = "stage=prepare result=success" ] || die 'Nieprawidłowy wynik przygotowania bazy restore drillu'
