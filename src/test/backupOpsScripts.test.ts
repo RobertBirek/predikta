@@ -9770,7 +9770,14 @@ cleanup`,
 
     expect(initService).toContain('user: "0:0"');
     expect(initService).toContain("cap_drop:");
+    expect(initService).toContain("cap_add:\n      - CHOWN\n    security_opt:");
+    expect(initService).toContain(
+      "source /app/deploy/scripts/lib/backup-health.sh && backup_health_prepare /app/ops-logs 1000:1000",
+    );
     expect(initService).toContain("backup_health_prepare /app/ops-logs 1000:1000");
+    expect(initService).toContain("./scripts/lib/backup-health.sh:/app/deploy/scripts/lib/backup-health.sh:ro");
+    expect(initService).not.toContain("/app/backup-health.sh");
+    expect(initService).not.toContain("./scripts:/app");
     expect(initService).toContain("${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs");
     expect(backupWorker).toContain("condition: service_completed_successfully");
     expect(backupWorker).toContain("${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs");

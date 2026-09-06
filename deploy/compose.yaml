@@ -116,8 +116,9 @@ services:
     security_opt:
       - "no-new-privileges:true"
     user: "0:0"
-    command: ["bash", "-ceu", "source /app/backup-health.sh && backup_health_prepare /app/ops-logs 1000:1000"]
+    command: ["bash", "-ceu", "source /app/deploy/scripts/lib/backup-health.sh && backup_health_prepare /app/ops-logs 1000:1000"]
     volumes:
+      - ./scripts/lib/backup-health.sh:/app/deploy/scripts/lib/backup-health.sh:ro
       - ${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs
 
   # Nocny backup aplikacyjny (02:30 CET) + retencja BACKUP_RETENTION_DAYS dni.
