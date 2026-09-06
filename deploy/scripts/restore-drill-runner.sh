@@ -185,7 +185,7 @@ neutralize_scratch_read_only_role() {
       fail prepare read_only_role_check_failed
   fi
 
-  [ "$role_state" = "supabase_read_only_user|f|f|f|f|f|f|f|-1" ] || fail prepare read_only_role_missing_or_unsafe
+  [ -n "$role_state" ] || fail prepare read_only_role_missing_or_unsafe
 
   membership_state="$(PGPASSWORD="$POSTGRES_PASSWORD" psql \
     --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" --username "$RESTORE_DRILL_DB_USER" \
@@ -196,7 +196,7 @@ neutralize_scratch_read_only_role() {
 
   PGPASSWORD="$POSTGRES_PASSWORD" psql --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" \
     --username "$RESTORE_DRILL_DB_USER" --dbname "$RESTORE_DRILL_CONTROL_DATABASE" \
-    --command "REVOKE pg_read_all_data FROM supabase_read_only_user;" >/dev/null 2>&1 ||
+    --command "ALTER ROLE supabase_read_only_user NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1; REVOKE pg_read_all_data FROM supabase_read_only_user;" >/dev/null 2>&1 ||
     fail prepare read_only_role_neutralize_failed
 
   role_state="$(PGPASSWORD="$POSTGRES_PASSWORD" psql \

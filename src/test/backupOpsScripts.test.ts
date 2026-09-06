@@ -2529,6 +2529,7 @@ esac
     const pgRestoreLog = join(directory, "pg-restore.log");
     const realtimeRoleCreatedFile = join(directory, "realtime-role-created");
     const readOnlyRoleCreatedFile = join(directory, "read-only-role-created");
+    const readOnlyRoleNeutralizedFile = join(directory, "read-only-role-neutralized");
     const runId = "0123456789abcdef0123456789abcdef";
 
     try {
@@ -2556,17 +2557,21 @@ case " $* " in
   *"count(*) FROM pg_auth_members"*)
     case "\${PSQL_READ_ONLY_MEMBERSHIP_STATE:-safe}" in safe) printf '%s\n' 0 ;; unsafe) printf '%s\n' 1 ;; *) exit 92 ;; esac ;;
   *"rolname = 'supabase_read_only_user'"*)
-    if [ -n "\${PSQL_READ_ONLY_ROLE_CREATED_FILE:-}" ] && [ -f "$PSQL_READ_ONLY_ROLE_CREATED_FILE" ]; then
+    if { [ -n "\${PSQL_READ_ONLY_ROLE_CREATED_FILE:-}" ] && [ -f "$PSQL_READ_ONLY_ROLE_CREATED_FILE" ]; } || { [ -n "\${PSQL_READ_ONLY_ROLE_NEUTRALIZED_FILE:-}" ] && [ -f "$PSQL_READ_ONLY_ROLE_NEUTRALIZED_FILE" ]; }; then
       printf '%s\n' 'supabase_read_only_user|f|f|f|f|f|f|f|-1'
     else case "\${PSQL_READ_ONLY_ROLE_STATE:-initial}" in
       initial) printf '%s\n' 'supabase_read_only_user|f|f|f|f|f|f|f|-1' ;;
       missing) ;;
       unsafe) printf '%s\n' 'supabase_read_only_user|t|f|f|f|f|f|f|-1' ;;
+      normalizable) printf '%s\n' 'supabase_read_only_user|f|t|f|f|t|f|t|-1' ;;
       *) exit 93 ;;
     esac; fi ;;
   *"CREATE ROLE supabase_read_only_user WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1;"*)
     [ "\${PSQL_READ_ONLY_CREATE_ROLE_FAIL:-false}" != true ] || exit 91
     : > "$PSQL_READ_ONLY_ROLE_CREATED_FILE" ;;
+  *"ALTER ROLE supabase_read_only_user NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1; REVOKE pg_read_all_data FROM supabase_read_only_user;"*)
+    [ "\${PSQL_READ_ONLY_NEUTRALIZE_FAIL:-false}" != true ] || exit 90
+    : > "$PSQL_READ_ONLY_ROLE_NEUTRALIZED_FILE" ;;
   *"REVOKE pg_read_all_data FROM supabase_read_only_user;"*) : ;;
   *"FROM pg_auth_members"*)
     if [ "\${PSQL_MEMBERSHIP_STATE:-valid}" = valid ]; then printf '%s\\n' 'supabase_realtime_admin|postgres|f'; fi ;;
@@ -2592,6 +2597,7 @@ esac
         PSQL_LOG: psqlLog,
         PSQL_ROLE_CREATED_FILE: realtimeRoleCreatedFile,
         PSQL_READ_ONLY_ROLE_CREATED_FILE: readOnlyRoleCreatedFile,
+        PSQL_READ_ONLY_ROLE_NEUTRALIZED_FILE: readOnlyRoleNeutralizedFile,
         PSQL_READ_ONLY_ROLE_STATE: "initial",
         RESTORE_DRILL_RUN_ID: runId,
       };
@@ -2620,6 +2626,7 @@ esac
       writeFileSync(psqlLog, "", "utf8");
       rmSync(realtimeRoleCreatedFile, { force: true });
       rmSync(readOnlyRoleCreatedFile, { force: true });
+      rmSync(readOnlyRoleNeutralizedFile, { force: true });
       const missingReadOnly = spawnSync("bash", [restoreDrillRunnerScript, "--prepare-db"], {
         encoding: "utf8",
         env: { ...environment, PSQL_READ_ONLY_ROLE_STATE: "missing" },
@@ -2634,6 +2641,38 @@ esac
       expect(missingReadOnlyCalls.indexOf("CREATE ROLE supabase_read_only_user")).toBeLessThan(
         missingReadOnlyCalls.indexOf("CREATE DATABASE"),
       );
+
+      writeFileSync(psqlLog, "", "utf8");
+      rmSync(realtimeRoleCreatedFile, { force: true });
+      rmSync(readOnlyRoleCreatedFile, { force: true });
+      rmSync(readOnlyRoleNeutralizedFile, { force: true });
+      const normalizableReadOnly = spawnSync("bash", [restoreDrillRunnerScript, "--prepare-db"], {
+        encoding: "utf8",
+        env: { ...environment, PSQL_READ_ONLY_ROLE_STATE: "normalizable" },
+      });
+
+      expect(normalizableReadOnly.status, `${normalizableReadOnly.stdout}${normalizableReadOnly.stderr}`).toBe(0);
+      const normalizableReadOnlyCalls = readFileSync(psqlLog, "utf8");
+      expect(normalizableReadOnlyCalls).toContain(
+        "ALTER ROLE supabase_read_only_user NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1; REVOKE pg_read_all_data FROM supabase_read_only_user;",
+      );
+
+      writeFileSync(psqlLog, "", "utf8");
+      rmSync(realtimeRoleCreatedFile, { force: true });
+      rmSync(readOnlyRoleCreatedFile, { force: true });
+      rmSync(readOnlyRoleNeutralizedFile, { force: true });
+      const unsafeReadOnlyMembership = spawnSync("bash", [restoreDrillRunnerScript, "--prepare-db"], {
+        encoding: "utf8",
+        env: { ...environment, PSQL_READ_ONLY_MEMBERSHIP_STATE: "unsafe" },
+      });
+
+      expect(unsafeReadOnlyMembership.status).not.toBe(0);
+      expect(unsafeReadOnlyMembership.stdout).toBe(
+        "stage=prepare result=failed code=read_only_role_membership_unsafe\n",
+      );
+      const unsafeReadOnlyMembershipCalls = readFileSync(psqlLog, "utf8");
+      expect(unsafeReadOnlyMembershipCalls).not.toContain("ALTER ROLE supabase_read_only_user");
+      expect(unsafeReadOnlyMembershipCalls).not.toContain("CREATE DATABASE");
 
       writeFileSync(psqlLog, "", "utf8");
       rmSync(realtimeRoleCreatedFile, { force: true });
@@ -2652,8 +2691,11 @@ esac
 
       for (const [name, variables, errorCode] of [
         ["nieprawidłowa rola", { PSQL_REALTIME_ROLE_STATE: "invalid" }, "realtime_role_invalid"],
-        ["nieprawidłowa rola read-only", { PSQL_READ_ONLY_ROLE_STATE: "unsafe" }, "read_only_role_missing_or_unsafe"],
-        ["niebezpieczne członkostwo roli read-only", { PSQL_READ_ONLY_MEMBERSHIP_STATE: "unsafe" }, "read_only_role_membership_unsafe"],
+        [
+          "błąd neutralizacji roli read-only",
+          { PSQL_READ_ONLY_NEUTRALIZE_FAIL: "true" },
+          "read_only_role_neutralize_failed",
+        ],
         ["błąd utworzenia roli", { PSQL_CREATE_ROLE_FAIL: "true" }, "realtime_role_create_failed"],
         ["błąd nadania członkostwa", { PSQL_GRANT_FAIL: "true" }, "realtime_role_membership_grant_failed"],
         ["nieprawidłowe członkostwo", { PSQL_MEMBERSHIP_STATE: "invalid" }, "realtime_role_membership_invalid"],
