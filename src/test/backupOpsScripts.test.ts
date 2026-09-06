@@ -9770,7 +9770,7 @@ cleanup`,
 
     expect(initService).toContain('user: "0:0"');
     expect(initService).toContain("cap_drop:");
-    expect(initService).toContain("chown 1000:1000 /app/ops-logs");
+    expect(initService).toContain("backup_health_prepare /app/ops-logs 1000:1000");
     expect(initService).toContain("${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs");
     expect(backupWorker).toContain("condition: service_completed_successfully");
     expect(backupWorker).toContain("${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs");
@@ -9900,6 +9900,102 @@ backup_health_set ${JSON.stringify(stateFile)} local_success_at 2026-08-19T02:30
 
       expect(statSync(stateFile).mode & 0o777).toBe(0o600);
       expect(statSync(`${stateFile}.lock`).mode & 0o777).toBe(0o600);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it.runIf(
+    process.getuid?.() === 0 && spawnSync("bash", ["-ceu", "command -v setpriv"], { encoding: "utf8" }).status === 0,
+  )("przekazuje stan utworzony przez roota workerowi bez osłabiania trybu pliku", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-backup-health-"));
+    const stateFile = join(directory, "backup-health.state");
+    const lockFile = `${stateFile}.lock`;
+
+    try {
+      writeFileSync(stateFile, "drill_last_result success\n", { encoding: "utf8", mode: 0o600 });
+      writeFileSync(lockFile, "", { encoding: "utf8", mode: 0o600 });
+      chownSync(stateFile, 0, 0);
+      chownSync(lockFile, 0, 0);
+
+      runBackupHealthScript(`source ${JSON.stringify(backupHealthLibrary)}
+backup_health_prepare ${JSON.stringify(directory)} 1000:1000`);
+
+      execFileSync(
+        "setpriv",
+        [
+          "--reuid=1000",
+          "--regid=1000",
+          "--clear-groups",
+          "bash",
+          "-ceu",
+          `source ${JSON.stringify(backupHealthLibrary)}
+backup_health_set ${JSON.stringify(stateFile)} local_last_result success`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(readFileSync(stateFile, "utf8")).toBe("drill_last_result success\nlocal_last_result success\n");
+      expect(statSync(stateFile).uid).toBe(1000);
+      expect(statSync(lockFile).uid).toBe(1000);
+      expect(statSync(stateFile).mode & 0o777).toBe(0o600);
+      expect(statSync(lockFile).mode & 0o777).toBe(0o600);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("odrzuca symlink pliku stanu podczas przygotowania własności", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-backup-health-"));
+    const target = join(directory, "outside-state");
+    const stateFile = join(directory, "backup-health.state");
+    const uid = process.getuid?.() ?? 0;
+    const gid = process.getgid?.() ?? 0;
+
+    try {
+      writeFileSync(target, "outside\n", { encoding: "utf8", mode: 0o600 });
+      symlinkSync(target, stateFile);
+
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(backupHealthLibrary)}
+backup_health_prepare ${JSON.stringify(directory)} ${uid}:${gid}`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).not.toBe(0);
+      expect(readFileSync(target, "utf8")).toBe("outside\n");
+      expect(lstatSync(stateFile).isSymbolicLink()).toBe(true);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  it("odrzuca symlink pliku stanu podczas odczytu", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-backup-health-"));
+    const target = join(directory, "outside-state");
+    const stateFile = join(directory, "backup-health.state");
+
+    try {
+      writeFileSync(target, "local_last_result success\n", { encoding: "utf8", mode: 0o600 });
+      symlinkSync(target, stateFile);
+
+      const result = spawnSync(
+        "bash",
+        [
+          "-ceu",
+          `source ${JSON.stringify(backupHealthLibrary)}
+if backup_health_get ${JSON.stringify(stateFile)} local_last_result >/dev/null; then printf accepted; else printf rejected; fi`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe("rejected");
+      expect(readFileSync(target, "utf8")).toBe("local_last_result success\n");
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }

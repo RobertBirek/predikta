@@ -21,6 +21,7 @@ RUN apt-get update \
 COPY --from=builder /app/dist/server.js ./server.js
 COPY --from=builder /app/dist/backup-archive-crypto.js ./backup-archive-crypto.js
 COPY --from=builder /app/supabase/migrations ./supabase/migrations
+COPY deploy/scripts/lib/backup-health.sh ./backup-health.sh
 
 RUN chown -R node:node /app
 

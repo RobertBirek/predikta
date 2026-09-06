@@ -101,7 +101,7 @@ services:
     #   DRAW_SYNC_GAME_KEYS => per-game triggers (comma-separated keys)
     #   DRAW_SYNC_DO_PRIZES / DO_JACKPOTS / DO_HIGHEST_WINS => extra data
 
-  # Inicjalizuje wyłącznie katalog stanu backupu dla workera node:node.
+  # Normalizuje wyłącznie stan backupu dla workera node:node.
   backup-health-init:
     image: ${ADMINCORE_API_IMAGE:-admincore-api:local}
     build:
@@ -116,7 +116,7 @@ services:
     security_opt:
       - "no-new-privileges:true"
     user: "0:0"
-    command: ["sh", "-ceu", "mkdir -p /app/ops-logs && chown 1000:1000 /app/ops-logs"]
+    command: ["bash", "-ceu", "source /app/backup-health.sh && backup_health_prepare /app/ops-logs 1000:1000"]
     volumes:
       - ${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs
 

@@ -2,7 +2,7 @@
   "version": 1,
   "files": [
     { "path": "deploy/compose.restore-drill.yaml", "sha256": "3e6b4d6fc7c197904f77778e831fa0d1ac1c7e70bab52c4f2e05e489c8e69845", "max_bytes": 65536 },
-    { "path": "deploy/scripts/run-restore-drill.sh", "sha256": "65e9a6e5b170169f363b63e5684c37e59e6b264d1850c7fe185af744b212432e", "max_bytes": 262144 },
+    { "path": "deploy/scripts/run-restore-drill.sh", "sha256": "94a4820f11adddbbcc8113947dd9dea9b22cafb389cfae68f750cf41a7eb1979", "max_bytes": 262144 },
     { "path": "deploy/scripts/restore-drill-fetcher.sh", "sha256": "7b3e24f05354497ff31c970a61c57aa4c2cb3c7ef75dd058df2c1a20bfb2883d", "max_bytes": 65536 },
     { "path": "deploy/scripts/restore-drill-runner.sh", "sha256": "ce9fc9f76ac93f8d619645da6f2ce17358c66908cd32585a6393b3a6ec73f7d2", "max_bytes": 65536 },
     { "path": "deploy/scripts/s3-backup-sync.mjs", "sha256": "a15e3b3422b84b150b2f06a7bdbe7d9e7fc142f34a901bd7d34c599423a19469", "max_bytes": 262144 },

@@ -54,28 +54,94 @@ backup_health_is_bash_integer() {
 backup_health_valid_key() {
   [[ "${1:-}" =~ ^[a-z][a-z0-9_]*$ ]]
 }
+backup_health_assert_state_directory() {
+  local directory="$1" mode
+  if [ -L "$directory" ] || [ ! -d "$directory" ]; then
+    printf '%s\n' 'invalid backup health directory' >&2
+    return 1
+  fi
+  mode="$(stat -c '%a' -- "$directory")" || return 1
+  [[ "$mode" =~ ^[0-7]{3,4}$ ]] && [ $((8#$mode & 8#022)) -eq 0 ] || {
+    printf '%s\n' 'unsafe backup health directory mode' >&2
+    return 1
+  }
+}
+backup_health_assert_regular_file_or_missing() {
+  local file="$1"
+  if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
+    printf '%s\n' 'invalid backup health state file' >&2
+    return 1
+  fi
+}
+backup_health_prepare() {
+  local directory="$1" owner="$2" state_file lock_file target
+  [[ "$owner" =~ ^[0-9]+:[0-9]+$ ]] || {
+    printf '%s\n' 'invalid backup health owner' >&2
+    return 1
+  }
+  [ ! -L "$directory" ] || {
+    printf '%s\n' 'invalid backup health directory' >&2
+    return 1
+  }
+  mkdir -p -- "$directory" || return 1
+  backup_health_assert_state_directory "$directory" || return 1
+
+  # The init service has only CAP_CHOWN, so make the directory writable by root
+  # only while normalizing the two known state files.
+  chown --no-dereference 0:0 -- "$directory" || return 1
+  backup_health_assert_state_directory "$directory" || return 1
+  chmod 755 -- "$directory" || return 1
+
+  state_file="${directory}/backup-health.state"
+  lock_file="${state_file}.lock"
+  for target in "$state_file" "$lock_file"; do
+    backup_health_assert_regular_file_or_missing "$target" || return 1
+    if [ ! -e "$target" ]; then
+      (umask 077; : > "$target") || return 1
+    fi
+    backup_health_assert_regular_file_or_missing "$target" || return 1
+    chown --no-dereference 0:0 -- "$target" || return 1
+    chmod 600 -- "$target" || return 1
+    chown --no-dereference "$owner" -- "$target" || return 1
+  done
+  chown --no-dereference "$owner" -- "$directory" || return 1
+  backup_health_assert_state_directory "$directory"
+}
 backup_health_get() {
   local file="$1" key="$2"
   if ! backup_health_valid_key "$key"; then
     printf '%s\n' 'invalid backup health key' >&2
     return 1
   fi
+  backup_health_assert_regular_file_or_missing "$file" || return 1
   [ -f "$file" ] || return 0
   awk -v key="$key" '$1 == key { value = substr($0, length(key) + 2); found = 1 } END { if (found) print value }' "$file"
 }
 backup_health_set() {
-  local file="$1" key="$2" value tmp lock_fd
+  local file="$1" key="$2" value tmp lock_fd directory lock_file owner
   if ! backup_health_valid_key "$key"; then
     printf '%s\n' 'invalid backup health key' >&2
     return 1
   fi
   value="$(backup_health_safe_value "$key" "${3:-}")"
-  mkdir -p "$(dirname "$file")"
+  directory="$(dirname "$file")"
+  [ ! -L "$directory" ] || return 1
+  (umask 077; mkdir -p -- "$directory") || return 1
+  backup_health_assert_state_directory "$directory" || return 1
+  lock_file="${file}.lock"
+  backup_health_assert_regular_file_or_missing "$file" || return 1
+  backup_health_assert_regular_file_or_missing "$lock_file" || return 1
   (
     umask 077
-    exec {lock_fd}>"${file}.lock"
-    flock -x "$lock_fd"
-    chmod 600 "${file}.lock"
+    exec {lock_fd}>>"$lock_file" || exit 1
+    flock -x "$lock_fd" || exit 1
+    backup_health_assert_regular_file_or_missing "$file" || exit 1
+    backup_health_assert_regular_file_or_missing "$lock_file" || exit 1
+    chmod 600 "$lock_file" || exit 1
+    owner=""
+    if [ -f "$file" ]; then
+      owner="$(stat -c '%u:%g' -- "$file")" || exit 1
+    fi
     tmp="$(mktemp "$(dirname "$file")/.${file##*/}.tmp.XXXXXX")"
     trap 'rm -f "$tmp"' EXIT
     if [ -f "$file" ]; then
@@ -85,6 +151,7 @@ backup_health_set() {
     fi
     printf '%s %s\n' "$key" "$value" >> "$tmp"
     chmod 600 "$tmp"
+    [ -z "$owner" ] || chown "$owner" "$tmp" || exit 1
     mv "$tmp" "$file"
     chmod 600 "$file"
     tmp=""
