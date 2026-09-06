@@ -2528,6 +2528,7 @@ esac
     const psqlLog = join(directory, "psql.log");
     const pgRestoreLog = join(directory, "pg-restore.log");
     const realtimeRoleCreatedFile = join(directory, "realtime-role-created");
+    const readOnlyRoleCreatedFile = join(directory, "read-only-role-created");
     const runId = "0123456789abcdef0123456789abcdef";
 
     try {
@@ -2554,15 +2555,19 @@ case " $* " in
   *"GRANT supabase_realtime_admin TO postgres;"*) [ "\${PSQL_GRANT_FAIL:-false}" != true ] || exit 94 ;;
   *"count(*) FROM pg_auth_members"*)
     case "\${PSQL_READ_ONLY_MEMBERSHIP_STATE:-safe}" in safe) printf '%s\n' 0 ;; unsafe) printf '%s\n' 1 ;; *) exit 92 ;; esac ;;
-  *"SELECT rolname, rolcanlogin FROM pg_roles WHERE rolname = 'supabase_read_only_user'"*) printf '%s\n' 'supabase_read_only_user|f' ;;
   *"rolname = 'supabase_read_only_user'"*)
-    case "\${PSQL_READ_ONLY_ROLE_STATE:-initial}" in
-      initial) printf '%s\n' 'supabase_read_only_user|f|f|f|f|f' ;;
+    if [ -n "\${PSQL_READ_ONLY_ROLE_CREATED_FILE:-}" ] && [ -f "$PSQL_READ_ONLY_ROLE_CREATED_FILE" ]; then
+      printf '%s\n' 'supabase_read_only_user|f|f|f|f|f|f|f|-1'
+    else case "\${PSQL_READ_ONLY_ROLE_STATE:-initial}" in
+      initial) printf '%s\n' 'supabase_read_only_user|f|f|f|f|f|f|f|-1' ;;
       missing) ;;
-      unsafe) printf '%s\n' 'supabase_read_only_user|t|f|f|f|f' ;;
+      unsafe) printf '%s\n' 'supabase_read_only_user|t|f|f|f|f|f|f|-1' ;;
       *) exit 93 ;;
-    esac ;;
-  *"ALTER ROLE supabase_read_only_user NOLOGIN; REVOKE pg_read_all_data FROM supabase_read_only_user;"*) : ;;
+    esac; fi ;;
+  *"CREATE ROLE supabase_read_only_user WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1;"*)
+    [ "\${PSQL_READ_ONLY_CREATE_ROLE_FAIL:-false}" != true ] || exit 91
+    : > "$PSQL_READ_ONLY_ROLE_CREATED_FILE" ;;
+  *"REVOKE pg_read_all_data FROM supabase_read_only_user;"*) : ;;
   *"FROM pg_auth_members"*)
     if [ "\${PSQL_MEMBERSHIP_STATE:-valid}" = valid ]; then printf '%s\\n' 'supabase_realtime_admin|postgres|f'; fi ;;
   *"pg_database"*) if [ "\${PSQL_TARGET_EXISTS:-false}" = true ]; then printf '1\\n'; fi ;;
@@ -2586,6 +2591,7 @@ esac
         PG_RESTORE_LOG: pgRestoreLog,
         PSQL_LOG: psqlLog,
         PSQL_ROLE_CREATED_FILE: realtimeRoleCreatedFile,
+        PSQL_READ_ONLY_ROLE_CREATED_FILE: readOnlyRoleCreatedFile,
         PSQL_READ_ONLY_ROLE_STATE: "initial",
         RESTORE_DRILL_RUN_ID: runId,
       };
@@ -2602,14 +2608,32 @@ esac
         "CREATE ROLE supabase_realtime_admin WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1;",
       );
        expect(calls).toContain("GRANT supabase_realtime_admin TO postgres;");
-       expect(calls).toContain("ALTER ROLE supabase_read_only_user NOLOGIN; REVOKE pg_read_all_data FROM supabase_read_only_user;");
+       expect(calls).toContain("REVOKE pg_read_all_data FROM supabase_read_only_user;");
       expect(calls).toContain("CREATE DATABASE predikta_restore_drill OWNER supabase_admin TEMPLATE template0;");
       expect(calls).toContain("--dbname predikta_restore_drill");
       expect(calls.indexOf("CREATE ROLE supabase_realtime_admin")).toBeLessThan(calls.indexOf("CREATE DATABASE"));
        expect(calls.indexOf("GRANT supabase_realtime_admin TO postgres;")).toBeLessThan(
          calls.indexOf("CREATE DATABASE"),
        );
-       expect(calls.indexOf("ALTER ROLE supabase_read_only_user NOLOGIN")).toBeLessThan(calls.indexOf("CREATE DATABASE"));
+       expect(calls.indexOf("REVOKE pg_read_all_data FROM supabase_read_only_user;")).toBeLessThan(calls.indexOf("CREATE DATABASE"));
+
+      writeFileSync(psqlLog, "", "utf8");
+      rmSync(realtimeRoleCreatedFile, { force: true });
+      rmSync(readOnlyRoleCreatedFile, { force: true });
+      const missingReadOnly = spawnSync("bash", [restoreDrillRunnerScript, "--prepare-db"], {
+        encoding: "utf8",
+        env: { ...environment, PSQL_READ_ONLY_ROLE_STATE: "missing" },
+      });
+
+      expect(missingReadOnly.status, `${missingReadOnly.stdout}${missingReadOnly.stderr}`).toBe(0);
+      const missingReadOnlyCalls = readFileSync(psqlLog, "utf8");
+      expect(missingReadOnlyCalls).toContain(
+        "CREATE ROLE supabase_read_only_user WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1;",
+      );
+      expect(missingReadOnlyCalls).toContain("REVOKE pg_read_all_data FROM supabase_read_only_user;");
+      expect(missingReadOnlyCalls.indexOf("CREATE ROLE supabase_read_only_user")).toBeLessThan(
+        missingReadOnlyCalls.indexOf("CREATE DATABASE"),
+      );
 
       writeFileSync(psqlLog, "", "utf8");
       rmSync(realtimeRoleCreatedFile, { force: true });
@@ -2628,7 +2652,7 @@ esac
 
       for (const [name, variables, errorCode] of [
         ["nieprawidłowa rola", { PSQL_REALTIME_ROLE_STATE: "invalid" }, "realtime_role_invalid"],
-        ["brak roli read-only", { PSQL_READ_ONLY_ROLE_STATE: "missing" }, "read_only_role_missing_or_unsafe"],
+        ["nieprawidłowa rola read-only", { PSQL_READ_ONLY_ROLE_STATE: "unsafe" }, "read_only_role_missing_or_unsafe"],
         ["niebezpieczne członkostwo roli read-only", { PSQL_READ_ONLY_MEMBERSHIP_STATE: "unsafe" }, "read_only_role_membership_unsafe"],
         ["błąd utworzenia roli", { PSQL_CREATE_ROLE_FAIL: "true" }, "realtime_role_create_failed"],
         ["błąd nadania członkostwa", { PSQL_GRANT_FAIL: "true" }, "realtime_role_membership_grant_failed"],
@@ -2636,6 +2660,7 @@ esac
       ] as const) {
         writeFileSync(psqlLog, "", "utf8");
         rmSync(realtimeRoleCreatedFile, { force: true });
+        rmSync(readOnlyRoleCreatedFile, { force: true });
         const failed = spawnSync("bash", [restoreDrillRunnerScript, "--prepare-db"], {
           encoding: "utf8",
           env: { ...environment, ...variables },

@@ -169,9 +169,23 @@ neutralize_scratch_read_only_role() {
   role_state="$(PGPASSWORD="$POSTGRES_PASSWORD" psql \
     --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" --username "$RESTORE_DRILL_DB_USER" \
     --dbname "$RESTORE_DRILL_CONTROL_DATABASE" --tuples-only --no-align \
-    --command "SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls FROM pg_roles WHERE rolname = 'supabase_read_only_user';" 2>/dev/null)" ||
+    --command "SELECT rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin, rolreplication, rolbypassrls, rolconnlimit FROM pg_roles WHERE rolname = 'supabase_read_only_user';" 2>/dev/null)" ||
     fail prepare read_only_role_check_failed
-  [ "$role_state" = "supabase_read_only_user|f|f|f|f|f" ] || fail prepare read_only_role_missing_or_unsafe
+
+  if [ -z "$role_state" ]; then
+    PGPASSWORD="$POSTGRES_PASSWORD" psql \
+      --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" --username "$RESTORE_DRILL_DB_USER" \
+      --dbname "$RESTORE_DRILL_CONTROL_DATABASE" \
+      --command "CREATE ROLE supabase_read_only_user WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1;" >/dev/null 2>&1 ||
+      fail prepare read_only_role_create_failed
+    role_state="$(PGPASSWORD="$POSTGRES_PASSWORD" psql \
+      --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" --username "$RESTORE_DRILL_DB_USER" \
+      --dbname "$RESTORE_DRILL_CONTROL_DATABASE" --tuples-only --no-align \
+      --command "SELECT rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin, rolreplication, rolbypassrls, rolconnlimit FROM pg_roles WHERE rolname = 'supabase_read_only_user';" 2>/dev/null)" ||
+      fail prepare read_only_role_check_failed
+  fi
+
+  [ "$role_state" = "supabase_read_only_user|f|f|f|f|f|f|f|-1" ] || fail prepare read_only_role_missing_or_unsafe
 
   membership_state="$(PGPASSWORD="$POSTGRES_PASSWORD" psql \
     --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" --username "$RESTORE_DRILL_DB_USER" \
@@ -182,15 +196,15 @@ neutralize_scratch_read_only_role() {
 
   PGPASSWORD="$POSTGRES_PASSWORD" psql --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" \
     --username "$RESTORE_DRILL_DB_USER" --dbname "$RESTORE_DRILL_CONTROL_DATABASE" \
-    --command "ALTER ROLE supabase_read_only_user NOLOGIN; REVOKE pg_read_all_data FROM supabase_read_only_user;" >/dev/null 2>&1 ||
+    --command "REVOKE pg_read_all_data FROM supabase_read_only_user;" >/dev/null 2>&1 ||
     fail prepare read_only_role_neutralize_failed
 
   role_state="$(PGPASSWORD="$POSTGRES_PASSWORD" psql \
     --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" --username "$RESTORE_DRILL_DB_USER" \
     --dbname "$RESTORE_DRILL_CONTROL_DATABASE" --tuples-only --no-align \
-    --command "SELECT rolname, rolcanlogin FROM pg_roles WHERE rolname = 'supabase_read_only_user';" 2>/dev/null)" ||
+    --command "SELECT rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin, rolreplication, rolbypassrls, rolconnlimit FROM pg_roles WHERE rolname = 'supabase_read_only_user';" 2>/dev/null)" ||
     fail prepare read_only_role_check_failed
-  [ "$role_state" = "supabase_read_only_user|f" ] || fail prepare read_only_role_state_unsafe
+  [ "$role_state" = "supabase_read_only_user|f|f|f|f|f|f|f|-1" ] || fail prepare read_only_role_state_unsafe
   membership_state="$(PGPASSWORD="$POSTGRES_PASSWORD" psql \
     --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" --username "$RESTORE_DRILL_DB_USER" \
     --dbname "$RESTORE_DRILL_CONTROL_DATABASE" --tuples-only --no-align \

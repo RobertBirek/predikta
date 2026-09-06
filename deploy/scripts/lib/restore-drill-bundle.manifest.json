@@ -4,7 +4,7 @@
     { "path": "deploy/compose.restore-drill.yaml", "sha256": "3e6b4d6fc7c197904f77778e831fa0d1ac1c7e70bab52c4f2e05e489c8e69845", "max_bytes": 65536 },
     { "path": "deploy/scripts/run-restore-drill.sh", "sha256": "65e9a6e5b170169f363b63e5684c37e59e6b264d1850c7fe185af744b212432e", "max_bytes": 262144 },
     { "path": "deploy/scripts/restore-drill-fetcher.sh", "sha256": "7b3e24f05354497ff31c970a61c57aa4c2cb3c7ef75dd058df2c1a20bfb2883d", "max_bytes": 65536 },
-    { "path": "deploy/scripts/restore-drill-runner.sh", "sha256": "f68088268f4db84e2907d49d052416344850bf64ebb5b1cf6bad75b2ecf39ad9", "max_bytes": 65536 },
+    { "path": "deploy/scripts/restore-drill-runner.sh", "sha256": "ff511b1899fbf06c18bdc474f9437cd7df936786104a441a1c7fc6325d121168", "max_bytes": 65536 },
     { "path": "deploy/scripts/s3-backup-sync.mjs", "sha256": "a15e3b3422b84b150b2f06a7bdbe7d9e7fc142f34a901bd7d34c599423a19469", "max_bytes": 262144 },
     { "path": "deploy/scripts/lib/restore-drill-bundle-verify.mjs", "sha256": "a842f859b135b9246aa678b5fdd2578fe4f136d0707ee818b71032bef31d8beb", "max_bytes": 65536 },
     { "path": "deploy/scripts/lib/restore-drill-compose-guard.mjs", "sha256": "3770c2742f3e84e8a36d6818feba622b74a87ea653eb43fec5ccbedf06227cf1", "max_bytes": 131072 },
