@@ -12,6 +12,7 @@ readonly MARKER_PATH=/payload/integrity.json
 readonly EXPECTATIONS_PATH=/payload/verification-expectations.json
 readonly PG_RESTORE_DIAGNOSTIC_PARSER=/app/deploy/scripts/lib/pg-restore-diagnostic-parser.mjs
 readonly VERIFY_DIAGNOSTIC_PARSER=/app/deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs
+readonly TECHNICAL_ACL_DIAGNOSTIC_PARSER=/app/deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs
 readonly TOC_FILTER_PATH=/app/deploy/scripts/lib/restore-drill-toc-filter.mjs
 readonly BOOTSTRAP_PATH=/app/deploy/scripts/lib/restore-drill-bootstrap.sql
 readonly TECHNICAL_ACL_PATH=/app/deploy/scripts/lib/restore-drill-technical-acl.sql
@@ -376,6 +377,20 @@ parse_verify_diagnostic() {
   VERIFY_LINE="$line"
 }
 
+is_safe_technical_acl_detail() {
+  [ "$1" = unknown ] && return 0
+  [[ "$1" =~ ^restore_drill_[a-z0-9_]{1,96}$ ]] || return 1
+  validate_trusted_sql_file "$TECHNICAL_ACL_PATH" &&
+    validate_trusted_sql_file "$TECHNICAL_ACL_VERIFY_PATH" || return 1
+  grep -Fq -- "RAISE EXCEPTION '$1'" "$TECHNICAL_ACL_PATH" ||
+    grep -Fq -- "RAISE EXCEPTION '$1'" "$TECHNICAL_ACL_VERIFY_PATH"
+}
+
+parse_technical_acl_diagnostic() {
+  [[ "$1" =~ ^detail=(unknown|restore_drill_[a-z0-9_]{1,96})$ ]] || return 1
+  is_safe_technical_acl_detail "${BASH_REMATCH[1]}"
+}
+
 cleanup_toc_files() {
   if [[ "$TOC_TEMP_DIR" =~ ^/tmp/restore-drill-toc\.[A-Za-z0-9]+$ ]] && [ -d "$TOC_TEMP_DIR" ] && [ ! -L "$TOC_TEMP_DIR" ] && [ "$(stat -c '%u' "$TOC_TEMP_DIR")" = "$(id -u)" ]; then
     rm -rf -- "$TOC_TEMP_DIR"
@@ -457,17 +472,23 @@ bootstrap_pg_graphql_compatibility() {
 }
 
 bootstrap_technical_acl() {
+  local diagnostic
   validate_trusted_sql_file "$TECHNICAL_ACL_PATH" &&
     validate_trusted_sql_file "$TECHNICAL_ACL_VERIFY_PATH" || fail restore technical_acl_failed
 
-  PGPASSWORD="$POSTGRES_PASSWORD" psql -X --no-psqlrc \
+  if diagnostic="$({ PGPASSWORD="$POSTGRES_PASSWORD" psql -X --no-psqlrc \
     --host "$RESTORE_DRILL_HOST" \
     --port "$POSTGRES_PORT" \
     --username "$RESTORE_DRILL_DB_USER" \
     --dbname "$RESTORE_DRILL_TARGET_DATABASE" \
     -v ON_ERROR_STOP=1 \
     -v expected_run_id="$RESTORE_DRILL_RUN_ID" \
-    --file "$TECHNICAL_ACL_PATH" >/dev/null 2>&1 || fail restore technical_acl_failed
+    --file "$TECHNICAL_ACL_PATH" >/dev/null; } 2>&1 | node "$TECHNICAL_ACL_DIAGNOSTIC_PARSER" "$TECHNICAL_ACL_PATH" "$TECHNICAL_ACL_VERIFY_PATH" 2>/dev/null)"; then
+    return
+  fi
+  parse_technical_acl_diagnostic "$diagnostic" || diagnostic='detail=unknown'
+  printf 'stage=restore phase=technical_acl result=failed code=technical_acl_failed %s\n' "$diagnostic"
+  exit 1
 }
 
 restore_payload() {

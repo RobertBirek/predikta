@@ -41,6 +41,10 @@ const restoreDrillVerifyDiagnosticParser = join(
   process.cwd(),
   "deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs",
 );
+const restoreDrillTechnicalAclDiagnosticParser = join(
+  process.cwd(),
+  "deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs",
+);
 const revokeAuditInsertMigration = join(
   process.cwd(),
   "supabase/migrations/20260824220000_revoke_direct_audit_log_insert.sql",
@@ -1062,7 +1066,7 @@ printf 'psql %s\\n' "$*" >> "$COMMAND_LOG"
 case " $* " in
   *" SELECT current_database(); "*) printf '%s\\n' predikta_restore_drill ;;
   *" SHOW predikta.restore_drill_run_id; "*) printf '%s\\n' "$RESTORE_DRILL_RUN_ID" ;;
-  *"restore-drill-technical-acl.sql "*) [ "\${PSQL_TECHNICAL_ACL_EXIT:-0}" = 0 ] || { printf '%s\\n' 'raw-technical-acl-error' >&2; exit "\${PSQL_TECHNICAL_ACL_EXIT}"; } ;;
+  *"restore-drill-technical-acl.sql "*) [ "\${PSQL_TECHNICAL_ACL_EXIT:-0}" = 0 ] || { printf '%s' "\${PSQL_TECHNICAL_ACL_STDERR:-raw-technical-acl-error}" >&2; exit "\${PSQL_TECHNICAL_ACL_EXIT}"; } ;;
   *" --file "*) exit "\${PSQL_BOOTSTRAP_EXIT:-0}" ;;
   *) exit 1 ;;
 esac
@@ -1113,6 +1117,10 @@ esac
         [
           "readonly PG_RESTORE_DIAGNOSTIC_PARSER=/app/deploy/scripts/lib/pg-restore-diagnostic-parser.mjs",
           `readonly PG_RESTORE_DIAGNOSTIC_PARSER=${JSON.stringify(pgRestoreDiagnosticParser)}`,
+        ],
+        [
+          "readonly TECHNICAL_ACL_DIAGNOSTIC_PARSER=/app/deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs",
+          `readonly TECHNICAL_ACL_DIAGNOSTIC_PARSER=${JSON.stringify(restoreDrillTechnicalAclDiagnosticParser)}`,
         ],
         [
           "readonly TOC_FILTER_PATH=/app/deploy/scripts/lib/restore-drill-toc-filter.mjs",
@@ -1220,11 +1228,17 @@ esac
       writeFileSync(commandLog, "", "utf8");
       const failedTechnicalAcl = spawnSync("bash", [runnerPath, "--restore"], {
         encoding: "utf8",
-        env: { ...environment, PSQL_TECHNICAL_ACL_EXIT: "1" },
+        env: {
+          ...environment,
+          PSQL_TECHNICAL_ACL_EXIT: "1",
+          PSQL_TECHNICAL_ACL_STDERR: `psql:${technicalAclPath}:14: ERROR:  restore_drill_technical_acl_wrong_database\nraw-technical-acl-error`,
+        },
       });
 
       expect(failedTechnicalAcl.status).not.toBe(0);
-      expect(failedTechnicalAcl.stdout).toBe("stage=restore result=failed code=technical_acl_failed\n");
+      expect(failedTechnicalAcl.stdout).toBe(
+        "stage=restore phase=technical_acl result=failed code=technical_acl_failed detail=restore_drill_technical_acl_wrong_database\n",
+      );
       expect(failedTechnicalAcl.stderr).toBe("");
       expect(`${failedTechnicalAcl.stdout}${failedTechnicalAcl.stderr}`).not.toContain("raw-technical-acl-error");
       expect(readFileSync(commandLog, "utf8")).toContain("--section=post-data");
@@ -1355,7 +1369,7 @@ esac
     const valid = "stage=restore result=failed code=bootstrap_failed";
     const technicalFailures = [
       "stage=restore result=failed code=technical_acl_contract_failed",
-      "stage=restore result=failed code=technical_acl_failed",
+      "stage=restore phase=technical_acl result=failed code=technical_acl_failed detail=restore_drill_technical_acl_wrong_database",
     ];
     const invalid = [
       `${valid} injected`,
@@ -1375,6 +1389,12 @@ esac
           AUDIT_OUTBOX_DIR: directory,
           DIAGNOSTIC: diagnostic,
           RESTORE_DIAGNOSTIC_FILE: diagnosticFile,
+          RESTORE_DRILL_TECHNICAL_ACL_PATH: restoreDrillTechnicalAclScript,
+          RESTORE_DRILL_TECHNICAL_ACL_VERIFIER_PATH: restoreDrillTechnicalAclVerifierScript,
+          RESTORE_DRILL_TRUSTED_SQL_MAX_BYTES: "1048576",
+          RESTORE_DRILL_TRUSTED_SQL_MODE: "644",
+          RESTORE_DRILL_TRUSTED_SQL_OWNER_GID: "0",
+          RESTORE_DRILL_TRUSTED_SQL_OWNER_UID: "0",
         },
       });
 
@@ -4571,6 +4591,10 @@ esac
             `readonly VERIFY_DIAGNOSTIC_PARSER=${JSON.stringify(parserPath)}`,
           ],
           [
+            "readonly TECHNICAL_ACL_DIAGNOSTIC_PARSER=/app/deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs",
+            `readonly TECHNICAL_ACL_DIAGNOSTIC_PARSER=${JSON.stringify(restoreDrillTechnicalAclDiagnosticParser)}`,
+          ],
+          [
             "readonly TOC_FILTER_PATH=/app/deploy/scripts/lib/restore-drill-toc-filter.mjs",
             `readonly TOC_FILTER_PATH=${JSON.stringify(restoreDrillTocFilter)}`,
           ],
@@ -5068,6 +5092,7 @@ if [ "$1" = inspect ]; then
           printf '%s\\n' "bind||/app/deploy/scripts/restore-drill-runner.sh|${deployDirectory}/scripts/restore-drill-runner.sh|false"
           printf '%s\\n' "bind||/app/deploy/scripts/lib/pg-restore-diagnostic-parser.mjs|${deployDirectory}/scripts/lib/pg-restore-diagnostic-parser.mjs|false"
           printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs|${deployDirectory}/scripts/lib/restore-drill-verify-diagnostic-parser.mjs|false"
+          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs|${deployDirectory}/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs|false"
           printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-toc-filter.mjs|${deployDirectory}/scripts/lib/restore-drill-toc-filter.mjs|false"
           printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-bootstrap.sql|${deployDirectory}/scripts/lib/restore-drill-bootstrap.sql|false"
           printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-technical-acl.sql|${deployDirectory}/scripts/lib/restore-drill-technical-acl.sql|false"
@@ -5734,6 +5759,7 @@ docker() {
           printf '%s\\n' "bind||/app/deploy/scripts/restore-drill-runner.sh|$DEPLOY_DIR/scripts/restore-drill-runner.sh|false"
           printf '%s\\n' "bind||/app/deploy/scripts/lib/pg-restore-diagnostic-parser.mjs|$DEPLOY_DIR/scripts/lib/pg-restore-diagnostic-parser.mjs|false"
           printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs|$DEPLOY_DIR/scripts/lib/restore-drill-verify-diagnostic-parser.mjs|false"
+          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs|$DEPLOY_DIR/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs|false"
           printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-toc-filter.mjs|$DEPLOY_DIR/scripts/lib/restore-drill-toc-filter.mjs|false"
           printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-bootstrap.sql|$DEPLOY_DIR/scripts/lib/restore-drill-bootstrap.sql|false"
           printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-technical-acl.sql|$DEPLOY_DIR/scripts/lib/restore-drill-technical-acl.sql|false"

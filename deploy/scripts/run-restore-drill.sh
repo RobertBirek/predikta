@@ -149,6 +149,7 @@ node() {
 }
 
 readonly RESTORE_DRILL_VERIFIER_PATH="${SCRIPT_DIR}/lib/restore-drill-verify.sql"
+readonly RESTORE_DRILL_TECHNICAL_ACL_PATH="${RESTORE_DRILL_VERIFIER_PATH%/*}/restore-drill-technical-acl.sql"
 readonly RESTORE_DRILL_TECHNICAL_ACL_VERIFIER_PATH="${RESTORE_DRILL_VERIFIER_PATH%/*}/restore-drill-technical-acl-verify.sql"
 readonly RESTORE_DRILL_TRUSTED_SQL_MAX_BYTES=1048576
 readonly RESTORE_DRILL_TRUSTED_SQL_OWNER_UID=0
@@ -979,7 +980,7 @@ try {
   result="$(run_with_deadline docker inspect --format '{{range .Mounts}}{{printf "%s|%s|%s|%s|%t\n" .Type .Name .Destination .Source .RW}}{{end}}' "$container_id")" || die 'Przekroczono deadline podczas inspekcji mountów scratch runnera'
   mounts=()
   [ -z "$result" ] || mapfile -t mounts <<< "$result"
-  [ "${#mounts[@]}" -eq 9 ] || die 'Kontener scratch runnera musi mieć wyłącznie zweryfikowane pliki i payload tylko do odczytu'
+  [ "${#mounts[@]}" -eq 10 ] || die 'Kontener scratch runnera musi mieć wyłącznie zweryfikowane pliki i payload tylko do odczytu'
   for result in "${mounts[@]}"; do
     IFS='|' read -r mount_type mount_name mount_destination mount_source mount_rw <<< "$result"
     case "$mount_type" in
@@ -993,6 +994,7 @@ try {
           "$DEPLOY_DIR/scripts/restore-drill-runner.sh|/app/deploy/scripts/restore-drill-runner.sh"|\
           "$DEPLOY_DIR/scripts/lib/pg-restore-diagnostic-parser.mjs|/app/deploy/scripts/lib/pg-restore-diagnostic-parser.mjs"|\
           "$DEPLOY_DIR/scripts/lib/restore-drill-verify-diagnostic-parser.mjs|/app/deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs"|\
+          "$DEPLOY_DIR/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs|/app/deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs"|\
           "$DEPLOY_DIR/scripts/lib/restore-drill-toc-filter.mjs|/app/deploy/scripts/lib/restore-drill-toc-filter.mjs"|\
           "$DEPLOY_DIR/scripts/lib/restore-drill-bootstrap.sql|/app/deploy/scripts/lib/restore-drill-bootstrap.sql"|\
           "$DEPLOY_DIR/scripts/lib/restore-drill-technical-acl.sql|/app/deploy/scripts/lib/restore-drill-technical-acl.sql"|\
@@ -1006,7 +1008,7 @@ try {
       *) die 'Kontener scratch runnera ma niedozwolony mount' ;;
     esac
   done
-  [ "$payload_mounts" -eq 1 ] && [ "$script_mounts" -eq 8 ] || die 'Kontener scratch runnera ma zduplikowany mount pliku'
+  [ "$payload_mounts" -eq 1 ] && [ "$script_mounts" -eq 9 ] || die 'Kontener scratch runnera ma zduplikowany mount pliku'
 
   result="$(run_with_deadline docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$container_id")" || die 'Przekroczono deadline podczas inspekcji sieci scratch runnera'
   networks=()
@@ -1505,10 +1507,15 @@ is_safe_bootstrap_diagnostic_line() {
 }
 
 is_safe_technical_acl_failure_line() {
-  case "$1" in
-    "stage=restore result=failed code=technical_acl_contract_failed"|"stage=restore result=failed code=technical_acl_failed") return 0 ;;
-    *) return 1 ;;
-  esac
+  local detail
+  [ "$1" = "stage=restore result=failed code=technical_acl_contract_failed" ] && return 0
+  [[ "$1" =~ ^stage=restore\ phase=technical_acl\ result=failed\ code=technical_acl_failed\ detail=(unknown|restore_drill_[a-z0-9_]{1,96})$ ]] || return 1
+  detail="${BASH_REMATCH[1]}"
+  [ "$detail" = unknown ] && return 0
+  validate_restore_drill_trusted_sql_file "$RESTORE_DRILL_TECHNICAL_ACL_PATH" &&
+    validate_restore_drill_trusted_sql_file "$RESTORE_DRILL_TECHNICAL_ACL_VERIFIER_PATH" || return 1
+  grep -Fq -- "RAISE EXCEPTION '$detail'" "$RESTORE_DRILL_TECHNICAL_ACL_PATH" ||
+    grep -Fq -- "RAISE EXCEPTION '$detail'" "$RESTORE_DRILL_TECHNICAL_ACL_VERIFIER_PATH"
 }
 
 is_safe_restore_diagnostic_line() {
@@ -1617,7 +1624,7 @@ NODE
 
 write_restore_diagnostic_locked() {
   # The outbox was descriptor-verified before this point; same-UID attackers are out of scope.
-  RESTORE_DIAGNOSTIC_FILE="$RESTORE_DIAGNOSTIC_FILE" RESTORE_DIAGNOSTIC_LINE="$1" RESTORE_DRILL_VERIFIER_SOURCE_PATH="${RESTORE_DRILL_VERIFIER_PATH:-}" RESTORE_DRILL_TECHNICAL_ACL_VERIFIER_SOURCE_PATH="${RESTORE_DRILL_TECHNICAL_ACL_VERIFIER_PATH:-}" RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_MAX_BYTES="${RESTORE_DRILL_TRUSTED_SQL_MAX_BYTES:-1048576}" RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_MODE="${RESTORE_DRILL_TRUSTED_SQL_MODE:-644}" RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_OWNER_GID="${RESTORE_DRILL_TRUSTED_SQL_OWNER_GID:-0}" RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_OWNER_UID="${RESTORE_DRILL_TRUSTED_SQL_OWNER_UID:-0}" RESTORE_DIAGNOSTIC_PARENT_DEVICE="${RESTORE_DIAGNOSTIC_PARENT_DEVICE:-}" RESTORE_DIAGNOSTIC_PARENT_INODE="${RESTORE_DIAGNOSTIC_PARENT_INODE:-}" run_diagnostic_cleanup_command node --input-type=module <<'NODE'
+  RESTORE_DIAGNOSTIC_FILE="$RESTORE_DIAGNOSTIC_FILE" RESTORE_DIAGNOSTIC_LINE="$1" RESTORE_DRILL_VERIFIER_SOURCE_PATH="${RESTORE_DRILL_VERIFIER_PATH:-}" RESTORE_DRILL_TECHNICAL_ACL_SOURCE_PATH="${RESTORE_DRILL_TECHNICAL_ACL_PATH:-}" RESTORE_DRILL_TECHNICAL_ACL_VERIFIER_SOURCE_PATH="${RESTORE_DRILL_TECHNICAL_ACL_VERIFIER_PATH:-}" RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_MAX_BYTES="${RESTORE_DRILL_TRUSTED_SQL_MAX_BYTES:-1048576}" RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_MODE="${RESTORE_DRILL_TRUSTED_SQL_MODE:-644}" RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_OWNER_GID="${RESTORE_DRILL_TRUSTED_SQL_OWNER_GID:-0}" RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_OWNER_UID="${RESTORE_DRILL_TRUSTED_SQL_OWNER_UID:-0}" RESTORE_DIAGNOSTIC_PARENT_DEVICE="${RESTORE_DIAGNOSTIC_PARENT_DEVICE:-}" RESTORE_DIAGNOSTIC_PARENT_INODE="${RESTORE_DIAGNOSTIC_PARENT_INODE:-}" run_diagnostic_cleanup_command node --input-type=module <<'NODE'
 import { closeSync, constants, fchmodSync, fsyncSync, fstatSync, lstatSync, openSync, readFileSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
@@ -1647,6 +1654,7 @@ const fixedVerifyInternalDetails = new Set([
   "verify_internal_plpgsql", "verify_internal_unknown",
 ]);
 const verifyDiagnostic = diagnostic.match(/^stage=verify result=failed code=(invalid_expectations|verifier_missing|invalid_jwt_marker|invalid_jwt_expiry_marker|verification_failed)(?: detail=(restore_drill_[a-z0-9_]{1,96}|verify_internal_(?:undefined_function|undefined_table|undefined_column|datatype|constraint|permission|syntax|plpgsql|unknown)|unknown) line=(unknown|[1-9][0-9]*))?$/);
+const technicalAclDiagnostic = diagnostic.match(/^stage=restore phase=technical_acl result=failed code=technical_acl_failed detail=(unknown|restore_drill_[a-z0-9_]{1,96})$/);
 const isSafeVerifyDetail = (detail) => {
   if (detail === "unknown") return true;
   if (fixedVerifyInternalDetails.has(detail)) return true;
@@ -1674,12 +1682,31 @@ const safeVerifyDiagnostic = Boolean(verifyDiagnostic) && (
     ? typeof verifyDiagnostic[2] === "string" && typeof verifyDiagnostic[3] === "string" && isSafeVerifyDetail(verifyDiagnostic[2]) && isSafeVerifyLine(verifyDiagnostic[3])
     : verifyDiagnostic[2] === undefined && verifyDiagnostic[3] === undefined
 );
+const isSafeTechnicalAclDetail = (detail) => {
+  if (detail === "unknown") return true;
+  const maxBytes = Number(process.env.RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_MAX_BYTES);
+  const modeText = process.env.RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_MODE ?? "";
+  const mode = /^[0-7]{3,4}$/.test(modeText) ? Number.parseInt(modeText, 8) : Number.NaN;
+  const ownerUid = Number(process.env.RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_OWNER_UID);
+  const ownerGid = Number(process.env.RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_OWNER_GID);
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || !Number.isSafeInteger(mode) || !Number.isSafeInteger(ownerUid) || !Number.isSafeInteger(ownerGid)) return false;
+  const technicalAcl = process.env.RESTORE_DRILL_TECHNICAL_ACL_SOURCE_PATH ?? "";
+  const technicalAclVerifier = process.env.RESTORE_DRILL_TECHNICAL_ACL_VERIFIER_SOURCE_PATH ?? "";
+  const isTrustedSql = (path) => {
+    const stat = lstatSync(path);
+    return stat.isFile() && !stat.isSymbolicLink() && stat.uid === ownerUid && stat.gid === ownerGid && (stat.mode & 0o777) === mode && stat.size <= maxBytes;
+  };
+  return isTrustedSql(technicalAcl) && isTrustedSql(technicalAclVerifier) && (
+    readFileSync(technicalAcl, "utf8").includes(`RAISE EXCEPTION '${detail}'`) ||
+    readFileSync(technicalAclVerifier, "utf8").includes(`RAISE EXCEPTION '${detail}'`)
+  );
+};
 const safeDiagnostic = Boolean(
   pgRestoreDiagnostic && isSafeMissingRoleMetadata(pgRestoreDiagnostic[2], pgRestoreDiagnostic[3], pgRestoreDiagnostic[4]) && isSafeMissingObjectMetadata(pgRestoreDiagnostic[2], pgRestoreDiagnostic[5], pgRestoreDiagnostic[6]),
 ) || safeVerifyDiagnostic
   || diagnostic === "stage=restore result=failed code=bootstrap_failed"
   || diagnostic === "stage=restore result=failed code=technical_acl_contract_failed"
-  || diagnostic === "stage=restore result=failed code=technical_acl_failed";
+  || Boolean(technicalAclDiagnostic) && isSafeTechnicalAclDetail(technicalAclDiagnostic[1]);
 let temporary = "";
 let descriptor = -1;
 

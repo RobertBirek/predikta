@@ -132,6 +132,7 @@ services:
       - ./scripts/restore-drill-runner.sh:/app/deploy/scripts/restore-drill-runner.sh:ro
       - ./scripts/lib/pg-restore-diagnostic-parser.mjs:/app/deploy/scripts/lib/pg-restore-diagnostic-parser.mjs:ro
       - ./scripts/lib/restore-drill-verify-diagnostic-parser.mjs:/app/deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs:ro
+      - ./scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs:/app/deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs:ro
       - ./scripts/lib/restore-drill-toc-filter.mjs:/app/deploy/scripts/lib/restore-drill-toc-filter.mjs:ro
       - ./scripts/lib/restore-drill-bootstrap.sql:/app/deploy/scripts/lib/restore-drill-bootstrap.sql:ro
       - ./scripts/lib/restore-drill-technical-acl.sql:/app/deploy/scripts/lib/restore-drill-technical-acl.sql:ro

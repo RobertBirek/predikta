@@ -208,6 +208,7 @@ function validate(config) {
     (entry) => isReadonlyBind(entry, `${expected.deployDir}/scripts/restore-drill-runner.sh`, "/app/deploy/scripts/restore-drill-runner.sh"),
     (entry) => isReadonlyBind(entry, `${expected.deployDir}/scripts/lib/pg-restore-diagnostic-parser.mjs`, "/app/deploy/scripts/lib/pg-restore-diagnostic-parser.mjs"),
     (entry) => isReadonlyBind(entry, `${expected.deployDir}/scripts/lib/restore-drill-verify-diagnostic-parser.mjs`, "/app/deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs"),
+    (entry) => isReadonlyBind(entry, `${expected.deployDir}/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs`, "/app/deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs"),
     (entry) => isReadonlyBind(entry, `${expected.deployDir}/scripts/lib/restore-drill-toc-filter.mjs`, "/app/deploy/scripts/lib/restore-drill-toc-filter.mjs"),
     (entry) => isReadonlyBind(entry, `${expected.deployDir}/scripts/lib/restore-drill-bootstrap.sql`, "/app/deploy/scripts/lib/restore-drill-bootstrap.sql"),
     (entry) => isReadonlyBind(entry, `${expected.deployDir}/scripts/lib/restore-drill-technical-acl.sql`, "/app/deploy/scripts/lib/restore-drill-technical-acl.sql"),
