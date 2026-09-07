@@ -2262,6 +2262,7 @@ restore_output=""
 if restore_output="$(run_restore_drill_compose exec -T restore-drill-runner bash /app/deploy/scripts/restore-drill-runner.sh --restore)"; then
   if ! is_expected_restore_success_output "$restore_output"; then
     write_restore_diagnostic 'pg_restore_exit=unknown sqlstate=unknown toc_id=unknown toc_kind=UNKNOWN error_class=unknown missing_role_kind=unknown missing_role_sha256=unknown missing_object_kind=unknown missing_object_sha256=unknown' || die 'Nieprawidłowy wynik restore drillu'
+    printf '%s\n' 'stage=restore result=failed code=runner_output_rejected'
     die 'Nieprawidłowy wynik restore drillu'
   fi
   CURRENT_STAGE=verify
@@ -2297,6 +2298,8 @@ else
   write_restore_diagnostic "$RESTORE_DIAGNOSTIC_LINE" || die 'Nie można utrwalić diagnozy restore drillu'
   if [ "$restore_output_is_safe" = true ]; then
     printf '%s\n' "$restore_output"
+  else
+    printf '%s\n' 'stage=restore result=failed code=runner_output_rejected'
   fi
   exit 1
 fi

@@ -5529,14 +5529,21 @@ exec /usr/bin/date "$@"
         "stage=verify result=failed code=verification_failed detail=unknown line=unknown\n",
       );
 
-      for (const [output, expectedDiagnostic] of [
+      for (const [output, expectedDiagnostic, expectedStdout] of [
         [
           "pg_restore_exit=7 sqlstate=42501 toc_id=123 toc_kind=EXTENSION error_class=permission missing_role_kind=unknown missing_role_sha256=unknown missing_object_kind=unknown missing_object_sha256=unknown\nstage=restore result=failed code=pg_restore_failed\n",
           "pg_restore_exit=7 sqlstate=42501 toc_id=123 toc_kind=EXTENSION error_class=permission missing_role_kind=unknown missing_role_sha256=unknown missing_object_kind=unknown missing_object_sha256=unknown\n",
+          "pg_restore_exit=7 sqlstate=42501 toc_id=123 toc_kind=EXTENSION error_class=permission missing_role_kind=unknown missing_role_sha256=unknown missing_object_kind=unknown missing_object_sha256=unknown\nstage=restore result=failed code=pg_restore_failed\n",
+        ],
+        [
+          "",
+          "pg_restore_exit=unknown sqlstate=unknown toc_id=unknown toc_kind=UNKNOWN error_class=unknown missing_role_kind=unknown missing_role_sha256=unknown missing_object_kind=unknown missing_object_sha256=unknown\n",
+          "stage=restore result=failed code=runner_output_rejected\n",
         ],
         [
           "pg_restore_exit=7 sqlstate=42501 toc_id=123 toc_kind=EXTENSION error_class=permission missing_role_kind=unknown missing_role_sha256=unknown missing_object_kind=unknown missing_object_sha256=unknown\nraw-wrapper-secret\nstage=restore result=failed code=pg_restore_failed\n",
           "pg_restore_exit=unknown sqlstate=unknown toc_id=unknown toc_kind=UNKNOWN error_class=unknown missing_role_kind=unknown missing_role_sha256=unknown missing_object_kind=unknown missing_object_sha256=unknown\n",
+          "stage=restore result=failed code=runner_output_rejected\n",
         ],
       ] as const) {
         rmSync(outboxDirectory, { force: true, recursive: true });
@@ -5564,9 +5571,11 @@ exec /usr/bin/date "$@"
         });
 
         expect(result.status).not.toBe(0);
+        expect(result.stdout).toBe(expectedStdout);
         expect(readFileSync(restoreDiagnosticFile, "utf8")).toBe(expectedDiagnostic);
         expect(statSync(restoreDiagnosticFile).mode & 0o777).toBe(0o600);
         expect(result.stdout).not.toContain("raw-wrapper-secret");
+        expect(result.stderr).not.toContain("raw-wrapper-secret");
         expect(readFileSync(restoreDiagnosticFile, "utf8")).not.toContain("raw-wrapper-secret");
       }
 
@@ -5634,6 +5643,14 @@ exec /usr/bin/date "$@"
     expect(wrapper).toContain('[ "$1" = "stage=restore result=success" ]');
     expect(wrapper).toContain("CURRENT_STAGE=verify\n  write_audit_outbox");
     expect(wrapper).toContain("restore-drill-runner.sh --verify");
+  });
+
+  it("odrzuca pusty lub niezgodny wynik restore runnera bez ujawniania jego treści", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const rejectedOutput = "stage=restore result=failed code=runner_output_rejected";
+
+    expect(wrapper.match(new RegExp(`printf '%s\\\\n' '${rejectedOutput}'`, "g"))).toHaveLength(2);
+    expect(wrapper).toContain("write_restore_diagnostic 'pg_restore_exit=unknown sqlstate=unknown");
   });
 
   it("trzyma lock diagnostyki w prywatnym outboxie, a plik monitoringu w health", () => {
