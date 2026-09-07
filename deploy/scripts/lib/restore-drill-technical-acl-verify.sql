@@ -331,7 +331,7 @@ BEGIN
          AND owner.rolname = 'supabase_admin'
     ) THEN RAISE EXCEPTION 'restore_drill_technical_acl_owner_invalid'; END IF;
     FOR application_role IN
-      SELECT oid, rolname, rolsuper FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role')
+       SELECT oid, rolname, rolsuper FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role', 'authenticator')
     LOOP
       IF application_role.rolsuper THEN RAISE EXCEPTION 'restore_drill_technical_acl_application_effective_privilege_present'; END IF;
       IF EXISTS (

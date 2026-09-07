@@ -860,19 +860,29 @@ describe("backup health script helpers", () => {
     expect(runner).not.toContain("RESTORE_DRILL_REPORT_TOKEN");
   });
 
-  it("filtruje dokładnie jeden ACL wrappera GraphQL z listy TOC bez ujawniania jej treści", () => {
+  it("filtruje ACL obiektów chronionych z listy TOC bez ujawniania jej treści", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-toc-"));
     const input = join(directory, "toc.list");
     const withoutWrapperAcl = join(directory, "pre.list");
     const onlyWrapperAcl = join(directory, "acl.list");
     const target =
       '6852; 0 0 ACL graphql_public FUNCTION graphql("operationName" text, query text, variables jsonb, extensions jsonb) supabase_admin';
+    const protectedAclTargets = [
+      "6854; 0 0 ACL - SCHEMA auth supabase_auth_admin",
+      "6855; 0 0 ACL - SCHEMA storage supabase_storage_admin",
+      "6856; 0 0 ACL auth TABLE users PUBLIC",
+      "6857; 0 0 ACL storage TABLE buckets authenticated",
+      "6858; 0 0 ACL storage TABLE objects authenticator",
+      "6859; 0 0 DEFAULT ACL auth DEFAULT PRIVILEGES FOR TABLES supabase_auth_admin",
+      "6860; 0 0 DEFAULT ACL storage DEFAULT PRIVILEGES FOR TABLES supabase_storage_admin",
+    ] as const;
     const fixture = [
       ";",
       "; Archive created at 2026-08-29 00:00:00 UTC",
       "6851; 1259 16384 TABLE public draw_results postgres",
       target,
       "6853; 0 0 ACL public TABLE draw_results supabase_admin",
+      ...protectedAclTargets,
       "",
     ].join("\n");
     const technicalTargets = [
@@ -887,24 +897,21 @@ describe("backup health script helpers", () => {
     try {
       writeFileSync(input, fixture, { encoding: "utf8", mode: 0o600 });
 
-      const without = run("without-wrapper-acl", input, withoutWrapperAcl);
+      const without = run("without-protected-acl", input, withoutWrapperAcl);
       const only = run("only-wrapper-acl", input, onlyWrapperAcl);
 
       expect(without.status, without.stderr).toBe(0);
       expect(only.status, only.stderr).toBe(0);
       expect(without.stdout).toBe("");
       expect(only.stdout).toBe("");
-      expect(readFileSync(withoutWrapperAcl, "utf8")).toBe(fixture.replace(target, `;${target}`));
+      expect(readFileSync(withoutWrapperAcl, "utf8")).toBe(
+        [target, ...protectedAclTargets].reduce((filtered, entry) => filtered.replace(entry, `;${entry}`), fixture),
+      );
       expect(readFileSync(onlyWrapperAcl, "utf8")).toBe(
         fixture
-          .replace(
-            "6851; 1259 16384 TABLE public draw_results postgres",
-            ";6851; 1259 16384 TABLE public draw_results postgres",
-          )
-          .replace(
-            "6853; 0 0 ACL public TABLE draw_results supabase_admin",
-            ";6853; 0 0 ACL public TABLE draw_results supabase_admin",
-          ),
+          .split("\n")
+          .map((line) => (line === "" || line.startsWith(";") || line === target ? line : `;${line}`))
+          .join("\n"),
       );
       expect(statSync(withoutWrapperAcl).mode & 0o777).toBe(0o600);
       expect(statSync(onlyWrapperAcl).mode & 0o777).toBe(0o600);
@@ -916,12 +923,27 @@ describe("backup health script helpers", () => {
         ["control", fixture.replace(target, `${target}\u0000`)],
         ["oversized", `${"x".repeat(16_385)}\n${target}\n`],
         ["oversized-file", `${"x".repeat(1_048_577)}\n${target}\n`],
+        [
+          "unknown-protected-acl",
+          fixture.replace(protectedAclTargets[2], "6856; 0 0 ACL auth TABLE users PUBLIC unexpected"),
+        ],
+        [
+          "qualified-unknown-protected-acl",
+          fixture.replace(protectedAclTargets[2], "6856; 0 0 ACL public TABLE auth.users PUBLIC"),
+        ],
+        [
+          "unknown-protected-default-acl",
+          fixture.replace(
+            protectedAclTargets[5],
+            "6859; 0 0 DEFAULT ACL auth DEFAULT PRIVILEGES FOR TABLES supabase_auth_admin unexpected",
+          ),
+        ],
       ] as const) {
         const rejectedInput = join(directory, `${name}.list`);
         const rejectedOutput = join(directory, `${name}.out`);
         writeFileSync(rejectedInput, content, { encoding: "utf8", mode: 0o600 });
 
-        const rejected = run("without-wrapper-acl", rejectedInput, rejectedOutput);
+        const rejected = run("without-protected-acl", rejectedInput, rejectedOutput);
 
         expect(rejected.status).not.toBe(0);
         expect(rejected.stdout).toBe("");
@@ -987,7 +1009,7 @@ describe("backup health script helpers", () => {
       for (const arguments_ of [
         ["technical-acl-contract"],
         ["technical-acl-contract", technicalInput, withoutWrapperAcl],
-        ["without-wrapper-acl", input],
+        ["without-protected-acl", input],
         ["only-wrapper-acl", input, onlyWrapperAcl, withoutWrapperAcl],
       ]) {
         const rejected = run(...arguments_);
@@ -1161,6 +1183,8 @@ esac
       expect(success.stdout).toBe("stage=restore result=success\n");
       expect(commands.match(/pg_restore /g)).toHaveLength(5);
       expect(commands).toContain("toc-filter technical-acl-contract");
+      expect(commands).toContain("toc-filter without-protected-acl");
+      expect(commands).toContain("toc-filter only-wrapper-acl");
       expect(commands).toContain("restore-drill-technical-acl.sql");
       const technicalAclCommand = commands
         .split("\n")
@@ -1788,6 +1812,7 @@ esac
     expect(technicalVerifier).toContain("restore_drill_technical_acl_application_effective_privilege_present");
     expect(technicalVerifier).toContain("restore_drill_technical_acl_unexpected_privilege");
     expect(technicalVerifier).toContain("restore_drill_technical_acl_column_privilege");
+    expect(technicalVerifier).toContain("rolname IN ('anon', 'authenticated', 'service_role', 'authenticator')");
     expect(technicalVerifier).toContain("relation.relkind = 'r'");
     expect(technicalVerifier).toContain("has_schema_privilege(application_role.oid");
     expect(technicalVerifier).toContain("has_table_privilege(application_role.oid");
@@ -2487,6 +2512,36 @@ esac
           "restore_drill_technical_acl_unexpected_login_access",
           "restore_drill_technical_acl_unexpected_login_access",
         );
+      }
+
+      for (const protectedTable of ["auth.users", "storage.buckets", "storage.objects"]) {
+        runRejectedCase(
+          `GRANT SELECT ON ${protectedTable} TO authenticator;`,
+          "restore_drill_technical_acl_application_effective_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
+        );
+        for (const applicationRole of ["anon", "authenticated", "service_role"]) {
+          runRejectedCase(
+            `GRANT SELECT ON ${protectedTable} TO ${applicationRole};`,
+            "restore_drill_technical_acl_application_effective_privilege_present",
+            "restore_drill_technical_acl_application_effective_privilege_present",
+          );
+        }
+      }
+
+      for (const protectedSchema of ["auth", "storage"]) {
+        runRejectedCase(
+          `GRANT USAGE ON SCHEMA ${protectedSchema} TO authenticator;`,
+          "restore_drill_technical_acl_application_effective_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
+        );
+        for (const applicationRole of ["anon", "authenticated", "service_role"]) {
+          runRejectedCase(
+            `GRANT USAGE ON SCHEMA ${protectedSchema} TO ${applicationRole};`,
+            "restore_drill_technical_acl_application_effective_privilege_present",
+            "restore_drill_technical_acl_application_effective_privilege_present",
+          );
+        }
       }
 
       runRejectedCase(

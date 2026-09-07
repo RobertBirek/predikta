@@ -451,7 +451,7 @@ prepare_toc_lists() {
   validate_private_toc_file "$TOC_LIST_PATH"
   node "$TOC_FILTER_PATH" technical-acl-contract "$TOC_LIST_PATH" >/dev/null 2>&1 ||
     fail restore technical_acl_contract_failed
-  node "$TOC_FILTER_PATH" without-wrapper-acl "$TOC_LIST_PATH" "$TOC_PRE_LIST_PATH" >/dev/null 2>&1 || fail restore toc_filter_failed
+  node "$TOC_FILTER_PATH" without-protected-acl "$TOC_LIST_PATH" "$TOC_PRE_LIST_PATH" >/dev/null 2>&1 || fail restore toc_filter_failed
   node "$TOC_FILTER_PATH" only-wrapper-acl "$TOC_LIST_PATH" "$TOC_ACL_LIST_PATH" >/dev/null 2>&1 || fail restore toc_filter_failed
   validate_private_toc_file "$TOC_PRE_LIST_PATH"
   validate_private_toc_file "$TOC_ACL_LIST_PATH"

@@ -29,6 +29,57 @@ const technicalAclTables = [
   /^\d+;[ \t]+\d+[ \t]+\d+[ \t]+TABLE[ \t]+storage[ \t]+buckets(?:[ \t]+|$)/,
   /^\d+;[ \t]+\d+[ \t]+\d+[ \t]+TABLE[ \t]+storage[ \t]+objects(?:[ \t]+|$)/,
 ];
+const protectedSchemas = new Set(["auth", "storage"]);
+const protectedTables = new Map([
+  ["auth", new Set(["users"])],
+  ["storage", new Set(["buckets", "objects"])],
+]);
+const tocAclEntry = /^(\d+);[ \t]+\d+[ \t]+\d+[ \t]+(ACL|DEFAULT ACL)[ \t]+(.+)$/;
+const protectedToken = /(?:^|[ \t])(auth|storage)(?:[. \t]|$)/;
+
+function protectedAclEntry(line) {
+  const entry = line.match(tocAclEntry);
+  if (!entry) return false;
+
+  const [, , kind, target] = entry;
+  if (kind === "ACL") {
+    const schemaAcl = target.match(/^([^ \t]+)[ \t]+SCHEMA[ \t]+([^ \t]+)[ \t]+([^ \t]+)$/);
+    if (schemaAcl) {
+      const [, namespace, schema] = schemaAcl;
+      if (!protectedSchemas.has(namespace) && !protectedSchemas.has(schema)) {
+        if (protectedToken.test(namespace) || protectedToken.test(schema)) fail();
+        return false;
+      }
+      if ((namespace === "-" || namespace === schema) && protectedSchemas.has(schema)) return true;
+      fail();
+    }
+
+    const tableAcl = target.match(/^([^ \t]+)[ \t]+TABLE[ \t]+([^ \t]+)[ \t]+([^ \t]+)$/);
+    if (tableAcl) {
+      const [, schema, table] = tableAcl;
+      if (!protectedSchemas.has(schema)) {
+        if (protectedToken.test(schema) || protectedToken.test(table)) fail();
+        return false;
+      }
+      if (protectedTables.get(schema)?.has(table)) return true;
+      fail();
+    }
+  } else {
+    const defaultAcl = target.match(
+      /^([^ \t]+)[ \t]+DEFAULT[ \t]+PRIVILEGES[ \t]+FOR[ \t]+(TABLES|SEQUENCES|FUNCTIONS|TYPES|SCHEMAS)[ \t]+([^ \t]+)$/,
+    );
+    if (defaultAcl) {
+      if (!protectedSchemas.has(defaultAcl[1])) {
+        if (protectedToken.test(defaultAcl[1])) fail();
+        return false;
+      }
+      return true;
+    }
+  }
+
+  if (protectedToken.test(target)) fail();
+  return false;
+}
 
 function fail() {
   throw new Error("invalid TOC filter input");
@@ -125,13 +176,14 @@ try {
     const lines = parseToc(arguments_[0]);
     requireTechnicalAclContract(lines);
   } else {
-    if (arguments_.length !== 2 || !["without-wrapper-acl", "only-wrapper-acl"].includes(mode)) fail();
+    if (arguments_.length !== 2 || !["without-protected-acl", "only-wrapper-acl"].includes(mode)) fail();
     const [input, output] = arguments_;
     const lines = parseToc(input);
     requireExactlyOne(lines, wrapperAclTarget);
     const filtered = lines.map((line) => {
       if (line === "" || line.startsWith(";")) return line;
-      if (mode === "without-wrapper-acl") return wrapperAclTarget.test(line) ? `;${line}` : line;
+      const protectedEntry = protectedAclEntry(line);
+      if (mode === "without-protected-acl") return wrapperAclTarget.test(line) || protectedEntry ? `;${line}` : line;
       return wrapperAclTarget.test(line) ? line : `;${line}`;
     });
     writeAtomically(output, filtered.join("\n"));
