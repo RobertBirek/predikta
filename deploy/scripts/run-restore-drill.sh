@@ -1509,6 +1509,7 @@ is_safe_bootstrap_diagnostic_line() {
 is_safe_technical_acl_failure_line() {
   local detail
   [ "$1" = "stage=restore result=failed code=technical_acl_contract_failed" ] && return 0
+  [ "$1" = "stage=restore result=failed code=technical_acl_failed" ] && return 0
   [[ "$1" =~ ^stage=restore\ phase=technical_acl\ result=failed\ code=technical_acl_failed\ detail=(unknown|restore_drill_[a-z0-9_]{1,96})$ ]] || return 1
   detail="${BASH_REMATCH[1]}"
   [ "$detail" = unknown ] && return 0
@@ -1706,6 +1707,7 @@ const safeDiagnostic = Boolean(
 ) || safeVerifyDiagnostic
   || diagnostic === "stage=restore result=failed code=bootstrap_failed"
   || diagnostic === "stage=restore result=failed code=technical_acl_contract_failed"
+  || diagnostic === "stage=restore result=failed code=technical_acl_failed"
   || Boolean(technicalAclDiagnostic) && isSafeTechnicalAclDetail(technicalAclDiagnostic[1]);
 let temporary = "";
 let descriptor = -1;

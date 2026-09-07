@@ -1387,6 +1387,7 @@ esac
     const valid = "stage=restore result=failed code=bootstrap_failed";
     const technicalFailures = [
       "stage=restore result=failed code=technical_acl_contract_failed",
+      "stage=restore result=failed code=technical_acl_failed",
       "stage=restore phase=technical_acl result=failed code=technical_acl_failed detail=restore_drill_technical_acl_wrong_database",
     ];
     const invalid = [
@@ -1398,6 +1399,7 @@ esac
         `${diagnostic}\nraw-technical-acl-secret`,
       ]),
       "stage=restore result=failed code=technical_acl_unexpected",
+      "stage=restore result=failed code=technical_acl_failed detail=raw-technical-acl-secret",
     ];
     const validate = (command: string, diagnostic: string) =>
       spawnSync("bash", ["-ceu", `${helpers}\n${command} "$DIAGNOSTIC"`], {
@@ -1432,11 +1434,19 @@ esac
 
       for (const diagnostic of invalid) {
         rmSync(diagnosticFile, { force: true });
-        expect(validate("is_safe_restore_diagnostic_line", diagnostic).status).not.toBe(0);
-        expect(validate("parse_bootstrap_failure_output", diagnostic).status).not.toBe(0);
-        expect(validate("parse_technical_acl_failure_output", diagnostic).status).not.toBe(0);
-        expect(validate("write_restore_diagnostic", diagnostic).status).not.toBe(0);
+        const safe = validate("is_safe_restore_diagnostic_line", diagnostic);
+        const parsedBootstrap = validate("parse_bootstrap_failure_output", diagnostic);
+        const parsedTechnicalAcl = validate("parse_technical_acl_failure_output", diagnostic);
+        const persisted = validate("write_restore_diagnostic", diagnostic);
+
+        expect(safe.status).not.toBe(0);
+        expect(parsedBootstrap.status).not.toBe(0);
+        expect(parsedTechnicalAcl.status).not.toBe(0);
+        expect(persisted.status).not.toBe(0);
         expect(existsSync(diagnosticFile)).toBe(false);
+        expect(
+          `${safe.stdout}${safe.stderr}${parsedBootstrap.stdout}${parsedBootstrap.stderr}${parsedTechnicalAcl.stdout}${parsedTechnicalAcl.stderr}${persisted.stdout}${persisted.stderr}`,
+        ).not.toContain("raw-technical-acl-secret");
       }
     } finally {
       rmSync(directory, { force: true, recursive: true });

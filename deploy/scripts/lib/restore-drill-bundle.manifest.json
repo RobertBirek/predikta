@@ -8,7 +8,7 @@
     },
     {
       "path": "deploy/scripts/run-restore-drill.sh",
-      "sha256": "14e03bd6b799706bf02f1e67be510d81da24081411e26b0b8c5f50ffc1d3733b",
+      "sha256": "d567e5f746c74541814e2576d66bd99d4457d128c2beb4acfad3006be6008c32",
       "max_bytes": 262144
     },
     {
