@@ -1506,6 +1506,13 @@ is_safe_bootstrap_diagnostic_line() {
   [ "$1" = "stage=restore result=failed code=bootstrap_failed" ]
 }
 
+is_safe_toc_failure_line() {
+  case "$1" in
+    "stage=restore result=failed code=toc_filter_failed"|"stage=restore result=failed code=toc_tmp_failed"|"stage=restore result=failed code=toc_list_failed") return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 is_safe_technical_acl_failure_line() {
   local detail
   [ "$1" = "stage=restore result=failed code=technical_acl_contract_failed" ] && return 0
@@ -1520,7 +1527,7 @@ is_safe_technical_acl_failure_line() {
 }
 
 is_safe_restore_diagnostic_line() {
-  is_safe_pg_restore_diagnostic_line "$1" || is_safe_verify_diagnostic_line "$1" || is_safe_bootstrap_diagnostic_line "$1" || is_safe_technical_acl_failure_line "$1"
+  is_safe_pg_restore_diagnostic_line "$1" || is_safe_verify_diagnostic_line "$1" || is_safe_bootstrap_diagnostic_line "$1" || is_safe_toc_failure_line "$1" || is_safe_technical_acl_failure_line "$1"
 }
 
 parse_restore_failure_output() {
@@ -1539,6 +1546,11 @@ parse_verify_failure_output() {
 
 parse_bootstrap_failure_output() {
   is_safe_bootstrap_diagnostic_line "$1" || return 1
+  RESTORE_DIAGNOSTIC_LINE="$1"
+}
+
+parse_toc_failure_output() {
+  is_safe_toc_failure_line "$1" || return 1
   RESTORE_DIAGNOSTIC_LINE="$1"
 }
 
@@ -1706,6 +1718,9 @@ const safeDiagnostic = Boolean(
   pgRestoreDiagnostic && isSafeMissingRoleMetadata(pgRestoreDiagnostic[2], pgRestoreDiagnostic[3], pgRestoreDiagnostic[4]) && isSafeMissingObjectMetadata(pgRestoreDiagnostic[2], pgRestoreDiagnostic[5], pgRestoreDiagnostic[6]),
 ) || safeVerifyDiagnostic
   || diagnostic === "stage=restore result=failed code=bootstrap_failed"
+  || diagnostic === "stage=restore result=failed code=toc_filter_failed"
+  || diagnostic === "stage=restore result=failed code=toc_tmp_failed"
+  || diagnostic === "stage=restore result=failed code=toc_list_failed"
   || diagnostic === "stage=restore result=failed code=technical_acl_contract_failed"
   || diagnostic === "stage=restore result=failed code=technical_acl_failed"
   || Boolean(technicalAclDiagnostic) && isSafeTechnicalAclDetail(technicalAclDiagnostic[1]);
@@ -2290,7 +2305,7 @@ if restore_output="$(run_restore_drill_compose exec -T restore-drill-runner bash
   fi
 else
   restore_output_is_safe=false
-  if parse_restore_failure_output "$restore_output" || parse_bootstrap_failure_output "$restore_output" || parse_technical_acl_failure_output "$restore_output"; then
+  if parse_restore_failure_output "$restore_output" || parse_bootstrap_failure_output "$restore_output" || parse_toc_failure_output "$restore_output" || parse_technical_acl_failure_output "$restore_output"; then
     CURRENT_STAGE=restore
     restore_output_is_safe=true
   else

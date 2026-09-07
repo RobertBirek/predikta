@@ -1453,6 +1453,65 @@ esac
     }
   });
 
+  it("dopuszcza i utrwala wyłącznie literalne błędy przygotowania TOC restore", () => {
+    const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+    const helpers = wrapper.slice(
+      wrapper.indexOf("is_allowlisted_missing_role_kind()"),
+      wrapper.indexOf("elapsed_duration_ms()"),
+    );
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-toc-diagnostic-"));
+    const diagnosticFile = join(directory, "restore-diagnostic");
+    const valid = [
+      "stage=restore result=failed code=toc_filter_failed",
+      "stage=restore result=failed code=toc_tmp_failed",
+      "stage=restore result=failed code=toc_list_failed",
+    ];
+    const secret = "raw-toc-secret";
+    const invalid = [
+      "stage=restore result=failed code=toc_unknown_failed",
+      "stage=restore result=failed code=toc_filter_failed injected",
+      `stage=restore result=failed code=toc_tmp_failed\n${secret}`,
+      `stage=restore result=failed code=toc_list_failed detail=${secret}`,
+    ];
+    const validate = (command: string, diagnostic: string) =>
+      spawnSync("bash", ["-ceu", `${helpers}\n${command} "$DIAGNOSTIC"`], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          AUDIT_OUTBOX_DIR: directory,
+          DIAGNOSTIC: diagnostic,
+          RESTORE_DIAGNOSTIC_FILE: diagnosticFile,
+        },
+      });
+
+    try {
+      for (const diagnostic of valid) {
+        rmSync(diagnosticFile, { force: true });
+        expect(validate("is_safe_restore_diagnostic_line", diagnostic).status).toBe(0);
+        expect(validate("parse_toc_failure_output", diagnostic).status).toBe(0);
+        expect(validate("write_restore_diagnostic", diagnostic).status).toBe(0);
+        expect(readFileSync(diagnosticFile, "utf8")).toBe(`${diagnostic}\n`);
+      }
+
+      for (const diagnostic of invalid) {
+        rmSync(diagnosticFile, { force: true });
+        const safe = validate("is_safe_restore_diagnostic_line", diagnostic);
+        const parsed = validate("parse_toc_failure_output", diagnostic);
+        const persisted = validate("write_restore_diagnostic", diagnostic);
+
+        expect(safe.status).not.toBe(0);
+        expect(parsed.status).not.toBe(0);
+        expect(persisted.status).not.toBe(0);
+        expect(existsSync(diagnosticFile)).toBe(false);
+        expect(
+          `${safe.stdout}${safe.stderr}${parsed.stdout}${parsed.stderr}${persisted.stdout}${persisted.stderr}`,
+        ).not.toContain(secret);
+      }
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it("akceptuje i utrwala tylko allowlistowany szczegół błędu verifiera", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
     const helpers = wrapper.slice(
