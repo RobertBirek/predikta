@@ -72,27 +72,15 @@ const generateSecretsScript = join(process.cwd(), "deploy/scripts/generate-secre
 const composeFile = join(process.cwd(), "deploy/compose.yaml");
 const restoreDrillComposeOverrideFile = join(process.cwd(), "deploy/compose.restore-drill.yaml");
 const restoreDrillComposeGuard = join(process.cwd(), "deploy/scripts/lib/restore-drill-compose-guard.mjs");
-const restoreDrillBundleManifest = join(
-  process.cwd(),
-  "deploy/scripts/lib/restore-drill-bundle.manifest.json",
-);
-const restoreDrillBundleVerifier = join(
-  process.cwd(),
-  "deploy/scripts/lib/restore-drill-bundle-verify.mjs",
-);
+const restoreDrillBundleManifest = join(process.cwd(), "deploy/scripts/lib/restore-drill-bundle.manifest.json");
+const restoreDrillBundleVerifier = join(process.cwd(), "deploy/scripts/lib/restore-drill-bundle-verify.mjs");
 const ciWorkflow = join(process.cwd(), ".github/workflows/ci.yml");
-const restoreDrillTrustRootDockerfile = join(
-  process.cwd(),
-  "deploy/test-images/restore-drill-trust-root/Dockerfile",
-);
+const restoreDrillTrustRootDockerfile = join(process.cwd(), "deploy/test-images/restore-drill-trust-root/Dockerfile");
 const restoreDrillTrustRootEntrypoint = join(
   process.cwd(),
   "deploy/test-images/restore-drill-trust-root/entrypoint.sh",
 );
-const restoreDrillTrustRootLauncher = join(
-  process.cwd(),
-  "deploy/test-images/restore-drill-trust-root/launcher.sh",
-);
+const restoreDrillTrustRootLauncher = join(process.cwd(), "deploy/test-images/restore-drill-trust-root/launcher.sh");
 const scratchDbReadyHealthcheckCommand =
   "psql -X --no-psqlrc -h 127.0.0.1 -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -tAc \"SELECT CASE WHEN (SELECT count(*) FROM pg_roles WHERE rolname IN ('supabase_auth_admin', 'supabase_storage_admin', 'supabase_functions_admin')) = 3 AND EXISTS (SELECT 1 FROM pg_database WHERE datname = '_supabase') AND EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = '_realtime') AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_admin' AND rolsuper) THEN 1 ELSE 0 END\" 2>/dev/null | grep -qx 1";
 const envExampleFile = join(process.cwd(), "deploy/.env.example");
@@ -142,7 +130,9 @@ function createRestoreDrillBundleFixture(projectRoot: string) {
       version: manifest.version,
       files: manifest.files.map((file) => ({
         ...file,
-        sha256: createHash("sha256").update(readFileSync(join(projectRoot, file.path))).digest("hex"),
+        sha256: createHash("sha256")
+          .update(readFileSync(join(projectRoot, file.path)))
+          .digest("hex"),
       })),
     }),
     { encoding: "utf8", mode: 0o644 },
@@ -1189,13 +1179,17 @@ esac
       expect(commands).not.toContain("--clean");
       expect(commands).not.toContain("--if-exists");
       expect(commands.indexOf("--list")).toBeLessThan(commands.indexOf("--section=pre-data"));
-      expect(commands.indexOf("toc-filter technical-acl-contract")).toBeLessThan(commands.indexOf("--section=pre-data"));
+      expect(commands.indexOf("toc-filter technical-acl-contract")).toBeLessThan(
+        commands.indexOf("--section=pre-data"),
+      );
       expect(commands.indexOf("--section=pre-data")).toBeLessThan(commands.indexOf("--use-list="));
       expect(commands.indexOf("--use-list=")).toBeLessThan(commands.indexOf("--file"));
       expect(commands.indexOf("--file")).toBeLessThan(commands.lastIndexOf("--use-list="));
       expect(commands.lastIndexOf("--use-list=")).toBeLessThan(commands.indexOf("--section=data"));
       expect(commands.indexOf("--section=data")).toBeLessThan(commands.indexOf("--section=post-data"));
-      expect(commands.indexOf("--section=post-data")).toBeLessThan(commands.lastIndexOf("restore-drill-technical-acl.sql"));
+      expect(commands.indexOf("--section=post-data")).toBeLessThan(
+        commands.lastIndexOf("restore-drill-technical-acl.sql"),
+      );
 
       writeFileSync(commandLog, "", "utf8");
       const failedPreData = spawnSync("bash", [runnerPath, "--restore"], {
@@ -1333,7 +1327,7 @@ esac
       if (process.getuid?.() === 0) chownSync(sqlFile, 65_534, 65_534);
       const trustedSqlConfig = runner.slice(
         runner.indexOf("readonly TRUSTED_SQL_EXPECTED_OWNER_UID"),
-        runner.indexOf("JWT_SHA256=\"\""),
+        runner.indexOf('JWT_SHA256=""'),
       );
       const validator = runner.slice(
         runner.indexOf("validate_trusted_sql_file()"),
@@ -1618,7 +1612,9 @@ esac
     expect(technicalVerifier).toContain("has_schema_privilege('supabase_auth_admin', 'auth', 'USAGE')");
     expect(technicalVerifier).toContain("has_schema_privilege('supabase_storage_admin', 'storage', 'USAGE')");
     expect(technicalVerifier).toContain("has_table_privilege('supabase_auth_admin', 'auth.users', required_privilege)");
-    expect(technicalVerifier).toContain("has_table_privilege('supabase_storage_admin', format('storage.%I', counted_table), required_privilege)");
+    expect(technicalVerifier).toContain(
+      "has_table_privilege('supabase_storage_admin', format('storage.%I', counted_table), required_privilege)",
+    );
     expect(technicalVerifier).toContain("aclexplode");
     expect(technicalVerifier).toContain("pg_auth_members");
     expect(technicalVerifier).toContain("pg_attribute");
@@ -1632,6 +1628,12 @@ esac
     expect(technicalVerifier).toContain("restore_drill_technical_acl_");
     expect(technicalVerifier).toContain("restore_drill_technical_acl_usage_missing");
     expect(technicalVerifier).toContain("restore_drill_technical_acl_dml_missing");
+    expect(technicalVerifier).toContain("restore_drill_technical_acl_storage_role_invalid");
+    expect(technicalVerifier).toContain("AND NOT rolcanlogin");
+    expect(technicalVerifier).toContain("AND NOT rolbypassrls");
+    expect(technicalVerifier).toContain("AND rolconnlimit = -1");
+    expect(technicalAcl).not.toContain("technical_parent.rolname = 'authenticator'");
+    expect(technicalVerifier).not.toContain("technical_parent.rolname = 'authenticator'");
     expect(technicalVerifier).not.toContain("pg_has_role(required_role, expected.role_name, 'member')");
   });
 
@@ -1657,7 +1659,7 @@ esac
     expect(harness).toContain('docker(["rm", "-f", verifiedContainerId])');
     expect(harness).toContain('docker(["container", "inspect", verifiedContainerId]).status');
     expect(harness).toContain('docker(["container", "inspect", "--format", "{{json .}}", containerId])');
-    expect(harness).toContain("randomBytes(16).toString(\"hex\")");
+    expect(harness).toContain('randomBytes(16).toString("hex")');
     expect(harness).toContain("--cpus=1");
     expect(harness).toContain("--memory=512m");
     expect(harness).toContain("--pids-limit=64");
@@ -1677,13 +1679,13 @@ esac
     expect(workflow).toContain("PREDIKTA_TEST_POSTGRES_IMAGE_REF: ${{ vars.PREDIKTA_TEST_POSTGRES_IMAGE_REF }}");
     expect(workflow).toContain("PREDIKTA_TEST_POSTGRES_IMAGE_ID: ${{ vars.PREDIKTA_TEST_POSTGRES_IMAGE_ID }}");
     expect(workflow).toContain('docker pull "$PREDIKTA_TEST_POSTGRES_IMAGE_REF"');
-    expect(workflow).toContain('docker image inspect --format \'{{.Id}}\' "$PREDIKTA_TEST_POSTGRES_IMAGE_REF"');
+    expect(workflow).toContain("docker image inspect --format '{{.Id}}' \"$PREDIKTA_TEST_POSTGRES_IMAGE_REF\"");
     expect(workflow).toContain('[[ "$PREDIKTA_TEST_POSTGRES_IMAGE_REF" =~ @sha256:[a-f0-9]{64}$ ]]');
     expect(workflow).toContain('[[ "$PREDIKTA_TEST_POSTGRES_IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]]');
     expect(workflow).toContain("PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF: ${{ vars.PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF }}");
     expect(workflow).toContain("PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID: ${{ vars.PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID }}");
     expect(workflow).toContain('docker pull "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF"');
-    expect(workflow).toContain('docker image inspect --format \'{{.Id}}\' "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF"');
+    expect(workflow).toContain("docker image inspect --format '{{.Id}}' \"$PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF\"");
     expect(workflow).toContain('[[ "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF" =~ @sha256:[a-f0-9]{64}$ ]]');
     expect(workflow).toContain('[[ "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]]');
   });
@@ -1712,10 +1714,8 @@ esac
     expect(entrypoint).not.toMatch(/^#!/);
     expect(entrypoint).toContain("cp -r --no-preserve=mode,ownership /source/. /fixture");
     expect(entrypoint).toContain("chown -R root:root /fixture");
-    expect(entrypoint).toContain(
-      '"$TRUST_ROOT/setpriv" --reuid="$TEST_UID" --regid="$TEST_GID" --clear-groups',
-    );
-    expect(entrypoint).toContain('readonly TRUST_ROOT=/usr/local/libexec/restore-drill-trust-root');
+    expect(entrypoint).toContain('"$TRUST_ROOT/setpriv" --reuid="$TEST_UID" --regid="$TEST_GID" --clear-groups');
+    expect(entrypoint).toContain("readonly TRUST_ROOT=/usr/local/libexec/restore-drill-trust-root");
     expect(entrypoint).toContain('"$TRUST_ROOT/env"');
     expect(entrypoint).toContain('"$TRUST_ROOT/bash"');
     expect(launcher).toContain("/fixture/deploy/scripts/run-restore-drill.sh");
@@ -1731,7 +1731,7 @@ esac
       testSource.indexOf("function runTrustedRestoreFixtureScript("),
     );
 
-    expect(harness).toContain('sourcePath.startsWith(casePath)');
+    expect(harness).toContain("sourcePath.startsWith(casePath)");
     expect(harness).toContain("dst=/source,readonly");
     expect(harness).toContain("dst=/case");
     expect(harness).toContain("dst=/mocks,readonly");
@@ -1756,7 +1756,15 @@ esac
   });
 
   it("odrzuca mocki narzędzi root phase przed uruchomieniem Dockera", () => {
-    for (const target of ["/usr/bin/env", "/usr/bin/setpriv", "/bin/bash", "/bin/sh", "/bin/cp", "/bin/chown", "/bin/chmod"]) {
+    for (const target of [
+      "/usr/bin/env",
+      "/usr/bin/setpriv",
+      "/bin/bash",
+      "/bin/sh",
+      "/bin/cp",
+      "/bin/chown",
+      "/bin/chmod",
+    ]) {
       expect(() =>
         runTrustedRestoreFixture({
           sourceDirectory: join(tmpdir(), "unreachable-source"),
@@ -1811,8 +1819,12 @@ esac
     expect(technicalVerifier).toContain("JOIN connected_memberships reachable_role");
     expect(technicalVerifier).not.toContain("JOIN connected_memberships reachable_role ON membership.");
     expect(technicalVerifier).toContain("restore_drill_technical_acl_membership_present");
-    expect(technicalVerifier).toContain("technical_member.rolname IN ('supabase_auth_admin', 'supabase_storage_admin')");
-    expect(technicalVerifier).toContain("technical_parent.rolname IN ('supabase_auth_admin', 'supabase_storage_admin')");
+    expect(technicalVerifier).toContain(
+      "technical_member.rolname IN ('supabase_auth_admin', 'supabase_storage_admin')",
+    );
+    expect(technicalVerifier).toContain(
+      "technical_parent.rolname IN ('supabase_auth_admin', 'supabase_storage_admin')",
+    );
   });
 
   it("nie zmienia bootstrapowej roli postgres w fixture ACL", () => {
@@ -1851,7 +1863,8 @@ esac
       return;
     }
     if (!/^sha256:[a-f0-9]{64}$/.test(configuredPostgresImageId)) {
-      if (process.env.CI === "true") throw new Error("PREDIKTA_TEST_POSTGRES_IMAGE_ID must be a local immutable image ID");
+      if (process.env.CI === "true")
+        throw new Error("PREDIKTA_TEST_POSTGRES_IMAGE_ID must be a local immutable image ID");
       context.skip("PREDIKTA_TEST_POSTGRES_IMAGE_ID musi być lokalnym immutable image ID");
       return;
     }
@@ -1895,14 +1908,14 @@ esac
         "-c",
         sql,
       ]);
-      const revokeTestMemberships = () =>
-        psql(
-          "supabase_admin",
-          "postgres",
-          `REVOKE inherited_role_a FROM supabase_auth_admin;
-          REVOKE inherited_role_a FROM supabase_storage_admin;
-           REVOKE inherited_role_b FROM inherited_role_a;
-           REVOKE ADMIN OPTION FOR authenticator FROM supabase_storage_admin;
+    const revokeTestMemberships = () =>
+      psql(
+        "supabase_admin",
+        "postgres",
+        `REVOKE inherited_role_a FROM supabase_auth_admin;
+           REVOKE inherited_role_a FROM supabase_storage_admin;
+            REVOKE inherited_role_b FROM inherited_role_a;
+            REVOKE authenticator FROM supabase_storage_admin;
           REVOKE supabase_auth_admin FROM anon, authenticated, service_role, application_role_a, application_role_b;
           REVOKE supabase_storage_admin FROM anon, authenticated, service_role, application_role_a, application_role_b;
           REVOKE supabase_auth_admin FROM inherited_role_a, inherited_role_b, application_role_a, application_role_b;
@@ -1922,7 +1935,7 @@ esac
            ALTER ROLE authenticator NOSUPERUSER NOBYPASSRLS NOINHERIT;
            DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'auth') THEN ALTER SCHEMA auth OWNER TO supabase_admin; END IF; END $$;
           ALTER ROLE supabase_auth_admin NOSUPERUSER NOBYPASSRLS NOINHERIT;
-          ALTER ROLE supabase_storage_admin NOSUPERUSER NOBYPASSRLS NOINHERIT;
+           ALTER ROLE supabase_storage_admin NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1;
           ALTER ROLE unexpected_login_role NOSUPERUSER NOBYPASSRLS;`,
       );
     const hasExactFailureToken = (
@@ -1932,9 +1945,10 @@ esac
       const output = `${result.stdout}\n${result.stderr}`;
       const tokens = [
         ...new Set(
-          [...technicalAcl.matchAll(/RAISE EXCEPTION '([^']+)'/g), ...technicalVerifier.matchAll(/RAISE EXCEPTION '([^']+)'/g)].map(
-            (match) => match[1],
-          ),
+          [
+            ...technicalAcl.matchAll(/RAISE EXCEPTION '([^']+)'/g),
+            ...technicalVerifier.matchAll(/RAISE EXCEPTION '([^']+)'/g),
+          ].map((match) => match[1]),
         ),
       ];
       const reportedTokens = [...output.matchAll(/\brestore_drill_technical_acl_[a-z_]+\b/g)].map((match) => match[0]);
@@ -2071,18 +2085,18 @@ esac
       const roleSetup = psql(
         "postgres",
         "postgres",
-        "CREATE ROLE supabase_admin SUPERUSER LOGIN; CREATE ROLE supabase_auth_admin NOINHERIT LOGIN; CREATE ROLE supabase_storage_admin NOINHERIT LOGIN; CREATE ROLE authenticator NOINHERIT LOGIN; CREATE ROLE inherited_role_a NOLOGIN; CREATE ROLE inherited_role_b NOLOGIN; CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN; CREATE ROLE application_role_a NOLOGIN; CREATE ROLE application_role_b NOLOGIN; CREATE ROLE unexpected_login_role LOGIN; GRANT anon, authenticated, service_role TO authenticator; GRANT authenticator TO supabase_storage_admin; GRANT anon, authenticated, service_role, pg_monitor, pg_read_all_data, pg_signal_backend TO postgres;",
+        "CREATE ROLE supabase_admin SUPERUSER LOGIN; CREATE ROLE supabase_auth_admin NOINHERIT LOGIN; CREATE ROLE supabase_storage_admin NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1; CREATE ROLE authenticator NOINHERIT LOGIN; CREATE ROLE inherited_role_a NOLOGIN; CREATE ROLE inherited_role_b NOLOGIN; CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN; CREATE ROLE application_role_a NOLOGIN; CREATE ROLE application_role_b NOLOGIN; CREATE ROLE unexpected_login_role LOGIN; GRANT anon, authenticated, service_role TO authenticator; GRANT anon, authenticated, service_role, pg_monitor, pg_read_all_data, pg_signal_backend TO postgres;",
       );
       expect(roleSetup.status, `${roleSetup.stdout}\n${roleSetup.stderr}`).toBe(0);
       fixtureRolesCreated = true;
 
       const createFixture = (asView = false) => {
-        expect(psql("supabase_admin", "postgres", "DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE);").status).toBe(
-          0,
-        );
-        expect(psql("supabase_admin", "postgres", "CREATE DATABASE predikta_restore_drill OWNER supabase_admin;").status).toBe(
-          0,
-        );
+        expect(
+          psql("supabase_admin", "postgres", "DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE);").status,
+        ).toBe(0);
+        expect(
+          psql("supabase_admin", "postgres", "CREATE DATABASE predikta_restore_drill OWNER supabase_admin;").status,
+        ).toBe(0);
         const usersRelation = asView
           ? "CREATE VIEW auth.users AS SELECT 1::integer AS id;"
           : "CREATE TABLE auth.users (id integer, email text);";
@@ -2095,26 +2109,24 @@ esac
         ).toBe(0);
       };
       const runBootstrap = (script = "/tmp/technical-acl/bootstrap.sql") =>
-        docker(
-          [
-            "exec",
-            "-i",
-            container,
-            "psql",
-            "-X",
-            "--no-psqlrc",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-v",
-            `expected_run_id=${runId}`,
-            "-U",
-            "supabase_admin",
-            "-d",
-            "predikta_restore_drill",
-            "-f",
-            script,
-          ],
-        );
+        docker([
+          "exec",
+          "-i",
+          container,
+          "psql",
+          "-X",
+          "--no-psqlrc",
+          "-v",
+          "ON_ERROR_STOP=1",
+          "-v",
+          `expected_run_id=${runId}`,
+          "-U",
+          "supabase_admin",
+          "-d",
+          "predikta_restore_drill",
+          "-f",
+          script,
+        ]);
       const runTechnicalVerifier = () =>
         docker(
           [
@@ -2147,7 +2159,9 @@ esac
             const mutationResult = psql("supabase_admin", "predikta_restore_drill", mutation);
             expect(mutationResult.status, `${mutationResult.stdout}\n${mutationResult.stderr}`).toBe(0);
           }
-          expect(hasExactFailureToken(runBootstrap(), bootstrapExpectedToken), mutation ?? "invalid relation").toBe(true);
+          expect(hasExactFailureToken(runBootstrap(), bootstrapExpectedToken), mutation ?? "invalid relation").toBe(
+            true,
+          );
 
           if (asView) {
             expect(
@@ -2340,8 +2354,18 @@ esac
         ],
         [
           "GRANT authenticator TO supabase_storage_admin WITH ADMIN OPTION;",
-          "restore_drill_technical_acl_membership_admin_option_present",
-          "restore_drill_technical_acl_membership_admin_option_present",
+          "restore_drill_technical_acl_membership_present",
+          "restore_drill_technical_acl_membership_present",
+        ],
+        [
+          "GRANT authenticator TO supabase_storage_admin;",
+          "restore_drill_technical_acl_membership_present",
+          "restore_drill_technical_acl_membership_present",
+        ],
+        [
+          "ALTER ROLE supabase_storage_admin BYPASSRLS;",
+          "restore_drill_technical_acl_storage_role_invalid",
+          "restore_drill_technical_acl_storage_role_invalid",
         ],
         [
           "GRANT pg_read_all_data TO authenticator;",
@@ -2436,7 +2460,6 @@ esac
         "restore_drill_technical_acl_technical_ancestry_privilege_present",
       );
       runAcceptedCase("GRANT pg_read_all_data TO application_role_a; GRANT authenticated TO application_role_a;");
-      runAcceptedCase("ALTER ROLE service_role BYPASSRLS;");
 
       for (const mutation of [
         "GRANT SELECT ON auth.users TO unexpected_login_role;",
@@ -2455,15 +2478,9 @@ esac
       }
 
       for (const [publicAcl] of [
-        [
-          "GRANT SELECT, INSERT, UPDATE, DELETE ON auth.users TO PUBLIC;",
-        ],
-        [
-          "GRANT SELECT (id) ON auth.users TO PUBLIC;",
-        ],
-        [
-          "GRANT USAGE, CREATE ON SCHEMA auth TO PUBLIC;",
-        ],
+        ["GRANT SELECT, INSERT, UPDATE, DELETE ON auth.users TO PUBLIC;"],
+        ["GRANT SELECT (id) ON auth.users TO PUBLIC;"],
+        ["GRANT USAGE, CREATE ON SCHEMA auth TO PUBLIC;"],
       ] as const) {
         runRejectedCase(
           publicAcl,
@@ -2477,9 +2494,7 @@ esac
         "restore_drill_technical_acl_membership_predefined_privilege_present",
         "restore_drill_technical_acl_membership_predefined_privilege_present",
       );
-      runAcceptedCase(
-        "GRANT SELECT ON auth.users TO application_role_a; GRANT authenticated TO application_role_a;",
-      );
+      runAcceptedCase("GRANT SELECT ON auth.users TO application_role_a; GRANT authenticated TO application_role_a;");
 
       runRejectedCase(
         null,
@@ -2574,6 +2589,8 @@ case " $* " in
     [ "\${PSQL_CREATE_ROLE_FAIL:-false}" != true ] || exit 95
     : > "$PSQL_ROLE_CREATED_FILE" ;;
   *"GRANT supabase_realtime_admin TO postgres;"*) [ "\${PSQL_GRANT_FAIL:-false}" != true ] || exit 94 ;;
+  *"parent.rolname = 'authenticator' AND member.rolname = 'supabase_storage_admin'"*)
+    case "\${PSQL_STORAGE_AUTHENTICATOR_MEMBERSHIP_STATE:-removed}" in removed) printf '%s\n' 0 ;; present) printf '%s\n' 1 ;; *) exit 87 ;; esac ;;
   *"count(*) FROM pg_auth_members"*)
     case "\${PSQL_READ_ONLY_MEMBERSHIP_STATE:-safe}" in safe) printf '%s\n' 0 ;; unsafe) printf '%s\n' 1 ;; *) exit 92 ;; esac ;;
   *"rolname = 'supabase_read_only_user'"*)
@@ -2593,6 +2610,14 @@ case " $* " in
     [ "\${PSQL_READ_ONLY_NEUTRALIZE_FAIL:-false}" != true ] || exit 90
     : > "$PSQL_READ_ONLY_ROLE_NEUTRALIZED_FILE" ;;
   *"REVOKE pg_read_all_data FROM supabase_read_only_user;"*) : ;;
+  *"rolname = 'supabase_storage_admin'"*)
+    case "\${PSQL_STORAGE_ROLE_STATE:-normalizable}" in
+      normalizable) printf '%s\n' 'supabase_storage_admin|f|t|f|f|t|f|t|1' ;;
+      normalized) printf '%s\n' 'supabase_storage_admin|f|f|f|f|f|f|f|-1' ;;
+      *) exit 89 ;;
+    esac ;;
+  *"ALTER ROLE supabase_storage_admin NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1; REVOKE authenticator FROM supabase_storage_admin;"*)
+    [ "\${PSQL_STORAGE_ROLE_NORMALIZE_FAIL:-false}" != true ] || exit 88 ;;
   *"FROM pg_auth_members"*)
     if [ "\${PSQL_MEMBERSHIP_STATE:-valid}" = valid ]; then printf '%s\\n' 'supabase_realtime_admin|postgres|f'; fi ;;
   *"pg_database"*) if [ "\${PSQL_TARGET_EXISTS:-false}" = true ]; then printf '1\\n'; fi ;;
@@ -2619,6 +2644,8 @@ esac
         PSQL_READ_ONLY_ROLE_CREATED_FILE: readOnlyRoleCreatedFile,
         PSQL_READ_ONLY_ROLE_NEUTRALIZED_FILE: readOnlyRoleNeutralizedFile,
         PSQL_READ_ONLY_ROLE_STATE: "initial",
+        PSQL_STORAGE_ROLE_STATE: "normalized",
+        PSQL_STORAGE_AUTHENTICATOR_MEMBERSHIP_STATE: "removed",
         RESTORE_DRILL_RUN_ID: runId,
       };
       const success = spawnSync("bash", [restoreDrillRunnerScript, "--prepare-db"], {
@@ -2633,15 +2660,21 @@ esac
       expect(calls).toContain(
         "CREATE ROLE supabase_realtime_admin WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1;",
       );
-       expect(calls).toContain("GRANT supabase_realtime_admin TO postgres;");
-       expect(calls).toContain("REVOKE pg_read_all_data FROM supabase_read_only_user;");
+      expect(calls).toContain("GRANT supabase_realtime_admin TO postgres;");
+      expect(calls).toContain("REVOKE pg_read_all_data FROM supabase_read_only_user;");
+      expect(calls).toContain(
+        "ALTER ROLE supabase_storage_admin NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1; REVOKE authenticator FROM supabase_storage_admin;",
+      );
       expect(calls).toContain("CREATE DATABASE predikta_restore_drill OWNER supabase_admin TEMPLATE template0;");
       expect(calls).toContain("--dbname predikta_restore_drill");
       expect(calls.indexOf("CREATE ROLE supabase_realtime_admin")).toBeLessThan(calls.indexOf("CREATE DATABASE"));
-       expect(calls.indexOf("GRANT supabase_realtime_admin TO postgres;")).toBeLessThan(
-         calls.indexOf("CREATE DATABASE"),
-       );
-       expect(calls.indexOf("REVOKE pg_read_all_data FROM supabase_read_only_user;")).toBeLessThan(calls.indexOf("CREATE DATABASE"));
+      expect(calls.indexOf("GRANT supabase_realtime_admin TO postgres;")).toBeLessThan(
+        calls.indexOf("CREATE DATABASE"),
+      );
+      expect(calls.indexOf("REVOKE pg_read_all_data FROM supabase_read_only_user;")).toBeLessThan(
+        calls.indexOf("CREATE DATABASE"),
+      );
+      expect(calls.indexOf("ALTER ROLE supabase_storage_admin")).toBeLessThan(calls.indexOf("CREATE DATABASE"));
 
       writeFileSync(psqlLog, "", "utf8");
       rmSync(realtimeRoleCreatedFile, { force: true });
@@ -2719,6 +2752,21 @@ esac
         ["błąd utworzenia roli", { PSQL_CREATE_ROLE_FAIL: "true" }, "realtime_role_create_failed"],
         ["błąd nadania członkostwa", { PSQL_GRANT_FAIL: "true" }, "realtime_role_membership_grant_failed"],
         ["nieprawidłowe członkostwo", { PSQL_MEMBERSHIP_STATE: "invalid" }, "realtime_role_membership_invalid"],
+        [
+          "błąd normalizacji roli storage",
+          { PSQL_STORAGE_ROLE_NORMALIZE_FAIL: "true" },
+          "storage_admin_role_normalize_failed",
+        ],
+        [
+          "nieprawidłowy baseline roli storage",
+          { PSQL_STORAGE_ROLE_STATE: "normalizable" },
+          "storage_admin_role_state_unsafe",
+        ],
+        [
+          "pozostałe członkostwo authenticator roli storage",
+          { PSQL_STORAGE_AUTHENTICATOR_MEMBERSHIP_STATE: "present" },
+          "storage_admin_role_membership_unsafe",
+        ],
       ] as const) {
         writeFileSync(psqlLog, "", "utf8");
         rmSync(realtimeRoleCreatedFile, { force: true });
@@ -4470,7 +4518,7 @@ esac
       );
       writeFileSync(
         join(binDirectory, "pg_restore"),
-        '#!/usr/bin/env bash\nif [[ " $* " == *" --list "* ]]; then printf \'%s\\n\' \';\' \'; Archive fixture\' \'6852; 0 0 ACL graphql_public FUNCTION graphql("operationName" text, query text, variables jsonb, extensions jsonb) supabase_admin\' \'6854; 1259 16385 TABLE auth users supabase_auth_admin\' \'6855; 1259 16386 TABLE storage buckets supabase_storage_admin\' \'6856; 1259 16387 TABLE storage objects supabase_storage_admin\'; exit 0; fi\n: > "$PG_RESTORE_CALLED"\n[ "${PG_RESTORE_FAIL_ON_CALL:-false}" = true ] && exit 97\nexit 0\n',
+        "#!/usr/bin/env bash\nif [[ \" $* \" == *\" --list \"* ]]; then printf '%s\\n' ';' '; Archive fixture' '6852; 0 0 ACL graphql_public FUNCTION graphql(\"operationName\" text, query text, variables jsonb, extensions jsonb) supabase_admin' '6854; 1259 16385 TABLE auth users supabase_auth_admin' '6855; 1259 16386 TABLE storage buckets supabase_storage_admin' '6856; 1259 16387 TABLE storage objects supabase_storage_admin'; exit 0; fi\n: > \"$PG_RESTORE_CALLED\"\n[ \"${PG_RESTORE_FAIL_ON_CALL:-false}\" = true ] && exit 97\nexit 0\n",
         {
           encoding: "utf8",
           mode: 0o755,
@@ -4989,7 +5037,10 @@ is_safe_verify_diagnostic_line "$DIAGNOSTIC" && parse_verify_failure_output "$DI
         .replace('SCRATCH_PASSWORD="$(openssl rand -hex 32)"', "SCRATCH_PASSWORD=hash-harness-scratch-password");
       wrapperSource = wrapperSource
         .replace('container_id="$(assert_instance_api_container)" || return 1', "container_id=api-id")
-        .replace('run_cleanup_command docker exec -i "$container_id" node', "docker compose exec -T admincore-api node");
+        .replace(
+          'run_cleanup_command docker exec -i "$container_id" node',
+          "docker compose exec -T admincore-api node",
+        );
       writeFileSync(script, wrapperSource, { encoding: "utf8", mode: 0o755 });
       createRestoreDrillBundleFixture(join(directory, "project"));
       copyFileSync(backupHealthLibrary, join(libraryDirectory, "backup-health.sh"));
@@ -6155,7 +6206,7 @@ restore_drill_validate_scratch_full_archive ${JSON.stringify(archive)} 1048576 4
     expect(report).toContain("const auditTimeoutMs = 15_000;");
     expect(report).toContain("signal: AbortSignal.timeout(auditTimeoutMs),");
     expect(report).toContain('container_id="$(assert_instance_api_container)" || return 1');
-    expect(report).toContain("printf '%s' \"$payload\" | run_cleanup_command docker exec -i \"$container_id\"");
+    expect(report).toContain('printf \'%s\' "$payload" | run_cleanup_command docker exec -i "$container_id"');
     expect(report).toContain("node --input-type=module");
     expect(report).not.toContain("run_instance_compose");
     expect(report).not.toContain("exec -e RESTORE_DRILL_REPORT_TOKEN");
@@ -6886,9 +6937,9 @@ assert_scratch_db_container`,
       mkdirSync(workRoot, { recursive: true, mode: 0o755 });
       mkdirSync(join(deployDirectory, "volumes"), { recursive: true, mode: 0o700 });
       mkdirSync(join(deployDirectory, "data"), { recursive: true, mode: 0o700 });
-       const wrapperSource = wrapper;
-       expect(wrapperSource).toContain("run_restore_drill_static_compose()");
-       expect(wrapperSource).toContain('--env-file "$STATIC_COMPOSE_ENV_FILE"');
+      const wrapperSource = wrapper;
+      expect(wrapperSource).toContain("run_restore_drill_static_compose()");
+      expect(wrapperSource).toContain('--env-file "$STATIC_COMPOSE_ENV_FILE"');
       const composeValidation =
         "prepare_static_compose_env\nexport_static_compose_guard_inputs\nassert_resolved_compose_config\nclear_static_compose_guard_inputs";
       expect(wrapperSource.split(composeValidation)).toHaveLength(2);
@@ -7024,44 +7075,44 @@ exit 99
       const auditIndex = dockerCalls.indexOf(`exec -i ${apiContainerId}`);
       expect(fetcherIndex).toBeGreaterThanOrEqual(0);
       expect(runnerIndex).toBeGreaterThan(fetcherIndex);
-       expect(fetcherCleanupIndex).toBeGreaterThan(runnerIndex);
-       expect(runnerCleanupIndex).toBeGreaterThan(runnerIndex);
-       expect(auditIndex).toBeGreaterThanOrEqual(0);
-       expect(auditIndex).toBeLessThan(fetcherIndex);
-       expect(auditIndex).toBeLessThan(runnerIndex);
-       expect(auditIndex).toBeLessThan(fetcherCleanupIndex);
+      expect(fetcherCleanupIndex).toBeGreaterThan(runnerIndex);
+      expect(runnerCleanupIndex).toBeGreaterThan(runnerIndex);
+      expect(auditIndex).toBeGreaterThanOrEqual(0);
+      expect(auditIndex).toBeLessThan(fetcherIndex);
+      expect(auditIndex).toBeLessThan(runnerIndex);
+      expect(auditIndex).toBeLessThan(fetcherCleanupIndex);
       expect(auditIndex).toBeLessThan(runnerCleanupIndex);
       expect(dockerCalls).toContain(`exec -i ${apiContainerId} node`);
       expect(dockerCalls).not.toMatch(/^compose .*--env-file .*\.env .*admincore-api/m);
 
-       rmSync(dockerLog, { force: true });
-       rmSync(dockerState, { force: true });
-       rmSync(auditState, { force: true });
-        const failedAudit = runTrustedRestoreFixtureScript(script, "--confirm-scratch", {
-          ...process.env,
-          AUDIT_FAILURE: "true",
-          DOCKER_LOG: dockerLog,
-          DOCKER_STATE: dockerState,
-          AUDIT_STATE: auditState,
-          REAL_DOCKER: realDocker,
-          PATH: `${binDirectory}:${process.env.PATH}`,
-          RESTORE_DRILL_ENABLED: "true",
-          RESTORE_DRILL_ONCE: "true",
-          TMPDIR: directory,
-        })!;
-       const failedAuditCalls = readFileSync(dockerLog, "utf8");
-       const failedAuditScratchCalls = failedAuditCalls
-         .trim()
-         .split("\n")
-          .filter((call) => /\s(?:run|up|exec)\s/.test(call) && call.includes("compose.restore-drill.yaml"));
+      rmSync(dockerLog, { force: true });
+      rmSync(dockerState, { force: true });
+      rmSync(auditState, { force: true });
+      const failedAudit = runTrustedRestoreFixtureScript(script, "--confirm-scratch", {
+        ...process.env,
+        AUDIT_FAILURE: "true",
+        DOCKER_LOG: dockerLog,
+        DOCKER_STATE: dockerState,
+        AUDIT_STATE: auditState,
+        REAL_DOCKER: realDocker,
+        PATH: `${binDirectory}:${process.env.PATH}`,
+        RESTORE_DRILL_ENABLED: "true",
+        RESTORE_DRILL_ONCE: "true",
+        TMPDIR: directory,
+      })!;
+      const failedAuditCalls = readFileSync(dockerLog, "utf8");
+      const failedAuditScratchCalls = failedAuditCalls
+        .trim()
+        .split("\n")
+        .filter((call) => /\s(?:run|up|exec)\s/.test(call) && call.includes("compose.restore-drill.yaml"));
 
-       expect(failedAudit.status).not.toBe(0);
-       expect(failedAuditScratchCalls, `${failedAudit.stdout}\n${failedAudit.stderr}\n${failedAuditCalls}`).toEqual([]);
-       expect(
-         readdirSync(join(deployDirectory, "volumes", "restore-drill-state", "timeout-test")).filter((file) =>
-           file.startsWith("pending-audit-"),
-         ),
-       ).toHaveLength(1);
+      expect(failedAudit.status).not.toBe(0);
+      expect(failedAuditScratchCalls, `${failedAudit.stdout}\n${failedAudit.stderr}\n${failedAuditCalls}`).toEqual([]);
+      expect(
+        readdirSync(join(deployDirectory, "volumes", "restore-drill-state", "timeout-test")).filter((file) =>
+          file.startsWith("pending-audit-"),
+        ),
+      ).toHaveLength(1);
     } finally {
       rmSync(directory, { force: true, recursive: true });
       rmSync(workRoot, { force: true, recursive: true });
@@ -7628,16 +7679,21 @@ fi
         { encoding: "utf8", mode: 0o644 },
       );
       const preResourceRecovery = runRecovery({
-          ...process.env,
-          AUDIT_ACK_DIRECTORY: auditAckDirectory,
-          AUDIT_FILE: auditFile,
-          PATH: `${binDirectory}:${process.env.PATH}`,
-          TMPDIR: directory,
+        ...process.env,
+        AUDIT_ACK_DIRECTORY: auditAckDirectory,
+        AUDIT_FILE: auditFile,
+        PATH: `${binDirectory}:${process.env.PATH}`,
+        TMPDIR: directory,
       });
 
       expect(preResourceRecovery.status, preResourceRecovery.stderr).toBe(0);
       expect(existsSync(preResourceMarker)).toBe(false);
-      expect(readFileSync(auditFile, "utf8").trim().split("\n").map((audit) => JSON.parse(audit))).toEqual([
+      expect(
+        readFileSync(auditFile, "utf8")
+          .trim()
+          .split("\n")
+          .map((audit) => JSON.parse(audit)),
+      ).toEqual([
         expect.objectContaining({ status: "started", run_id: preResourceRunId }),
         expect.objectContaining({ status: "failed", run_id: preResourceRunId }),
       ]);
@@ -7664,13 +7720,13 @@ fi
       );
 
       const healthWriteFailure = runRecovery({
-          ...process.env,
-          AUDIT_ACK_DIRECTORY: auditAckDirectory,
-          AUDIT_FILE: auditFile,
-          BACKUP_HEALTH_FAIL_FILE: stateFile,
-          BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
-          PATH: `${binDirectory}:${process.env.PATH}`,
-          TMPDIR: directory,
+        ...process.env,
+        AUDIT_ACK_DIRECTORY: auditAckDirectory,
+        AUDIT_FILE: auditFile,
+        BACKUP_HEALTH_FAIL_FILE: stateFile,
+        BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
+        PATH: `${binDirectory}:${process.env.PATH}`,
+        TMPDIR: directory,
       });
 
       expect(healthWriteFailure.status).not.toBe(0);
@@ -7679,12 +7735,12 @@ fi
       expect(readFileSync(stateFile, "utf8")).toContain("drill_audit_last_result failed");
 
       const recovered = runRecovery({
-          ...process.env,
-          AUDIT_ACK_DIRECTORY: auditAckDirectory,
-          AUDIT_FILE: auditFile,
-          BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
-          PATH: `${binDirectory}:${process.env.PATH}`,
-          TMPDIR: directory,
+        ...process.env,
+        AUDIT_ACK_DIRECTORY: auditAckDirectory,
+        AUDIT_FILE: auditFile,
+        BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
+        PATH: `${binDirectory}:${process.env.PATH}`,
+        TMPDIR: directory,
       });
 
       expect(recovered.status, recovered.stderr).toBe(0);
@@ -7746,12 +7802,12 @@ fi
       );
 
       const successfulRecovery = runRecovery({
-          ...process.env,
-          AUDIT_ACK_DIRECTORY: auditAckDirectory,
-          AUDIT_FILE: auditFile,
-          BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
-          PATH: `${binDirectory}:${process.env.PATH}`,
-          TMPDIR: directory,
+        ...process.env,
+        AUDIT_ACK_DIRECTORY: auditAckDirectory,
+        AUDIT_FILE: auditFile,
+        BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
+        PATH: `${binDirectory}:${process.env.PATH}`,
+        TMPDIR: directory,
       });
       const successfulState = readFileSync(stateFile, "utf8");
       const recoveredAudits = readFileSync(auditFile, "utf8")
@@ -7802,14 +7858,14 @@ fi
       }
       const auditCountBeforePartialRemoval = readFileSync(auditFile, "utf8").trim().split("\n").length;
       const partialMarkerRemoval = runRecovery({
-          ...process.env,
-          AUDIT_ACK_DIRECTORY: auditAckDirectory,
-          AUDIT_FILE: auditFile,
-          BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
-          PATH: `${binDirectory}:${process.env.PATH}`,
-          REMOVE_MARKER_FAIL_FILE: olderRemovalMarker,
-          REMOVE_MARKER_FAILURE_FLAG: markerRemovalFailureFlag,
-          TMPDIR: directory,
+        ...process.env,
+        AUDIT_ACK_DIRECTORY: auditAckDirectory,
+        AUDIT_FILE: auditFile,
+        BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
+        PATH: `${binDirectory}:${process.env.PATH}`,
+        REMOVE_MARKER_FAIL_FILE: olderRemovalMarker,
+        REMOVE_MARKER_FAILURE_FLAG: markerRemovalFailureFlag,
+        TMPDIR: directory,
       });
       const auditCountAfterPartialRemoval = readFileSync(auditFile, "utf8").trim().split("\n").length;
 
@@ -7819,12 +7875,12 @@ fi
       expect(auditCountAfterPartialRemoval).toBe(auditCountBeforePartialRemoval + 2);
 
       const retryAfterPartialRemoval = runRecovery({
-          ...process.env,
-          AUDIT_ACK_DIRECTORY: auditAckDirectory,
-          AUDIT_FILE: auditFile,
-          BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
-          PATH: `${binDirectory}:${process.env.PATH}`,
-          TMPDIR: directory,
+        ...process.env,
+        AUDIT_ACK_DIRECTORY: auditAckDirectory,
+        AUDIT_FILE: auditFile,
+        BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
+        PATH: `${binDirectory}:${process.env.PATH}`,
+        TMPDIR: directory,
       });
       const retryAfterPartialRemovalState = readFileSync(stateFile, "utf8");
       const auditCountAfterRemovalRetry = readFileSync(auditFile, "utf8").trim().split("\n").length;
@@ -7864,14 +7920,14 @@ fi
         );
       }
       const partialTieRemoval = runRecovery({
-          ...process.env,
-          AUDIT_ACK_DIRECTORY: auditAckDirectory,
-          AUDIT_FILE: auditFile,
-          BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
-          PATH: `${binDirectory}:${process.env.PATH}`,
-          REMOVE_MARKER_FAIL_FILE: tieLowerMarker,
-          REMOVE_MARKER_FAILURE_FLAG: tieMarkerRemovalFailureFlag,
-          TMPDIR: directory,
+        ...process.env,
+        AUDIT_ACK_DIRECTORY: auditAckDirectory,
+        AUDIT_FILE: auditFile,
+        BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
+        PATH: `${binDirectory}:${process.env.PATH}`,
+        REMOVE_MARKER_FAIL_FILE: tieLowerMarker,
+        REMOVE_MARKER_FAILURE_FLAG: tieMarkerRemovalFailureFlag,
+        TMPDIR: directory,
       });
 
       expect(partialTieRemoval.status).not.toBe(0);
@@ -7879,12 +7935,12 @@ fi
       expect(existsSync(tieHigherMarker)).toBe(true);
 
       const retryAfterTieRemoval = runRecovery({
-          ...process.env,
-          AUDIT_ACK_DIRECTORY: auditAckDirectory,
-          AUDIT_FILE: auditFile,
-          BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
-          PATH: `${binDirectory}:${process.env.PATH}`,
-          TMPDIR: directory,
+        ...process.env,
+        AUDIT_ACK_DIRECTORY: auditAckDirectory,
+        AUDIT_FILE: auditFile,
+        BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
+        PATH: `${binDirectory}:${process.env.PATH}`,
+        TMPDIR: directory,
       });
       const retryAfterTieRemovalState = readFileSync(stateFile, "utf8");
 
@@ -7915,13 +7971,13 @@ fi
       writeFileSync(stateFile, "drill_audit_last_result success\ndrill_last_result success\n", "utf8");
       const acknowledgedAudit = readFileSync(auditFile, "utf8");
       const markerResourceFailure = runRecovery({
-          ...process.env,
-          AUDIT_ACK_DIRECTORY: auditAckDirectory,
-          AUDIT_FILE: auditFile,
-          BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
-          PATH: `${binDirectory}:${process.env.PATH}`,
-          RESOURCE_FAILURE: "true",
-          TMPDIR: directory,
+        ...process.env,
+        AUDIT_ACK_DIRECTORY: auditAckDirectory,
+        AUDIT_FILE: auditFile,
+        BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
+        PATH: `${binDirectory}:${process.env.PATH}`,
+        RESOURCE_FAILURE: "true",
+        TMPDIR: directory,
       });
       const markerFailureState = readFileSync(stateFile, "utf8");
       const markerFailureAudit = readFileSync(auditFile, "utf8");
@@ -7930,13 +7986,13 @@ fi
       rmSync(marker);
       writeFileSync(stateFile, "drill_audit_last_result success\ndrill_last_result success\n", "utf8");
       const noMarkerResourceFailure = runRecovery({
-          ...process.env,
-          AUDIT_ACK_DIRECTORY: auditAckDirectory,
-          AUDIT_FILE: auditFile,
-          BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
-          PATH: `${binDirectory}:${process.env.PATH}`,
-          RESOURCE_FAILURE: "true",
-          TMPDIR: directory,
+        ...process.env,
+        AUDIT_ACK_DIRECTORY: auditAckDirectory,
+        AUDIT_FILE: auditFile,
+        BACKUP_HEALTH_FAILURE_FLAG: backupHealthFailureFlag,
+        PATH: `${binDirectory}:${process.env.PATH}`,
+        RESOURCE_FAILURE: "true",
+        TMPDIR: directory,
       });
       const noMarkerFailureState = readFileSync(stateFile, "utf8");
 
@@ -8353,11 +8409,21 @@ exit 99
     type MutableComposeService = Record<string, unknown>;
     type MutableComposeConfig = { services: Record<string, MutableComposeService> };
     for (const mutate of [
-      (config: MutableComposeConfig) => { config.services["restore-drill-db"].privileged = true; },
-      (config: MutableComposeConfig) => { config.services["restore-drill-fetcher"].cap_add = ["SYS_ADMIN"]; },
-      (config: MutableComposeConfig) => { config.services["restore-drill-runner"].ports = ["5432:5432"]; },
-      (config: MutableComposeConfig) => { config.services["restore-drill-runner"].devices = ["/dev/fuse"]; },
-      (config: MutableComposeConfig) => { config.services["restore-drill-runner"].pid = "host"; },
+      (config: MutableComposeConfig) => {
+        config.services["restore-drill-db"].privileged = true;
+      },
+      (config: MutableComposeConfig) => {
+        config.services["restore-drill-fetcher"].cap_add = ["SYS_ADMIN"];
+      },
+      (config: MutableComposeConfig) => {
+        config.services["restore-drill-runner"].ports = ["5432:5432"];
+      },
+      (config: MutableComposeConfig) => {
+        config.services["restore-drill-runner"].devices = ["/dev/fuse"];
+      },
+      (config: MutableComposeConfig) => {
+        config.services["restore-drill-runner"].pid = "host";
+      },
       (config: MutableComposeConfig) => {
         const volumes = config.services["restore-drill-runner"].volumes;
         if (!Array.isArray(volumes)) throw new Error("runner volumes missing");
@@ -8368,7 +8434,9 @@ exit 99
           read_only: true,
         });
       },
-      (config: MutableComposeConfig) => { config.services["restore-drill-runner"].unexpected = true; },
+      (config: MutableComposeConfig) => {
+        config.services["restore-drill-runner"].unexpected = true;
+      },
     ]) {
       const unsafe = JSON.parse(rendered.stdout);
       mutate(unsafe);
@@ -8552,7 +8620,6 @@ exit 99
     expect(testSource).not.toContain(["TRUST_ROOT_CASE", "${caseName}"].join("="));
     expect(testSource).not.toContain(["PREDIKTA_RESTORE_DRILL_LAUNCH_STAGE", "1"].join("="));
   });
-
 
   it("nie przekazuje sekretów ani credentials scratch do statycznego renderowania Compose", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
@@ -9088,7 +9155,9 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     const runner = readFileSync(restoreDrillRunnerScript, "utf8");
 
     expect(verifier).toContain("CREATE TEMP TABLE restore_drill_expectations");
-    expect(verifier).toMatch(/^BEGIN;\n\nSET LOCAL search_path = pg_catalog;\n\nCREATE TEMP TABLE restore_drill_expectations/);
+    expect(verifier).toMatch(
+      /^BEGIN;\n\nSET LOCAL search_path = pg_catalog;\n\nCREATE TEMP TABLE restore_drill_expectations/,
+    );
     expect(verifier).toContain("$$;\n\n\\ir restore-drill-technical-acl-verify.sql\n\nROLLBACK;\n\nBEGIN;");
     expect(verifier).toContain("DO $$");
     expect(verifier.indexOf("CREATE TEMP TABLE restore_drill_expectations")).toBeLessThan(verifier.indexOf("DO $$"));

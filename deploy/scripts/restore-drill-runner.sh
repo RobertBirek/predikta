@@ -214,6 +214,29 @@ neutralize_scratch_read_only_role() {
   [ "$membership_state" = "0" ] || fail prepare read_only_role_state_unsafe
 }
 
+normalize_scratch_storage_admin_role() {
+  local role_state membership_state
+
+  PGPASSWORD="$POSTGRES_PASSWORD" psql --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" \
+    --username "$RESTORE_DRILL_DB_USER" --dbname "$RESTORE_DRILL_CONTROL_DATABASE" \
+    --command "ALTER ROLE supabase_storage_admin NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1; REVOKE authenticator FROM supabase_storage_admin;" >/dev/null 2>&1 ||
+    fail prepare storage_admin_role_normalize_failed
+
+  role_state="$(PGPASSWORD="$POSTGRES_PASSWORD" psql \
+    --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" --username "$RESTORE_DRILL_DB_USER" \
+    --dbname "$RESTORE_DRILL_CONTROL_DATABASE" --tuples-only --no-align \
+    --command "SELECT rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin, rolreplication, rolbypassrls, rolconnlimit FROM pg_roles WHERE rolname = 'supabase_storage_admin';" 2>/dev/null)" ||
+    fail prepare storage_admin_role_check_failed
+  [ "$role_state" = "supabase_storage_admin|f|f|f|f|f|f|f|-1" ] || fail prepare storage_admin_role_state_unsafe
+
+  membership_state="$(PGPASSWORD="$POSTGRES_PASSWORD" psql \
+    --host "$RESTORE_DRILL_HOST" --port "$POSTGRES_PORT" --username "$RESTORE_DRILL_DB_USER" \
+    --dbname "$RESTORE_DRILL_CONTROL_DATABASE" --tuples-only --no-align \
+    --command "SELECT count(*) FROM pg_auth_members membership JOIN pg_roles parent ON parent.oid = membership.roleid JOIN pg_roles member ON member.oid = membership.member WHERE parent.rolname = 'authenticator' AND member.rolname = 'supabase_storage_admin';" 2>/dev/null)" ||
+    fail prepare storage_admin_role_membership_check_failed
+  [ "$membership_state" = "0" ] || fail prepare storage_admin_role_membership_unsafe
+}
+
 assert_payload() {
   [ -d "$PAYLOAD_DIRECTORY" ] && [ ! -L "$PAYLOAD_DIRECTORY" ] || fail payload unsafe_directory
   [ -f "$DUMP_PATH" ] && [ ! -L "$DUMP_PATH" ] || fail payload missing_dump
@@ -526,6 +549,7 @@ main() {
     assert_control_connection prepare
     ensure_scratch_realtime_role
     neutralize_scratch_read_only_role
+    normalize_scratch_storage_admin_role
     prepare_target_database
     assert_target_connection prepare
     printf 'stage=prepare result=success\n'

@@ -121,10 +121,6 @@ BEGIN
        SELECT membership.roleid
          FROM pg_auth_members membership
          JOIN technical_ancestors ancestor ON ancestor.role_oid = membership.member
-        WHERE NOT (
-          membership.member = (SELECT oid FROM pg_roles WHERE rolname = 'supabase_storage_admin')
-          AND membership.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'authenticator')
-        )
     ), application_ancestors(role_oid) AS (
       SELECT oid FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role')
       UNION
@@ -143,10 +139,9 @@ BEGIN
        FROM pg_auth_members membership
        JOIN pg_roles technical_member ON technical_member.oid = membership.member
        JOIN pg_roles technical_parent ON technical_parent.oid = membership.roleid
-      WHERE (
-        technical_member.rolname IN ('supabase_auth_admin', 'supabase_storage_admin')
-        AND NOT (technical_member.rolname = 'supabase_storage_admin' AND technical_parent.rolname = 'authenticator')
-      ) OR technical_parent.rolname IN ('supabase_auth_admin', 'supabase_storage_admin')
+       WHERE (
+         technical_member.rolname IN ('supabase_auth_admin', 'supabase_storage_admin')
+       ) OR technical_parent.rolname IN ('supabase_auth_admin', 'supabase_storage_admin')
   ) THEN RAISE EXCEPTION 'restore_drill_technical_acl_membership_present'; END IF;
 
   IF EXISTS (
@@ -155,8 +150,21 @@ BEGIN
        AND rolinherit
   ) THEN RAISE EXCEPTION 'restore_drill_technical_acl_technical_role_inherit_invalid'; END IF;
 
-  IF (SELECT count(*) FROM pg_auth_members membership JOIN pg_roles parent ON parent.oid = membership.roleid JOIN pg_roles member ON member.oid = membership.member WHERE parent.rolname = 'authenticator' AND member.rolname = 'supabase_storage_admin') <> 1
-     OR (SELECT count(*) FROM pg_auth_members membership JOIN pg_roles parent ON parent.oid = membership.roleid JOIN pg_roles member ON member.oid = membership.member WHERE parent.rolname IN ('anon', 'authenticated', 'service_role') AND member.rolname = 'authenticator') <> 3
+  IF NOT EXISTS (
+    SELECT 1
+      FROM pg_roles
+     WHERE rolname = 'supabase_storage_admin'
+       AND NOT rolsuper
+       AND NOT rolinherit
+       AND NOT rolcreaterole
+       AND NOT rolcreatedb
+       AND NOT rolcanlogin
+       AND NOT rolreplication
+       AND NOT rolbypassrls
+       AND rolconnlimit = -1
+  ) THEN RAISE EXCEPTION 'restore_drill_technical_acl_storage_role_invalid'; END IF;
+
+  IF (SELECT count(*) FROM pg_auth_members membership JOIN pg_roles parent ON parent.oid = membership.roleid JOIN pg_roles member ON member.oid = membership.member WHERE parent.rolname IN ('anon', 'authenticated', 'service_role') AND member.rolname = 'authenticator') <> 3
   THEN RAISE EXCEPTION 'restore_drill_technical_acl_membership_expected_missing'; END IF;
 
   IF EXISTS (
@@ -196,7 +204,7 @@ BEGIN
     SELECT 1
       FROM pg_roles reachable
      WHERE reachable.oid IN (SELECT role_oid FROM technical_ancestry)
-       AND reachable.rolname NOT IN ('supabase_auth_admin', 'supabase_storage_admin', 'authenticator', 'anon', 'authenticated', 'service_role')
+       AND reachable.rolname NOT IN ('supabase_auth_admin', 'supabase_storage_admin')
   ) THEN RAISE EXCEPTION 'restore_drill_technical_acl_membership_present'; END IF;
 
   IF EXISTS (

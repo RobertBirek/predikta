@@ -1,27 +1,115 @@
 {
   "version": 1,
   "files": [
-    { "path": "deploy/compose.restore-drill.yaml", "sha256": "baddc329f6f8da2c085345dc9c539a676d875e656806b09d70838b81c5171ac8", "max_bytes": 65536 },
-    { "path": "deploy/scripts/run-restore-drill.sh", "sha256": "f9a3b87cd0b4a40d6832a0a4f1c85c3e501c7a930e5e5e29996caec285bdaa6c", "max_bytes": 262144 },
-    { "path": "deploy/scripts/restore-drill-fetcher.sh", "sha256": "7b3e24f05354497ff31c970a61c57aa4c2cb3c7ef75dd058df2c1a20bfb2883d", "max_bytes": 65536 },
-    { "path": "deploy/scripts/restore-drill-runner.sh", "sha256": "1d4eecf972bf50cd4baf0306f865776f406d87f4ea692c1b2c5bab95b0df96a7", "max_bytes": 65536 },
-    { "path": "deploy/scripts/s3-backup-sync.mjs", "sha256": "a15e3b3422b84b150b2f06a7bdbe7d9e7fc142f34a901bd7d34c599423a19469", "max_bytes": 262144 },
-    { "path": "deploy/scripts/lib/restore-drill-bundle-verify.mjs", "sha256": "a842f859b135b9246aa678b5fdd2578fe4f136d0707ee818b71032bef31d8beb", "max_bytes": 65536 },
-    { "path": "deploy/scripts/lib/restore-drill-compose-guard.mjs", "sha256": "2980e64716c940cc81ca022effbbd3b71b5c0c5cc851184b50046d73410981c3", "max_bytes": 131072 },
-    { "path": "deploy/scripts/lib/restore-drill-guards.sh", "sha256": "be544fe7fc1fa105973ded9fe882dd42886df6a1cd9996bb5906f777b42c2931", "max_bytes": 131072 },
-    { "path": "deploy/scripts/lib/pg-restore-diagnostic-parser.mjs", "sha256": "002d22ab697750426090d13c7b85bd5d1e84e511a42e9aa26241e11ef717105b", "max_bytes": 65536 },
-    { "path": "deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs", "sha256": "6c17474002c21f506cc2beeef0e1ef37c7911d83d434a7f4886ce0267fce6010", "max_bytes": 65536 },
-    { "path": "deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs", "sha256": "055820cbeb16604a55a64fc8cc1add98c8081bfe7f8933f2e24b6ee43f5c7e0f", "max_bytes": 65536 },
-    { "path": "deploy/scripts/lib/restore-drill-toc-filter.mjs", "sha256": "c959d69a241b170724da794752981c7e992e4673df60231c8cb7f26c65e378f6", "max_bytes": 65536 },
-    { "path": "deploy/scripts/lib/restore-drill-bootstrap.sql", "sha256": "7a07bb4e50ae7810c7ba69fe94bdd97ca3cb1dbc3b27f77cf9372a0ecf776b51", "max_bytes": 65536 },
-    { "path": "deploy/scripts/lib/restore-drill-technical-acl.sql", "sha256": "25290d7bfcb7dcd258e54039948ec806fb08d12ff0b27be0c0432cc0a98ee4b9", "max_bytes": 65536 },
-    { "path": "deploy/scripts/lib/restore-drill-technical-acl-verify.sql", "sha256": "e7d0b48227f21da43b3f9a89284b51c4f0715ec1edab8d13777ddc5e5a22403c", "max_bytes": 65536 },
-    { "path": "deploy/scripts/lib/restore-drill-verify.sql", "sha256": "4f791ed5ee873dc3649d51a3af7d63d14aeb8a560254883d19adf593d804f451", "max_bytes": 65536 },
-    { "path": "deploy/supabase/db/realtime.sql", "sha256": "7e9e442e7fc4dae05544c07b67bede37a00d84644304dfce4d937134cb4c8f88", "max_bytes": 1048576 },
-    { "path": "deploy/supabase/db/webhooks.sql", "sha256": "9e7ef507b8ad31c45238cea4f62e4b9eb35e7ee438f39945069b1a649e0652fd", "max_bytes": 1048576 },
-    { "path": "deploy/supabase/db/roles.sql", "sha256": "66d5d2fb3f1198a3c3d8e83c5c52b50c6e41f2f68466f6a0bc5dc2576e6f3a25", "max_bytes": 1048576 },
-    { "path": "deploy/supabase/db/jwt.sql", "sha256": "1cc94a4f16f6e2932b383cd68e211a96bcae298437ca4120d8a5106396c58465", "max_bytes": 1048576 },
-    { "path": "deploy/supabase/db/_supabase.sql", "sha256": "9dce462adc04137d6afabcf28efa60a6c355270a4b32d7af58891ac4eb964c5f", "max_bytes": 1048576 },
-    { "path": "deploy/supabase/db/logs.sql", "sha256": "f0463ce5030907acef49326d2bffd36002df0718035071be7c99bd7fc897c63d", "max_bytes": 1048576 }
+    {
+      "path": "deploy/compose.restore-drill.yaml",
+      "sha256": "baddc329f6f8da2c085345dc9c539a676d875e656806b09d70838b81c5171ac8",
+      "max_bytes": 65536
+    },
+    {
+      "path": "deploy/scripts/run-restore-drill.sh",
+      "sha256": "f9a3b87cd0b4a40d6832a0a4f1c85c3e501c7a930e5e5e29996caec285bdaa6c",
+      "max_bytes": 262144
+    },
+    {
+      "path": "deploy/scripts/restore-drill-fetcher.sh",
+      "sha256": "7b3e24f05354497ff31c970a61c57aa4c2cb3c7ef75dd058df2c1a20bfb2883d",
+      "max_bytes": 65536
+    },
+    {
+      "path": "deploy/scripts/restore-drill-runner.sh",
+      "sha256": "9f6837c1ca3cc32444e23dc38d6e73d4611d58beffc5be081de9ec76806273e4",
+      "max_bytes": 65536
+    },
+    {
+      "path": "deploy/scripts/s3-backup-sync.mjs",
+      "sha256": "a15e3b3422b84b150b2f06a7bdbe7d9e7fc142f34a901bd7d34c599423a19469",
+      "max_bytes": 262144
+    },
+    {
+      "path": "deploy/scripts/lib/restore-drill-bundle-verify.mjs",
+      "sha256": "a842f859b135b9246aa678b5fdd2578fe4f136d0707ee818b71032bef31d8beb",
+      "max_bytes": 65536
+    },
+    {
+      "path": "deploy/scripts/lib/restore-drill-compose-guard.mjs",
+      "sha256": "2980e64716c940cc81ca022effbbd3b71b5c0c5cc851184b50046d73410981c3",
+      "max_bytes": 131072
+    },
+    {
+      "path": "deploy/scripts/lib/restore-drill-guards.sh",
+      "sha256": "be544fe7fc1fa105973ded9fe882dd42886df6a1cd9996bb5906f777b42c2931",
+      "max_bytes": 131072
+    },
+    {
+      "path": "deploy/scripts/lib/pg-restore-diagnostic-parser.mjs",
+      "sha256": "002d22ab697750426090d13c7b85bd5d1e84e511a42e9aa26241e11ef717105b",
+      "max_bytes": 65536
+    },
+    {
+      "path": "deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs",
+      "sha256": "6c17474002c21f506cc2beeef0e1ef37c7911d83d434a7f4886ce0267fce6010",
+      "max_bytes": 65536
+    },
+    {
+      "path": "deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs",
+      "sha256": "055820cbeb16604a55a64fc8cc1add98c8081bfe7f8933f2e24b6ee43f5c7e0f",
+      "max_bytes": 65536
+    },
+    {
+      "path": "deploy/scripts/lib/restore-drill-toc-filter.mjs",
+      "sha256": "c959d69a241b170724da794752981c7e992e4673df60231c8cb7f26c65e378f6",
+      "max_bytes": 65536
+    },
+    {
+      "path": "deploy/scripts/lib/restore-drill-bootstrap.sql",
+      "sha256": "7a07bb4e50ae7810c7ba69fe94bdd97ca3cb1dbc3b27f77cf9372a0ecf776b51",
+      "max_bytes": 65536
+    },
+    {
+      "path": "deploy/scripts/lib/restore-drill-technical-acl.sql",
+      "sha256": "913fb72440d279fb720824102819d15d015f224d9ffeabe94601aab97c36d0d9",
+      "max_bytes": 65536
+    },
+    {
+      "path": "deploy/scripts/lib/restore-drill-technical-acl-verify.sql",
+      "sha256": "ff09d5a9bbd4fafd5a17daeb73a457033783c2d8075e99ca30b9a0544fd752b8",
+      "max_bytes": 65536
+    },
+    {
+      "path": "deploy/scripts/lib/restore-drill-verify.sql",
+      "sha256": "4f791ed5ee873dc3649d51a3af7d63d14aeb8a560254883d19adf593d804f451",
+      "max_bytes": 65536
+    },
+    {
+      "path": "deploy/supabase/db/realtime.sql",
+      "sha256": "7e9e442e7fc4dae05544c07b67bede37a00d84644304dfce4d937134cb4c8f88",
+      "max_bytes": 1048576
+    },
+    {
+      "path": "deploy/supabase/db/webhooks.sql",
+      "sha256": "9e7ef507b8ad31c45238cea4f62e4b9eb35e7ee438f39945069b1a649e0652fd",
+      "max_bytes": 1048576
+    },
+    {
+      "path": "deploy/supabase/db/roles.sql",
+      "sha256": "66d5d2fb3f1198a3c3d8e83c5c52b50c6e41f2f68466f6a0bc5dc2576e6f3a25",
+      "max_bytes": 1048576
+    },
+    {
+      "path": "deploy/supabase/db/jwt.sql",
+      "sha256": "1cc94a4f16f6e2932b383cd68e211a96bcae298437ca4120d8a5106396c58465",
+      "max_bytes": 1048576
+    },
+    {
+      "path": "deploy/supabase/db/_supabase.sql",
+      "sha256": "9dce462adc04137d6afabcf28efa60a6c355270a4b32d7af58891ac4eb964c5f",
+      "max_bytes": 1048576
+    },
+    {
+      "path": "deploy/supabase/db/logs.sql",
+      "sha256": "f0463ce5030907acef49326d2bffd36002df0718035071be7c99bd7fc897c63d",
+      "max_bytes": 1048576
+    }
   ]
 }

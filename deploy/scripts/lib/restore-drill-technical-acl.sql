@@ -24,10 +24,6 @@ BEGIN
        SELECT membership.roleid
          FROM pg_auth_members membership
          JOIN technical_ancestors ancestor ON ancestor.role_oid = membership.member
-        WHERE NOT (
-          membership.member = (SELECT oid FROM pg_roles WHERE rolname = 'supabase_storage_admin')
-          AND membership.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'authenticator')
-        )
     ), application_ancestors(role_oid) AS (
       SELECT oid FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role')
       UNION
@@ -45,10 +41,9 @@ BEGIN
        FROM pg_auth_members membership
        JOIN pg_roles technical_member ON technical_member.oid = membership.member
        JOIN pg_roles technical_parent ON technical_parent.oid = membership.roleid
-      WHERE (
-        technical_member.rolname IN ('supabase_auth_admin', 'supabase_storage_admin')
-        AND NOT (technical_member.rolname = 'supabase_storage_admin' AND technical_parent.rolname = 'authenticator')
-      ) OR technical_parent.rolname IN ('supabase_auth_admin', 'supabase_storage_admin')
+       WHERE (
+         technical_member.rolname IN ('supabase_auth_admin', 'supabase_storage_admin')
+       ) OR technical_parent.rolname IN ('supabase_auth_admin', 'supabase_storage_admin')
    ) THEN
     RAISE EXCEPTION 'restore_drill_technical_acl_membership_present';
   END IF;
