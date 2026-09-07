@@ -30,10 +30,6 @@ const technicalAclTables = [
   /^\d+;[ \t]+\d+[ \t]+\d+[ \t]+TABLE[ \t]+storage[ \t]+objects(?:[ \t]+|$)/,
 ];
 const protectedSchemas = new Set(["auth", "storage"]);
-const protectedTables = new Map([
-  ["auth", new Set(["users"])],
-  ["storage", new Set(["buckets", "objects"])],
-]);
 const tocAclEntry = /^(\d+);[ \t]+\d+[ \t]+\d+[ \t]+(ACL|DEFAULT ACL)[ \t]+(.+)$/;
 const protectedToken = /(?:^|[ \t])(auth|storage)(?:[. \t]|$)/;
 
@@ -54,16 +50,15 @@ function protectedAclEntry(line) {
       fail();
     }
 
-    const tableAcl = target.match(/^([^ \t]+)[ \t]+TABLE[ \t]+([^ \t]+)[ \t]+([^ \t]+)$/);
-    if (tableAcl) {
-      const [, schema, table] = tableAcl;
-      if (!protectedSchemas.has(schema)) {
-        if (protectedToken.test(schema) || protectedToken.test(table)) fail();
-        return false;
-      }
-      if (protectedTables.get(schema)?.has(table)) return true;
-      fail();
+    const objectAcl = target.match(/^([^ \t]+)(?:[ \t]+(.+))?$/);
+    if (!objectAcl) fail();
+    const [, namespace, objectHeader] = objectAcl;
+    if (protectedSchemas.has(namespace)) {
+      // Object signatures may contain arbitrary spacing; the namespace header is the trust boundary.
+      if (!objectHeader) fail();
+      return true;
     }
+    if (protectedToken.test(namespace) || protectedToken.test(objectHeader ?? "")) fail();
   } else {
     const defaultAcl = target.match(
       /^([^ \t]+)[ \t]+DEFAULT[ \t]+PRIVILEGES[ \t]+FOR[ \t]+(TABLES|SEQUENCES|FUNCTIONS|TYPES|SCHEMAS)[ \t]+([^ \t]+)$/,

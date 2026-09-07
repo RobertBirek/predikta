@@ -58,7 +58,7 @@
     },
     {
       "path": "deploy/scripts/lib/restore-drill-toc-filter.mjs",
-      "sha256": "ac846baffa3d0a29b0e91d7f8ddd461c8bfc0002bb1fdb765dc23356727bb31e",
+      "sha256": "112c9b32e866521898c58b5a80a69ef05644ada50ced30d332e4f835a1454f02",
       "max_bytes": 65536
     },
     {

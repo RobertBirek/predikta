@@ -873,9 +873,12 @@ describe("backup health script helpers", () => {
       "6856; 0 0 ACL auth TABLE users PUBLIC",
       "6857; 0 0 ACL storage TABLE buckets authenticated",
       "6858; 0 0 ACL storage TABLE objects authenticator",
-      "6859; 0 0 DEFAULT ACL auth DEFAULT PRIVILEGES FOR TABLES supabase_auth_admin",
-      "6860; 0 0 DEFAULT ACL storage DEFAULT PRIVILEGES FOR TABLES supabase_storage_admin",
+      '6859; 0 0 ACL auth FUNCTION "audit event"(event text, details jsonb) supabase_auth_admin',
+      '6860; 0 0 ACL storage SEQUENCE "object counter" supabase_storage_admin',
+      "6861; 0 0 DEFAULT ACL auth DEFAULT PRIVILEGES FOR TABLES supabase_auth_admin",
+      "6862; 0 0 DEFAULT ACL storage DEFAULT PRIVILEGES FOR TABLES supabase_storage_admin",
     ] as const;
+    const globalDefaultAcl = "6863; 0 0 DEFAULT ACL - DEFAULT PRIVILEGES FOR TABLES postgres";
     const fixture = [
       ";",
       "; Archive created at 2026-08-29 00:00:00 UTC",
@@ -883,6 +886,7 @@ describe("backup health script helpers", () => {
       target,
       "6853; 0 0 ACL public TABLE draw_results supabase_admin",
       ...protectedAclTargets,
+      globalDefaultAcl,
       "",
     ].join("\n");
     const technicalTargets = [
@@ -907,6 +911,7 @@ describe("backup health script helpers", () => {
       expect(readFileSync(withoutWrapperAcl, "utf8")).toBe(
         [target, ...protectedAclTargets].reduce((filtered, entry) => filtered.replace(entry, `;${entry}`), fixture),
       );
+      expect(readFileSync(withoutWrapperAcl, "utf8")).toContain(globalDefaultAcl);
       expect(readFileSync(onlyWrapperAcl, "utf8")).toBe(
         fixture
           .split("\n")
@@ -923,10 +928,7 @@ describe("backup health script helpers", () => {
         ["control", fixture.replace(target, `${target}\u0000`)],
         ["oversized", `${"x".repeat(16_385)}\n${target}\n`],
         ["oversized-file", `${"x".repeat(1_048_577)}\n${target}\n`],
-        [
-          "unknown-protected-acl",
-          fixture.replace(protectedAclTargets[2], "6856; 0 0 ACL auth TABLE users PUBLIC unexpected"),
-        ],
+        ["unknown-protected-acl", fixture.replace(protectedAclTargets[2], "6856; 0 0 ACL auth")],
         [
           "qualified-unknown-protected-acl",
           fixture.replace(protectedAclTargets[2], "6856; 0 0 ACL public TABLE auth.users PUBLIC"),
@@ -934,8 +936,8 @@ describe("backup health script helpers", () => {
         [
           "unknown-protected-default-acl",
           fixture.replace(
-            protectedAclTargets[5],
-            "6859; 0 0 DEFAULT ACL auth DEFAULT PRIVILEGES FOR TABLES supabase_auth_admin unexpected",
+            protectedAclTargets[7],
+            "6861; 0 0 DEFAULT ACL auth DEFAULT PRIVILEGES FOR TABLES supabase_auth_admin unexpected",
           ),
         ],
       ] as const) {

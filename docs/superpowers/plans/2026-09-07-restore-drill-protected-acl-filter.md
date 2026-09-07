@@ -8,6 +8,8 @@
 
 **Tech Stack:** Node.js ESM, Bash, PostgreSQL ACL catalog functions, Vitest.
 
+**Scope of default ACLs:** This change only extends filtering for object `ACL` entries whose namespace header is exactly `auth` or `storage`. Global `DEFAULT ACL` entries, including entries with the `-` namespace marker, remain unchanged and require separate approval before any policy change.
+
 ---
 
 ### Task 1: Define Protected TOC Behavior
