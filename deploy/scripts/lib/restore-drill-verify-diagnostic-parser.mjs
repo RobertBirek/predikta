@@ -9,8 +9,37 @@ const MAX_PSQL_LINE = 100_000;
 const MAIN_VERIFIER_BASENAME = "restore-drill-verify.sql";
 const TECHNICAL_ACL_VERIFIER_BASENAME = "restore-drill-technical-acl-verify.sql";
 const TOKEN_PATTERN = /^restore_drill_[a-z0-9_]{1,96}$/;
+const CRITICAL_POLICY_PREDICATE_MISMATCH = "restore_drill_critical_policy_predicate_mismatch";
+const CRITICAL_POLICY_IDS = new Set([
+  "user_roles_read",
+  "permissions_read",
+  "permissions_manage",
+  "role_permissions_read",
+  "role_permissions_manage",
+  "app_settings_read",
+  "app_settings_manage",
+  "auth_providers_read",
+  "auth_providers_manage",
+  "smtp_settings_read",
+  "smtp_settings_manage",
+  "webhooks_read",
+  "webhooks_manage",
+  "setting_history_read",
+  "audit_logs_admin_read",
+  "audit_logs_owner_read",
+  "profiles_read",
+  "profiles_update",
+  "profiles_insert",
+  "notifications_read",
+  "notifications_update",
+  "notifications_insert",
+  "user_draw_journal_manage",
+]);
 const ERROR_PREFIX = "(?:psql:[^\\r\\n]+:([1-9][0-9]*): )?ERROR:[ \\t]+";
 const STATIC_ERROR_PATTERN = new RegExp(`^${ERROR_PREFIX}(?:([A-Z0-9]{5}):[ \\t]+)?(restore_drill_[a-z0-9_]{1,96})$`);
+const POLICY_ERROR_PATTERN = new RegExp(
+  `^${ERROR_PREFIX}(?:([A-Z0-9]{5}):[ \\t]+)?(${CRITICAL_POLICY_PREDICATE_MISMATCH}) policy_id=([a-z0-9_]{1,96})$`,
+);
 const SQLSTATE_ERROR_PATTERN = new RegExp(`^${ERROR_PREFIX}([A-Z0-9]{5}):[ \\t]+[^\\r\\n]+$`);
 
 function mapSqlstate(sqlstate) {
@@ -26,8 +55,13 @@ function mapSqlstate(sqlstate) {
 }
 
 function parseLine(line, allowlist) {
+  const policyMatch = line.match(POLICY_ERROR_PATTERN);
+  if (policyMatch && allowlist.has(policyMatch[3]) && CRITICAL_POLICY_IDS.has(policyMatch[4])) {
+    return { staticDetail: policyMatch[3], policyId: policyMatch[4], line: policyMatch[1] ?? "unknown" };
+  }
+
   const staticMatch = line.match(STATIC_ERROR_PATTERN);
-  if (staticMatch && allowlist.has(staticMatch[3])) {
+  if (staticMatch && staticMatch[3] !== CRITICAL_POLICY_PREDICATE_MISMATCH && allowlist.has(staticMatch[3])) {
     return { staticDetail: staticMatch[3], line: staticMatch[1] ?? "unknown" };
   }
 
@@ -44,7 +78,9 @@ function loadTokens(path) {
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_VERIFIER_BYTES) throw new Error("invalid verifier");
 
   const source = readFileSync(path, "utf8");
-  const tokens = [...source.matchAll(/\bRAISE\s+EXCEPTION\s+'([^']*)'/g)].map((match) => match[1]);
+  const tokens = [...source.matchAll(/\bRAISE\s+EXCEPTION\s+'(restore_drill_[a-z0-9_]{1,96})(?: [^']*)?'/g)].map(
+    (match) => match[1],
+  );
   if (tokens.length === 0 || tokens.some((token) => !TOKEN_PATTERN.test(token))) throw new Error("invalid allowlist");
 
   return tokens;
@@ -109,7 +145,7 @@ async function parseStderr(allowlist) {
   if (overflow) return { detail: "unknown", line: "unknown" };
   const result = staticResult ?? mappedResult;
   return result
-    ? { detail: result.staticDetail ?? result.mappedDetail, line: result.line }
+    ? { detail: result.staticDetail ?? result.mappedDetail, policyId: result.policyId, line: result.line }
     : { detail: "unknown", line: "unknown" };
 }
 
@@ -119,4 +155,6 @@ try {
 } catch {
   result = { detail: "unknown", line: "unknown" };
 }
-process.stdout.write(`detail=${result.detail} line=${result.line}\n`);
+process.stdout.write(
+  `detail=${result.detail}${result.policyId ? ` policy_id=${result.policyId}` : ""} line=${result.line}\n`,
+);

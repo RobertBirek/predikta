@@ -1523,7 +1523,10 @@ esac
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-verify-diagnostic-"));
     const diagnosticFile = join(directory, "restore-diagnostic");
     const valid = "stage=verify result=failed code=verification_failed detail=restore_drill_wrong_database line=54";
+    const policyDiagnostic =
+      "stage=verify result=failed code=verification_failed detail=restore_drill_critical_policy_predicate_mismatch policy_id=profiles_update line=54";
     const fallback = "stage=verify result=failed code=verification_failed detail=unknown line=unknown";
+    const rawPredicate = "auth.uid()=private_user_id";
     const internalDetails = [
       "verify_internal_undefined_function",
       "verify_internal_undefined_table",
@@ -1546,6 +1549,10 @@ esac
       `${valid} injected`,
       `${valid}\nraw-verify-secret`,
       "stage=verify result=failed code=verification_failed detail=/private/restore/verifier.sql",
+      "stage=verify result=failed code=verification_failed detail=restore_drill_critical_policy_predicate_mismatch line=54",
+      "stage=verify result=failed code=verification_failed detail=restore_drill_critical_policy_predicate_mismatch policy_id=unknown_policy line=54",
+      `stage=verify result=failed code=verification_failed detail=restore_drill_critical_policy_predicate_mismatch policy_id=profiles_update predicate=${rawPredicate} line=54`,
+      "stage=verify result=failed code=verification_failed detail=restore_drill_wrong_database policy_id=profiles_update line=54",
     ];
     const validate = (command: string, diagnostic: string) =>
       spawnSync("bash", ["-ceu", `${helpers}\n${command} "$DIAGNOSTIC"`], {
@@ -1565,7 +1572,7 @@ esac
       });
 
     try {
-      for (const diagnostic of [valid, ...internalDetails, fallback]) {
+      for (const diagnostic of [valid, policyDiagnostic, ...internalDetails, fallback]) {
         expect(validate("is_safe_verify_diagnostic_line", diagnostic).status).toBe(0);
         expect(validate("parse_verify_failure_output", diagnostic).status).toBe(0);
         expect(validate("write_restore_diagnostic", diagnostic).status).toBe(0);
@@ -1585,6 +1592,12 @@ esac
         expect(
           `${safe.stdout}${safe.stderr}${parsed.stdout}${parsed.stderr}${persisted.stdout}${persisted.stderr}`,
         ).not.toContain("raw-verify-secret");
+        expect(
+          `${safe.stdout}${safe.stderr}${parsed.stdout}${parsed.stderr}${persisted.stdout}${persisted.stderr}`,
+        ).not.toContain(rawPredicate);
+        expect(
+          `${safe.stdout}${safe.stderr}${parsed.stdout}${parsed.stderr}${persisted.stdout}${persisted.stderr}`,
+        ).not.toContain("unknown_policy");
       }
     } finally {
       rmSync(directory, { force: true, recursive: true });
@@ -3139,6 +3152,42 @@ inspect_schema_diagnostic 3 ${JSON.stringify(stderrFile)} ${JSON.stringify(schem
     }
   });
 
+  it("emituje tylko zamknięty identyfikator polityki dla rozbieżności predykatu", () => {
+    const detail = "restore_drill_critical_policy_predicate_mismatch";
+    const policyId = "profiles_update";
+    const rawPredicate = "auth.uid()=private_user_id";
+    const cases = [
+      {
+        input: `psql:/private/verifier.sql:54: ERROR:  ${detail} policy_id=${policyId}`,
+        output: `detail=${detail} policy_id=${policyId} line=54\n`,
+      },
+      {
+        input: `ERROR:  ${detail} policy_id=unknown_policy`,
+        output: "detail=unknown line=unknown\n",
+      },
+      {
+        input: `ERROR:  ${detail}`,
+        output: "detail=unknown line=unknown\n",
+      },
+      {
+        input: `ERROR:  ${detail} policy_id=${policyId} predicate=${rawPredicate}`,
+        output: "detail=unknown line=unknown\n",
+      },
+    ];
+
+    for (const { input, output } of cases) {
+      const result = spawnSync("node", [restoreDrillVerifyDiagnosticParser, restoreDrillVerifierScript], {
+        encoding: "utf8",
+        input,
+      });
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toBe(output);
+      expect(`${result.stdout}${result.stderr}`).not.toContain(rawPredicate);
+      expect(`${result.stdout}${result.stderr}`).not.toContain("unknown_policy");
+    }
+  });
+
   it("ładuje tokeny ACL wyłącznie ze statycznego, zaufanego siblinga verifiera", () => {
     const aclToken = "restore_drill_technical_acl_unexpected_privilege";
     const directory = mkdtempSync(join(tmpdir(), "predikta-verify-parser-acl-"));
@@ -4621,7 +4670,11 @@ exit 1
         }),
         "utf8",
       );
-      writeFileSync(verifier, "DO $$ BEGIN RAISE EXCEPTION 'restore_drill_wrong_database'; END $$;\n", "utf8");
+      writeFileSync(
+        verifier,
+        "DO $$ BEGIN RAISE EXCEPTION 'restore_drill_wrong_database'; END $$;\n-- RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', policy_id;\n",
+        "utf8",
+      );
       copyFileSync(restoreDrillTechnicalAclScript, technicalAcl);
       copyFileSync(restoreDrillTechnicalAclVerifierScript, technicalVerifier);
       writeFileSync(bootstrap, "-- bootstrap\n", "utf8");
@@ -4655,7 +4708,7 @@ esac
       let verifyCaseIndex = 0;
       let technicalRunnerDiagnostic = "";
       const pgRestoreCalled = join(directory, "pg-restore-called");
-      for (const [expectations, verifierPath, verifyExit, code, verifyStderr, parserPath, detail, line] of [
+      for (const [expectations, verifierPath, verifyExit, code, verifyStderr, parserPath, detail, policyId, line] of [
         ["{}", verifier, "0", "invalid_expectations", "", restoreDrillVerifyDiagnosticParser, undefined, undefined],
         [
           undefined,
@@ -4675,6 +4728,7 @@ esac
           `psql:${verifier}:54: ERROR:  restore_drill_wrong_database\nraw-runner-secret`,
           restoreDrillVerifyDiagnosticParser,
           "restore_drill_wrong_database",
+          undefined,
           "54",
         ],
         [
@@ -4685,6 +4739,7 @@ esac
           `psql:${verifier}:54: ERROR:  42883: private_function_raw-runner-secret`,
           restoreDrillVerifyDiagnosticParser,
           "verify_internal_undefined_function",
+          undefined,
           "54",
         ],
         [
@@ -4695,6 +4750,7 @@ esac
           "raw-runner-secret",
           restoreDrillVerifyDiagnosticParser,
           "unknown",
+          undefined,
           "unknown",
         ],
         [
@@ -4705,6 +4761,7 @@ esac
           `psql:${technicalVerifier}:54: ERROR:  ${technicalAclToken}`,
           restoreDrillVerifyDiagnosticParser,
           technicalAclToken,
+          undefined,
           "54",
         ],
         [
@@ -4715,7 +4772,19 @@ esac
           `psql:${verifier}:54: ERROR:  restore_drill_wrong_database`,
           join(directory, "missing-parser.mjs"),
           "unknown",
+          undefined,
           "unknown",
+        ],
+        [
+          undefined,
+          verifier,
+          "1",
+          "verification_failed",
+          `psql:${verifier}:54: ERROR:  restore_drill_critical_policy_predicate_mismatch policy_id=profiles_update`,
+          restoreDrillVerifyDiagnosticParser,
+          "restore_drill_critical_policy_predicate_mismatch",
+          "profiles_update",
+          "54",
         ],
       ] as const) {
         if (expectations !== undefined) {
@@ -4816,7 +4885,7 @@ esac
 
         expect(result.status).not.toBe(0);
         expect(result.stdout).toBe(
-          `stage=verify result=failed code=${code}${detail === undefined ? "" : ` detail=${detail} line=${line}`}\n`,
+          `stage=verify result=failed code=${code}${detail === undefined ? "" : ` detail=${detail}${policyId === undefined ? "" : ` policy_id=${policyId}`} line=${line}`}\n`,
         );
         expect(`${result.stdout}${result.stderr}`).not.toContain("raw-runner-secret");
         expect(`${result.stdout}${result.stderr}`).not.toContain(verifier);
@@ -9347,9 +9416,12 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(verifier).toContain("'permissions'");
     expect(verifier).toContain("Admins can read permissions");
     expect(verifier).toContain("Super admins can manage permissions");
-    expect(verifier).toContain("'user_draw_journal', 'Users can CRUD own journal entries', '*', 'owner'");
+    expect(verifier).toContain(
+      "'user_draw_journal_manage', 'user_draw_journal', 'Users can CRUD own journal entries', '*', 'owner'",
+    );
     expect(verifier).toContain("restore_drill_critical_policy_public_or_anon");
     expect(verifier).toContain("restore_drill_critical_policy_contract_mismatch");
+    expect(verifier).toContain("restore_drill_critical_policy_predicate_mismatch policy_id=%");
     expect(verifier).toContain("normalized_using text");
     expect(verifier).toContain("normalized_with_check text");
     expect(verifier).toContain("effective_check text");

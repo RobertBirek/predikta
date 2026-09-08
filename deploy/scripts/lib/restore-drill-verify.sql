@@ -138,30 +138,30 @@ BEGIN
 
   FOR expected_policy IN
     SELECT * FROM (VALUES
-      ('user_roles', 'Users can view own roles', 'r', 'owner_or_admin'),
-      ('permissions', 'Admins can read permissions', 'r', 'admin'),
-      ('permissions', 'Super admins can manage permissions', '*', 'super_admin'),
-      ('role_permissions', 'Admins can read role_permissions', 'r', 'admin'),
-      ('role_permissions', 'Super admins can manage role_permissions', '*', 'super_admin'),
-      ('app_settings', 'Admins can read app settings', 'r', 'admin'),
-      ('app_settings', 'Super admins can manage app settings', '*', 'super_admin'),
-      ('auth_providers', 'Super admins can read auth providers', 'r', 'super_admin'),
-      ('auth_providers', 'Super admins can manage auth providers', '*', 'super_admin'),
-      ('smtp_settings', 'Super admins can read smtp settings', 'r', 'super_admin'),
-      ('smtp_settings', 'Super admins can manage smtp settings', '*', 'super_admin'),
-      ('webhooks', 'Admins can read webhooks', 'r', 'admin'),
-      ('webhooks', 'Super admins can manage webhooks', '*', 'super_admin'),
-      ('setting_history', 'Admins can read setting history', 'r', 'admin'),
-      ('audit_logs', 'Admins can read audit logs', 'r', 'admin'),
-      ('audit_logs', 'Users can read own audit logs', 'r', 'owner'),
-      ('profiles', 'Users can view own profile', 'r', 'owner_or_admin'),
-      ('profiles', 'Users can update own profile', 'w', 'owner_or_admin'),
-      ('profiles', 'System can insert profiles', 'a', 'owner'),
-      ('notifications', 'Users can read own notifications', 'r', 'owner'),
-      ('notifications', 'Users can update own notifications', 'w', 'owner'),
-      ('notifications', 'Admins or self can insert notifications', 'a', 'owner_or_admin'),
-      ('user_draw_journal', 'Users can CRUD own journal entries', '*', 'owner')
-    ) AS contract(table_name, policy_name, policy_command, predicate_kind)
+      ('user_roles_read', 'user_roles', 'Users can view own roles', 'r', 'owner_or_admin'),
+      ('permissions_read', 'permissions', 'Admins can read permissions', 'r', 'admin'),
+      ('permissions_manage', 'permissions', 'Super admins can manage permissions', '*', 'super_admin'),
+      ('role_permissions_read', 'role_permissions', 'Admins can read role_permissions', 'r', 'admin'),
+      ('role_permissions_manage', 'role_permissions', 'Super admins can manage role_permissions', '*', 'super_admin'),
+      ('app_settings_read', 'app_settings', 'Admins can read app settings', 'r', 'admin'),
+      ('app_settings_manage', 'app_settings', 'Super admins can manage app settings', '*', 'super_admin'),
+      ('auth_providers_read', 'auth_providers', 'Super admins can read auth providers', 'r', 'super_admin'),
+      ('auth_providers_manage', 'auth_providers', 'Super admins can manage auth providers', '*', 'super_admin'),
+      ('smtp_settings_read', 'smtp_settings', 'Super admins can read smtp settings', 'r', 'super_admin'),
+      ('smtp_settings_manage', 'smtp_settings', 'Super admins can manage smtp settings', '*', 'super_admin'),
+      ('webhooks_read', 'webhooks', 'Admins can read webhooks', 'r', 'admin'),
+      ('webhooks_manage', 'webhooks', 'Super admins can manage webhooks', '*', 'super_admin'),
+      ('setting_history_read', 'setting_history', 'Admins can read setting history', 'r', 'admin'),
+      ('audit_logs_admin_read', 'audit_logs', 'Admins can read audit logs', 'r', 'admin'),
+      ('audit_logs_owner_read', 'audit_logs', 'Users can read own audit logs', 'r', 'owner'),
+      ('profiles_read', 'profiles', 'Users can view own profile', 'r', 'owner_or_admin'),
+      ('profiles_update', 'profiles', 'Users can update own profile', 'w', 'owner_or_admin'),
+      ('profiles_insert', 'profiles', 'System can insert profiles', 'a', 'owner'),
+      ('notifications_read', 'notifications', 'Users can read own notifications', 'r', 'owner'),
+      ('notifications_update', 'notifications', 'Users can update own notifications', 'w', 'owner'),
+      ('notifications_insert', 'notifications', 'Admins or self can insert notifications', 'a', 'owner_or_admin'),
+      ('user_draw_journal_manage', 'user_draw_journal', 'Users can CRUD own journal entries', '*', 'owner')
+    ) AS contract(policy_id, table_name, policy_name, policy_command, predicate_kind)
   LOOP
     SELECT
       regexp_replace(lower(coalesce(pg_get_expr(p.polqual, p.polrelid), '')), '[[:space:]]+', '', 'g'),
@@ -175,13 +175,13 @@ BEGIN
         AND p.polroles = ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'authenticated')];
     IF NOT FOUND THEN RAISE EXCEPTION 'restore_drill_critical_policy_contract_mismatch'; END IF;
     IF expected_policy.policy_command = 'r' THEN
-      IF normalized_using = '' OR normalized_with_check <> '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch'; END IF;
+      IF normalized_using = '' OR normalized_with_check <> '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id; END IF;
       effective_check := normalized_using;
     ELSIF expected_policy.policy_command = 'a' THEN
-      IF normalized_using <> '' OR normalized_with_check = '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch'; END IF;
+      IF normalized_using <> '' OR normalized_with_check = '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id; END IF;
       effective_check := normalized_with_check;
     ELSE
-      IF normalized_using = '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch'; END IF;
+      IF normalized_using = '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id; END IF;
       effective_check := CASE WHEN normalized_with_check = '' THEN normalized_using ELSE normalized_with_check END;
     END IF;
     using_matches := (expected_policy.predicate_kind = 'owner' AND normalized_using IN ('auth.uid()=user_id', '(auth.uid()=user_id)', 'user_id=auth.uid()', '(user_id=auth.uid())'))
@@ -193,13 +193,13 @@ BEGIN
       OR (expected_policy.predicate_kind = 'admin' AND effective_check IN ('is_admin(auth.uid())', 'public.is_admin(auth.uid())'))
       OR (expected_policy.predicate_kind = 'super_admin' AND effective_check IN ('has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::app_role)'));
     IF expected_policy.policy_command = 'r' AND NOT using_matches THEN
-      RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch';
+      RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id;
     END IF;
     IF expected_policy.policy_command = 'a' AND NOT effective_check_matches THEN
-      RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch';
+      RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id;
     END IF;
     IF expected_policy.policy_command IN ('w', '*') AND (NOT using_matches OR NOT effective_check_matches) THEN
-      RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch';
+      RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id;
     END IF;
   END LOOP;
   IF EXISTS (

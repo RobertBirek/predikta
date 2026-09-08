@@ -8,7 +8,7 @@
     },
     {
       "path": "deploy/scripts/run-restore-drill.sh",
-      "sha256": "4d16b293dcee89674b7c66047d6731c7fe4110bd0f42eff819f170ab9d7985dd",
+      "sha256": "f867c375df1f43f4d597d2dd91101d8474a08d8eb81283fd1c813ee860f3941a",
       "max_bytes": 262144
     },
     {
@@ -18,7 +18,7 @@
     },
     {
       "path": "deploy/scripts/restore-drill-runner.sh",
-      "sha256": "eb937a69ad1b39b6a3e5f41cca7ec52bacffb548674eccdd310389801ad77c7a",
+      "sha256": "8d08810b65783afdeca4923b6f063aa265fd6926922198a4eb39c929feaa79e3",
       "max_bytes": 65536
     },
     {
@@ -48,7 +48,7 @@
     },
     {
       "path": "deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs",
-      "sha256": "6c17474002c21f506cc2beeef0e1ef37c7911d83d434a7f4886ce0267fce6010",
+      "sha256": "da67b8e974ba5c19b8f78944de1e46294c57c4a545115cc54cf37eed61ad4726",
       "max_bytes": 65536
     },
     {
@@ -78,7 +78,7 @@
     },
     {
       "path": "deploy/scripts/lib/restore-drill-verify.sql",
-      "sha256": "4f791ed5ee873dc3649d51a3af7d63d14aeb8a560254883d19adf593d804f451",
+      "sha256": "fbfdb0ba17c603e056e4cea592a5fc70706fadd0f24255d40e4227352ed50136",
       "max_bytes": 65536
     },
     {

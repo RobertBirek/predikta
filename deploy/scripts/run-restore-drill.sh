@@ -1463,6 +1463,13 @@ is_fixed_verify_internal_detail() {
   esac
 }
 
+is_allowlisted_critical_policy_id() {
+  case "$1" in
+    user_roles_read|permissions_read|permissions_manage|role_permissions_read|role_permissions_manage|app_settings_read|app_settings_manage|auth_providers_read|auth_providers_manage|smtp_settings_read|smtp_settings_manage|webhooks_read|webhooks_manage|setting_history_read|audit_logs_admin_read|audit_logs_owner_read|profiles_read|profiles_update|profiles_insert|notifications_read|notifications_update|notifications_insert|user_draw_journal_manage) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 is_safe_verify_line() {
   [ "$1" = unknown ] && return 0
   [[ "$1" =~ ^[1-9][0-9]*$ ]] && [ "$1" -le 100000 ]
@@ -1480,11 +1487,12 @@ validate_restore_drill_trusted_sql_file() {
 }
 
 is_safe_verify_diagnostic_line() {
-  local code detail line
-  [[ "$1" =~ ^stage=verify\ result=failed\ code=(invalid_expectations|verifier_missing|invalid_jwt_marker|invalid_jwt_expiry_marker|verification_failed)(\ detail=([a-z0-9_]+)\ line=(unknown|[1-9][0-9]*))?$ ]] || return 1
+  local code detail policy_id line
+  [[ "$1" =~ ^stage=verify\ result=failed\ code=(invalid_expectations|verifier_missing|invalid_jwt_marker|invalid_jwt_expiry_marker|verification_failed)(\ detail=([a-z0-9_]+)(\ policy_id=([a-z0-9_]+))?\ line=(unknown|[1-9][0-9]*))?$ ]] || return 1
   code="${BASH_REMATCH[1]}"
   detail="${BASH_REMATCH[3]:-}"
-  line="${BASH_REMATCH[4]:-}"
+  policy_id="${BASH_REMATCH[5]:-}"
+  line="${BASH_REMATCH[6]:-}"
   if [ "$code" != verification_failed ]; then
     [ -z "$detail" ] && [ -z "$line" ]
     return
@@ -1494,12 +1502,21 @@ is_safe_verify_diagnostic_line() {
   if [ "$detail" = unknown ]; then
     return
   fi
-  is_fixed_verify_internal_detail "$detail" && return 0
+  is_fixed_verify_internal_detail "$detail" && [ -z "$policy_id" ] && return 0
+  if [ "$detail" = restore_drill_critical_policy_predicate_mismatch ]; then
+    is_allowlisted_critical_policy_id "$policy_id" || return 1
+  elif [ -n "$policy_id" ]; then
+    return 1
+  fi
   [[ "$detail" =~ ^restore_drill_[a-z0-9_]{1,96}$ ]] || return 1
   validate_restore_drill_trusted_sql_file "$RESTORE_DRILL_VERIFIER_PATH" &&
     validate_restore_drill_trusted_sql_file "$RESTORE_DRILL_TECHNICAL_ACL_VERIFIER_PATH" || return 1
-  grep -Fq -- "RAISE EXCEPTION '$detail'" "$RESTORE_DRILL_VERIFIER_PATH" ||
-    grep -Fq -- "RAISE EXCEPTION '$detail'" "$RESTORE_DRILL_TECHNICAL_ACL_VERIFIER_PATH"
+  if [ "$detail" = restore_drill_critical_policy_predicate_mismatch ]; then
+    grep -Fq -- "RAISE EXCEPTION '$detail policy_id=%'" "$RESTORE_DRILL_VERIFIER_PATH"
+  else
+    grep -Fq -- "RAISE EXCEPTION '$detail'" "$RESTORE_DRILL_VERIFIER_PATH" ||
+      grep -Fq -- "RAISE EXCEPTION '$detail'" "$RESTORE_DRILL_TECHNICAL_ACL_VERIFIER_PATH"
+  fi
 }
 
 is_safe_bootstrap_diagnostic_line() {
@@ -1666,11 +1683,21 @@ const fixedVerifyInternalDetails = new Set([
   "verify_internal_datatype", "verify_internal_constraint", "verify_internal_permission", "verify_internal_syntax",
   "verify_internal_plpgsql", "verify_internal_unknown",
 ]);
-const verifyDiagnostic = diagnostic.match(/^stage=verify result=failed code=(invalid_expectations|verifier_missing|invalid_jwt_marker|invalid_jwt_expiry_marker|verification_failed)(?: detail=(restore_drill_[a-z0-9_]{1,96}|verify_internal_(?:undefined_function|undefined_table|undefined_column|datatype|constraint|permission|syntax|plpgsql|unknown)|unknown) line=(unknown|[1-9][0-9]*))?$/);
+const criticalPolicyIds = new Set([
+  "user_roles_read", "permissions_read", "permissions_manage", "role_permissions_read", "role_permissions_manage",
+  "app_settings_read", "app_settings_manage", "auth_providers_read", "auth_providers_manage", "smtp_settings_read",
+  "smtp_settings_manage", "webhooks_read", "webhooks_manage", "setting_history_read", "audit_logs_admin_read",
+  "audit_logs_owner_read", "profiles_read", "profiles_update", "profiles_insert", "notifications_read",
+  "notifications_update", "notifications_insert", "user_draw_journal_manage",
+]);
+const verifyDiagnostic = diagnostic.match(/^stage=verify result=failed code=(invalid_expectations|verifier_missing|invalid_jwt_marker|invalid_jwt_expiry_marker|verification_failed)(?: detail=(restore_drill_[a-z0-9_]{1,96}|verify_internal_(?:undefined_function|undefined_table|undefined_column|datatype|constraint|permission|syntax|plpgsql|unknown)|unknown)(?: policy_id=([a-z0-9_]+))? line=(unknown|[1-9][0-9]*))?$/);
 const technicalAclDiagnostic = diagnostic.match(/^stage=restore phase=technical_acl result=failed code=technical_acl_failed detail=(unknown|restore_drill_[a-z0-9_]{1,96})$/);
-const isSafeVerifyDetail = (detail) => {
-  if (detail === "unknown") return true;
-  if (fixedVerifyInternalDetails.has(detail)) return true;
+const isSafeVerifyDetail = (detail, policyId) => {
+  if (detail === "unknown") return policyId === undefined;
+  if (fixedVerifyInternalDetails.has(detail)) return policyId === undefined;
+  if (detail === "restore_drill_critical_policy_predicate_mismatch") {
+    if (!criticalPolicyIds.has(policyId)) return false;
+  } else if (policyId !== undefined) return false;
   if (!/^restore_drill_[a-z0-9_]{1,96}$/.test(detail)) return false;
   const maxBytes = Number(process.env.RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_MAX_BYTES);
   const modeText = process.env.RESTORE_DRILL_DIAGNOSTIC_TRUSTED_SQL_MODE ?? "";
@@ -1684,16 +1711,18 @@ const isSafeVerifyDetail = (detail) => {
     const stat = lstatSync(path);
     return stat.isFile() && !stat.isSymbolicLink() && stat.uid === ownerUid && stat.gid === ownerGid && (stat.mode & 0o777) === mode && stat.size <= maxBytes;
   };
-  return isTrustedSql(verifier) && isTrustedSql(technicalAclVerifier) && (
-    readFileSync(verifier, "utf8").includes(`RAISE EXCEPTION '${detail}'`) ||
-    readFileSync(technicalAclVerifier, "utf8").includes(`RAISE EXCEPTION '${detail}'`)
-  );
+  if (!isTrustedSql(verifier) || !isTrustedSql(technicalAclVerifier)) return false;
+  if (detail === "restore_drill_critical_policy_predicate_mismatch") {
+    return readFileSync(verifier, "utf8").includes(`RAISE EXCEPTION '${detail} policy_id=%'`);
+  }
+  return readFileSync(verifier, "utf8").includes(`RAISE EXCEPTION '${detail}'`) ||
+    readFileSync(technicalAclVerifier, "utf8").includes(`RAISE EXCEPTION '${detail}'`);
 };
 const isSafeVerifyLine = (line) => line === "unknown" || (/^[1-9][0-9]*$/.test(line) && Number(line) <= 100000);
 const safeVerifyDiagnostic = Boolean(verifyDiagnostic) && (
   verifyDiagnostic[1] === "verification_failed"
-    ? typeof verifyDiagnostic[2] === "string" && typeof verifyDiagnostic[3] === "string" && isSafeVerifyDetail(verifyDiagnostic[2]) && isSafeVerifyLine(verifyDiagnostic[3])
-    : verifyDiagnostic[2] === undefined && verifyDiagnostic[3] === undefined
+    ? typeof verifyDiagnostic[2] === "string" && typeof verifyDiagnostic[4] === "string" && isSafeVerifyDetail(verifyDiagnostic[2], verifyDiagnostic[3]) && isSafeVerifyLine(verifyDiagnostic[4])
+    : verifyDiagnostic[2] === undefined && verifyDiagnostic[3] === undefined && verifyDiagnostic[4] === undefined
 );
 const isSafeTechnicalAclDetail = (detail) => {
   if (detail === "unknown") return true;
