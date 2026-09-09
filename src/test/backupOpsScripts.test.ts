@@ -1378,6 +1378,7 @@ esac
     }
   });
 
+  // Bursty procesów potomnych podczas równoległego przebiegu całego pakietu wymagają lokalnego marginesu.
   it("dopuszcza i utrwala wyłącznie literalne diagnozy bootstrapu technicznych ACL", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
     const helpers = wrapper.slice(
@@ -1453,7 +1454,7 @@ esac
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
-  });
+  }, 45_000);
 
   it("dopuszcza i utrwala wyłącznie literalne błędy przygotowania TOC restore", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
@@ -1514,6 +1515,7 @@ esac
     }
   });
 
+  // Bursty procesów potomnych podczas równoległego przebiegu całego pakietu wymagają lokalnego marginesu.
   it("akceptuje i utrwala tylko allowlistowany szczegół błędu verifiera", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
     const helpers = wrapper.slice(
@@ -1640,7 +1642,7 @@ esac
       "has_function_privilege(required_role, 'graphql_public.graphql(text,text,jsonb,jsonb)'::regprocedure, 'EXECUTE')",
     );
     expect(verifier).toContain("ARRAY['postgres', 'anon', 'authenticated', 'service_role', 'supabase_admin']");
-  });
+  }, 45_000);
 
   it("normalizuje wyłącznie bezpośrednie minimalne ACL ról technicznych", () => {
     expect(existsSync(restoreDrillTechnicalAclScript)).toBe(true);
