@@ -9434,6 +9434,7 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     for (const ownerOrAdminPublicLiteral of [
       "'(user_id=auth.uid())orpublic.is_admin(auth.uid())'",
       "'((user_id=auth.uid())orpublic.is_admin(auth.uid()))'",
+      "'((auth.uid()=user_id)orpublic.is_admin(auth.uid()))'",
     ]) {
       expect(verifier.split(ownerOrAdminPublicLiteral)).toHaveLength(3);
     }
