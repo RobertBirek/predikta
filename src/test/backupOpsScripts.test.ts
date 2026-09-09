@@ -9431,6 +9431,12 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(verifier).toContain("'(user_id=auth.uid())'");
     expect(verifier).toContain("'(user_id=auth.uid())oris_admin(auth.uid())'");
     expect(verifier).toContain("'((user_id=auth.uid())oris_admin(auth.uid()))'");
+    for (const ownerOrAdminPublicLiteral of [
+      "'(user_id=auth.uid())orpublic.is_admin(auth.uid())'",
+      "'((user_id=auth.uid())orpublic.is_admin(auth.uid()))'",
+    ]) {
+      expect(verifier.split(ownerOrAdminPublicLiteral)).toHaveLength(3);
+    }
     const predicateMatcher = verifier.slice(
       verifier.indexOf("using_matches :="),
       verifier.indexOf("IF expected_policy.policy_command = 'r'"),
