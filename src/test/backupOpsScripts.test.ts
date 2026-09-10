@@ -3959,6 +3959,15 @@ restore_drill_write_verification_expectations ${JSON.stringify(directory)} ${JSO
     expect(verifier).toContain("DELETE FROM public.auth_providers WHERE id = fixture_provider_a");
     expect(verifier).toContain("DELETE FROM public.user_roles WHERE id = fixture_super_admin_b");
     expect(verifier).toContain("UPDATE public.user_roles SET role = 'admin' WHERE id = fixture_super_admin_b");
+    const serviceRoleClaim = "PERFORM set_config('request.jwt.claim.role', 'service_role', true);";
+    const resetRoleClaim = "PERFORM set_config('request.jwt.claim.role', '', true);";
+    const userRolesFixture = "INSERT INTO public.user_roles (id, user_id, role) VALUES";
+    const authenticatedRlsProbe = "SET LOCAL ROLE authenticated;";
+    expect(verifier).toContain(serviceRoleClaim);
+    expect(verifier).toContain(resetRoleClaim);
+    expect(verifier.indexOf(serviceRoleClaim)).toBeLessThan(verifier.indexOf(userRolesFixture));
+    expect(verifier.indexOf(userRolesFixture)).toBeLessThan(verifier.indexOf(resetRoleClaim));
+    expect(verifier.indexOf(resetRoleClaim)).toBeLessThan(verifier.indexOf(authenticatedRlsProbe));
     expect(verifier).toContain("Nie można usunąć ostatniego super_admina");
     expect(verifier).toContain("Nie można zmienić roli ostatniego super_admina");
     expect(verifier).toContain("Nie można wyłączyć ostatniej aktywnej metody logowania");

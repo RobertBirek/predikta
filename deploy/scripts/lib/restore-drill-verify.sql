@@ -352,6 +352,7 @@ BEGIN
     IF SQLERRM <> 'Nie można usunąć ostatniej aktywnej metody logowania' THEN RAISE; END IF;
   END;
 
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   INSERT INTO public.user_roles (id, user_id, role) VALUES
     (fixture_super_admin_b, fixture_user_b, 'super_admin'),
     (fixture_super_admin_c, fixture_user_c, 'super_admin'),
@@ -370,6 +371,7 @@ BEGIN
   EXCEPTION WHEN others THEN
     IF SQLERRM <> 'Nie można zmienić roli ostatniego super_admina' THEN RAISE; END IF;
   END;
+  PERFORM set_config('request.jwt.claim.role', '', true);
 
   INSERT INTO public.app_settings (key, value) VALUES ('restore_drill_fixture', '{"fixture":true}');
   INSERT INTO public.smtp_settings (host) VALUES ('restore-drill.invalid');
