@@ -504,7 +504,7 @@ BEGIN
   GET DIAGNOSTICS rows_affected = ROW_COUNT;
   IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_admin_notification_insert_denied'; END IF;
   SELECT count(*) INTO visible_rows FROM public.user_roles WHERE user_id = fixture_user_b;
-  IF visible_rows <> 1 THEN RAISE EXCEPTION 'restore_drill_admin_role_read_denied'; END IF;
+  IF visible_rows <> 2 THEN RAISE EXCEPTION 'restore_drill_admin_role_read_denied'; END IF;
   SELECT count(*) INTO visible_rows FROM public.role_permissions WHERE role = 'admin';
   IF visible_rows <> 1 THEN RAISE EXCEPTION 'restore_drill_admin_role_permission_read_denied'; END IF;
   SELECT count(*) INTO visible_rows FROM public.permissions WHERE code = 'restore_drill.fixture';
