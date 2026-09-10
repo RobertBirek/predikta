@@ -3954,6 +3954,9 @@ restore_drill_write_verification_expectations ${JSON.stringify(directory)} ${JSO
     expect(verifier).toContain(
       "SELECT count(*) INTO visible_rows FROM public.user_roles WHERE user_id = fixture_user_b;\n  IF visible_rows <> 2 THEN RAISE EXCEPTION 'restore_drill_admin_role_read_denied'; END IF;",
     );
+    expect(verifier).toContain(
+      "SELECT count(*) INTO visible_rows FROM public.role_permissions WHERE role = 'admin' AND permission_id = (SELECT id FROM public.permissions WHERE code = 'restore_drill.fixture');\n  IF visible_rows <> 1 THEN RAISE EXCEPTION 'restore_drill_admin_role_permission_read_denied'; END IF;",
+    );
     expect(verifier.indexOf("restore-drill-regular-cross-user")).toBeLessThan(verifier.indexOf("RESET ROLE;"));
     expect(verifier.indexOf("RESET ROLE;")).toBeLessThan(verifier.indexOf("restore-drill-admin-cross-user"));
     expect(verifier).toContain("restore_drill_last_super_admin_not_protected");
