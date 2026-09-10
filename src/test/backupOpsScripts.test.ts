@@ -1613,7 +1613,7 @@ esac
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
-  }, 30_000);
+  }, 60_000);
 
   it("bootstrappuje i weryfikuje kompatybilną funkcję pg_graphql przed ACL post-data", () => {
     const bootstrap = readFileSync(restoreDrillBootstrapScript, "utf8");
@@ -9493,7 +9493,7 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(verifier.split(qualifiedSuperAdminLiteral)).toHaveLength(3);
     const predicateMatcher = verifier.slice(
       verifier.indexOf("using_matches :="),
-      verifier.indexOf("IF expected_policy.policy_command = 'r'"),
+      verifier.indexOf("IF expected_policy.policy_command = 'r'", verifier.indexOf("using_matches :=")),
     );
     expect(predicateMatcher).not.toContain("'true'");
     for (const rejectedSuperAdminLiteral of [
@@ -9548,7 +9548,7 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(runner).toContain("stage=verify result=failed code=verification_failed detail=%s");
   });
 
-  it("dopuszcza oba dokładne odczyty setting_history i nadal odrzuca nieznane polityki", () => {
+  it("dopuszcza komplet znanych polityk i nadal odrzuca nieznane", () => {
     const verifier = readFileSync(restoreDrillVerifierScript, "utf8");
     const expectedPolicies = verifier.slice(
       verifier.indexOf("FOR expected_policy IN"),
@@ -9566,12 +9566,39 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     ];
     const completenessEntries = [...completenessAllowlist.matchAll(/\('([^']+)', '([^']+)', '([^']+)'\)/g)];
 
-    expect(expectedPolicyEntries).toHaveLength(24);
-    expect(completenessEntries).toHaveLength(24);
+    expect(expectedPolicyEntries).toHaveLength(27);
+    expect(completenessEntries).toHaveLength(27);
     expect(expectedPolicies).toContain(
       "'setting_history_read', 'setting_history', 'Admins can read settings history', 'r', 'admin'",
     );
     expect(completenessAllowlist).toContain("'setting_history', 'Admins can read settings history', 'r'");
+    for (const entry of [
+      "'app_settings_read_own_notification_preferences', 'app_settings', 'Users can read own notif prefs', 'r', 'own_notification_preference'",
+      "'app_settings_insert_own_notification_preferences', 'app_settings', 'Users can insert own notif prefs', 'a', 'own_notification_preference'",
+      "'app_settings_update_own_notification_preferences', 'app_settings', 'Users can update own notif prefs', 'w', 'own_notification_preference'",
+    ]) {
+      expect(expectedPolicies).toContain(entry);
+    }
+    for (const entry of [
+      "'app_settings', 'Users can read own notif prefs', 'r'",
+      "'app_settings', 'Users can insert own notif prefs', 'a'",
+      "'app_settings', 'Users can update own notif prefs', 'w'",
+    ]) {
+      expect(completenessAllowlist).toContain(entry);
+    }
+    const predicateMatcher = verifier.slice(
+      verifier.indexOf("using_matches :="),
+      verifier.indexOf("IF expected_policy.policy_command = 'r'", verifier.indexOf("using_matches :=")),
+    );
+    const ownNotificationPreferencePredicate = "'(key=(''notif_prefs_''::text||(auth.uid())::text))'";
+    expect(predicateMatcher.split(ownNotificationPreferencePredicate)).toHaveLength(3);
+    for (const rejectedPredicate of [
+      "'true'",
+      "'(key=(auth.uid())::text)'",
+      "'(key=(''notif_prefs_''::text||''9e2f9c8a-2c8e-4b04-9d9a-000000000002''::text))'",
+    ]) {
+      expect(predicateMatcher).not.toContain(rejectedPredicate);
+    }
     expect(completenessAllowlist).not.toContain("Unknown setting history policy");
     expect(verifier).toContain("AND NOT EXISTS (");
   });

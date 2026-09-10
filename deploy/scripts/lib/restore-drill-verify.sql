@@ -145,6 +145,9 @@ BEGIN
       ('role_permissions_manage', 'role_permissions', 'Super admins can manage role_permissions', '*', 'super_admin'),
       ('app_settings_read', 'app_settings', 'Admins can read app settings', 'r', 'admin'),
       ('app_settings_manage', 'app_settings', 'Super admins can manage app settings', '*', 'super_admin'),
+      ('app_settings_read_own_notification_preferences', 'app_settings', 'Users can read own notif prefs', 'r', 'own_notification_preference'),
+      ('app_settings_insert_own_notification_preferences', 'app_settings', 'Users can insert own notif prefs', 'a', 'own_notification_preference'),
+      ('app_settings_update_own_notification_preferences', 'app_settings', 'Users can update own notif prefs', 'w', 'own_notification_preference'),
       ('auth_providers_read', 'auth_providers', 'Super admins can read auth providers', 'r', 'super_admin'),
       ('auth_providers_manage', 'auth_providers', 'Super admins can manage auth providers', '*', 'super_admin'),
       ('smtp_settings_read', 'smtp_settings', 'Super admins can read smtp settings', 'r', 'super_admin'),
@@ -208,17 +211,19 @@ BEGIN
       IF normalized_using <> '' OR normalized_with_check = '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id; END IF;
       effective_check := normalized_with_check;
     ELSE
-      IF normalized_using = '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id; END IF;
+      IF normalized_using = '' OR (expected_policy.predicate_kind = 'own_notification_preference' AND normalized_with_check = '') THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id; END IF;
       effective_check := CASE WHEN normalized_with_check = '' THEN normalized_using ELSE normalized_with_check END;
     END IF;
     using_matches := (expected_policy.predicate_kind = 'owner' AND normalized_using IN ('auth.uid()=user_id', '(auth.uid()=user_id)', 'user_id=auth.uid()', '(user_id=auth.uid())'))
       OR (expected_policy.predicate_kind = 'owner_or_admin' AND normalized_using IN ('(auth.uid()=user_id)oris_admin(auth.uid())', '((auth.uid()=user_id)oris_admin(auth.uid()))', '((auth.uid()=user_id)orpublic.is_admin(auth.uid()))', '(user_id=auth.uid())oris_admin(auth.uid())', '((user_id=auth.uid())oris_admin(auth.uid()))', '(user_id=auth.uid())orpublic.is_admin(auth.uid())', '((user_id=auth.uid())orpublic.is_admin(auth.uid()))'))
       OR (expected_policy.predicate_kind = 'admin' AND normalized_using IN ('is_admin(auth.uid())', 'public.is_admin(auth.uid())'))
-      OR (expected_policy.predicate_kind = 'super_admin' AND normalized_using IN ('has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::public.app_role)'));
+      OR (expected_policy.predicate_kind = 'super_admin' AND normalized_using IN ('has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::public.app_role)'))
+      OR (expected_policy.predicate_kind = 'own_notification_preference' AND normalized_using = '(key=(''notif_prefs_''::text||(auth.uid())::text))');
     effective_check_matches := (expected_policy.predicate_kind = 'owner' AND effective_check IN ('auth.uid()=user_id', '(auth.uid()=user_id)', 'user_id=auth.uid()', '(user_id=auth.uid())'))
       OR (expected_policy.predicate_kind = 'owner_or_admin' AND effective_check IN ('(auth.uid()=user_id)oris_admin(auth.uid())', '((auth.uid()=user_id)oris_admin(auth.uid()))', '((auth.uid()=user_id)orpublic.is_admin(auth.uid()))', '(user_id=auth.uid())oris_admin(auth.uid())', '((user_id=auth.uid())oris_admin(auth.uid()))', '(user_id=auth.uid())orpublic.is_admin(auth.uid())', '((user_id=auth.uid())orpublic.is_admin(auth.uid()))'))
       OR (expected_policy.predicate_kind = 'admin' AND effective_check IN ('is_admin(auth.uid())', 'public.is_admin(auth.uid())'))
-      OR (expected_policy.predicate_kind = 'super_admin' AND effective_check IN ('has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::public.app_role)'));
+      OR (expected_policy.predicate_kind = 'super_admin' AND effective_check IN ('has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::public.app_role)'))
+      OR (expected_policy.predicate_kind = 'own_notification_preference' AND effective_check = '(key=(''notif_prefs_''::text||(auth.uid())::text))');
     IF expected_policy.policy_command = 'r' AND NOT using_matches THEN
       RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id;
     END IF;
@@ -249,7 +254,7 @@ BEGIN
       AND NOT EXISTS (
         SELECT 1 FROM (VALUES
           ('user_roles', 'Users can view own roles', 'r'), ('permissions', 'Admins can read permissions', 'r'), ('permissions', 'Super admins can manage permissions', '*'), ('role_permissions', 'Admins can read role_permissions', 'r'), ('role_permissions', 'Super admins can manage role_permissions', '*'),
-          ('app_settings', 'Admins can read app settings', 'r'), ('app_settings', 'Super admins can manage app settings', '*'), ('auth_providers', 'Super admins can read auth providers', 'r'), ('auth_providers', 'Super admins can manage auth providers', '*'),
+          ('app_settings', 'Admins can read app settings', 'r'), ('app_settings', 'Super admins can manage app settings', '*'), ('app_settings', 'Users can read own notif prefs', 'r'), ('app_settings', 'Users can insert own notif prefs', 'a'), ('app_settings', 'Users can update own notif prefs', 'w'), ('auth_providers', 'Super admins can read auth providers', 'r'), ('auth_providers', 'Super admins can manage auth providers', '*'),
           ('smtp_settings', 'Super admins can read smtp settings', 'r'), ('smtp_settings', 'Super admins can manage smtp settings', '*'), ('webhooks', 'Admins can read webhooks', 'r'),
           ('webhooks', 'Super admins can manage webhooks', '*'), ('setting_history', 'Admins can read setting history', 'r'), ('setting_history', 'Admins can read settings history', 'r'), ('audit_logs', 'Admins can read audit logs', 'r'), ('audit_logs', 'Users can read own audit logs', 'r'),
           ('profiles', 'Users can view own profile', 'r'), ('profiles', 'Users can update own profile', 'w'), ('profiles', 'System can insert profiles', 'a'),
