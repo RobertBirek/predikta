@@ -9440,11 +9440,19 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     ]) {
       expect(verifier.split(ownerOrAdminPublicLiteral)).toHaveLength(3);
     }
+    const qualifiedSuperAdminLiteral = "'public.has_role(auth.uid(),''super_admin''::public.app_role)'";
+    expect(verifier.split(qualifiedSuperAdminLiteral)).toHaveLength(3);
     const predicateMatcher = verifier.slice(
       verifier.indexOf("using_matches :="),
       verifier.indexOf("IF expected_policy.policy_command = 'r'"),
     );
     expect(predicateMatcher).not.toContain("'true'");
+    for (const rejectedSuperAdminLiteral of [
+      "'public.has_role(auth.uid(),''admin''::public.app_role)'",
+      "'public.has_role(auth.uid(),''super_admin''::public.app_role)::boolean'",
+    ]) {
+      expect(predicateMatcher).not.toContain(rejectedSuperAdminLiteral);
+    }
     expect(verifier).not.toContain("coalesce(pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck");
     expect(verifier).toContain("IF normalized_using = '' OR normalized_with_check <> '' THEN");
     expect(verifier).toContain(

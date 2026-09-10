@@ -78,7 +78,7 @@
     },
     {
       "path": "deploy/scripts/lib/restore-drill-verify.sql",
-      "sha256": "5dacdccb22f28309acf9caa6abf2364d824a10c28d330c2ff506d6ff5f1861ee",
+      "sha256": "0629149f5a8f7bc167896d42949f028bfa151f582609094ceb8172205f3d66a0",
       "max_bytes": 65536
     },
     {
