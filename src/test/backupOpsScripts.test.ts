@@ -3967,6 +3967,7 @@ restore_drill_write_verification_expectations ${JSON.stringify(directory)} ${JSO
     expect(verifier).toContain(resetRoleClaim);
     expect(verifier.indexOf(serviceRoleClaim)).toBeLessThan(verifier.indexOf(userRolesFixture));
     expect(verifier.indexOf(userRolesFixture)).toBeLessThan(verifier.indexOf(resetRoleClaim));
+    expect(verifier).not.toContain("fixture_user_a, 'user'");
     expect(verifier.indexOf(resetRoleClaim)).toBeLessThan(verifier.indexOf(authenticatedRlsProbe));
     expect(verifier).toContain("Nie można usunąć ostatniego super_admina");
     expect(verifier).toContain("Nie można zmienić roli ostatniego super_admina");

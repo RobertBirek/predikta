@@ -355,8 +355,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   INSERT INTO public.user_roles (id, user_id, role) VALUES
     (fixture_super_admin_b, fixture_user_b, 'super_admin'),
-    (fixture_super_admin_c, fixture_user_c, 'super_admin'),
-    ('9e2f9c8a-2c8e-4b04-9d9a-000000000009', fixture_user_a, 'user');
+    (fixture_super_admin_c, fixture_user_c, 'super_admin');
   DELETE FROM public.user_roles WHERE role = 'super_admin' AND id NOT IN (fixture_super_admin_b, fixture_super_admin_c);
   DELETE FROM public.user_roles WHERE id = fixture_super_admin_c;
   BEGIN
