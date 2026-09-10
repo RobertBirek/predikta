@@ -47,9 +47,12 @@ DECLARE
   actual_versions_sha256 text;
   critical_table text;
   expected_policy record;
+  raw_using text;
+  raw_with_check text;
   normalized_using text;
   normalized_with_check text;
   effective_check text;
+  effective_raw_check text;
   using_matches boolean;
   effective_check_matches boolean;
 BEGIN
@@ -168,9 +171,11 @@ BEGIN
     ) AS contract(policy_id, table_name, policy_name, policy_command, predicate_kind)
   LOOP
     SELECT
+      coalesce(pg_get_expr(p.polqual, p.polrelid), ''),
+      coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''),
       regexp_replace(lower(coalesce(pg_get_expr(p.polqual, p.polrelid), '')), '[[:space:]]+', '', 'g'),
       regexp_replace(lower(coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '')), '[[:space:]]+', '', 'g')
-      INTO normalized_using, normalized_with_check
+      INTO raw_using, raw_with_check, normalized_using, normalized_with_check
       FROM pg_policy p
       JOIN pg_class c ON c.oid = p.polrelid
       JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -207,23 +212,26 @@ BEGIN
     IF expected_policy.policy_command = 'r' THEN
       IF normalized_using = '' OR normalized_with_check <> '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id; END IF;
       effective_check := normalized_using;
+      effective_raw_check := raw_using;
     ELSIF expected_policy.policy_command = 'a' THEN
       IF normalized_using <> '' OR normalized_with_check = '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id; END IF;
       effective_check := normalized_with_check;
+      effective_raw_check := raw_with_check;
     ELSE
       IF normalized_using = '' OR (expected_policy.predicate_kind = 'own_notification_preference' AND normalized_with_check = '') THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id; END IF;
       effective_check := CASE WHEN normalized_with_check = '' THEN normalized_using ELSE normalized_with_check END;
+      effective_raw_check := CASE WHEN raw_with_check = '' THEN raw_using ELSE raw_with_check END;
     END IF;
     using_matches := (expected_policy.predicate_kind = 'owner' AND normalized_using IN ('auth.uid()=user_id', '(auth.uid()=user_id)', 'user_id=auth.uid()', '(user_id=auth.uid())'))
       OR (expected_policy.predicate_kind = 'owner_or_admin' AND normalized_using IN ('(auth.uid()=user_id)oris_admin(auth.uid())', '((auth.uid()=user_id)oris_admin(auth.uid()))', '((auth.uid()=user_id)orpublic.is_admin(auth.uid()))', '(user_id=auth.uid())oris_admin(auth.uid())', '((user_id=auth.uid())oris_admin(auth.uid()))', '(user_id=auth.uid())orpublic.is_admin(auth.uid())', '((user_id=auth.uid())orpublic.is_admin(auth.uid()))'))
       OR (expected_policy.predicate_kind = 'admin' AND normalized_using IN ('is_admin(auth.uid())', 'public.is_admin(auth.uid())'))
-      OR (expected_policy.predicate_kind = 'super_admin' AND normalized_using IN ('has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::public.app_role)'))
-      OR (expected_policy.predicate_kind = 'own_notification_preference' AND normalized_using = '(key=(''notif_prefs_''::text||(auth.uid())::text))');
+      OR (expected_policy.predicate_kind = 'super_admin' AND raw_using = 'public.has_role(auth.uid(), ''super_admin''::public.app_role)')
+      OR (expected_policy.predicate_kind = 'own_notification_preference' AND raw_using = '(key = (''notif_prefs_''::text || (auth.uid())::text))');
     effective_check_matches := (expected_policy.predicate_kind = 'owner' AND effective_check IN ('auth.uid()=user_id', '(auth.uid()=user_id)', 'user_id=auth.uid()', '(user_id=auth.uid())'))
       OR (expected_policy.predicate_kind = 'owner_or_admin' AND effective_check IN ('(auth.uid()=user_id)oris_admin(auth.uid())', '((auth.uid()=user_id)oris_admin(auth.uid()))', '((auth.uid()=user_id)orpublic.is_admin(auth.uid()))', '(user_id=auth.uid())oris_admin(auth.uid())', '((user_id=auth.uid())oris_admin(auth.uid()))', '(user_id=auth.uid())orpublic.is_admin(auth.uid())', '((user_id=auth.uid())orpublic.is_admin(auth.uid()))'))
       OR (expected_policy.predicate_kind = 'admin' AND effective_check IN ('is_admin(auth.uid())', 'public.is_admin(auth.uid())'))
-      OR (expected_policy.predicate_kind = 'super_admin' AND effective_check IN ('has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::app_role)', 'public.has_role(auth.uid(),''super_admin''::public.app_role)'))
-      OR (expected_policy.predicate_kind = 'own_notification_preference' AND effective_check = '(key=(''notif_prefs_''::text||(auth.uid())::text))');
+      OR (expected_policy.predicate_kind = 'super_admin' AND effective_raw_check = 'public.has_role(auth.uid(), ''super_admin''::public.app_role)')
+      OR (expected_policy.predicate_kind = 'own_notification_preference' AND effective_raw_check = '(key = (''notif_prefs_''::text || (auth.uid())::text))');
     IF expected_policy.policy_command = 'r' AND NOT using_matches THEN
       RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id;
     END IF;

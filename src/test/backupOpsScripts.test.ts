@@ -9475,7 +9475,10 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(verifier).toContain("restore_drill_critical_policy_predicate_mismatch policy_id=%");
     expect(verifier).toContain("normalized_using text");
     expect(verifier).toContain("normalized_with_check text");
+    expect(verifier).toContain("raw_using text");
+    expect(verifier).toContain("raw_with_check text");
     expect(verifier).toContain("effective_check text");
+    expect(verifier).toContain("effective_raw_check text");
     expect(verifier).toContain("using_matches boolean");
     expect(verifier).toContain("effective_check_matches boolean");
     expect(verifier).toContain("'user_id=auth.uid()'");
@@ -9489,18 +9492,39 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     ]) {
       expect(verifier.split(ownerOrAdminPublicLiteral)).toHaveLength(3);
     }
-    const qualifiedSuperAdminLiteral = "'public.has_role(auth.uid(),''super_admin''::public.app_role)'";
+    const qualifiedSuperAdminLiteral = "'public.has_role(auth.uid(), ''super_admin''::public.app_role)'";
     expect(verifier.split(qualifiedSuperAdminLiteral)).toHaveLength(3);
     const predicateMatcher = verifier.slice(
       verifier.indexOf("using_matches :="),
       verifier.indexOf("IF expected_policy.policy_command = 'r'", verifier.indexOf("using_matches :=")),
     );
+    const canonicalSuperAdminPredicate = "'public.has_role(auth.uid(), ''super_admin''::public.app_role)'";
+    const canonicalNotificationPreferencePredicate = "'(key = (''notif_prefs_''::text || (auth.uid())::text))'";
+    expect(predicateMatcher).toContain(
+      `expected_policy.predicate_kind = 'super_admin' AND raw_using = ${canonicalSuperAdminPredicate}`,
+    );
+    expect(predicateMatcher).toContain(
+      `expected_policy.predicate_kind = 'own_notification_preference' AND raw_using = ${canonicalNotificationPreferencePredicate}`,
+    );
+    expect(predicateMatcher).toContain(
+      `expected_policy.predicate_kind = 'super_admin' AND effective_raw_check = ${canonicalSuperAdminPredicate}`,
+    );
+    expect(predicateMatcher).toContain(
+      `expected_policy.predicate_kind = 'own_notification_preference' AND effective_raw_check = ${canonicalNotificationPreferencePredicate}`,
+    );
+    expect(predicateMatcher.split(canonicalSuperAdminPredicate)).toHaveLength(3);
+    expect(predicateMatcher.split(canonicalNotificationPreferencePredicate)).toHaveLength(3);
     expect(predicateMatcher).not.toContain("'true'");
-    for (const rejectedSuperAdminLiteral of [
+    for (const rejectedLiteral of [
+      "'NOTIF_PREFS_'",
+      "'notif_ prefs_'",
+      "'notif_prefs_ '",
+      "'SUPER_ADMIN'::app_role",
+      "'super_ admin'",
       "'public.has_role(auth.uid(),''admin''::public.app_role)'",
       "'public.has_role(auth.uid(),''super_admin''::public.app_role)::boolean'",
     ]) {
-      expect(predicateMatcher).not.toContain(rejectedSuperAdminLiteral);
+      expect(predicateMatcher).not.toContain(rejectedLiteral);
     }
     expect(verifier).not.toContain("coalesce(pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck");
     expect(verifier).toContain("IF normalized_using = '' OR normalized_with_check <> '' THEN");
@@ -9590,7 +9614,7 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
       verifier.indexOf("using_matches :="),
       verifier.indexOf("IF expected_policy.policy_command = 'r'", verifier.indexOf("using_matches :=")),
     );
-    const ownNotificationPreferencePredicate = "'(key=(''notif_prefs_''::text||(auth.uid())::text))'";
+    const ownNotificationPreferencePredicate = "'(key = (''notif_prefs_''::text || (auth.uid())::text))'";
     expect(predicateMatcher.split(ownNotificationPreferencePredicate)).toHaveLength(3);
     for (const rejectedPredicate of [
       "'true'",
