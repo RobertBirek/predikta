@@ -9499,6 +9499,34 @@ restore_drill_record_counts ${JSON.stringify(directory)}`);
     expect(runner).toContain("stage=verify result=failed code=verification_failed detail=%s");
   });
 
+  it("dopuszcza oba dokładne odczyty setting_history i nadal odrzuca nieznane polityki", () => {
+    const verifier = readFileSync(restoreDrillVerifierScript, "utf8");
+    const expectedPolicies = verifier.slice(
+      verifier.indexOf("FOR expected_policy IN"),
+      verifier.indexOf("LOOP", verifier.indexOf("FOR expected_policy IN")),
+    );
+    const completenessAllowlist = verifier.slice(
+      verifier.indexOf("SELECT 1 FROM (VALUES", verifier.indexOf("IF EXISTS (", verifier.indexOf("END LOOP;"))),
+      verifier.indexOf(
+        ") AS contract(table_name, policy_name, policy_command)",
+        verifier.indexOf("IF EXISTS (", verifier.indexOf("END LOOP;")),
+      ),
+    );
+    const expectedPolicyEntries = [
+      ...expectedPolicies.matchAll(/\('([^']+)', '([^']+)', '([^']+)', '([^']+)', '([^']+)'\)/g),
+    ];
+    const completenessEntries = [...completenessAllowlist.matchAll(/\('([^']+)', '([^']+)', '([^']+)'\)/g)];
+
+    expect(expectedPolicyEntries).toHaveLength(24);
+    expect(completenessEntries).toHaveLength(24);
+    expect(expectedPolicies).toContain(
+      "'setting_history_read', 'setting_history', 'Admins can read settings history', 'r', 'admin'",
+    );
+    expect(completenessAllowlist).toContain("'setting_history', 'Admins can read settings history', 'r'");
+    expect(completenessAllowlist).not.toContain("Unknown setting history policy");
+    expect(verifier).toContain("AND NOT EXISTS (");
+  });
+
   it("uwzględnia końcową politykę insert notifications z kolejności migracji", () => {
     const migration = readFileSync(
       join(process.cwd(), "supabase/migrations/20260403104118_73590b81-45bf-46c5-871e-94a9ea30248d.sql"),

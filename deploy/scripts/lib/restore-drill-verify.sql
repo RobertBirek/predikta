@@ -152,6 +152,7 @@ BEGIN
       ('webhooks_read', 'webhooks', 'Admins can read webhooks', 'r', 'admin'),
       ('webhooks_manage', 'webhooks', 'Super admins can manage webhooks', '*', 'super_admin'),
       ('setting_history_read', 'setting_history', 'Admins can read setting history', 'r', 'admin'),
+      ('setting_history_read', 'setting_history', 'Admins can read settings history', 'r', 'admin'),
       ('audit_logs_admin_read', 'audit_logs', 'Admins can read audit logs', 'r', 'admin'),
       ('audit_logs_owner_read', 'audit_logs', 'Users can read own audit logs', 'r', 'owner'),
       ('profiles_read', 'profiles', 'Users can view own profile', 'r', 'owner_or_admin'),
@@ -210,7 +211,7 @@ BEGIN
           ('user_roles', 'Users can view own roles', 'r'), ('permissions', 'Admins can read permissions', 'r'), ('permissions', 'Super admins can manage permissions', '*'), ('role_permissions', 'Admins can read role_permissions', 'r'), ('role_permissions', 'Super admins can manage role_permissions', '*'),
           ('app_settings', 'Admins can read app settings', 'r'), ('app_settings', 'Super admins can manage app settings', '*'), ('auth_providers', 'Super admins can read auth providers', 'r'), ('auth_providers', 'Super admins can manage auth providers', '*'),
           ('smtp_settings', 'Super admins can read smtp settings', 'r'), ('smtp_settings', 'Super admins can manage smtp settings', '*'), ('webhooks', 'Admins can read webhooks', 'r'),
-          ('webhooks', 'Super admins can manage webhooks', '*'), ('setting_history', 'Admins can read setting history', 'r'), ('audit_logs', 'Admins can read audit logs', 'r'), ('audit_logs', 'Users can read own audit logs', 'r'),
+          ('webhooks', 'Super admins can manage webhooks', '*'), ('setting_history', 'Admins can read setting history', 'r'), ('setting_history', 'Admins can read settings history', 'r'), ('audit_logs', 'Admins can read audit logs', 'r'), ('audit_logs', 'Users can read own audit logs', 'r'),
           ('profiles', 'Users can view own profile', 'r'), ('profiles', 'Users can update own profile', 'w'), ('profiles', 'System can insert profiles', 'a'),
           ('notifications', 'Users can read own notifications', 'r'), ('notifications', 'Users can update own notifications', 'w'), ('notifications', 'Admins or self can insert notifications', 'a'), ('user_draw_journal', 'Users can CRUD own journal entries', '*')
         ) AS contract(table_name, policy_name, policy_command)
