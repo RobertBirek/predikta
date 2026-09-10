@@ -382,19 +382,37 @@ is_allowlisted_critical_policy_id() {
   esac
 }
 
+is_allowlisted_critical_policy_table() {
+  case "$1" in
+    user_roles|permissions|role_permissions|app_settings|auth_providers|smtp_settings|webhooks|setting_history|audit_logs|profiles|notifications|user_draw_journal|unknown) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+is_allowlisted_critical_policy_contract_kind() {
+  case "$1" in
+    extra|missing|attribute) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 is_safe_verify_detail() {
-  local detail="$1" policy_id="${2:-}"
-  [ "$detail" = unknown ] && [ -z "$policy_id" ] && return 0
-  is_fixed_verify_internal_detail "$detail" && [ -z "$policy_id" ] && return 0
+  local detail="$1" policy_id="${2:-}" policy_table="${3:-}" policy_kind="${4:-}"
+  [ "$detail" = unknown ] && [ -z "$policy_id" ] && [ -z "$policy_table" ] && [ -z "$policy_kind" ] && return 0
+  is_fixed_verify_internal_detail "$detail" && [ -z "$policy_id" ] && [ -z "$policy_table" ] && [ -z "$policy_kind" ] && return 0
   if [ "$detail" = restore_drill_critical_policy_predicate_mismatch ]; then
-    is_allowlisted_critical_policy_id "$policy_id" || return 1
-  elif [ -n "$policy_id" ]; then
+    is_allowlisted_critical_policy_id "$policy_id" && [ -z "$policy_table" ] && [ -z "$policy_kind" ] || return 1
+  elif [ "$detail" = restore_drill_critical_policy_contract_mismatch ]; then
+    [ -z "$policy_id" ] && is_allowlisted_critical_policy_table "$policy_table" && is_allowlisted_critical_policy_contract_kind "$policy_kind" || return 1
+  elif [ -n "$policy_id" ] || [ -n "$policy_table" ] || [ -n "$policy_kind" ]; then
     return 1
   fi
   [[ "$detail" =~ ^restore_drill_[a-z0-9_]{1,96}$ ]] || return 1
   validate_trusted_sql_file "$VERIFIER_PATH" && validate_trusted_sql_file "$TECHNICAL_ACL_VERIFY_PATH" || return 1
   if [ "$detail" = restore_drill_critical_policy_predicate_mismatch ]; then
     grep -Fq -- "RAISE EXCEPTION '$detail policy_id=%'" "$VERIFIER_PATH"
+  elif [ "$detail" = restore_drill_critical_policy_contract_mismatch ]; then
+    grep -Fq -- "RAISE EXCEPTION '$detail table=% kind=" "$VERIFIER_PATH"
   else
     grep -Fq -- "RAISE EXCEPTION '$detail'" "$VERIFIER_PATH" ||
       grep -Fq -- "RAISE EXCEPTION '$detail'" "$TECHNICAL_ACL_VERIFY_PATH"
@@ -407,15 +425,19 @@ is_safe_verify_line() {
 }
 
 parse_verify_diagnostic() {
-  local detail policy_id line
-  [[ "$1" =~ ^detail=([a-z0-9_]+)(\ policy_id=([a-z0-9_]+))?\ line=(unknown|[1-9][0-9]*)$ ]] || return 1
+  local detail policy_id policy_table policy_kind line
+  [[ "$1" =~ ^detail=([a-z0-9_]+)(\ policy_id=([a-z0-9_]+))?(\ table=([a-z_]+)\ kind=([a-z_]+))?\ line=(unknown|[1-9][0-9]*)$ ]] || return 1
   detail="${BASH_REMATCH[1]}"
   policy_id="${BASH_REMATCH[3]:-}"
-  line="${BASH_REMATCH[4]}"
-  is_safe_verify_detail "$detail" "$policy_id" || return 1
+  policy_table="${BASH_REMATCH[5]:-}"
+  policy_kind="${BASH_REMATCH[6]:-}"
+  line="${BASH_REMATCH[7]}"
+  is_safe_verify_detail "$detail" "$policy_id" "$policy_table" "$policy_kind" || return 1
   is_safe_verify_line "$line" || return 1
   VERIFY_DETAIL="$detail"
   VERIFY_POLICY_ID="$policy_id"
+  VERIFY_POLICY_TABLE="$policy_table"
+  VERIFY_POLICY_KIND="$policy_kind"
   VERIFY_LINE="$line"
 }
 
@@ -607,9 +629,11 @@ NODE
       printf 'stage=verify result=success\n'
       return
     fi
-    parse_verify_diagnostic "$verify_diagnostic" || { VERIFY_DETAIL=unknown; VERIFY_LINE=unknown; }
+    parse_verify_diagnostic "$verify_diagnostic" || { VERIFY_DETAIL=unknown; VERIFY_POLICY_ID=""; VERIFY_POLICY_TABLE=""; VERIFY_POLICY_KIND=""; VERIFY_LINE=unknown; }
     if [ -n "${VERIFY_POLICY_ID:-}" ]; then
       printf 'stage=verify result=failed code=verification_failed detail=%s policy_id=%s line=%s\n' "$VERIFY_DETAIL" "$VERIFY_POLICY_ID" "$VERIFY_LINE"
+    elif [ -n "${VERIFY_POLICY_TABLE:-}" ]; then
+      printf 'stage=verify result=failed code=verification_failed detail=%s table=%s kind=%s line=%s\n' "$VERIFY_DETAIL" "$VERIFY_POLICY_TABLE" "$VERIFY_POLICY_KIND" "$VERIFY_LINE"
     else
       printf 'stage=verify result=failed code=verification_failed detail=%s line=%s\n' "$VERIFY_DETAIL" "$VERIFY_LINE"
     fi

@@ -1527,6 +1527,8 @@ esac
     const valid = "stage=verify result=failed code=verification_failed detail=restore_drill_wrong_database line=54";
     const policyDiagnostic =
       "stage=verify result=failed code=verification_failed detail=restore_drill_critical_policy_predicate_mismatch policy_id=profiles_update line=54";
+    const policyContractDiagnostic =
+      "stage=verify result=failed code=verification_failed detail=restore_drill_critical_policy_contract_mismatch table=user_roles kind=extra line=54";
     const fallback = "stage=verify result=failed code=verification_failed detail=unknown line=unknown";
     const rawPredicate = "auth.uid()=private_user_id";
     const internalDetails = [
@@ -1555,6 +1557,10 @@ esac
       "stage=verify result=failed code=verification_failed detail=restore_drill_critical_policy_predicate_mismatch policy_id=unknown_policy line=54",
       `stage=verify result=failed code=verification_failed detail=restore_drill_critical_policy_predicate_mismatch policy_id=profiles_update predicate=${rawPredicate} line=54`,
       "stage=verify result=failed code=verification_failed detail=restore_drill_wrong_database policy_id=profiles_update line=54",
+      "stage=verify result=failed code=verification_failed detail=restore_drill_critical_policy_contract_mismatch table=unknown_table kind=extra line=54",
+      "stage=verify result=failed code=verification_failed detail=restore_drill_critical_policy_contract_mismatch table=user_roles kind=invalid line=54",
+      "stage=verify result=failed code=verification_failed detail=restore_drill_critical_policy_contract_mismatch table=user_roles kind=extra policy_name=private_policy line=54",
+      `stage=verify result=failed code=verification_failed detail=restore_drill_critical_policy_contract_mismatch table=user_roles kind=extra predicate=${rawPredicate} line=54`,
     ];
     const validate = (command: string, diagnostic: string) =>
       spawnSync("bash", ["-ceu", `${helpers}\n${command} "$DIAGNOSTIC"`], {
@@ -1574,7 +1580,7 @@ esac
       });
 
     try {
-      for (const diagnostic of [valid, policyDiagnostic, ...internalDetails, fallback]) {
+      for (const diagnostic of [valid, policyDiagnostic, policyContractDiagnostic, ...internalDetails, fallback]) {
         expect(validate("is_safe_verify_diagnostic_line", diagnostic).status).toBe(0);
         expect(validate("parse_verify_failure_output", diagnostic).status).toBe(0);
         expect(validate("write_restore_diagnostic", diagnostic).status).toBe(0);
@@ -1600,6 +1606,9 @@ esac
         expect(
           `${safe.stdout}${safe.stderr}${parsed.stdout}${parsed.stderr}${persisted.stdout}${persisted.stderr}`,
         ).not.toContain("unknown_policy");
+        expect(
+          `${safe.stdout}${safe.stderr}${parsed.stdout}${parsed.stderr}${persisted.stdout}${persisted.stderr}`,
+        ).not.toContain("private_policy");
       }
     } finally {
       rmSync(directory, { force: true, recursive: true });
@@ -3187,6 +3196,46 @@ inspect_schema_diagnostic 3 ${JSON.stringify(stderrFile)} ${JSON.stringify(schem
       expect(result.stdout).toBe(output);
       expect(`${result.stdout}${result.stderr}`).not.toContain(rawPredicate);
       expect(`${result.stdout}${result.stderr}`).not.toContain("unknown_policy");
+    }
+  });
+
+  it("emituje tylko zamkniętą tabelę i rodzaj rozbieżności kontraktu polityk", () => {
+    const detail = "restore_drill_critical_policy_contract_mismatch";
+    const policyName = "private_policy_name";
+    const rawPredicate = "auth.uid()=private_user_id";
+    const cases = [
+      {
+        input: `psql:/private/verifier.sql:54: ERROR:  ${detail} table=user_roles kind=extra`,
+        output: `detail=${detail} table=user_roles kind=extra line=54\n`,
+      },
+      {
+        input: `ERROR:  ${detail} table=unknown kind=extra`,
+        output: `detail=${detail} table=unknown kind=extra line=unknown\n`,
+      },
+      {
+        input: `ERROR:  ${detail} table=unknown_table kind=missing`,
+        output: "detail=unknown line=unknown\n",
+      },
+      {
+        input: `ERROR:  ${detail} table=user_roles kind=extra policy_name=${policyName}`,
+        output: "detail=unknown line=unknown\n",
+      },
+      {
+        input: `ERROR:  ${detail} table=user_roles kind=extra predicate=${rawPredicate}`,
+        output: "detail=unknown line=unknown\n",
+      },
+    ];
+
+    for (const { input, output } of cases) {
+      const result = spawnSync("node", [restoreDrillVerifyDiagnosticParser, restoreDrillVerifierScript], {
+        encoding: "utf8",
+        input,
+      });
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toBe(output);
+      expect(`${result.stdout}${result.stderr}`).not.toContain(policyName);
+      expect(`${result.stdout}${result.stderr}`).not.toContain(rawPredicate);
     }
   });
 

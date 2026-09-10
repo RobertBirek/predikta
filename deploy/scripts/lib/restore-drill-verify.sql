@@ -174,7 +174,33 @@ BEGIN
     WHERE n.nspname = 'public' AND c.relname = expected_policy.table_name
         AND p.polname = expected_policy.policy_name AND p.polcmd = expected_policy.policy_command
         AND p.polroles = ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'authenticated')];
-    IF NOT FOUND THEN RAISE EXCEPTION 'restore_drill_critical_policy_contract_mismatch'; END IF;
+    IF NOT FOUND THEN
+      critical_table := CASE expected_policy.table_name
+        WHEN 'user_roles' THEN 'user_roles'
+        WHEN 'permissions' THEN 'permissions'
+        WHEN 'role_permissions' THEN 'role_permissions'
+        WHEN 'app_settings' THEN 'app_settings'
+        WHEN 'auth_providers' THEN 'auth_providers'
+        WHEN 'smtp_settings' THEN 'smtp_settings'
+        WHEN 'webhooks' THEN 'webhooks'
+        WHEN 'setting_history' THEN 'setting_history'
+        WHEN 'audit_logs' THEN 'audit_logs'
+        WHEN 'profiles' THEN 'profiles'
+        WHEN 'notifications' THEN 'notifications'
+        WHEN 'user_draw_journal' THEN 'user_draw_journal'
+        ELSE 'unknown'
+      END;
+      IF EXISTS (
+        SELECT 1 FROM pg_policy p
+        JOIN pg_class c ON c.oid = p.polrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = expected_policy.table_name
+          AND p.polname = expected_policy.policy_name
+      ) THEN
+        RAISE EXCEPTION 'restore_drill_critical_policy_contract_mismatch table=% kind=attribute', critical_table;
+      END IF;
+      RAISE EXCEPTION 'restore_drill_critical_policy_contract_mismatch table=% kind=missing', critical_table;
+    END IF;
     IF expected_policy.policy_command = 'r' THEN
       IF normalized_using = '' OR normalized_with_check <> '' THEN RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id; END IF;
       effective_check := normalized_using;
@@ -203,8 +229,22 @@ BEGIN
       RAISE EXCEPTION 'restore_drill_critical_policy_predicate_mismatch policy_id=%', expected_policy.policy_id;
     END IF;
   END LOOP;
-  IF EXISTS (
-    SELECT 1 FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+  SELECT CASE c.relname
+      WHEN 'user_roles' THEN 'user_roles'
+      WHEN 'permissions' THEN 'permissions'
+      WHEN 'role_permissions' THEN 'role_permissions'
+      WHEN 'app_settings' THEN 'app_settings'
+      WHEN 'auth_providers' THEN 'auth_providers'
+      WHEN 'smtp_settings' THEN 'smtp_settings'
+      WHEN 'webhooks' THEN 'webhooks'
+      WHEN 'setting_history' THEN 'setting_history'
+      WHEN 'audit_logs' THEN 'audit_logs'
+      WHEN 'profiles' THEN 'profiles'
+      WHEN 'notifications' THEN 'notifications'
+      WHEN 'user_draw_journal' THEN 'user_draw_journal'
+      ELSE 'unknown'
+    END INTO critical_table
+    FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public' AND c.relname = ANY (ARRAY['user_roles', 'permissions', 'role_permissions', 'app_settings', 'auth_providers', 'smtp_settings', 'webhooks', 'setting_history', 'audit_logs', 'profiles', 'notifications', 'user_draw_journal'])
       AND NOT EXISTS (
         SELECT 1 FROM (VALUES
@@ -217,7 +257,8 @@ BEGIN
         ) AS contract(table_name, policy_name, policy_command)
         WHERE contract.table_name = c.relname AND contract.policy_name = p.polname AND contract.policy_command = p.polcmd
       )
-  ) THEN RAISE EXCEPTION 'restore_drill_critical_policy_contract_mismatch'; END IF;
+    LIMIT 1;
+  IF FOUND THEN RAISE EXCEPTION 'restore_drill_critical_policy_contract_mismatch table=% kind=extra', critical_table; END IF;
 
   FOREACH excluded_table IN ARRAY ARRAY['app_releases', 'audit_logs', 'backup_catalog', 'connection_profiles_meta', 'migration_jobs', 'restore_jobs'] LOOP
     IF to_regclass(format('public.%I', excluded_table)) IS NULL THEN RAISE EXCEPTION 'restore_drill_excluded_table_missing'; END IF;

@@ -10,6 +10,7 @@ const MAIN_VERIFIER_BASENAME = "restore-drill-verify.sql";
 const TECHNICAL_ACL_VERIFIER_BASENAME = "restore-drill-technical-acl-verify.sql";
 const TOKEN_PATTERN = /^restore_drill_[a-z0-9_]{1,96}$/;
 const CRITICAL_POLICY_PREDICATE_MISMATCH = "restore_drill_critical_policy_predicate_mismatch";
+const CRITICAL_POLICY_CONTRACT_MISMATCH = "restore_drill_critical_policy_contract_mismatch";
 const CRITICAL_POLICY_IDS = new Set([
   "user_roles_read",
   "permissions_read",
@@ -35,10 +36,29 @@ const CRITICAL_POLICY_IDS = new Set([
   "notifications_insert",
   "user_draw_journal_manage",
 ]);
+const CRITICAL_POLICY_TABLES = new Set([
+  "user_roles",
+  "permissions",
+  "role_permissions",
+  "app_settings",
+  "auth_providers",
+  "smtp_settings",
+  "webhooks",
+  "setting_history",
+  "audit_logs",
+  "profiles",
+  "notifications",
+  "user_draw_journal",
+  "unknown",
+]);
+const CRITICAL_POLICY_CONTRACT_KINDS = new Set(["extra", "missing", "attribute"]);
 const ERROR_PREFIX = "(?:psql:[^\\r\\n]+:([1-9][0-9]*): )?ERROR:[ \\t]+";
 const STATIC_ERROR_PATTERN = new RegExp(`^${ERROR_PREFIX}(?:([A-Z0-9]{5}):[ \\t]+)?(restore_drill_[a-z0-9_]{1,96})$`);
 const POLICY_ERROR_PATTERN = new RegExp(
   `^${ERROR_PREFIX}(?:([A-Z0-9]{5}):[ \\t]+)?(${CRITICAL_POLICY_PREDICATE_MISMATCH}) policy_id=([a-z0-9_]{1,96})$`,
+);
+const POLICY_CONTRACT_ERROR_PATTERN = new RegExp(
+  `^${ERROR_PREFIX}(?:([A-Z0-9]{5}):[ \\t]+)?(${CRITICAL_POLICY_CONTRACT_MISMATCH}) table=([a-z_]+) kind=([a-z_]+)$`,
 );
 const SQLSTATE_ERROR_PATTERN = new RegExp(`^${ERROR_PREFIX}([A-Z0-9]{5}):[ \\t]+[^\\r\\n]+$`);
 
@@ -60,8 +80,27 @@ function parseLine(line, allowlist) {
     return { staticDetail: policyMatch[3], policyId: policyMatch[4], line: policyMatch[1] ?? "unknown" };
   }
 
+  const policyContractMatch = line.match(POLICY_CONTRACT_ERROR_PATTERN);
+  if (
+    policyContractMatch &&
+    allowlist.has(policyContractMatch[3]) &&
+    CRITICAL_POLICY_TABLES.has(policyContractMatch[4]) &&
+    CRITICAL_POLICY_CONTRACT_KINDS.has(policyContractMatch[5])
+  ) {
+    return {
+      staticDetail: policyContractMatch[3],
+      policyTable: policyContractMatch[4],
+      policyKind: policyContractMatch[5],
+      line: policyContractMatch[1] ?? "unknown",
+    };
+  }
+
   const staticMatch = line.match(STATIC_ERROR_PATTERN);
-  if (staticMatch && staticMatch[3] !== CRITICAL_POLICY_PREDICATE_MISMATCH && allowlist.has(staticMatch[3])) {
+  if (
+    staticMatch &&
+    ![CRITICAL_POLICY_PREDICATE_MISMATCH, CRITICAL_POLICY_CONTRACT_MISMATCH].includes(staticMatch[3]) &&
+    allowlist.has(staticMatch[3])
+  ) {
     return { staticDetail: staticMatch[3], line: staticMatch[1] ?? "unknown" };
   }
 
@@ -145,7 +184,13 @@ async function parseStderr(allowlist) {
   if (overflow) return { detail: "unknown", line: "unknown" };
   const result = staticResult ?? mappedResult;
   return result
-    ? { detail: result.staticDetail ?? result.mappedDetail, policyId: result.policyId, line: result.line }
+    ? {
+        detail: result.staticDetail ?? result.mappedDetail,
+        policyId: result.policyId,
+        policyTable: result.policyTable,
+        policyKind: result.policyKind,
+        line: result.line,
+      }
     : { detail: "unknown", line: "unknown" };
 }
 
@@ -156,5 +201,5 @@ try {
   result = { detail: "unknown", line: "unknown" };
 }
 process.stdout.write(
-  `detail=${result.detail}${result.policyId ? ` policy_id=${result.policyId}` : ""} line=${result.line}\n`,
+  `detail=${result.detail}${result.policyId ? ` policy_id=${result.policyId}` : ""}${result.policyTable ? ` table=${result.policyTable} kind=${result.policyKind}` : ""} line=${result.line}\n`,
 );
