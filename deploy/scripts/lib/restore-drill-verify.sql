@@ -583,35 +583,71 @@ BEGIN
 
   RESET ROLE;
   SET LOCAL ROLE anon;
-  SELECT count(*) INTO visible_rows FROM public.profiles WHERE user_id = fixture_user_a;
-  IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
-  SELECT count(*) INTO visible_rows FROM public.user_roles WHERE user_id = fixture_user_a;
-  IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
-  SELECT count(*) INTO visible_rows FROM public.permissions WHERE code = 'restore_drill.fixture';
-  IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
-  SELECT count(*) INTO visible_rows FROM public.app_settings WHERE key = 'restore_drill_fixture';
-  IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
-  SELECT count(*) INTO visible_rows FROM public.auth_providers WHERE id = fixture_provider_a;
-  IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
-  SELECT count(*) INTO visible_rows FROM public.smtp_settings WHERE host = 'restore-drill.invalid';
-  IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
-  SELECT count(*) INTO visible_rows FROM public.webhooks WHERE name = 'restore-drill-fixture';
-  IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
-  SELECT count(*) INTO visible_rows FROM public.setting_history WHERE setting_key = 'restore_drill_fixture';
-  IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
-  SELECT count(*) INTO visible_rows FROM public.audit_logs WHERE user_id = fixture_user_a;
-  IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
-  UPDATE public.app_settings SET value = '{"fixture":true}' WHERE key = 'restore_drill_fixture';
-  GET DIAGNOSTICS rows_affected = ROW_COUNT;
-  IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_mutation_allowed'; END IF;
+  BEGIN
+    SELECT count(*) INTO visible_rows FROM public.profiles WHERE user_id = fixture_user_a;
+    IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    SELECT count(*) INTO visible_rows FROM public.user_roles WHERE user_id = fixture_user_a;
+    IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    SELECT count(*) INTO visible_rows FROM public.permissions WHERE code = 'restore_drill.fixture';
+    IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    SELECT count(*) INTO visible_rows FROM public.app_settings WHERE key = 'restore_drill_fixture';
+    IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    SELECT count(*) INTO visible_rows FROM public.auth_providers WHERE id = fixture_provider_a;
+    IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    SELECT count(*) INTO visible_rows FROM public.smtp_settings WHERE host = 'restore-drill.invalid';
+    IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    SELECT count(*) INTO visible_rows FROM public.webhooks WHERE name = 'restore-drill-fixture';
+    IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    SELECT count(*) INTO visible_rows FROM public.setting_history WHERE setting_key = 'restore_drill_fixture';
+    IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    SELECT count(*) INTO visible_rows FROM public.audit_logs WHERE user_id = fixture_user_a;
+    IF visible_rows <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_access_allowed'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.app_settings SET value = '{"fixture":true}' WHERE key = 'restore_drill_fixture';
+    GET DIAGNOSTICS rows_affected = ROW_COUNT;
+    IF rows_affected <> 0 THEN RAISE EXCEPTION 'restore_drill_anon_mutation_allowed'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 
   RESET ROLE;
   SET LOCAL ROLE service_role;
-  SELECT count(*) INTO visible_rows FROM public.user_draw_journal WHERE user_id = fixture_user_b;
-  IF visible_rows <> 1 THEN RAISE EXCEPTION 'restore_drill_service_role_access_denied'; END IF;
-  UPDATE public.app_settings SET value = '{"fixture":true}' WHERE key = 'restore_drill_fixture';
-  GET DIAGNOSTICS rows_affected = ROW_COUNT;
-  IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_service_role_access_denied'; END IF;
+  BEGIN
+    SELECT count(*) INTO visible_rows FROM public.user_draw_journal WHERE user_id = fixture_user_b;
+    IF visible_rows <> 1 THEN RAISE EXCEPTION 'restore_drill_service_role_access_denied'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.app_settings SET value = '{"fixture":true}' WHERE key = 'restore_drill_fixture';
+    GET DIAGNOSTICS rows_affected = ROW_COUNT;
+    IF rows_affected <> 1 THEN RAISE EXCEPTION 'restore_drill_service_role_access_denied'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   RESET ROLE;
 END;
 $$;

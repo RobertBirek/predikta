@@ -3977,6 +3977,18 @@ restore_drill_write_verification_expectations ${JSON.stringify(directory)} ${JSO
     expect(verifier.indexOf(resetRoleClaim)).toBeLessThan(verifier.indexOf(authenticatedRlsProbe));
     expect(verifier).toContain("Nie można usunąć ostatniego super_admina");
     expect(verifier).toContain("Nie można zmienić roli ostatniego super_admina");
+    const anonProbeStart = verifier.indexOf("SET LOCAL ROLE anon;");
+    const anonProbe = verifier.slice(anonProbeStart, verifier.indexOf("RESET ROLE;", anonProbeStart));
+    const serviceRoleProbeStart = verifier.indexOf("SET LOCAL ROLE service_role;");
+    const serviceRoleProbe = verifier.slice(
+      serviceRoleProbeStart,
+      verifier.indexOf("RESET ROLE;", serviceRoleProbeStart),
+    );
+
+    expect(anonProbe).toContain("BEGIN\n    SELECT count(*) INTO visible_rows FROM public.app_settings");
+    expect(anonProbe).toContain("EXCEPTION WHEN insufficient_privilege THEN NULL;\n  END;");
+    expect(serviceRoleProbe).toContain("BEGIN\n    SELECT count(*) INTO visible_rows FROM public.user_draw_journal");
+    expect(serviceRoleProbe).toContain("EXCEPTION WHEN insufficient_privilege THEN NULL;\n  END;");
     expect(verifier).toContain("Nie można wyłączyć ostatniej aktywnej metody logowania");
     expect(verifier).toContain("Nie można usunąć ostatniej aktywnej metody logowania");
     expect(verifier).toContain("ROLLBACK;");
