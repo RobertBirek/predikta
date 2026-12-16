@@ -166,7 +166,7 @@ function validate(config) {
     (entry) => isReadonlyBind(entry, `${expected.deployDir}/supabase/db/_supabase.sql`, "/docker-entrypoint-initdb.d/migrations/97-_supabase.sql"),
     (entry) => isReadonlyBind(entry, `${expected.deployDir}/supabase/db/logs.sql`, "/docker-entrypoint-initdb.d/migrations/99-logs.sql"),
   ]), "db_mounts");
-  guard(db.pids_limit === 256 && Number(db.mem_limit) === 2147483648 && db.cpus === 2, "db_limits");
+  guard(db.pids_limit === 256 && Number(db.mem_limit) === 5368709120 && db.cpus === 2, "db_limits");
 
   const scratchNetwork = networks["restore-drill-scratch"];
   guard(exactKeys(scratchNetwork, ["driver", "internal", "ipam", "labels", "name"]) && exactKeys(scratchNetwork.ipam, []) && scratchNetwork.name === `restore-drill-scratch-${expected.runId}` && scratchNetwork.driver === "bridge" && scratchNetwork.internal === true && hasRunLabels(scratchNetwork, expected), "network_fields");
