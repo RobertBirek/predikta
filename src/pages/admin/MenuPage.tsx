@@ -1,37 +1,46 @@
-import { useEffect, useState } from 'react';
-import { PageHeader } from '@/features/shared/ui/PageHeader';
-import { SettingsSection } from '@/features/shared/forms/SettingsSection';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, Trash2 } from 'lucide-react';
-import { fetchMenuItems, createMenuItem, deleteMenuItem, type MenuItem } from '@/features/menu/api';
-import { notify } from '@/features/shared/helpers/messages';
+import { useEffect, useState } from "react";
+import { PageHeader } from "@/features/shared/ui/PageHeader";
+import { SettingsSection } from "@/features/shared/forms/SettingsSection";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Plus, Trash2 } from "lucide-react";
+import { fetchMenuItems, createMenuItem, deleteMenuItem, type MenuItem } from "@/features/menu/api";
+import { notify } from "@/features/shared/helpers/messages";
 
 export default function MenuPage() {
   const [items, setItems] = useState<MenuItem[]>([]);
   const [_loading, setLoading] = useState(true);
-  const [newLabel, setNewLabel] = useState('');
-  const [newHref, setNewHref] = useState('');
+  const [newLabel, setNewLabel] = useState("");
+  const [newHref, setNewHref] = useState("");
   const [newExternal, setNewExternal] = useState(false);
-  const [newLocation, setNewLocation] = useState<'navbar' | 'footer'>('navbar');
+  const [newLocation, setNewLocation] = useState<"navbar" | "footer">("navbar");
 
   const load = () => {
     setLoading(true);
-    fetchMenuItems().then(setItems).finally(() => setLoading(false));
+    fetchMenuItems()
+      .then(setItems)
+      .finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+  }, []);
 
   const handleAdd = async () => {
     if (!newLabel.trim() || !newHref.trim()) return;
-    await createMenuItem({ location: newLocation, label: newLabel.trim(), href: newHref.trim(), is_external: newExternal });
-    setNewLabel('');
-    setNewHref('');
+    await createMenuItem({
+      location: newLocation,
+      label: newLabel.trim(),
+      href: newHref.trim(),
+      is_external: newExternal,
+    });
+    setNewLabel("");
+    setNewHref("");
     setNewExternal(false);
-    notify.success('Pozycja dodana');
+    notify.success("Pozycja dodana");
     load();
   };
 
@@ -40,8 +49,8 @@ export default function MenuPage() {
     load();
   };
 
-  const navbarItems = items.filter((i) => i.location === 'navbar');
-  const footerItems = items.filter((i) => i.location === 'footer');
+  const navbarItems = items.filter((i) => i.location === "navbar");
+  const footerItems = items.filter((i) => i.location === "footer");
 
   return (
     <div>
@@ -49,8 +58,10 @@ export default function MenuPage() {
 
       <SettingsSection title="Dodaj pozycję">
         <div className="flex items-end gap-3 flex-wrap">
-          <Select value={newLocation} onValueChange={(v) => setNewLocation(v as 'navbar' | 'footer')}>
-            <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
+          <Select value={newLocation} onValueChange={(v) => setNewLocation(v as "navbar" | "footer")}>
+            <SelectTrigger aria-label="Położenie w menu" className="w-32">
+              <SelectValue />
+            </SelectTrigger>
             <SelectContent>
               <SelectItem value="navbar">Navbar</SelectItem>
               <SelectItem value="footer">Footer</SelectItem>
@@ -86,7 +97,12 @@ export default function MenuPage() {
                 <code className="text-xs text-muted-foreground">{item.href}</code>
                 {item.is_external && <span className="text-xs text-muted-foreground">(external)</span>}
               </div>
-              <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => handleDelete(item.id)}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-destructive"
+                onClick={() => handleDelete(item.id)}
+              >
                 <Trash2 className="h-4 w-4" />
               </Button>
             </div>
@@ -102,7 +118,12 @@ export default function MenuPage() {
                 <code className="text-xs text-muted-foreground">{item.href}</code>
                 {item.is_external && <span className="text-xs text-muted-foreground">(external)</span>}
               </div>
-              <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => handleDelete(item.id)}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-destructive"
+                onClick={() => handleDelete(item.id)}
+              >
                 <Trash2 className="h-4 w-4" />
               </Button>
             </div>

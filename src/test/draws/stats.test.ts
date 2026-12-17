@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   autocorrelation,
   chiSquareTest,
@@ -293,45 +293,36 @@ describe("draws — moonPhase", () => {
 });
 
 describe("draws — spearmanCorrelation", () => {
-  it("idealna monotoniczność daje r = 1", () => {
-    expect(spearmanCorrelation([1, 2, 3], [1, 2, 3])).toEqual({ r: 1, pValue: 0 });
-  });
-
-  it("idealna odwrotność daje r = -1", () => {
-    expect(spearmanCorrelation([1, 2, 3], [3, 2, 1])).toEqual({ r: -1, pValue: 0 });
-  });
-
-  it("mniej niż 3 obserwacje zwraca r = 0 i pValue = 1", () => {
-    expect(spearmanCorrelation([1, 2], [9, 8])).toEqual({ r: 0, pValue: 1 });
-  });
-
-  it("nieliniowa, ale monotoniczna zależność daje r = 1", () => {
-    expect(spearmanCorrelation([1, 2, 3, 4], [1, 4, 9, 16]).r).toBe(1);
+  it("uses midranks and omits significance for small samples", () => {
+    expect(spearmanCorrelation([1, 1, 2, 2], [1, 2, 3, 4])?.r).toBeCloseTo(0.89442719);
+    expect(spearmanCorrelation([1, 2, 3], [3, 2, 1])).toEqual({ r: -1, pValue: null });
+    expect(spearmanCorrelation([1, 1, 1, 1], [1, 2, 3, 4])).toBeNull();
+    expect(spearmanCorrelation([1, 2], [1, 2])).toBeNull();
   });
 });
 
 describe("draws — memoryOfBallsTest", () => {
-  it("identyczne kolejne losowania dają wysokie chi2", () => {
-    const r = memoryOfBallsTest([
-      [1, 2, 3],
-      [1, 2, 3],
-    ]);
-    expect(r.n).toBe(3);
-    expect(r.chi2).toBeCloseTo(141.06122448979593, 6);
-    expect(r.pValue).toBeCloseTo(0, 6);
+  it.each([
+    [6, 49, 36],
+    [5, 50, 25],
+    [20, 70, 400],
+  ])("matches hypergeometric moments for %i/%i", (k, n, expected) => {
+    const draw = Array.from({ length: k }, (_, i) => i + 1);
+    const result = memoryOfBallsTest(Array(n + 1).fill(draw), n);
+    expect(result?.expected).toBeCloseTo(expected);
+    expect(result?.variance).toBeCloseTo((expected * (n - k) ** 2) / (n * (n - 1)));
   });
-
-  it("rozłączne kolejne losowania dają niskie chi2", () => {
-    const r = memoryOfBallsTest([
-      [1, 2, 3],
-      [4, 5, 6],
-    ]);
-    expect(r.chi2).toBeCloseTo(0.061224489795918366, 10);
-    expect(r.pValue).toBeCloseTo(0.8045709500313238, 6);
-  });
-
-  it("mniej niż 2 losowania zwraca statystykę zerową", () => {
-    expect(memoryOfBallsTest([[1, 2, 3]])).toEqual({ chi2: 0, pValue: 1, n: 0 });
+  it("omits p-values for a single pair", () => {
+    expect(
+      memoryOfBallsTest(
+        [
+          [1, 2],
+          [2, 3],
+        ],
+        49,
+      ),
+    ).toMatchObject({ observed: 1, pValue: null });
+    expect(memoryOfBallsTest([[1, 2]], 49)).toBeNull();
   });
 });
 
@@ -356,66 +347,10 @@ describe("draws — modulusTest", () => {
   });
 });
 
-describe("draws — simulateStrategy (deterministycznie przez mock Math.random)", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("3 trafienia wypłacają 24 i poprawnie liczą ROI", () => {
-    const random = vi.spyOn(Math, "random");
-    const seq = [0.05, 0.15, 0.25];
-    random.mockImplementation(() => seq.shift() ?? 0.9);
-
-    const r = simulateStrategy([[1, 2, 3]], 3, 1, 10, 1);
-    expect(r.totalCost).toBe(3);
-    expect(r.totalWins).toBe(24);
-    expect(r.netReturn).toBe(21);
-    expect(r.roi).toBe(700);
-    expect(r.hitDistribution).toEqual([0, 0, 0, 1]);
-  });
-
-  it("6 trafień wypłaca 10 000 000", () => {
-    const random = vi.spyOn(Math, "random");
-    const seq = [0.05, 0.15, 0.25, 0.35, 0.45, 0.55];
-    random.mockImplementation(() => seq.shift() ?? 0.9);
-
-    const r = simulateStrategy([[1, 2, 3, 4, 5, 6]], 6, 1, 10, 1);
-    expect(r.totalWins).toBe(10_000_000);
-    expect(r.netReturn).toBe(9_999_997);
-    expect(r.hitDistribution).toEqual([0, 0, 0, 0, 0, 0, 1]);
-  });
-
-  it("mniej niż 3 trafienia nie daje wygranej", () => {
-    const random = vi.spyOn(Math, "random");
-    const seq = [0.05, 0.15, 0.85];
-    random.mockImplementation(() => seq.shift() ?? 0.9);
-
-    const r = simulateStrategy([[1, 2, 3]], 3, 1, 10, 1);
-    expect(r.totalWins).toBe(0);
-    expect(r.netReturn).toBe(-3);
-    expect(r.roi).toBe(-100);
-    expect(r.hitDistribution).toEqual([0, 0, 1, 0]);
-  });
-
-  it("wiele symulacji sumuje koszty i trafienia", () => {
-    const random = vi.spyOn(Math, "random");
-    const seq = [0.05, 0.15, 0.25, 0.75, 0.85, 0.95];
-    random.mockImplementation(() => seq.shift() ?? 0.9);
-
-    // Symulacja 1: [1,2,3] -> 3 trafienia (24), symulacja 2: [8,9,10] -> 0 trafień.
-    const r = simulateStrategy([[1, 2, 3]], 3, 1, 10, 2);
-    expect(r.totalCost).toBe(6);
-    expect(r.totalWins).toBe(24);
-    expect(r.netReturn).toBe(18);
-    expect(r.roi).toBe(300);
-    expect(r.hitDistribution).toEqual([1, 0, 0, 1]);
-  });
-
-  it("zero symulacji zwraca zerowe wyniki", () => {
-    const random = vi.spyOn(Math, "random");
-    random.mockImplementation(() => 0.5);
-
-    const r = simulateStrategy([[1, 2, 3]], 3, 1, 10, 0);
-    expect(r).toEqual({ totalCost: 0, totalWins: 0, netReturn: 0, roi: 0, hitDistribution: [0, 0, 0, 0] });
+describe("draws — simulateStrategy", () => {
+  it("reports all matches without assuming prize values", () => {
+    const full = [1, 2, 3, 4, 5, 6, 7];
+    expect(simulateStrategy([full, [], [1]], 7, 1, 7, 2)).toEqual({ hitDistribution: [2, 2, 0, 0, 0, 0, 0, 2] });
+    expect(() => simulateStrategy([], 8, 1, 7, 1)).toThrow(RangeError);
   });
 });

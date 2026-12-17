@@ -182,6 +182,6 @@ describe("DrawsWinningsPage", () => {
     expect(screen.getByText("Warszawa")).toBeInTheDocument();
     expect(screen.getByText("Cena i losowania")).toBeInTheDocument();
     expect(screen.getByText("3 zł za zakład")).toBeInTheDocument();
-    expect(screen.getByText("Suma wypłat")).toBeInTheDocument();
+    expect(screen.getByText("Wypłaty według dostępnych progów")).toBeInTheDocument();
   });
 });

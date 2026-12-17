@@ -64,30 +64,42 @@ export default function AnnouncementBarPage() {
           </div>
         )}
         <SettingsField id="text" label="Treść">
-          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Zniżka 20% na pierwszy miesiąc!" />
+          <Input
+            id="text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Zniżka 20% na pierwszy miesiąc!"
+          />
         </SettingsField>
         <SettingsField id="link-url" label="Link URL">
-          <Input value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} placeholder="/cennik" />
+          <Input id="link-url" value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} placeholder="/cennik" />
         </SettingsField>
         <SettingsField id="link-text" label="Tekst linku">
-          <Input value={linkText} onChange={(e) => setLinkText(e.target.value)} />
+          <Input id="link-text" value={linkText} onChange={(e) => setLinkText(e.target.value)} />
         </SettingsField>
         <div className="flex gap-4">
           <SettingsField id="bg" label="Kolor tła">
             <div className="flex gap-2">
-              <Input type="color" className="w-12 p-1" value={bgColor} onChange={(e) => setBgColor(e.target.value)} />
-              <Input value={bgColor} onChange={(e) => setBgColor(e.target.value)} />
+              <Input
+                id="bg"
+                type="color"
+                className="w-12 p-1"
+                value={bgColor}
+                onChange={(e) => setBgColor(e.target.value)}
+              />
+              <Input aria-label="Kod koloru tła" value={bgColor} onChange={(e) => setBgColor(e.target.value)} />
             </div>
           </SettingsField>
           <SettingsField id="txt" label="Kolor tekstu">
             <div className="flex gap-2">
               <Input
                 type="color"
+                id="txt"
                 className="w-12 p-1"
                 value={textColor}
                 onChange={(e) => setTextColor(e.target.value)}
               />
-              <Input value={textColor} onChange={(e) => setTextColor(e.target.value)} />
+              <Input aria-label="Kod koloru tekstu" value={textColor} onChange={(e) => setTextColor(e.target.value)} />
             </div>
           </SettingsField>
         </div>

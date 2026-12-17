@@ -60,7 +60,7 @@ describe("DrawsStatisticsPage", () => {
     mockUseHasPermission.mockReturnValue({ allowed: true, loading: false });
   });
 
-  it("renders source and phase 1 coverage summary for synced datasets", () => {
+  it("identyfikuje grę, okres i wartości mapy bez najeżdżania kursorem", () => {
     render(
       <MemoryRouter>
         <DrawsStatisticsPage />
@@ -69,9 +69,11 @@ describe("DrawsStatisticsPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Gra testowa" }));
 
-    expect(screen.getByText(/Statystyki bazują na lokalnie znormalizowanych/i)).toBeInTheDocument();
-    expect(screen.getByText(/Etap 1 obejmuje 10 gier liczbowych/i)).toBeInTheDocument();
-    expect(screen.getByText(/wygrane, kumulacje i największe wygrane/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Gra testowa" })).toBeVisible();
+    expect(screen.getByText("01.01.2026 – 20.06.2026")).toBeVisible();
+    const map = screen.getByRole("list", { name: "Mapa wystąpień" });
+    expect(map.children[6]).toHaveTextContent(/7\s*10×/);
+    expect(map.children[0]).toHaveTextContent(/1\s*0×/);
   });
 
   it("triggers stats recomputation through the compute hook", async () => {

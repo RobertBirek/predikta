@@ -6,6 +6,7 @@ import { BrandingProvider, hexToHSL } from "@/contexts/BrandingContext";
 
 const mockUseAuth = vi.fn();
 const mockFrom = vi.fn();
+const mockRpc = vi.fn();
 const mockChannel = {
   on: vi.fn(() => mockChannel),
   subscribe: vi.fn(() => mockChannel),
@@ -18,6 +19,7 @@ vi.mock("@/contexts/AuthContext", () => ({
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: (...args: unknown[]) => mockFrom(...args),
+    rpc: (...args: unknown[]) => mockRpc(...args),
     channel: vi.fn(() => mockChannel),
     removeChannel: vi.fn(),
   },
@@ -32,22 +34,23 @@ function setBrandingResponses(...responses: Array<Record<string, unknown>>) {
     singleMock.mockResolvedValue({ data: responses[0], error: null });
   }
 
+  // Łańcuch obsługuje oba query BrandingProvider:
+  //  - branding_settings: .select().limit(1).single()
+  //  - branding_themes:   .select().eq().limit(1).maybeSingle()
+  const builder = {
+    limit: () => builder,
+    eq: () => builder,
+    single: singleMock,
+    maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+  };
   mockFrom.mockReturnValue({
-    select: () => ({
-      limit: () => ({
-        single: singleMock,
-      }),
-    }),
+    select: () => builder,
   });
 }
 
 function renderBrandingProvider() {
   return render(
-    createElement(
-      BrandingProvider,
-      null,
-      createElement("div", { "data-testid": "branding-child" }, "child"),
-    ),
+    createElement(BrandingProvider, null, createElement("div", { "data-testid": "branding-child" }, "child")),
   );
 }
 
@@ -55,6 +58,7 @@ describe("Branding theme activation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUseAuth.mockReturnValue({ session: null, loading: false });
+    mockRpc.mockResolvedValue({ data: null, error: null });
     document.documentElement.removeAttribute("style");
     document.documentElement.classList.remove("dark");
   });
@@ -80,6 +84,21 @@ describe("Branding theme activation", () => {
       expect(document.documentElement.style.getPropertyValue("--primary")).toBe(hexToHSL("#112233"));
       expect(document.documentElement.style.getPropertyValue("--background")).toBe(hexToHSL("#fefefe"));
     });
+  });
+
+  it("pobiera publiczną typografię przez minimalne RPC, nie przez tabelę motywów", async () => {
+    setBrandingResponses({ app_name: "Predikta" });
+    mockRpc.mockResolvedValue({
+      data: { fontFamily: { sans: "Inter", heading: "Space Grotesk", mono: "JetBrains Mono" } },
+      error: null,
+    });
+
+    renderBrandingProvider();
+
+    await waitFor(() => {
+      expect(mockRpc).toHaveBeenCalledWith("get_public_branding_theme_typography");
+    });
+    expect(mockFrom).not.toHaveBeenCalledWith("branding_themes");
   });
 
   it("T-20: ponowna aktywacja motywu aktualizuje CSS variables", async () => {

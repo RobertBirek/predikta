@@ -1,18 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useAuth } from '@/contexts/AuthContext';
-import { useProfile } from '@/hooks/useProfile';
-import { supabase } from '@/integrations/supabase/client';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
-import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
-import { notify } from '@/features/shared/helpers/messages';
-import { Monitor, Smartphone, Globe, Bell, BellOff, Mail, Shield, LogOut, Download, Loader2 } from 'lucide-react';
-import { formatDistanceToNow } from 'date-fns';
-import { pl } from 'date-fns/locale';
-import { PageHeader } from '@/features/shared/ui/PageHeader';
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/contexts/AuthContext";
+import { useProfile } from "@/hooks/useProfile";
+import { supabase } from "@/integrations/supabase/client";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import { notify } from "@/features/shared/helpers/messages";
+import { Monitor, Smartphone, Globe, Bell, BellOff, Mail, Shield, LogOut, Download, Loader2 } from "lucide-react";
+import { formatDistanceToNow } from "date-fns";
+import { pl } from "date-fns/locale";
+import { PageHeader } from "@/features/shared/ui/PageHeader";
+import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
 
 type NotificationPrefs = {
   role_changes: boolean;
@@ -36,44 +37,75 @@ export default function SettingsPage() {
   const [notifSaving, setNotifSaving] = useState(false);
 
   // Sessions
-  const [currentSession, setCurrentSession] = useState<{ access_token: string; refresh_token: string; expires_at?: number } | null>(null);
+  const [currentSession, setCurrentSession] = useState<{
+    access_token: string;
+    refresh_token: string;
+    expires_at?: number;
+  } | null>(null);
 
   // Identity / OAuth providers
-  const [identities, setIdentities] = useState<Array<{ provider: string; identity_id: string; created_at: string; last_sign_in_at?: string }>>([]);
+  const [identities, setIdentities] = useState<
+    Array<{ provider: string; identity_id: string; created_at: string; last_sign_in_at?: string }>
+  >([]);
   const [exportingData, setExportingData] = useState(false);
+  const [confirmErasure, setConfirmErasure] = useState(false);
+  const [requestingErasure, setRequestingErasure] = useState(false);
+
+  const requestErasure = async () => {
+    setRequestingErasure(true);
+    try {
+      const { data, error } = await supabase.rpc("request_account_erasure");
+      if (error || !data) throw new Error();
+      notify.success("Wniosek o usunięcie konta jest w systemie", `Numer wniosku: ${data}`);
+    } catch {
+      notify.error("Nie udało się złożyć wniosku. Spróbuj ponownie.");
+    } finally {
+      setRequestingErasure(false);
+    }
+  };
 
   const handleExportData = async () => {
     if (!user) return;
     setExportingData(true);
     try {
-      const [profileRes, groupsRes, logsRes, notifsRes, rolesRes] = await Promise.all([
-        supabase.from('profiles').select('*').eq('user_id', user.id).single(),
-        supabase.from('user_groups').select('group_id, groups(name)').eq('user_id', user.id),
-        supabase.from('audit_logs').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(500),
-        supabase.from('notifications').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(500),
-        supabase.from('user_roles').select('role').eq('user_id', user.id),
-      ]);
+      const { data: exportData, error } = await supabase.rpc("export_my_data");
+      if (
+        error ||
+        !exportData ||
+        typeof exportData !== "object" ||
+        Array.isArray(exportData) ||
+        exportData.version !== 2 ||
+        exportData.user_id !== user.id ||
+        !Array.isArray(exportData.avatars)
+      ) {
+        throw new Error("Nie udało się pobrać pełnego eksportu dla bieżącego konta.");
+      }
 
-      const exportData = {
-        exported_at: new Date().toISOString(),
-        user: { id: user.id, email: user.email, created_at: user.created_at },
-        profile: profileRes.data,
-        roles: rolesRes.data?.map((r: { role: string }) => r.role) || [],
-        groups: groupsRes.data?.map((g: { group_id: string; groups: { name: string } | null }) => ({ id: g.group_id, name: g.groups?.name })) || [],
-        audit_logs: logsRes.data || [],
-        notifications: notifsRes.data || [],
-      };
-
-      const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+      const avatars = [];
+      for (const path of exportData.avatars) {
+        if (typeof path !== "string" || !path.startsWith(`${user.id}/`))
+          throw new Error("Nieprawidłowa ścieżka awatara.");
+        const { data: file, error: downloadError } = await supabase.storage.from("avatars").download(path);
+        if (downloadError || !file) throw new Error("Nie udało się pobrać awatara. Ponów eksport.");
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(reader.error);
+          reader.onload = () => resolve(String(reader.result));
+          reader.readAsDataURL(file);
+        });
+        avatars.push({ path, dataUrl });
+      }
+      if ((await supabase.auth.getSession()).data.session?.user.id !== user.id) throw new Error("Zmieniono konto.");
+      const blob = new Blob([JSON.stringify({ ...exportData, avatars }, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
+      const a = document.createElement("a");
       a.href = url;
       a.download = `moje-dane-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      notify.success('Dane pobrane');
+      notify.success("Dane pobrane");
     } catch (e: unknown) {
-      notify.error('Błąd eksportu danych', e instanceof Error ? e.message : String(e));
+      notify.error("Błąd eksportu danych", e instanceof Error ? e.message : String(e));
     }
     setExportingData(false);
   };
@@ -81,11 +113,11 @@ export default function SettingsPage() {
     if (!user) return;
     setNotifLoading(true);
     const { data } = await supabase
-      .from('app_settings')
-      .select('value')
-      .eq('key', `notif_prefs_${user.id}`)
+      .from("app_settings")
+      .select("value")
+      .eq("key", `notif_prefs_${user.id}`)
       .maybeSingle();
-    if (data?.value && typeof data.value === 'object') {
+    if (data?.value && typeof data.value === "object") {
       setNotifPrefs({ ...DEFAULT_PREFS, ...(data.value as Record<string, boolean>) });
     }
     setNotifLoading(false);
@@ -110,9 +142,9 @@ export default function SettingsPage() {
         user.identities.map((id) => ({
           provider: id.provider,
           identity_id: id.identity_id,
-          created_at: id.created_at || '',
+          created_at: id.created_at || "",
           last_sign_in_at: id.last_sign_in_at,
-        }))
+        })),
       );
     }
 
@@ -125,12 +157,12 @@ export default function SettingsPage() {
     setNotifSaving(true);
     const key = `notif_prefs_${user.id}`;
     const { error } = await supabase
-      .from('app_settings')
-      .upsert({ key, value: prefs, description: 'User notification preferences' }, { onConflict: 'key' });
+      .from("app_settings")
+      .upsert({ key, value: prefs, description: "User notification preferences" }, { onConflict: "key" });
     if (error) {
-      notify.error('Nie udało się zapisać preferencji');
+      notify.error("Nie udało się zapisać preferencji");
     } else {
-      notify.success('Preferencje powiadomień zapisane');
+      notify.success("Preferencje powiadomień zapisane");
     }
     setNotifSaving(false);
   };
@@ -142,25 +174,25 @@ export default function SettingsPage() {
   };
 
   const handleSignOutAll = async () => {
-    await supabase.auth.signOut({ scope: 'global' });
-    notify.success('Wylogowano ze wszystkich sesji');
+    await supabase.auth.signOut({ scope: "global" });
+    notify.success("Wylogowano ze wszystkich sesji");
   };
 
   const providerLabel = (provider: string) => {
     const labels: Record<string, string> = {
-      email: 'Email / Hasło',
-      google: 'Google',
-      apple: 'Apple',
-      phone: 'Telefon (SMS)',
+      email: "Email / Hasło",
+      google: "Google",
+      apple: "Apple",
+      phone: "Telefon (SMS)",
     };
     return labels[provider] || provider;
   };
 
   const providerIcon = (provider: string) => {
     switch (provider) {
-      case 'google':
+      case "google":
         return <Globe className="h-4 w-4" />;
-      case 'email':
+      case "email":
         return <Mail className="h-4 w-4" />;
       default:
         return <Shield className="h-4 w-4" />;
@@ -189,11 +221,13 @@ export default function SettingsPage() {
                   <p className="text-xs text-muted-foreground">
                     {currentSession.expires_at
                       ? `Wygasa ${formatDistanceToNow(new Date(currentSession.expires_at * 1000), { addSuffix: true, locale: pl })}`
-                      : 'Aktywna'}
+                      : "Aktywna"}
                   </p>
                 </div>
               </div>
-              <Badge variant="outline" className="text-xs">Aktywna</Badge>
+              <Badge variant="outline" className="text-xs">
+                Aktywna
+              </Badge>
             </div>
           )}
 
@@ -202,7 +236,9 @@ export default function SettingsPage() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium">Wyloguj ze wszystkich urządzeń</p>
-              <p className="text-xs text-muted-foreground">Spowoduje wylogowanie ze wszystkich sesji, łącznie z bieżącą.</p>
+              <p className="text-xs text-muted-foreground">
+                Spowoduje wylogowanie ze wszystkich sesji, łącznie z bieżącą.
+              </p>
             </div>
             <Button variant="destructive" size="sm" onClick={handleSignOutAll}>
               <LogOut className="mr-2 h-4 w-4" /> Wyloguj wszędzie
@@ -231,13 +267,16 @@ export default function SettingsPage() {
                     <div>
                       <p className="text-sm font-medium">{providerLabel(identity.provider)}</p>
                       <p className="text-xs text-muted-foreground">
-                        Połączono {identity.created_at
+                        Połączono{" "}
+                        {identity.created_at
                           ? formatDistanceToNow(new Date(identity.created_at), { addSuffix: true, locale: pl })
-                          : '—'}
+                          : "—"}
                       </p>
                     </div>
                   </div>
-                  <Badge variant="secondary" className="text-xs">Połączono</Badge>
+                  <Badge variant="secondary" className="text-xs">
+                    Połączono
+                  </Badge>
                 </div>
               ))}
             </div>
@@ -269,7 +308,7 @@ export default function SettingsPage() {
                 <Switch
                   id="notif-role"
                   checked={notifPrefs.role_changes}
-                  onCheckedChange={() => toggleNotifPref('role_changes')}
+                  onCheckedChange={() => toggleNotifPref("role_changes")}
                   disabled={notifSaving}
                 />
               </div>
@@ -287,7 +326,7 @@ export default function SettingsPage() {
                 <Switch
                   id="notif-status"
                   checked={notifPrefs.account_status}
-                  onCheckedChange={() => toggleNotifPref('account_status')}
+                  onCheckedChange={() => toggleNotifPref("account_status")}
                   disabled={notifSaving}
                 />
               </div>
@@ -305,7 +344,7 @@ export default function SettingsPage() {
                 <Switch
                   id="notif-group"
                   checked={notifPrefs.group_changes}
-                  onCheckedChange={() => toggleNotifPref('group_changes')}
+                  onCheckedChange={() => toggleNotifPref("group_changes")}
                   disabled={notifSaving}
                 />
               </div>
@@ -320,20 +359,29 @@ export default function SettingsPage() {
             <Download className="h-5 w-5" /> Eksport danych (RODO)
           </CardTitle>
           <CardDescription>
-            Pobierz kopię wszystkich swoich danych osobowych przechowywanych w systemie.
+            Pobierz dane konta, awatary, zgody, historię aktywności, dziennik i zapisane zestawy. Plik JSON nie zawiera
+            haseł ani wartości kluczy API.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Button
-            variant="outline"
-            disabled={exportingData}
-            onClick={handleExportData}
-          >
+          <Button variant="outline" disabled={exportingData} onClick={handleExportData}>
             {exportingData ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
             Pobierz moje dane (JSON)
           </Button>
         </CardContent>
       </Card>
+      <Button variant="destructive" disabled={requestingErasure} onClick={() => setConfirmErasure(true)}>
+        Złóż wniosek o usunięcie konta
+      </Button>
+      <ConfirmDialog
+        open={confirmErasure}
+        onOpenChange={setConfirmErasure}
+        loading={requestingErasure}
+        title="Złożyć wniosek o usunięcie konta?"
+        confirmLabel="Złóż wniosek"
+        description="Po zatwierdzeniu przez administratora konto, awatary i prywatne dane zostaną nieodwracalnie usunięte. Zapisy audytu i rozliczeń podlegają retencji. Przed złożeniem wniosku możesz pobrać kopię danych."
+        onConfirm={requestErasure}
+      />
     </div>
   );
 }

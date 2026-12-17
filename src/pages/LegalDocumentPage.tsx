@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowLeft, Loader2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { MarkdownContent } from '@/components/MarkdownContent';
-import { useBrandingLogo } from '@/hooks/useBrandingLogo';
-import { getPublishedLegalDocument, type LegalDocument, type LegalDocumentKey } from '@/lib/legalDocumentsApi';
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowLeft, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { MarkdownContent } from "@/components/MarkdownContent";
+import { useBrandingLogo } from "@/hooks/useBrandingLogo";
+import { PrediktaLogo } from "@/components/brand/PrediktaLogo";
+import { getPublishedLegalDocument, type LegalDocument, type LegalDocumentKey } from "@/lib/legalDocumentsApi";
 
 type LegalDocumentPageProps = {
   documentKey: LegalDocumentKey;
@@ -42,11 +43,13 @@ export default function LegalDocumentPage({ documentKey }: LegalDocumentPageProp
             ) : squareLogo ? (
               <img src={squareLogo} alt={appName} className="h-9 w-9 object-contain" loading="lazy" />
             ) : (
-              <span className="font-semibold">{appName}</span>
+              <PrediktaLogo size={26} textClassName="text-base font-semibold" alt={appName} />
             )}
           </Link>
           <Button asChild variant="ghost" size="sm">
-            <Link to="/login"><ArrowLeft className="mr-2 h-4 w-4" /> Logowanie</Link>
+            <Link to="/login">
+              <ArrowLeft className="mr-2 h-4 w-4" /> Logowanie
+            </Link>
           </Button>
         </div>
       </header>
@@ -54,11 +57,13 @@ export default function LegalDocumentPage({ documentKey }: LegalDocumentPageProp
       <main className="mx-auto max-w-4xl px-4 py-8">
         <Card>
           <CardHeader>
-            <CardTitle>{document?.title ?? 'Dokument'}</CardTitle>
+            <CardTitle>{document?.title ?? "Dokument"}</CardTitle>
             {document?.version && (
               <p className="text-sm text-muted-foreground">
                 Wersja {document.version}
-                {document.published_at ? `, opublikowano ${new Date(document.published_at).toLocaleDateString('pl-PL')}` : ''}
+                {document.published_at
+                  ? `, opublikowano ${new Date(document.published_at).toLocaleDateString("pl-PL")}`
+                  : ""}
               </p>
             )}
           </CardHeader>

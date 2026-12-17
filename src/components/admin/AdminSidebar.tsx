@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { NavLink } from "@/components/NavLink";
 import { SidebarAppFooter } from "@/components/SidebarAppFooter";
 import { useBrandingLogo } from "@/hooks/useBrandingLogo";
+import { PrediktaMark } from "@/components/brand/PrediktaLogo";
 import { useSystemModules } from "@/hooks/useSystemModules";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useUserRole } from "@/hooks/useUserRole";
@@ -158,7 +159,7 @@ export default function AdminSidebar() {
             {squareLogo ? (
               <img src={squareLogo} alt={appName} className="h-5 w-5 rounded object-contain" />
             ) : (
-              <span className="text-xs font-bold">{appName?.charAt(0) || "S"}</span>
+              <PrediktaMark size={20} alt={null} />
             )}
           </button>
 
@@ -207,7 +208,7 @@ export default function AdminSidebar() {
                 <SidebarGroup key={groupName}>
                   <SidebarGroupLabel
                     className={cn(
-                      "text-[10px] uppercase tracking-widest text-sidebar-foreground/40",
+                      "text-[11px] uppercase tracking-widest text-sidebar-foreground/90",
                       idx > 0 && "pt-3 border-t border-sidebar-border/20 mt-1",
                     )}
                   >
@@ -269,7 +270,7 @@ export default function AdminSidebar() {
             <div className="max-h-[60vh] overflow-y-auto px-1 py-1">
               {Object.entries(flyoutGrouped).map(([groupName, routes]) => (
                 <div key={groupName} className="px-1">
-                  <p className="text-[10px] uppercase tracking-widest text-sidebar-foreground/40 px-2 py-1.5">
+                  <p className="text-[11px] uppercase tracking-widest text-sidebar-foreground/90 px-2 py-1.5">
                     {groupName}
                   </p>
                   {routes.map((route) => {

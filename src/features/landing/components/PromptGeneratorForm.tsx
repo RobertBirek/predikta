@@ -1,46 +1,42 @@
-import { useState } from 'react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { SettingsField } from '@/features/shared/forms/SettingsField';
-import { Plus, Trash2 } from 'lucide-react';
-import { sectionRegistry } from '../registry';
-import type { FieldType, PromptField } from '../types';
-import { buildPrompt } from '../utils/promptTemplate';
-import { formatBrandingForPrompt } from '../utils/brandingContext';
-import { useBranding } from '@/contexts/BrandingContext';
-import PromptPreview from './PromptPreview';
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SettingsField } from "@/features/shared/forms/SettingsField";
+import { Plus, Trash2 } from "lucide-react";
+import { sectionRegistry } from "../registry";
+import type { FieldType, PromptField } from "../types";
+import { buildPrompt } from "../utils/promptTemplate";
+import { formatBrandingForPrompt } from "../utils/brandingContext";
+import { useBranding } from "@/contexts/BrandingContext";
+import PromptPreview from "./PromptPreview";
 
 const FIELD_TYPES: { label: string; value: FieldType }[] = [
-  { label: 'Tekst', value: 'text' },
-  { label: 'Tekst wieloliniowy', value: 'textarea' },
-  { label: 'Obraz (URL)', value: 'image' },
-  { label: 'Kolor', value: 'color' },
-  { label: 'Lista (repeater)', value: 'repeater' },
+  { label: "Tekst", value: "text" },
+  { label: "Tekst wieloliniowy", value: "textarea" },
+  { label: "Obraz (URL)", value: "image" },
+  { label: "Kolor", value: "color" },
+  { label: "Lista (repeater)", value: "repeater" },
 ];
 
 export default function PromptGeneratorForm() {
   const branding = useBranding();
-  const [sectionType, setSectionType] = useState('hero');
-  const [customLabel, setCustomLabel] = useState('');
-  const [description, setDescription] = useState('');
+  const [sectionType, setSectionType] = useState("hero");
+  const [customLabel, setCustomLabel] = useState("");
+  const [description, setDescription] = useState("");
   const [fields, setFields] = useState<PromptField[]>([
-    { name: 'headline', type: 'text', required: true, description: 'Główny nagłówek' },
+    { name: "headline", type: "text", required: true, description: "Główny nagłówek" },
   ]);
-  const [generatedPrompt, setGeneratedPrompt] = useState('');
+  const [generatedPrompt, setGeneratedPrompt] = useState("");
 
-  const isCustom = sectionType === '__custom__';
-  const sectionLabel = isCustom ? customLabel : (sectionRegistry.find((s) => s.type === sectionType)?.label ?? sectionType);
+  const isCustom = sectionType === "__custom__";
+  const sectionLabel = isCustom
+    ? customLabel
+    : (sectionRegistry.find((s) => s.type === sectionType)?.label ?? sectionType);
 
   const addField = () => {
-    setFields([...fields, { name: '', type: 'text', required: false, description: '' }]);
+    setFields([...fields, { name: "", type: "text", required: false, description: "" }]);
   };
 
   const removeField = (index: number) => {
@@ -67,12 +63,14 @@ export default function PromptGeneratorForm() {
     <div className="space-y-6">
       <SettingsField id="section-type" label="Typ sekcji">
         <Select value={sectionType} onValueChange={setSectionType}>
-          <SelectTrigger>
+          <SelectTrigger aria-label="Typ sekcji">
             <SelectValue placeholder="Wybierz typ sekcji" />
           </SelectTrigger>
           <SelectContent>
             {sectionRegistry.map((s) => (
-              <SelectItem key={s.type} value={s.type}>{s.label}</SelectItem>
+              <SelectItem key={s.type} value={s.type}>
+                {s.label}
+              </SelectItem>
             ))}
             <SelectItem value="__custom__">Własny typ</SelectItem>
           </SelectContent>
@@ -116,16 +114,18 @@ export default function PromptGeneratorForm() {
                   <Input
                     placeholder="Nazwa pola"
                     value={field.name}
-                    onChange={(e) => updateField(index, 'name', e.target.value)}
+                    onChange={(e) => updateField(index, "name", e.target.value)}
                   />
                 </div>
-                <Select value={field.type} onValueChange={(v) => updateField(index, 'type', v as FieldType)}>
-                  <SelectTrigger className="w-36">
+                <Select value={field.type} onValueChange={(v) => updateField(index, "type", v as FieldType)}>
+                  <SelectTrigger aria-label={`Typ pola ${index + 1}`} className="w-36">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {FIELD_TYPES.map((t) => (
-                      <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                      <SelectItem key={t.value} value={t.value}>
+                        {t.label}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -133,7 +133,7 @@ export default function PromptGeneratorForm() {
               <Input
                 placeholder="Opis pola (opcjonalny)"
                 value={field.description}
-                onChange={(e) => updateField(index, 'description', e.target.value)}
+                onChange={(e) => updateField(index, "description", e.target.value)}
               />
             </div>
             <div className="flex items-center gap-1 pt-1">
@@ -141,12 +141,19 @@ export default function PromptGeneratorForm() {
                 <input
                   type="checkbox"
                   checked={field.required}
-                  onChange={(e) => updateField(index, 'required', e.target.checked)}
+                  onChange={(e) => updateField(index, "required", e.target.checked)}
                   className="h-3 w-3"
                 />
                 wymagane
               </label>
-              <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => removeField(index)}>
+              <Button
+                type="button"
+                aria-label={`Usuń pole ${index + 1}`}
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-destructive"
+                onClick={() => removeField(index)}
+              >
                 <Trash2 className="h-4 w-4" />
               </Button>
             </div>

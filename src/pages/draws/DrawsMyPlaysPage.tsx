@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -61,6 +61,8 @@ export default function DrawsMyPlaysPage() {
   const deleteTransaction = useDeleteUserTransaction();
   const [showForm, setShowForm] = useState(!!prefillNumbers);
   const [showDeposit, setShowDeposit] = useState(false);
+  const formTrigger = useRef<HTMLButtonElement>(null);
+  const transactionTrigger = useRef<HTMLButtonElement | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleteTxTarget, setDeleteTxTarget] = useState<string | null>(null);
 
@@ -120,6 +122,11 @@ export default function DrawsMyPlaysPage() {
     resetForm();
   };
 
+  const closeTransaction = () => {
+    setShowDeposit(false);
+    transactionTrigger.current?.focus();
+  };
+
   const handleCreateTransaction = async () => {
     const amount = Number(txAmount);
     if (!amount || amount <= 0) {
@@ -134,10 +141,11 @@ export default function DrawsMyPlaysPage() {
     toast.success(txCategory === "deposit" ? "Dodano wpłatę" : "Dodano wypłatę");
     setTxAmount("");
     setTxTitle("");
-    setShowDeposit(false);
+    closeTransaction();
   };
 
   const resetForm = () => {
+    formTrigger.current?.focus();
     setShowForm(false);
     setTitle("");
     setNumbers("");
@@ -221,7 +229,9 @@ export default function DrawsMyPlaysPage() {
       {/* Wallet actions */}
       <div className="flex gap-2 flex-wrap">
         <button
-          onClick={() => {
+          aria-expanded={showDeposit && txCategory === "deposit"}
+          onClick={(event) => {
+            transactionTrigger.current = event.currentTarget;
             setTxCategory("deposit");
             setShowDeposit(true);
           }}
@@ -231,7 +241,9 @@ export default function DrawsMyPlaysPage() {
           Wpłata
         </button>
         <button
-          onClick={() => {
+          aria-expanded={showDeposit && txCategory === "withdrawal"}
+          onClick={(event) => {
+            transactionTrigger.current = event.currentTarget;
             setTxCategory("withdrawal");
             setShowDeposit(true);
           }}
@@ -273,14 +285,21 @@ export default function DrawsMyPlaysPage() {
         <div className="rounded-xl border p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-medium text-sm">{txCategory === "deposit" ? "Nowa wpłata" : "Nowa wypłata"}</h3>
-            <button onClick={() => setShowDeposit(false)} className="text-muted-foreground hover:text-foreground">
+            <button
+              aria-label="Zamknij formularz transakcji"
+              onClick={closeTransaction}
+              className="text-muted-foreground hover:text-foreground"
+            >
               <X className="h-4 w-4" />
             </button>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="text-xs text-muted-foreground block mb-1">Kwota (zł)</label>
+              <label htmlFor="tx-amount" className="text-xs text-muted-foreground block mb-1">
+                Kwota (zł)
+              </label>
               <input
+                id="tx-amount"
                 type="number"
                 step="0.01"
                 min="0"
@@ -291,8 +310,11 @@ export default function DrawsMyPlaysPage() {
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="text-xs text-muted-foreground block mb-1">Opis (opcjonalnie)</label>
+              <label htmlFor="tx-title" className="text-xs text-muted-foreground block mb-1">
+                Opis (opcjonalnie)
+              </label>
               <input
+                id="tx-title"
                 value={txTitle}
                 onChange={(e) => setTxTitle(e.target.value)}
                 placeholder="np. Wpłata na konto"
@@ -314,23 +336,22 @@ export default function DrawsMyPlaysPage() {
       <div className="rounded-xl border">
         <div className="p-4 border-b flex items-center justify-between gap-2 flex-wrap">
           <h3 className="font-medium text-sm">Historia gier ({entries?.length ?? 0})</h3>
-          <div className="flex items-center gap-2">
-            <input
-              value={gameId ?? ""}
-              placeholder="Filtruj grę..."
-              className="rounded border px-2 py-1 text-xs bg-background w-32"
-              list="game-list"
-              onChange={(e) => {
-                const g = games?.find((g: DrawGame) => g.name === e.target.value);
-                setGameId(g?.id ?? null);
-              }}
-            />
-            <datalist id="game-list">
-              {games?.map((g: DrawGame) => (
-                <option key={g.id} value={g.name} />
-              ))}
-            </datalist>
+          <div className="flex flex-wrap items-center gap-2">
             <select
+              aria-label="Filtruj według gry"
+              value={gameId ?? ""}
+              className="rounded border px-2 py-1 text-xs bg-background w-32"
+              onChange={(e) => setGameId(e.target.value || null)}
+            >
+              <option value="">Wszystkie gry</option>
+              {games?.map((g: DrawGame) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filtruj według statusu"
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value as JournalEntryStatus | "")}
               className="px-2 py-1 rounded border text-xs bg-background"
@@ -341,6 +362,8 @@ export default function DrawsMyPlaysPage() {
               <option value="checked">Sprawdzone</option>
             </select>
             <button
+              ref={formTrigger}
+              aria-expanded={showForm}
               onClick={() => setShowForm(!showForm)}
               className="px-3 py-1 rounded border text-sm flex items-center gap-1 hover:bg-muted"
             >
@@ -354,14 +377,22 @@ export default function DrawsMyPlaysPage() {
           <div className="p-4 border-b space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-medium text-sm">Nowa gra</h3>
-              <button onClick={resetForm} className="text-muted-foreground hover:text-foreground">
+              <button
+                aria-label="Zamknij formularz gry"
+                onClick={resetForm}
+                className="text-muted-foreground hover:text-foreground"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <label className="text-xs text-muted-foreground block mb-1">Gra</label>
+                <label htmlFor="play-game" className="text-xs text-muted-foreground block mb-1">
+                  Gra
+                </label>
                 <select
+                  id="play-game"
+                  required
                   value={gameId ?? ""}
                   onChange={(e) => setGameId(e.target.value || null)}
                   className="w-full rounded border px-3 py-2 text-sm bg-background"
@@ -375,8 +406,12 @@ export default function DrawsMyPlaysPage() {
                 </select>
               </div>
               <div>
-                <label className="text-xs text-muted-foreground block mb-1">Tytuł *</label>
+                <label htmlFor="play-title" className="text-xs text-muted-foreground block mb-1">
+                  Tytuł *
+                </label>
                 <input
+                  id="play-title"
+                  required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="np. Zestaw na środę"
@@ -384,8 +419,12 @@ export default function DrawsMyPlaysPage() {
                 />
               </div>
               <div>
-                <label className="text-xs text-muted-foreground block mb-1">Liczby *</label>
+                <label htmlFor="play-numbers" className="text-xs text-muted-foreground block mb-1">
+                  Liczby *
+                </label>
                 <input
+                  id="play-numbers"
+                  required
                   value={numbers}
                   onChange={(e) => setNumbers(e.target.value)}
                   placeholder="1,5,12,23,34,45"
@@ -393,8 +432,11 @@ export default function DrawsMyPlaysPage() {
                 />
               </div>
               <div>
-                <label className="text-xs text-muted-foreground block mb-1">Koszt (zł)</label>
+                <label htmlFor="play-cost" className="text-xs text-muted-foreground block mb-1">
+                  Koszt (zł)
+                </label>
                 <input
+                  id="play-cost"
                   type="number"
                   step="0.01"
                   min="0"
@@ -405,8 +447,11 @@ export default function DrawsMyPlaysPage() {
                 />
               </div>
               <div>
-                <label className="text-xs text-muted-foreground block mb-1">Wygrana (zł)</label>
+                <label htmlFor="play-win" className="text-xs text-muted-foreground block mb-1">
+                  Wygrana (zł)
+                </label>
                 <input
+                  id="play-win"
                   type="number"
                   step="0.01"
                   min="0"
@@ -417,8 +462,11 @@ export default function DrawsMyPlaysPage() {
                 />
               </div>
               <div>
-                <label className="text-xs text-muted-foreground block mb-1">Status</label>
+                <label htmlFor="play-status" className="text-xs text-muted-foreground block mb-1">
+                  Status
+                </label>
                 <select
+                  id="play-status"
                   value={status}
                   onChange={(e) => setStatus(e.target.value as JournalEntryStatus)}
                   className="w-full rounded border px-3 py-2 text-sm bg-background"
@@ -429,16 +477,23 @@ export default function DrawsMyPlaysPage() {
                 </select>
               </div>
               <div>
-                <label className="text-xs text-muted-foreground block mb-1">Data gry</label>
+                <label htmlFor="play-date" className="text-xs text-muted-foreground block mb-1">
+                  Data gry
+                </label>
                 <input
+                  id="play-date"
+                  readOnly
                   type="date"
                   value={new Date().toISOString().slice(0, 10)}
                   className="w-full rounded border px-3 py-2 text-sm bg-background"
                 />
               </div>
               <div>
-                <label className="text-xs text-muted-foreground block mb-1">Notatka</label>
+                <label htmlFor="play-notes" className="text-xs text-muted-foreground block mb-1">
+                  Notatka
+                </label>
                 <input
+                  id="play-notes"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Opcjonalna notatka"
@@ -521,6 +576,7 @@ export default function DrawsMyPlaysPage() {
                     </div>
                   </div>
                   <button
+                    aria-label={`Usuń grę: ${e.title}`}
                     onClick={() => setDeleteTarget(e.id)}
                     className="ml-2 text-muted-foreground hover:text-red-500 flex-shrink-0"
                   >
@@ -558,7 +614,11 @@ export default function DrawsMyPlaysPage() {
                     {t.category === "deposit" ? "+" : "-"}
                     {t.amount.toFixed(2)} zł
                   </span>
-                  <button onClick={() => setDeleteTxTarget(t.id)} className="text-muted-foreground hover:text-red-500">
+                  <button
+                    aria-label={`Usuń transakcję: ${t.title || (t.category === "deposit" ? "Wpłata" : "Wypłata")}, ${formatCurrency(t.amount)}, ${formatDate(t.created_at)}`}
+                    onClick={() => setDeleteTxTarget(t.id)}
+                    className="text-muted-foreground hover:text-red-500"
+                  >
                     <Trash2 className="h-3 w-3" />
                   </button>
                 </div>

@@ -75,7 +75,7 @@ export default function LiveChatSettingsPage() {
 
         <SettingsField id="pos" label="Pozycja">
           <Select value={position} onValueChange={setPosition}>
-            <SelectTrigger>
+            <SelectTrigger id="pos">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -87,7 +87,7 @@ export default function LiveChatSettingsPage() {
 
         <SettingsField id="mode" label="Tryb">
           <Select value={mode} onValueChange={setMode}>
-            <SelectTrigger>
+            <SelectTrigger id="mode">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -102,32 +102,38 @@ export default function LiveChatSettingsPage() {
           <div className="flex gap-2">
             <Input
               type="color"
+              id="color"
               className="w-12 p-1"
               value={buttonColor}
               onChange={(e) => setButtonColor(e.target.value)}
             />
-            <Input value={buttonColor} onChange={(e) => setButtonColor(e.target.value)} />
+            <Input
+              aria-label="Kod koloru przycisku"
+              value={buttonColor}
+              onChange={(e) => setButtonColor(e.target.value)}
+            />
           </div>
         </SettingsField>
 
         {mode === "form" && (
           <>
             <SettingsField id="ft" label="Tytuł formularza">
-              <Input value={formTitle} onChange={(e) => setFormTitle(e.target.value)} />
+              <Input id="ft" value={formTitle} onChange={(e) => setFormTitle(e.target.value)} />
             </SettingsField>
             <SettingsField id="fp" label="Placeholder wiadomości">
-              <Input value={formPlaceholder} onChange={(e) => setFormPlaceholder(e.target.value)} />
+              <Input id="fp" value={formPlaceholder} onChange={(e) => setFormPlaceholder(e.target.value)} />
             </SettingsField>
           </>
         )}
         {mode === "link" && (
           <SettingsField id="lu" label="URL docelowy">
-            <Input value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} placeholder="https://..." />
+            <Input id="lu" value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} placeholder="https://..." />
           </SettingsField>
         )}
         {mode === "whatsapp" && (
           <SettingsField id="wa" label="Numer WhatsApp (z kodem kraju)">
             <Input
+              id="wa"
               value={whatsappNumber}
               onChange={(e) => setWhatsappNumber(e.target.value)}
               placeholder="48123456789"

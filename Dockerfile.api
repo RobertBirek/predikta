@@ -5,6 +5,7 @@ COPY package*.json ./
 RUN npm ci --legacy-peer-deps
 
 COPY server ./server
+COPY src/features/domains/draws/calendar.ts ./src/features/domains/draws/calendar.ts
 COPY supabase/migrations ./supabase/migrations
 COPY tsconfig*.json ./
 

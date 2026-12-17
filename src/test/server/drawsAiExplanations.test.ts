@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { activeDrawsUser } from "../drawsAuthFixture";
 
 const mockReadLimitedJsonBody = vi.fn();
 const mockCreateClient = vi.fn();
@@ -135,14 +136,7 @@ describe("draws AI explanations route", () => {
       }),
     };
 
-    const authClient = {
-      auth: {
-        getUser: vi.fn(async () => ({
-          data: { user: { id: "user-1" } },
-          error: null,
-        })),
-      },
-    };
+    const authClient = activeDrawsUser("user-1");
 
     mockCreateClient.mockImplementation((url: string, key: string) => {
       if (key === "anon-key") return authClient;
@@ -218,14 +212,7 @@ describe("draws AI explanations route", () => {
 
     mockCreateClient.mockImplementation((url: string, key: string) => {
       if (key === "anon-key") {
-        return {
-          auth: {
-            getUser: vi.fn(async () => ({
-              data: { user: { id: "user-1" } },
-              error: null,
-            })),
-          },
-        };
+        return activeDrawsUser("user-1");
       }
       if (key === "service-role-key") {
         return {

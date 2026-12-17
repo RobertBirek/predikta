@@ -23,10 +23,7 @@ import { BarChart3, AlertTriangle, BarChart, Sigma, Shuffle, Clock, History, Git
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BarChart as RechartBar, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 
-function formatCurrency(amount: number | null): string {
-  if (amount == null) return "—";
-  return new Intl.NumberFormat("pl-PL", { style: "currency", currency: "PLN" }).format(amount);
-}
+import { ticketLimits } from "@/features/domains/draws/utils";
 
 type AnalyticsDraw = {
   main_numbers: number[];
@@ -132,9 +129,12 @@ export default function DrawsAnalyticsLabPage() {
   }, [allDraws]);
 
   const memoryData = useMemo(() => {
-    if (allDraws.length < 2) return null;
-    return memoryOfBallsTest(allDraws.map((d) => d.main_numbers));
-  }, [allDraws]);
+    if (!game) return null;
+    return memoryOfBallsTest(
+      allDraws.map((d) => d.main_numbers),
+      game.main_numbers_max - game.main_numbers_min + 1,
+    );
+  }, [allDraws, game]);
 
   const modData = useMemo(() => {
     const ids = allDraws
@@ -148,7 +148,7 @@ export default function DrawsAnalyticsLabPage() {
     if (!game || !allDraws.length) return;
     const result = simulateStrategy(
       allDraws.map((d) => d.main_numbers),
-      game.main_numbers_count,
+      ticketLimits(game).max,
       game.main_numbers_min,
       game.main_numbers_max,
       simCount,
@@ -194,7 +194,11 @@ export default function DrawsAnalyticsLabPage() {
 
       <div className="flex gap-2 flex-wrap">
         <button
-          onClick={() => setGameId(null)}
+          aria-pressed={!gameId}
+          onClick={() => {
+            setGameId(null);
+            setSimResult(null);
+          }}
           className={`px-3 py-1 rounded text-sm ${!gameId ? "bg-primary text-primary-foreground" : "bg-muted"}`}
         >
           Wybierz grę
@@ -202,7 +206,11 @@ export default function DrawsAnalyticsLabPage() {
         {games?.map((g: { id: string; name: string }) => (
           <button
             key={g.id}
-            onClick={() => setGameId(g.id)}
+            aria-pressed={gameId === g.id}
+            onClick={() => {
+              setGameId(g.id);
+              setSimResult(null);
+            }}
             className={`px-3 py-1 rounded text-sm ${gameId === g.id ? "bg-primary text-primary-foreground" : "bg-muted"}`}
           >
             {g.name}
@@ -449,11 +457,14 @@ export default function DrawsAnalyticsLabPage() {
             <div className="rounded-xl border p-4 space-y-3">
               <h3 className="font-medium">Symulacja Monte Carlo</h3>
               <p className="text-sm text-muted-foreground">
-                Symuluje losową strategię gry i porównuje koszty z wygranymi na podstawie historycznych danych.
+                Porównuje losowe zestawy liczb głównych z próbką {allDraws.length} losowań.
               </p>
               <div className="flex items-center gap-3">
-                <label className="text-sm">Liczba symulacji:</label>
+                <label htmlFor="simulation-count" className="text-sm">
+                  Liczba symulacji:
+                </label>
                 <select
+                  id="simulation-count"
                   value={simCount}
                   onChange={(e) => setSimCount(Number(e.target.value))}
                   className="px-2 py-1 rounded border text-sm bg-background"
@@ -474,35 +485,6 @@ export default function DrawsAnalyticsLabPage() {
 
             {simResult && (
               <div className="space-y-3">
-                <div className="grid gap-3 md:grid-cols-4">
-                  <div className="rounded-xl border p-4">
-                    <div className="text-xs uppercase tracking-widest text-muted-foreground">Łączny koszt</div>
-                    <div className="mt-2 text-lg font-semibold text-red-600">{formatCurrency(simResult.totalCost)}</div>
-                  </div>
-                  <div className="rounded-xl border p-4">
-                    <div className="text-xs uppercase tracking-widest text-muted-foreground">Łączne wygrane</div>
-                    <div className="mt-2 text-lg font-semibold text-green-600">
-                      {formatCurrency(simResult.totalWins)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border p-4">
-                    <div className="text-xs uppercase tracking-widest text-muted-foreground">Wynik netto</div>
-                    <div
-                      className={`mt-2 text-lg font-semibold ${simResult.netReturn >= 0 ? "text-green-600" : "text-red-600"}`}
-                    >
-                      {formatCurrency(simResult.netReturn)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border p-4">
-                    <div className="text-xs uppercase tracking-widest text-muted-foreground">ROI</div>
-                    <div
-                      className={`mt-2 text-lg font-semibold ${simResult.roi >= 0 ? "text-green-600" : "text-red-600"}`}
-                    >
-                      {simResult.roi.toFixed(1)}%
-                    </div>
-                  </div>
-                </div>
-
                 <div className="rounded-xl border p-4">
                   <h3 className="font-medium mb-3">Rozkład trafień</h3>
                   <div className="h-48">
@@ -522,8 +504,7 @@ export default function DrawsAnalyticsLabPage() {
 
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 dark:bg-amber-950 dark:border-amber-800">
                   <p className="text-sm text-amber-800 dark:text-amber-200">
-                    ⚠️ Wyniki symulacji pokazują oczekiwane ujemne ROI — żadna strategia losowa nie daje przewagi nad
-                    grą losową. Wyższe wygrane w krótkim okresie są wynikiem wariancji, nie skuteczności strategii.
+                    Trafienia w danych historycznych nie przewidują przyszłych losowań.
                   </p>
                 </div>
               </div>
@@ -556,9 +537,9 @@ export default function DrawsAnalyticsLabPage() {
                   <div className="rounded-lg bg-muted/50 p-3">
                     <div className="text-xs text-muted-foreground">p-value</div>
                     <div
-                      className={`text-lg font-mono ${moonData.pValue > 0.05 ? "text-green-600" : "text-amber-600"}`}
+                      className={`text-lg font-mono ${(moonData.pValue ?? 1) > 0.05 ? "text-green-600" : "text-amber-600"}`}
                     >
-                      {moonData.pValue.toFixed(4)}
+                      {moonData.pValue?.toFixed(4) ?? "—"}
                     </div>
                   </div>
                 </div>
@@ -566,9 +547,11 @@ export default function DrawsAnalyticsLabPage() {
                 <p className="text-sm text-muted-foreground">Za mało danych.</p>
               )}
               <p className="text-xs text-muted-foreground mt-2">
-                {moonData && moonData.pValue > 0.05
-                  ? "Brak istotnej korelacji — Księżyc nie wpływa na wyniki losowań."
-                  : "Uwaga: wykryto korelację (może być przypadkowa)."}
+                {moonData?.pValue == null
+                  ? "Za mało danych do oceny istotności."
+                  : (moonData.pValue ?? 1) > 0.05
+                    ? "Nie wykryto istotnej korelacji."
+                    : "Uwaga: wykryto korelację (może być przypadkowa)."}
               </p>
             </div>
 
@@ -589,9 +572,9 @@ export default function DrawsAnalyticsLabPage() {
                   <div className="rounded-lg bg-muted/50 p-3">
                     <div className="text-xs text-muted-foreground">p-value</div>
                     <div
-                      className={`text-lg font-mono ${memoryData.pValue > 0.05 ? "text-green-600" : "text-amber-600"}`}
+                      className={`text-lg font-mono ${(memoryData.pValue ?? 1) > 0.05 ? "text-green-600" : "text-amber-600"}`}
                     >
-                      {memoryData.pValue.toFixed(4)}
+                      {memoryData.pValue?.toFixed(4) ?? "—"}
                     </div>
                   </div>
                 </div>
@@ -738,8 +721,11 @@ export default function DrawsAnalyticsLabPage() {
 
               {allDraws.length > 0 && (
                 <div className="mb-4">
-                  <label className="text-xs text-muted-foreground block mb-1">Losowanie odniesienia:</label>
+                  <label htmlFor="reference-draw" className="text-xs text-muted-foreground block mb-1">
+                    Losowanie odniesienia:
+                  </label>
                   <select
+                    id="reference-draw"
                     value={selectedDrawIdx}
                     onChange={(e) => setSelectedDrawIdx(Number(e.target.value))}
                     className="w-full rounded-lg border bg-card p-2 text-sm"

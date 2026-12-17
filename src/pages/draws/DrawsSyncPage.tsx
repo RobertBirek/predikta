@@ -59,7 +59,7 @@ const STATUS_CLASSES: Record<string, string> = {
 export default function DrawsSyncPage() {
   const { data: games } = useDrawGames();
   const [gameId, setGameId] = useState<string | null>(null);
-  const { data: jobs, isLoading, refetch } = useDrawSyncJobs(gameId);
+  const { data: jobs, isLoading } = useDrawSyncJobs(gameId);
   const triggerSync = useTriggerSync();
   const triggerCurrentSync = useTriggerCurrentSync();
   const triggerPrizeSync = useTriggerPrizeSync();
@@ -90,14 +90,7 @@ export default function DrawsSyncPage() {
   const [historyDateFrom, setHistoryDateFrom] = useState("");
   const [historyDateTo, setHistoryDateTo] = useState("");
   const [historyResult, setHistoryResult] = useState<CurrentSyncResult | null>(null);
-  const [gapResult, setGapResult] = useState<Array<{
-    game_name: string;
-    total_draws: number;
-    schedule_count: number;
-    gap_days: number;
-    first_date: string | null;
-    last_date: string | null;
-  }> | null>(null);
+  const gapResult = checkGaps.data?.games;
 
   const handleSync = async () => {
     if (!gameId) return;
@@ -113,7 +106,6 @@ export default function DrawsSyncPage() {
       },
       error: typeof result?.error === "string" ? result.error : undefined,
     });
-    refetch();
   };
 
   const handlePrizeSync = async () => {
@@ -127,7 +119,6 @@ export default function DrawsSyncPage() {
         typeof result?.totals === "object" && result?.totals ? (result.totals as Record<string, number>) : undefined,
       error: typeof result?.error === "string" ? result.error : undefined,
     });
-    refetch();
   };
 
   const handleJackpotSync = async () => {
@@ -141,7 +132,6 @@ export default function DrawsSyncPage() {
         typeof result?.totals === "object" && result?.totals ? (result.totals as Record<string, number>) : undefined,
       error: typeof result?.error === "string" ? result.error : undefined,
     });
-    refetch();
   };
 
   const handleHighestWinsSync = async () => {
@@ -155,14 +145,12 @@ export default function DrawsSyncPage() {
         typeof result?.totals === "object" && result?.totals ? (result.totals as Record<string, number>) : undefined,
       error: typeof result?.error === "string" ? result.error : undefined,
     });
-    refetch();
   };
 
   const handleCurrentSync = async () => {
     setCurrentSyncResult(null);
     const result = await triggerCurrentSync.mutateAsync({});
     setCurrentSyncResult(result);
-    refetch();
   };
 
   const handleHistorySync = async () => {
@@ -174,7 +162,6 @@ export default function DrawsSyncPage() {
         date_to: new Date(historyDateTo + "T23:59:59").toISOString(),
       });
       setHistoryResult(result);
-      refetch();
     } catch (err: unknown) {
       setHistoryResult({
         status: "failed",
@@ -183,12 +170,6 @@ export default function DrawsSyncPage() {
         error: err instanceof Error ? err.message : "Nieznany błąd synchronizacji.",
       });
     }
-  };
-
-  const handleCheckGaps = async () => {
-    setGapResult(null);
-    const result = await checkGaps.mutateAsync();
-    setGapResult(result.games);
   };
 
   return (
@@ -223,8 +204,11 @@ export default function DrawsSyncPage() {
         </p>
         <div className="flex items-center gap-3 flex-wrap">
           <div>
-            <label className="text-xs text-muted-foreground block mb-1">Data od</label>
+            <label htmlFor="sync-from" className="text-xs text-muted-foreground block mb-1">
+              Data od
+            </label>
             <input
+              id="sync-from"
               type="date"
               value={historyDateFrom}
               onChange={(e) => setHistoryDateFrom(e.target.value)}
@@ -232,8 +216,11 @@ export default function DrawsSyncPage() {
             />
           </div>
           <div>
-            <label className="text-xs text-muted-foreground block mb-1">Data do</label>
+            <label htmlFor="sync-to" className="text-xs text-muted-foreground block mb-1">
+              Data do
+            </label>
             <input
+              id="sync-to"
               type="date"
               value={historyDateTo}
               onChange={(e) => setHistoryDateTo(e.target.value)}
@@ -273,53 +260,53 @@ export default function DrawsSyncPage() {
           <h3 className="font-medium text-sm">Analiza luk w danych</h3>
         </div>
         <p className="text-sm text-muted-foreground">
-          Sprawdź, które gry mają braki w historycznych wynikach względem oczekiwanej liczby losowań.
+          Porównanie godzin wyników od 10 grudnia 2026 r. według kalendarza w strefie Europe/Warsaw. Punktem odniesienia
+          jest tydzień 10–16 grudnia. Brak wyniku o danej godzinie może wynikać z opóźnienia publikacji lub zmiany
+          harmonogramu.
         </p>
         <button
-          onClick={handleCheckGaps}
+          onClick={() => checkGaps.mutate()}
           disabled={checkGaps.isPending}
           className="px-4 py-2 bg-primary text-primary-foreground rounded text-sm disabled:opacity-50"
         >
           {checkGaps.isPending ? "Sprawdzanie..." : "Sprawdź luki"}
         </button>
+        {checkGaps.isError && <p role="alert">Nie udało się sprawdzić luk w wynikach.</p>}
         {gapResult && (
           <div className="space-y-2 mt-2">
-            {gapResult.filter((g) => g.gap_days > 0).length === 0 ? (
-              <p className="text-sm text-green-600">Brak wykrytych luk — wszystkie gry mają kompletne dane.</p>
-            ) : (
-              gapResult
-                .filter((g) => g.gap_days > 0)
-                .map((g) => (
-                  <div key={g.game_name} className="flex items-center justify-between rounded-lg border p-3 text-sm">
-                    <div>
-                      <div className="font-medium">{g.game_name}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {g.first_date ?? "—"} – {g.last_date ?? "—"} • {g.total_draws} / {g.schedule_count} losowań
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-amber-600 font-mono">{g.gap_days} luk</span>
-                    </div>
-                  </div>
-                ))
+            {gapResult.length === 0 && <p className="text-sm">Brak aktywnych gier.</p>}
+            {gapResult.some((g) => g.is_interval) && (
+              <p className="text-sm text-muted-foreground">
+                W grach szybkich porównujemy minuty według obecnego interwału. Przesunięcia godzin i opóźnienia
+                synchronizacji mogą zawyżać liczbę braków.
+              </p>
             )}
-            {gapResult.filter((g) => g.gap_days === 0).length > 0 && (
-              <details className="text-xs text-muted-foreground mt-2">
-                <summary className="cursor-pointer hover:text-foreground">
-                  Pokaż gry bez luk ({gapResult.filter((g) => g.gap_days === 0).length})
-                </summary>
-                <div className="space-y-1 mt-2">
-                  {gapResult
-                    .filter((g) => g.gap_days === 0)
-                    .map((g) => (
-                      <div key={g.game_name} className="flex justify-between py-1">
-                        <span>{g.game_name}</span>
-                        <span className="text-green-600">{g.total_draws} wyników</span>
-                      </div>
-                    ))}
+            {gapResult.map((g) => (
+              <div key={g.game_id} className="rounded-lg border p-3 text-sm">
+                <div className="font-medium">
+                  {g.game_name}
+                  {g.is_interval ? " · gra szybka" : ""}
                 </div>
-              </details>
-            )}
+                {g.missing_draws == null ? (
+                  <p>
+                    {g.first_date
+                      ? "Brak terminów do porównania w aktywnym harmonogramie."
+                      : "Brak wyników do analizy."}
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      Brakujące terminy: {g.missing_draws} · Dni z brakami: {g.gap_days}
+                    </p>
+                    {g.last_missing && <p>Ostatni brakujący termin: {g.last_missing}</p>}
+                    <p className="text-xs text-muted-foreground">
+                      Wyniki: {g.total_draws} ({g.first_date} – {g.last_date}) · Oczekiwane terminy: {g.schedule_count}{" "}
+                      · Ostatni oczekiwany: {g.last_expected}
+                    </p>
+                  </>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -388,6 +375,7 @@ export default function DrawsSyncPage() {
         {games?.map((g: DrawGame) => (
           <button
             key={g.id}
+            aria-pressed={gameId === g.id}
             onClick={() => {
               setGameId(g.id);
               setSyncResult(null);

@@ -14,7 +14,7 @@ ${entries.map((e) => `  <url>
 </urlset>`;
 
   return (
-    <pre className="mx-auto max-w-2xl overflow-auto rounded-lg border bg-card p-6 text-xs font-mono">
+    <pre tabIndex={0} className="mx-auto max-w-2xl overflow-auto rounded-lg border bg-card p-6 text-xs font-mono">
       {xml}
     </pre>
   );
@@ -37,8 +37,8 @@ export default function SitemapPage() {
 
     supabase.from('blog_posts').select('slug, updated_at').eq('is_published', true).then(({ data }) => {
       const blogEntries = (data ?? []).map((p) => ({
-        loc: `/blog/${p.slug}`,
-        lastmod: new Date(p.updated_at).toISOString().split('T')[0],
+        loc: `/blog/${encodeURIComponent(p.slug)}`,
+        lastmod: p.updated_at && Number.isFinite(Date.parse(p.updated_at)) ? new Date(p.updated_at).toISOString().slice(0,10) : undefined,
         priority: '0.6',
       }));
       setEntries([...staticEntries, ...blogEntries]);

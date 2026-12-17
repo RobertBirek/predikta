@@ -138,11 +138,8 @@ DROP TABLE IF EXISTS staging_id_map;
 CREATE TABLE staging_id_map AS
 SELECT sdr.old_id AS old_draw_result_id, dr.id AS new_draw_result_id
 FROM staging_draw_results sdr
-JOIN draw_results dr ON dr.dedupe_key = (
-  SELECT key FROM draw_games dg WHERE dg.id = (
-    SELECT predikta_id FROM staging_game_map WHERE analyzer_id = sdr.old_game_id
-  )
-) || '-' || sdr.draw_system_id;
+JOIN staging_game_map gm ON gm.analyzer_id = sdr.old_game_id
+JOIN draw_results dr ON dr.game_id = gm.predikta_id AND dr.draw_system_id = sdr.draw_system_id;
 SQL
 
 echo "=== Phase 6: COPY prize_tiers CSV into staging ==="

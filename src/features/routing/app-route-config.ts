@@ -329,7 +329,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
   },
   {
     path: "/draws/ai-vs-random",
-    label: "AI vs Random",
+    label: "Porównanie strategii",
     icon: Dices,
     section: "user",
     moduleKey: "domain_draws",

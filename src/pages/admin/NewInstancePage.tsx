@@ -1,27 +1,27 @@
-import { useState, useMemo } from 'react';
-import { z } from 'zod';
-import YAML from 'yaml';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Copy, Download, FileJson, Terminal, ChevronDown, ChevronUp } from 'lucide-react';
-import { toast } from 'sonner';
+import { useState, useMemo } from "react";
+import { z } from "zod";
+import YAML from "yaml";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Copy, Download, FileJson, Terminal, ChevronDown, ChevronUp } from "lucide-react";
+import { toast } from "sonner";
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 const manifestSchema = z.object({
-  slug: z.string().regex(slugPattern, 'Tylko małe litery, cyfry i myślniki'),
-  name: z.string().min(1, 'Nazwa jest wymagana'),
-  baseUrl: z.string().url('Nieprawidłowy URL').min(1),
+  slug: z.string().regex(slugPattern, "Tylko małe litery, cyfry i myślniki"),
+  name: z.string().min(1, "Nazwa jest wymagana"),
+  baseUrl: z.string().url("Nieprawidłowy URL").min(1),
   additionalRedirectUrls: z.string().optional(),
-  supabaseBaseUrl: z.string().url('Nieprawidłowy URL').min(1),
-  supabaseProjectId: z.string().min(1, 'ID projektu jest wymagane'),
-  composeProjectName: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/, 'Bezpieczna nazwa Docker'),
-  dataRoot: z.string().min(1, 'Ścieżka danych jest wymagana'),
+  supabaseBaseUrl: z.string().url("Nieprawidłowy URL").min(1),
+  supabaseProjectId: z.string().min(1, "ID projektu jest wymagane"),
+  composeProjectName: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/, "Bezpieczna nazwa Docker"),
+  dataRoot: z.string().min(1, "Ścieżka danych jest wymagana"),
   bindIp: z.string().min(1),
   webPort: z.coerce.number().int().positive().max(65535),
   kongPort: z.coerce.number().int().positive().max(65535),
@@ -36,45 +36,43 @@ const manifestSchema = z.object({
 });
 
 const toSlug = (s: string) =>
-  s.toLowerCase()
-    .replace(/[^\w\s-]/g, '')
-    .replace(/[\s_]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    || '';
+  s
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, "")
+    .replace(/[\s_]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "";
 
 const deriveSupabaseUrl = (baseUrl: string) => {
   try {
     const url = new URL(baseUrl);
     const host = url.hostname;
-    const supabaseHost = host.startsWith('admin.')
-      ? 'supabase.' + host.slice(6)
-      : 'supabase.' + host;
+    const supabaseHost = host.startsWith("admin.") ? "supabase." + host.slice(6) : "supabase." + host;
     return `${url.protocol}//${supabaseHost}`;
   } catch {
-    return '';
+    return "";
   }
 };
 
 const ADVANCED_FIELDS: { key: string; label: string; placeholder: string; type?: string; hint?: string }[] = [
-  { key: 'supabaseProjectId', label: 'ID projektu Supabase', placeholder: 'Auto: slug' },
-  { key: 'composeProjectName', label: 'Nazwa projektu Docker', placeholder: 'Auto: slug' },
-  { key: 'additionalRedirectUrls', label: 'Dodatkowe URL-e przekierowań (CSV)', placeholder: '' },
-  { key: 'dataRoot', label: 'Katalog danych (DATA_ROOT)', placeholder: './volumes' },
-  { key: 'bindIp', label: 'Bind IP', placeholder: '127.0.0.1' },
-  { key: 'webPort', label: 'Web port', placeholder: '8080', type: 'number' },
-  { key: 'kongPort', label: 'Kong port', placeholder: '8000', type: 'number' },
-  { key: 'studioPort', label: 'Studio port', placeholder: '3000', type: 'number' },
-  { key: 'metaPort', label: 'Meta port', placeholder: '8081', type: 'number' },
-  { key: 'appVersion', label: 'Wersja aplikacji', placeholder: '0.1.0' },
-  { key: 'gitSha', label: 'Git SHA', placeholder: 'local' },
-  { key: 'imageWeb', label: 'Obraz web', placeholder: 'admincore-web:local' },
-  { key: 'imageApi', label: 'Obraz API', placeholder: 'admincore-api:local' },
-  { key: 'imageFunctions', label: 'Obraz functions', placeholder: 'admincore-functions:local' },
+  { key: "supabaseProjectId", label: "ID projektu Supabase", placeholder: "Auto: slug" },
+  { key: "composeProjectName", label: "Nazwa projektu Docker", placeholder: "Auto: slug" },
+  { key: "additionalRedirectUrls", label: "Dodatkowe URL-e przekierowań (CSV)", placeholder: "" },
+  { key: "dataRoot", label: "Katalog danych (DATA_ROOT)", placeholder: "./volumes" },
+  { key: "bindIp", label: "Bind IP", placeholder: "127.0.0.1" },
+  { key: "webPort", label: "Web port", placeholder: "8080", type: "number" },
+  { key: "kongPort", label: "Kong port", placeholder: "8000", type: "number" },
+  { key: "studioPort", label: "Studio port", placeholder: "3000", type: "number" },
+  { key: "metaPort", label: "Meta port", placeholder: "8081", type: "number" },
+  { key: "appVersion", label: "Wersja aplikacji", placeholder: "0.1.0" },
+  { key: "gitSha", label: "Git SHA", placeholder: "local" },
+  { key: "imageWeb", label: "Obraz web", placeholder: "admincore-web:local" },
+  { key: "imageApi", label: "Obraz API", placeholder: "admincore-api:local" },
+  { key: "imageFunctions", label: "Obraz functions", placeholder: "admincore-functions:local" },
   {
-    key: 'disabledModules',
-    label: 'Wyłączone moduły (CSV)',
-    placeholder: 'np. payments, api_admin',
-    hint: 'Klucze: payments, payments_admin, api_admin, ai_admin, webhooks_admin, analytics_admin, widgetlab_admin',
+    key: "disabledModules",
+    label: "Wyłączone moduły (CSV)",
+    placeholder: "np. payments, api_admin",
+    hint: "Klucze: payments, payments_admin, api_admin, ai_admin, webhooks_admin, analytics_admin, widgetlab_admin",
   },
 ];
 
@@ -109,35 +107,40 @@ const buildYaml = (values: Record<string, string>) => {
     },
     modules: {
       disabled: values.disabledModules
-        ? values.disabledModules.split(',').map((s) => s.trim()).filter(Boolean)
+        ? values.disabledModules
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
         : [],
     },
   };
 
   if (values.additionalRedirectUrls) {
-    (data.app as Record<string, unknown>).additionalRedirectUrls =
-      values.additionalRedirectUrls.split(',').map((s) => s.trim()).filter(Boolean);
+    (data.app as Record<string, unknown>).additionalRedirectUrls = values.additionalRedirectUrls
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
   }
 
   return YAML.stringify(data, { lineWidth: 120 });
 };
 
 const downloadYaml = (yaml: string, slug: string) => {
-  const blob = new Blob([yaml], { type: 'text/yaml' });
+  const blob = new Blob([yaml], { type: "text/yaml" });
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
+  const a = document.createElement("a");
   a.href = url;
-  a.download = `instances/${slug || 'app'}.instance.yaml`;
+  a.download = `instances/${slug || "app"}.instance.yaml`;
   a.click();
   URL.revokeObjectURL(url);
 };
 
 export default function NewInstancePage() {
-  const [name, setName] = useState('');
-  const [baseUrl, setBaseUrl] = useState('');
+  const [name, setName] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [previewTab, setPreviewTab] = useState<'yaml' | 'cli'>('yaml');
+  const [previewTab, setPreviewTab] = useState<"yaml" | "cli">("yaml");
 
   const slug = useMemo(() => toSlug(name), [name]);
   const supabaseUrl = useMemo(() => deriveSupabaseUrl(baseUrl), [baseUrl]);
@@ -150,19 +153,19 @@ export default function NewInstancePage() {
       supabaseBaseUrl: supabaseUrl,
       supabaseProjectId: slug,
       composeProjectName: slug,
-      additionalRedirectUrls: '',
-      dataRoot: './volumes',
-      bindIp: '127.0.0.1',
-      webPort: '8080',
-      kongPort: '8000',
-      studioPort: '3000',
-      metaPort: '8081',
-      appVersion: '0.1.0',
-      gitSha: 'local',
-      imageWeb: 'admincore-web:local',
-      imageApi: 'admincore-api:local',
-      imageFunctions: 'admincore-functions:local',
-      disabledModules: '',
+      additionalRedirectUrls: "",
+      dataRoot: "./volumes",
+      bindIp: "127.0.0.1",
+      webPort: "8080",
+      kongPort: "8000",
+      studioPort: "3000",
+      metaPort: "8081",
+      appVersion: "0.1.0",
+      gitSha: "local",
+      imageWeb: "admincore-web:local",
+      imageApi: "admincore-api:local",
+      imageFunctions: "admincore-functions:local",
+      disabledModules: "",
     };
     for (const [k, v] of Object.entries(overrides)) {
       if (v) m[k] = v;
@@ -173,20 +176,20 @@ export default function NewInstancePage() {
   const validation = useMemo(() => manifestSchema.safeParse(merged), [merged]);
 
   const yamlOutput = useMemo(() => {
-    if (!name || !baseUrl) return '# Wypełnij nazwę aplikacji i adres URL, aby wygenerować manifest.';
-    if (!validation.success) return '# Nieprawidłowa konfiguracja — sprawdź wartości';
+    if (!name || !baseUrl) return "# Wypełnij nazwę aplikacji i adres URL, aby wygenerować manifest.";
+    if (!validation.success) return "# Nieprawidłowa konfiguracja — sprawdź wartości";
     return buildYaml(merged);
   }, [name, baseUrl, merged, validation.success]);
 
   const cliCommand = slug
     ? `npm run instance:provision -- --manifest instances/${slug}.instance.yaml`
-    : 'npm run instance:provision -- --manifest instances/<app-slug>.instance.yaml';
+    : "npm run instance:provision -- --manifest instances/<app-slug>.instance.yaml";
 
   const isValid = validation.success && name.length > 0 && baseUrl.length > 0;
 
   const copyToClipboard = async (text: string) => {
     await navigator.clipboard.writeText(text);
-    toast.success('Skopiowano do schowka');
+    toast.success("Skopiowano do schowka");
   };
 
   const setOverride = (key: string, value: string) => {
@@ -205,9 +208,9 @@ export default function NewInstancePage() {
 
   const derived = useMemo(
     () => [
-      { label: 'Identyfikator (slug)', value: slug || '—' },
-      { label: 'URL Supabase', value: supabaseUrl || '—' },
-      { label: 'Nazwa projektu Docker', value: slug || '—' },
+      { label: "Identyfikator (slug)", value: slug || "—" },
+      { label: "URL Supabase", value: supabaseUrl || "—" },
+      { label: "Nazwa projektu Docker", value: slug || "—" },
     ],
     [slug, supabaseUrl],
   );
@@ -217,8 +220,8 @@ export default function NewInstancePage() {
       <div>
         <h1 className="text-2xl font-bold">Nowa instancja</h1>
         <p className="text-muted-foreground">
-          Kreator manifestu nowej aplikacji opartej na AdminCore.
-          Po wygenerowaniu manifestu uruchom provisioning na docelowym VPS.
+          Kreator manifestu nowej aplikacji opartej na AdminCore. Po wygenerowaniu manifestu uruchom provisioning na
+          docelowym VPS.
         </p>
       </div>
 
@@ -233,12 +236,7 @@ export default function NewInstancePage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="name">Nazwa aplikacji</Label>
-              <Input
-                id="name"
-                placeholder="Moja Aplikacja"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
+              <Input id="name" placeholder="Moja Aplikacja" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="baseUrl">Adres panelu admina</Label>
@@ -248,11 +246,9 @@ export default function NewInstancePage() {
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
               />
-              {baseUrl &&
-                !validation.success &&
-                validation.error?.issues.some((i) => i.path.includes('baseUrl')) && (
-                  <p className="text-xs text-destructive">Nieprawidłowy URL</p>
-                )}
+              {baseUrl && !validation.success && validation.error?.issues.some((i) => i.path.includes("baseUrl")) && (
+                <p className="text-xs text-destructive">Nieprawidłowy URL</p>
+              )}
             </div>
           </div>
 
@@ -297,8 +293,8 @@ export default function NewInstancePage() {
                     <Input
                       id={`adv-${field.key}`}
                       placeholder={field.placeholder}
-                      type={field.type || 'text'}
-                      value={overrides[field.key] ?? ''}
+                      type={field.type || "text"}
+                      value={overrides[field.key] ?? ""}
                       onChange={(e) => setOverride(field.key, e.target.value)}
                     />
                     {field.hint && <p className="text-xs text-muted-foreground">{field.hint}</p>}
@@ -323,7 +319,7 @@ export default function NewInstancePage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Tabs value={previewTab} onValueChange={(v) => setPreviewTab(v as 'yaml' | 'cli')}>
+          <Tabs value={previewTab} onValueChange={(v) => setPreviewTab(v as "yaml" | "cli")}>
             <TabsList className="mb-4">
               <TabsTrigger value="yaml">
                 <FileJson className="h-4 w-4 mr-1" />
@@ -337,7 +333,13 @@ export default function NewInstancePage() {
 
             <TabsContent value="yaml">
               <div className="relative">
-                <pre className="rounded-lg bg-muted p-4 text-xs overflow-x-auto max-h-96">{yamlOutput}</pre>
+                <pre
+                  tabIndex={0}
+                  aria-label="Podgląd YAML"
+                  className="rounded-lg bg-muted p-4 text-xs overflow-auto max-h-96"
+                >
+                  {yamlOutput}
+                </pre>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -352,7 +354,9 @@ export default function NewInstancePage() {
 
             <TabsContent value="cli">
               <div className="relative">
-                <pre className="rounded-lg bg-muted p-4 text-xs">{cliCommand}</pre>
+                <pre tabIndex={0} aria-label="Polecenie CLI" className="overflow-auto rounded-lg bg-muted p-4 text-xs">
+                  {cliCommand}
+                </pre>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -366,7 +370,7 @@ export default function NewInstancePage() {
             </TabsContent>
           </Tabs>
 
-          <div className="flex gap-2 mt-4">
+          <div className="flex flex-wrap gap-2 mt-4">
             <Button disabled={!isValid} onClick={() => downloadYaml(yamlOutput, slug)}>
               <Download className="h-4 w-4 mr-1" />
               Pobierz manifest
@@ -389,7 +393,9 @@ export default function NewInstancePage() {
             <li>
               Opcjonalnie rozwiń <strong>Zaawansowane</strong>, by nadpisać poszczególne wartości.
             </li>
-            <li>Pobierz plik manifestu (<code>.instance.yaml</code>).</li>
+            <li>
+              Pobierz plik manifestu (<code>.instance.yaml</code>).
+            </li>
             <li>
               Przenieś plik do katalogu <code>instances/</code> w checkoutcie AdminCore na docelowym VPS.
             </li>
@@ -397,11 +403,11 @@ export default function NewInstancePage() {
               Uruchom provisioning: <code>{cliCommand}</code>
             </li>
             <li>
-              Po zakończeniu otwórz przeglądarkę na <code>{baseUrl || 'https://...'}</code>.
+              Po zakończeniu otwórz przeglądarkę na <code>{baseUrl || "https://..."}</code>.
             </li>
             <li>
-              Jeśli factory zwróci <code>needs_setup</code>, przejdź przez <code>/setup</code>, aby utworzyć
-              pierwszego super_admina.
+              Jeśli factory zwróci <code>needs_setup</code>, przejdź przez <code>/setup</code>, aby utworzyć pierwszego
+              super_admina.
             </li>
           </ol>
         </CardContent>

@@ -52,12 +52,12 @@ export default function DrawsDreamPage() {
           />
         </label>
 
-        <div className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+        <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
           <Checkbox checked={consent} onCheckedChange={(checked) => setConsent(checked === true)} />
           <span className="leading-6 text-muted-foreground">
             Zgadzam się na wysłanie słów kluczowych do providera AI w celu interpretacji.
           </span>
-        </div>
+        </label>
 
         <button
           onClick={handleGenerate}

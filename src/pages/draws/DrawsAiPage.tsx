@@ -60,6 +60,13 @@ function AiExplanationCard({ explanation }: { explanation: DrawAiExplanationWith
         ) : null}
       </div>
 
+      {(explanation.draw_results?.draw_result_reviews ||
+        (explanation.draw_results?.updated_at &&
+          Date.parse(explanation.draw_results.updated_at) > Date.parse(explanation.created_at))) && (
+        <p className="text-sm text-amber-800 dark:text-amber-200">
+          Wynik zmienił się lub czeka na weryfikację. Wyjaśnienie może być nieaktualne.
+        </p>
+      )}
       <p className="whitespace-pre-wrap text-sm leading-6 text-foreground/90">
         {explanation.explanation ?? "Brak treści wyjaśnienia."}
       </p>
@@ -151,6 +158,7 @@ export default function DrawsAiPage() {
       <div className="flex gap-2 flex-wrap">
         <button
           type="button"
+          aria-pressed={!gameId}
           onClick={() => setGameId(null)}
           className={`rounded-md px-3 py-1.5 text-sm ${!gameId ? "bg-primary text-primary-foreground" : "bg-muted"}`}
         >
@@ -160,6 +168,7 @@ export default function DrawsAiPage() {
           <button
             key={game.id}
             type="button"
+            aria-pressed={gameId === game.id}
             onClick={() => setGameId(game.id)}
             className={`rounded-md px-3 py-1.5 text-sm ${gameId === game.id ? "bg-primary text-primary-foreground" : "bg-muted"}`}
           >

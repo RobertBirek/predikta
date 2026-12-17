@@ -1,18 +1,19 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import type { z } from 'zod';
-import { supabase } from '@/integrations/supabase/client';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Loader2 } from 'lucide-react';
-import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
-import { useBrandingLogo } from '@/hooks/useBrandingLogo';
-import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter';
-import { PasswordInput } from '@/components/PasswordInput';
-import { passwordWithConfirm } from '@/features/shared/forms/schemas';
-import { notify, MSG } from '@/features/shared/helpers/messages';
+import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Loader2 } from "lucide-react";
+import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from "@/components/ui/form";
+import { useBrandingLogo } from "@/hooks/useBrandingLogo";
+import { PrediktaMark } from "@/components/brand/PrediktaLogo";
+import { PasswordStrengthMeter } from "@/components/PasswordStrengthMeter";
+import { PasswordInput } from "@/components/PasswordInput";
+import { passwordWithConfirm } from "@/features/shared/forms/schemas";
+import { notify, MSG } from "@/features/shared/helpers/messages";
 
 type ResetForm = z.infer<typeof passwordWithConfirm>;
 
@@ -23,14 +24,14 @@ export default function ResetPasswordPage() {
 
   const form = useForm<ResetForm>({
     resolver: zodResolver(passwordWithConfirm),
-    defaultValues: { password: '', confirmPassword: '' },
+    defaultValues: { password: "", confirmPassword: "" },
   });
-  const passwordValue = form.watch('password');
+  const passwordValue = form.watch("password");
 
   useEffect(() => {
     // Check for recovery token in URL
     const hashParams = new URLSearchParams(window.location.hash.substring(1));
-    if (hashParams.get('type') === 'recovery') {
+    if (hashParams.get("type") === "recovery") {
       setReady(true);
     } else {
       // Also check if user already has a session from the recovery link
@@ -45,8 +46,8 @@ export default function ResetPasswordPage() {
     if (error) {
       notify.error(MSG.ACTION_ERROR, error.message);
     } else {
-      notify.success(MSG.UPDATED, 'Hasło zostało zmienione');
-      navigate('/dashboard');
+      notify.success(MSG.UPDATED, "Hasło zostało zmienione");
+      navigate("/dashboard");
     }
   };
 
@@ -68,9 +69,7 @@ export default function ResetPasswordPage() {
             ) : squareLogo ? (
               <img src={squareLogo} alt={appName} className="h-12 w-12 object-contain" loading="lazy" />
             ) : (
-              <div className="h-12 w-12 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold text-xl">
-                {appName?.charAt(0) || "S"}
-              </div>
+              <PrediktaMark size={48} alt={appName} />
             )}
           </div>
           <CardTitle className="text-2xl">Nowe hasło</CardTitle>
@@ -79,17 +78,33 @@ export default function ResetPasswordPage() {
         <CardContent>
           <Form {...form}>
             <form onSubmit={form.handleSubmit(handleSubmit)} noValidate className="space-y-4">
-              <FormField control={form.control} name="password" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Nowe hasło</FormLabel>
-                  <FormControl><PasswordInput placeholder="Min. 8 znaków" {...field} /></FormControl>
-                  <PasswordStrengthMeter password={passwordValue} />
-                  <FormMessage />
-                </FormItem>
-              )} />
-              <FormField control={form.control} name="confirmPassword" render={({ field }) => (
-                <FormItem><FormLabel>Potwierdź hasło</FormLabel><FormControl><PasswordInput {...field} /></FormControl><FormMessage /></FormItem>
-              )} />
+              <FormField
+                control={form.control}
+                name="password"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Nowe hasło</FormLabel>
+                    <FormControl>
+                      <PasswordInput placeholder="Min. 8 znaków" {...field} />
+                    </FormControl>
+                    <PasswordStrengthMeter password={passwordValue} />
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="confirmPassword"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Potwierdź hasło</FormLabel>
+                    <FormControl>
+                      <PasswordInput {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
               <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
                 {form.formState.isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Zmień hasło

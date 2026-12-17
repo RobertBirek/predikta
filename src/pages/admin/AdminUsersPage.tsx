@@ -372,7 +372,7 @@ export default function AdminUsersPage() {
             emptyDescription="Brak wyników dla wybranych filtrów."
             filters={
               <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-40">
+                <SelectTrigger aria-label="Status konta" className="w-40">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

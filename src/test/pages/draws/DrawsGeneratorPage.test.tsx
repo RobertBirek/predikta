@@ -78,7 +78,11 @@ describe("DrawsGeneratorPage", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Zapisz zestaw" }));
+    const save = screen.getByRole("button", { name: "Zapisz zestaw" });
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getAllByRole("button", { name: "1" })[1]);
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
 
     // Czekamy, aż przycisk "Wyjaśnij AI" faktycznie się pojawi — renderuje się
     // dopiero po zakończeniu async `handleSave` (setSavedSetId). Inaczej test

@@ -157,7 +157,7 @@ export default function AdminAuditLogPage() {
             pageSizeOptions={[10, 25, 50, 100]}
             filters={
               <Select value={actionFilter} onValueChange={setActionFilter}>
-                <SelectTrigger className="w-52">
+                <SelectTrigger aria-label="Rodzaj akcji" className="w-52">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

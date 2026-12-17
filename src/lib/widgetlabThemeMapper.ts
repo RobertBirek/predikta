@@ -16,10 +16,7 @@ import { z } from "zod";
 
 const HEX_COLOR_REGEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
-const hexColor = z
-  .string()
-  .trim()
-  .regex(HEX_COLOR_REGEX, { message: "Nieprawidłowy kolor HEX" });
+const hexColor = z.string().trim().regex(HEX_COLOR_REGEX, { message: "Nieprawidłowy kolor HEX" });
 
 const colorsSchema = z
   .record(z.string(), hexColor)
@@ -65,7 +62,7 @@ const motionShape = z
 
 export const WidgetLabThemeSchema = z.object({
   schema_version: z.literal("1.1", {
-    errorMap: () => ({ message: "Wymagane schema_version: '1.1'" }),
+    error: "Wymagane schema_version: '1.1'",
   }),
   name: z.string().trim().min(1).max(120),
   slug: z
@@ -337,9 +334,10 @@ function mapSpacing(spacing: Record<string, string> | undefined): Record<string,
   return out;
 }
 
-function mapOverrides(
-  overrides: Record<string, Record<string, string>> | undefined,
-): { overrides: Record<string, Record<string, string>>; skipped: string[] } {
+function mapOverrides(overrides: Record<string, Record<string, string>> | undefined): {
+  overrides: Record<string, Record<string, string>>;
+  skipped: string[];
+} {
   const out: Record<string, Record<string, string>> = {};
   const skipped: string[] = [];
   if (!overrides) return { overrides: out, skipped };
@@ -354,9 +352,7 @@ function mapOverrides(
     for (const [propRaw, value] of Object.entries(props)) {
       const prop = PROP_ALIASES[propRaw] ?? propRaw;
       if (!ALLOWED_PROPS.has(prop)) {
-        skipped.push(
-          `tokens.componentOverrides.${component}.${propRaw} — właściwość spoza obsługiwanej listy`,
-        );
+        skipped.push(`tokens.componentOverrides.${component}.${propRaw} — właściwość spoza obsługiwanej listy`);
         continue;
       }
       if (typeof value === "string" && value.length <= 500) {
@@ -380,10 +376,7 @@ function mapOverrides(
  *  - `dark`   → wypełnia tylko pola dark
  *  - `both`   → wypełnia oba zestawy tymi samymi kolorami
  */
-export function mapWidgetLabToBrandingTheme(
-  theme: WidgetLabTheme,
-  target: ImportTargetMode,
-): MapResult {
+export function mapWidgetLabToBrandingTheme(theme: WidgetLabTheme, target: ImportTargetMode): MapResult {
   const tokens_json: Record<string, string> = {};
   const globalOverrides: Record<string, string> = {};
   const skipped: string[] = [];
@@ -406,20 +399,14 @@ export function mapWidgetLabToBrandingTheme(
   let border_radius: string | null = null;
   if (theme.tokens.radius) {
     border_radius =
-      theme.tokens.radius.md ??
-      theme.tokens.radius.DEFAULT ??
-      Object.values(theme.tokens.radius)[0] ??
-      null;
+      theme.tokens.radius.md ?? theme.tokens.radius.DEFAULT ?? Object.values(theme.tokens.radius)[0] ?? null;
   }
 
   // Box shadow (preferuj 'md', potem 'DEFAULT', potem pierwszy)
   let box_shadow: string | null = null;
   if (theme.tokens.shadows) {
     box_shadow =
-      theme.tokens.shadows.md ??
-      theme.tokens.shadows.DEFAULT ??
-      Object.values(theme.tokens.shadows)[0] ??
-      null;
+      theme.tokens.shadows.md ?? theme.tokens.shadows.DEFAULT ?? Object.values(theme.tokens.shadows)[0] ?? null;
   }
 
   // Borders (semantyczne, opcjonalne)
@@ -459,9 +446,7 @@ export function mapWidgetLabToBrandingTheme(
   // Typography / Spacing / Overrides
   const typography_json = mapTypography(theme.tokens.typography as Record<string, unknown> | undefined);
   const spacing_json = mapSpacing(theme.tokens.spacing);
-  const { overrides: overrides_json, skipped: overrideSkipped } = mapOverrides(
-    theme.tokens.componentOverrides,
-  );
+  const { overrides: overrides_json, skipped: overrideSkipped } = mapOverrides(theme.tokens.componentOverrides);
   if (Object.keys(globalOverrides).length > 0) {
     overrides_json.global = { ...(overrides_json.global ?? {}), ...globalOverrides };
   }
@@ -529,13 +514,15 @@ export function mapWidgetLabToBrandingTheme(
 }
 
 /** Bezpieczne parsowanie tekstu JSON i walidacja zod. */
-export function parseWidgetLabJson(input: string): {
-  ok: true;
-  theme: WidgetLabTheme;
-} | {
-  ok: false;
-  error: string;
-} {
+export function parseWidgetLabJson(input: string):
+  | {
+      ok: true;
+      theme: WidgetLabTheme;
+    }
+  | {
+      ok: false;
+      error: string;
+    } {
   let raw: unknown;
   try {
     raw = JSON.parse(input);

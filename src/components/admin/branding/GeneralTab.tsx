@@ -21,12 +21,20 @@ export default function GeneralTab({
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-2">
-            <Label>Nazwa aplikacji</Label>
-            <Input value={branding?.app_name || ""} onChange={(e) => onUpdate("app_name", e.target.value)} />
+            <Label htmlFor="app-name">Nazwa aplikacji</Label>
+            <Input
+              id="app-name"
+              value={branding?.app_name || ""}
+              onChange={(e) => onUpdate("app_name", e.target.value)}
+            />
           </div>
           <div className="space-y-2">
-            <Label>Opis</Label>
-            <Input value={branding?.app_description || ""} onChange={(e) => onUpdate("app_description", e.target.value)} />
+            <Label htmlFor="app-description">Opis</Label>
+            <Input
+              id="app-description"
+              value={branding?.app_description || ""}
+              onChange={(e) => onUpdate("app_description", e.target.value)}
+            />
           </div>
         </CardContent>
       </Card>
@@ -37,22 +45,25 @@ export default function GeneralTab({
           <CardDescription>Motyw wyświetlany nowym użytkownikom i gościom</CardDescription>
         </CardHeader>
         <CardContent>
-          <Select
-            value={branding?.default_theme || "system"}
-            onValueChange={(v) => onUpdate("default_theme", v)}
-          >
-            <SelectTrigger className="w-[280px]">
+          <Select value={branding?.default_theme || "system"} onValueChange={(v) => onUpdate("default_theme", v)}>
+            <SelectTrigger aria-label="Domyślny motyw" className="w-full max-w-[280px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="system">
-                <span className="flex items-center gap-2"><Monitor className="h-4 w-4" /> Systemowy</span>
+                <span className="flex items-center gap-2">
+                  <Monitor className="h-4 w-4" /> Systemowy
+                </span>
               </SelectItem>
               <SelectItem value="light">
-                <span className="flex items-center gap-2"><Sun className="h-4 w-4" /> Jasny</span>
+                <span className="flex items-center gap-2">
+                  <Sun className="h-4 w-4" /> Jasny
+                </span>
               </SelectItem>
               <SelectItem value="dark">
-                <span className="flex items-center gap-2"><Moon className="h-4 w-4" /> Ciemny</span>
+                <span className="flex items-center gap-2">
+                  <Moon className="h-4 w-4" /> Ciemny
+                </span>
               </SelectItem>
             </SelectContent>
           </Select>

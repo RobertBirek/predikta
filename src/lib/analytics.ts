@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { isTrackingConsentGranted, subscribeToCookieConsent } from "@/lib/cookieConsent";
 
 export type PublicAnalyticsConfig = {
   enabled: boolean;
@@ -60,11 +61,27 @@ export function injectGoogleTagManager(containerId: string, doc: Document = docu
 }
 
 export async function initializeAnalytics() {
+  if (!isTrackingConsentGranted()) return;
+
   try {
     const config = await fetchPublicAnalyticsConfig();
-    if (!config.enabled) return;
+    if (!config.enabled || !isTrackingConsentGranted()) return;
     injectGoogleTagManager(config.gtm_container_id ?? "");
   } catch {
     // Analytics must never block application bootstrap.
   }
+}
+
+export function watchAnalyticsConsent(reload = () => window.location.reload()) {
+  const sync = () => {
+    if (isTrackingConsentGranted()) {
+      void initializeAnalytics();
+    } else if (document.querySelector(`script[id^="${GTM_SCRIPT_ID_PREFIX}"]`)) {
+      // Removing the script alone leaves third-party listeners running.
+      reload();
+    }
+  };
+  const unsubscribe = subscribeToCookieConsent(sync);
+  sync();
+  return unsubscribe;
 }

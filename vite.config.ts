@@ -28,16 +28,21 @@ export default defineConfig(() => ({
     host: devPublicHost ? devBindHost : "::",
     port: Number(process.env.DEV_PORT) || 8080,
     allowedHosts: devPublicHost ? [devPublicHost] : undefined,
-    hmr: devPublicHost
-      ? { host: devPublicHost, protocol: "wss", clientPort: 443, overlay: false }
-      : { overlay: false },
+    hmr: devPublicHost ? { host: devPublicHost, protocol: "wss", clientPort: 443, overlay: false } : { overlay: false },
   },
   plugins: [react(), bootstrapApiPlugin()],
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
     },
-    dedupe: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime", "@tanstack/react-query", "@tanstack/query-core"],
+    dedupe: [
+      "react",
+      "react-dom",
+      "react/jsx-runtime",
+      "react/jsx-dev-runtime",
+      "@tanstack/react-query",
+      "@tanstack/query-core",
+    ],
   },
   build: {
     chunkSizeWarningLimit: 750,
@@ -46,9 +51,22 @@ export default defineConfig(() => ({
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
           if (id.includes("recharts")) return "vendor-charts";
-          if (id.includes("react-hook-form") || id.includes("@hookform") || id.includes("node_modules/zod") || id.includes("node_modules\\zod")) return "vendor-forms";
+          if (
+            id.includes("react-hook-form") ||
+            id.includes("@hookform") ||
+            id.includes("node_modules/zod") ||
+            id.includes("node_modules\\zod")
+          )
+            return "vendor-forms";
           if (id.includes("@tanstack/")) return "vendor-query";
-          if (id.includes("@radix-ui/") || id.includes("lucide-react") || id.includes("/clsx/") || id.includes("tailwind-merge") || id.includes("class-variance-authority")) return "vendor-ui";
+          if (
+            id.includes("@radix-ui/") ||
+            id.includes("lucide-react") ||
+            id.includes("/clsx/") ||
+            id.includes("tailwind-merge") ||
+            id.includes("class-variance-authority")
+          )
+            return "vendor-ui";
           if (id.includes("react-dom") || id.includes("react-router") || id.includes("/react/")) return "vendor-react";
         },
       },

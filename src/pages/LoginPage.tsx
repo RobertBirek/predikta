@@ -1,26 +1,27 @@
-import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import { supabase } from '@/integrations/supabase/client';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { CardContent, CardFooter, CardTitle } from '@/components/ui/card';
-import { Loader2 } from 'lucide-react';
-import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
-import { PublicLegalLinks } from '@/components/PublicLegalLinks';
-import { useBrandingLogo } from '@/hooks/useBrandingLogo';
-import { PasswordInput } from '@/components/PasswordInput';
-import { isProfileAllowedToLogin } from '@/lib/authLoginGuards';
-import { getOAuthProviderMeta, type OAuthProviderMeta } from '@/lib/oauthProviders';
-import { getOAuthIcon } from '@/components/auth/OAuthIcons';
-import AuthCardLayout from '@/components/auth/AuthCardLayout';
-import { emailSchema, requiredString } from '@/features/shared/forms/schemas';
-import { notify } from '@/features/shared/helpers/messages';
-import { loginViaApi } from '@/lib/authApi';
+import { useState, useEffect } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { CardContent, CardFooter } from "@/components/ui/card";
+import { Loader2 } from "lucide-react";
+import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from "@/components/ui/form";
+import { PublicLegalLinks } from "@/components/PublicLegalLinks";
+import { useBrandingLogo } from "@/hooks/useBrandingLogo";
+import { PrediktaMark } from "@/components/brand/PrediktaLogo";
+import { PasswordInput } from "@/components/PasswordInput";
+import { isProfileAllowedToLogin } from "@/lib/authLoginGuards";
+import { getOAuthProviderMeta, type OAuthProviderMeta } from "@/lib/oauthProviders";
+import { getOAuthIcon } from "@/components/auth/OAuthIcons";
+import AuthCardLayout from "@/components/auth/AuthCardLayout";
+import { emailSchema, requiredString } from "@/features/shared/forms/schemas";
+import { notify } from "@/features/shared/helpers/messages";
+import { loginViaApi } from "@/lib/authApi";
 
-const loginSchema = z.object({ email: emailSchema, password: requiredString('Hasło') });
+const loginSchema = z.object({ email: emailSchema, password: requiredString("Hasło") });
 type LoginForm = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
@@ -29,23 +30,23 @@ export default function LoginPage() {
   const [oauthLoading, setOauthLoading] = useState(true);
   const { horizontalLogo, squareLogo, appName } = useBrandingLogo();
 
-  const form = useForm<LoginForm>({ resolver: zodResolver(loginSchema), defaultValues: { email: '', password: '' } });
+  const form = useForm<LoginForm>({ resolver: zodResolver(loginSchema), defaultValues: { email: "", password: "" } });
 
   useEffect(() => {
-    const errorParam = new URLSearchParams(window.location.search).get('error');
+    const errorParam = new URLSearchParams(window.location.search).get("error");
     if (errorParam) {
-      notify.error('Błąd logowania', 'Wystąpił problem z logowaniem przez zewnętrznego dostawcę.');
+      notify.error("Błąd logowania", "Wystąpił problem z logowaniem przez zewnętrznego dostawcę.");
     }
 
     const fetchOAuthProviders = async () => {
       try {
         const { data } = await supabase
-          .from('auth_providers_safe' as never)
-          .select('provider_name, is_enabled, provider_type')
-          .order('display_order');
+          .from("auth_providers_safe" as never)
+          .select("provider_name, is_enabled, provider_type")
+          .order("display_order");
         if (data) {
           const enabled = (data as Array<{ provider_name: string; is_enabled: boolean; provider_type: string }>)
-            .filter((p) => p.provider_type === 'oauth' && p.is_enabled)
+            .filter((p) => p.provider_type === "oauth" && p.is_enabled)
             .map((p) => p.provider_name);
           setOauthProviders(enabled);
         }
@@ -63,31 +64,31 @@ export default function LoginPage() {
 
       if (user) {
         const { data: profile } = await supabase
-          .from('profiles')
-          .select('account_status, deleted_at')
-          .eq('user_id', user.id)
+          .from("profiles")
+          .select("account_status, deleted_at")
+          .eq("user_id", user.id)
           .single();
 
         if (!isProfileAllowedToLogin(profile)) {
           await supabase.auth.signOut();
-          notify.error('Konto nieaktywne', 'Twoje konto nie jest aktywne. Skontaktuj się z administratorem.');
+          notify.error("Konto nieaktywne", "Twoje konto nie jest aktywne. Skontaktuj się z administratorem.");
           return;
         }
       }
 
-      navigate('/dashboard');
+      navigate("/dashboard");
     } catch (error) {
-      notify.error('Błąd logowania', error instanceof Error ? error.message : 'Nie udało się zalogować.');
+      notify.error("Błąd logowania", error instanceof Error ? error.message : "Nie udało się zalogować.");
     }
   };
 
   const handleOAuthLogin = async (meta: OAuthProviderMeta) => {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: meta.supabaseProvider,
-      options: { redirectTo: window.location.origin + '/dashboard' },
+      options: { redirectTo: window.location.origin + "/dashboard" },
     });
     if (error) {
-      notify.error('Błąd logowania', error.message);
+      notify.error("Błąd logowania", error.message);
     }
   };
 
@@ -104,34 +105,44 @@ export default function LoginPage() {
           ) : squareLogo ? (
             <img src={squareLogo} alt={appName} className="h-12 w-12 object-contain" loading="lazy" />
           ) : (
-            <div className="h-12 w-12 rounded-xl bg-primary flex items-center justify-center text-primary-foreground font-bold text-xl tracking-tight">
-              {appName?.charAt(0) || "A"}
-            </div>
+            <PrediktaMark size={48} alt={appName} />
           )}
         </div>
-        <CardTitle className="text-3xl font-bold tracking-wide">Zaloguj się</CardTitle>
+        <h1 className="text-3xl font-bold tracking-wide">Zaloguj się</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {appName ? `Witaj ponownie w ${appName}` : 'Wprowadź dane logowania'}
+          {appName ? `Witaj ponownie w ${appName}` : "Wprowadź dane logowania"}
         </p>
       </div>
 
       <CardContent className="px-0 pt-6">
         <Form {...form}>
           <form onSubmit={form.handleSubmit(handleLogin)} noValidate className="space-y-4">
-            <FormField control={form.control} name="email" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Email</FormLabel>
-                <FormControl><Input type="email" placeholder="jan@example.com" {...field} /></FormControl>
-                <FormMessage />
-              </FormItem>
-            )} />
-            <FormField control={form.control} name="password" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Hasło</FormLabel>
-                <FormControl><PasswordInput placeholder="••••••••" {...field} /></FormControl>
-                <FormMessage />
-              </FormItem>
-            )} />
+            <FormField
+              control={form.control}
+              name="email"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Email</FormLabel>
+                  <FormControl>
+                    <Input type="email" autoComplete="username" placeholder="jan@example.com" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="password"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Hasło</FormLabel>
+                  <FormControl>
+                    <PasswordInput autoComplete="current-password" placeholder="••••••••" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
             <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
               {form.formState.isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Zaloguj się
@@ -168,12 +179,19 @@ export default function LoginPage() {
           </div>
         )}
 
-        <PublicLegalLinks placement="auth" className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-muted-foreground" />
+        <PublicLegalLinks
+          placement="auth"
+          className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+        />
       </CardContent>
 
       <CardFooter className="flex-col gap-2 px-0 pb-0 pt-2 text-sm text-muted-foreground">
-        <Link to="/register" className="text-primary hover:underline">Nie masz konta? Zarejestruj się</Link>
-        <Link to="/forgot-password" className="text-primary hover:underline">Zapomniałeś hasła?</Link>
+        <Link to="/register" className="text-primary hover:underline">
+          Nie masz konta? Zarejestruj się
+        </Link>
+        <Link to="/forgot-password" className="text-primary hover:underline">
+          Zapomniałeś hasła?
+        </Link>
       </CardFooter>
     </AuthCardLayout>
   );

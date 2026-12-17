@@ -1,9 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { activeDrawsUser } from "../drawsAuthFixture";
 
 const mockReadLimitedJsonBody = vi.fn();
 const mockCreateClient = vi.fn();
+const fetchResults = vi.fn();
+const computeStats = vi.fn();
 const fetchLottoGenericPrizesMock = vi.fn();
 const fetchLottoGameInfoMock = vi.fn();
 const fetchLottoGameJackpotMock = vi.fn();
@@ -39,6 +42,7 @@ vi.mock("../../../server/domains/draws/lotto-openapi", async () => {
 
   return {
     ...actual,
+    fetchLottoDrawResultsForDate: (...args: unknown[]) => fetchResults(...args),
     fetchLottoGenericPrizes: (...args: unknown[]) => fetchLottoGenericPrizesMock(...args),
     fetchLottoGameInfo: (...args: unknown[]) => fetchLottoGameInfoMock(...args),
     fetchLottoGameJackpot: (...args: unknown[]) => fetchLottoGameJackpotMock(...args),
@@ -51,8 +55,10 @@ vi.mock("../../../server/domains/draws/lotto-openapi", async () => {
 import { handleDrawsApiRequest } from "../../../server/domains/draws/router";
 
 type DrawGame = { id: string; key: string; name: string; is_active?: boolean; ui_order?: number };
-type DrawResult = { id: string; game_id: string; draw_system_id: number; draw_date: string };
+type DrawResult = { id: string; game_id: string; draw_system_id: number; draw_date: string; updated_at?: string };
 type MockState = {
+  snapshot?: { computed_at: string; total_draws: number; date_to: string };
+  imports: Array<Record<string, unknown>>;
   games: DrawGame[];
   results: DrawResult[];
   tiers: Array<Record<string, unknown>>;
@@ -111,7 +117,7 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
     }
 
     if (fn === "compute_draw_statistics") {
-      return { data: null, error: null };
+      return computeStats(state.syncJobs.at(-1)?.status ?? state.imports.at(-1)?.status);
     }
 
     throw new Error(`Unexpected rpc: ${fn}`);
@@ -147,36 +153,86 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
       };
     }
 
+    if (table === "draw_stats_snapshots") {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        order: () => query,
+        limit: () => query,
+        maybeSingle: async () => ({ data: state.snapshot ?? null, error: null }),
+      };
+      return query;
+    }
+
     if (table === "draw_results") {
-      const queryState: { gameId?: string; dateFrom?: string; dateTo?: string } = {};
+      const queryState: { gameId?: string; systemId?: number; dateFrom?: string; dateTo?: string; order?: string } = {};
+      let start = 0,
+        end: number | undefined;
       const execList = async () => ({
-        data: state.results.filter((result) => {
-          if (queryState.gameId && result.game_id !== queryState.gameId) return false;
-          if (queryState.dateFrom && result.draw_date < queryState.dateFrom) return false;
-          if (queryState.dateTo && result.draw_date > queryState.dateTo) return false;
-          return true;
-        }),
+        data: state.results
+          .filter((result) => {
+            if (queryState.gameId && result.game_id !== queryState.gameId) return false;
+            if (queryState.systemId && result.draw_system_id !== queryState.systemId) return false;
+            if (queryState.dateFrom && result.draw_date < queryState.dateFrom) return false;
+            if (queryState.dateTo && result.draw_date >= queryState.dateTo) return false;
+            return true;
+          })
+          .slice(start, end),
         error: null,
       });
 
       const query = {
         eq: vi.fn((column: string, value: unknown) => {
           if (column === "game_id") queryState.gameId = String(value);
+          if (column === "draw_system_id") queryState.systemId = Number(value);
           return query;
         }),
         gte: vi.fn((column: string, value: unknown) => {
           if (column === "draw_date") queryState.dateFrom = String(value);
           return query;
         }),
-        lte: vi.fn((column: string, value: unknown) => {
+        range: (from: number, to: number) => {
+          start = from;
+          end = to + 1;
+          return query;
+        },
+        lt: vi.fn((column: string, value: unknown) => {
           if (column === "draw_date") queryState.dateTo = String(value);
           return query;
         }),
-        order: vi.fn(() => createThenableResult(execList)),
+        ...createThenableResult(execList),
+        order: (column: string) => {
+          queryState.order = column;
+          return query;
+        },
+        limit: () => query,
+        maybeSingle: async () => {
+          const { data } = await execList();
+          const key = queryState.order === "updated_at" ? "updated_at" : "draw_date";
+          data.sort((a, b) => (b[key] ?? "").localeCompare(a[key] ?? ""));
+          return { data: data[0] ?? null, count: data.length, error: null };
+        },
       };
 
       return {
         select: vi.fn(() => query),
+        upsert: (payload: DrawResult, options?: { ignoreDuplicates?: boolean }) => {
+          const existing = state.results.find(
+            (r) => r.game_id === payload.game_id && r.draw_system_id === payload.draw_system_id,
+          );
+          if (existing && options?.ignoreDuplicates)
+            return { select: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) };
+          const row = { ...payload, id: existing?.id ?? "new-result", updated_at: new Date().toISOString() };
+          if (existing) Object.assign(existing, row);
+          else state.results.push(row);
+          return {
+            error: null,
+            select: () => ({
+              single: async () => ({ data: row, error: null }),
+              maybeSingle: async () => ({ data: row, error: null }),
+            }),
+          };
+        },
       };
     }
 
@@ -228,11 +284,34 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
       };
     }
 
-    if (table === "draw_sync_jobs") {
+    if (table === "draw_sync_jobs" || table === "draw_imports") {
+      const jobs = table === "draw_imports" ? state.imports : state.syncJobs;
+      const filters: Record<string, unknown> = {};
+      let since = "";
+      const query = {
+        eq: (key: string, value: unknown) => {
+          filters[key] = value;
+          return query;
+        },
+        gte: (_key: string, value: string) => {
+          since = value;
+          return query;
+        },
+        limit: () => query,
+        maybeSingle: async () => ({
+          data:
+            jobs.find(
+              (job) =>
+                Object.entries(filters).every(([key, value]) => job[key] === value) && String(job.finished_at) >= since,
+            ) ?? null,
+          error: null,
+        }),
+      };
       return {
+        select: () => query,
         insert: vi.fn((payload: Record<string, unknown>) => {
-          const row = { id: `sync-job-${state.syncJobs.length + 1}`, ...payload };
-          state.syncJobs.push(row);
+          const row = { id: `sync-job-${jobs.length + 1}`, ...payload };
+          jobs.push(row);
 
           return {
             select: vi.fn(() => ({
@@ -243,7 +322,7 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
         update: vi.fn((payload: Record<string, unknown>) => ({
           eq: vi.fn(async (column: string, value: unknown) => {
             if (column === "id") {
-              const job = state.syncJobs.find((syncJob) => syncJob.id === value);
+              const job = jobs.find((syncJob) => syncJob.id === value);
               if (job) Object.assign(job, payload);
             }
             return { data: null, error: null };
@@ -263,6 +342,8 @@ describe("draws OpenAPI sync routes", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    computeStats.mockResolvedValue({ data: "snapshot-id", error: null });
+    fetchResults.mockResolvedValue([]);
     process.env.LOTTO_API_KEY = "test-lotto-key";
     process.env.LOTTO_API_BASE_URL = "https://developers.lotto.pl";
 
@@ -273,6 +354,7 @@ describe("draws OpenAPI sync routes", () => {
     const yesterdayIso = new Date(nowMs - 86_400_000).toISOString();
 
     state = {
+      imports: [],
       games: [
         { id: "game-1", key: "lotto", name: "Lotto", is_active: true, ui_order: 1 },
         { id: "game-2", key: "mini_lotto", name: "Mini Lotto", is_active: true, ui_order: 2 },
@@ -293,14 +375,7 @@ describe("draws OpenAPI sync routes", () => {
       async (req: IncomingMessage & { body?: Record<string, unknown> }) => req.body ?? {},
     );
 
-    const authClient = {
-      auth: {
-        getUser: vi.fn(async () => ({
-          data: { user: { id: "user-1" } },
-          error: null,
-        })),
-      },
-    };
+    const authClient = activeDrawsUser("user-1");
 
     const serviceClient = createServiceClient(state, true);
 
@@ -309,6 +384,159 @@ describe("draws OpenAPI sync routes", () => {
       if (key === "service-role-key") return serviceClient;
       throw new Error(`Unexpected key: ${key}`);
     });
+  });
+
+  async function post(route: string, params = {}) {
+    const req = createJsonRequest(
+      "POST",
+      `/api/draws/${route}`,
+      {
+        game_id: "game-1",
+        date_from: "2026-06-01",
+        date_to: "2026-06-01",
+        ...params,
+      },
+      { authorization: "Bearer token" },
+    );
+    const { res, getBody } = createResponseRecorder();
+    await handleDrawsApiRequest(req, res);
+    return { http: res.statusCode, ...JSON.parse(getBody()) };
+  }
+
+  it.each([
+    ["lotto", "Lotto", "LottoPlus", 7352, [9, 15, 17, 24, 42, 44], []],
+    ["lotto_plus", "LottoPlus", "Lotto", 7353, [1, 2, 3, 4, 5, 6], []],
+    ["ekstra_premia", "EkstraPremia", "EkstraPensja", 3660, [4, 17, 23, 30, 35], [2]],
+    ["ekstra_pensja", "EkstraPensja", "EkstraPremia", 3674, [1, 2, 3, 4, 5], [1]],
+  ] as const)(
+    "isolates results and prizes for %s",
+    async (key, gameType, other, drawSystemId, resultsJson, specialResults) => {
+      state.games[0].key = key;
+      state.results = [];
+      fetchResults.mockResolvedValue([
+        {
+          drawSystemId,
+          drawDate: "2026-06-01T20:00:00Z",
+          results: [
+            { gameType, resultsJson, specialResults },
+            { gameType: other, resultsJson: [7, 8, 9, 10, 11, 12] },
+          ],
+        },
+      ]);
+      fetchLottoGenericPrizesMock.mockResolvedValue([
+        { gameType, drawSystemId, prizes: { 1: { prize: 2, prizeValue: 10 } } },
+        { gameType: other, drawSystemId, prizes: { 1: { prize: 8, prizeValue: 20 } } },
+      ]);
+      expect(await post("trigger-sync")).toMatchObject({ status: "completed", created: 1 });
+      expect(state.results[0]).toMatchObject({ main_numbers: resultsJson, special_numbers: specialResults });
+      expect(state.tiers).toMatchObject([{ winners_count: 2, prize_amount: 10 }]);
+    },
+  );
+
+  it("rejects ambiguous, untyped and invalid results before any write", async () => {
+    const item = { gameType: "Lotto", resultsJson: [1, 2, 3, 4, 5, 6] };
+    fetchResults.mockResolvedValue([
+      { drawSystemId: 7352, drawDate: "2026-06-01T20:00:00Z", results: [item, item, { ...item, gameType: undefined }] },
+      { drawSystemId: 7353, drawDate: "2026-06-01T20:00:00Z", results: [{ ...item, resultsJson: [1, 2, 3, 4, 5, 5] }] },
+    ]);
+    expect(await post("trigger-sync")).toMatchObject({ status: "failed", created: 0, skipped: 4 });
+    expect(state.tiers).toEqual([]);
+  });
+
+  it("includes the full Warsaw day and paginates prizes beyond 1000 results", async () => {
+    state.results = Array.from({ length: 1001 }, (_, i) => ({
+      id: String(i),
+      game_id: "game-1",
+      draw_system_id: i + 1,
+      draw_date: i === 0 ? "2026-05-31T22:00:00.000Z" : "2026-06-01T21:59:59.999Z",
+    }));
+    state.results.push({ ...state.results[0], draw_date: "2026-06-01T22:00:00.000Z" });
+    fetchLottoGenericPrizesMock.mockResolvedValue([]);
+    expect(await post("sync-prizes")).toMatchObject({ status: "completed", totals: { results_processed: 1001 } });
+  });
+
+  it("uses chat output and rejects malformed dream responses before displaying them", async () => {
+    const invoke = vi.spyOn(globalThis, "fetch");
+    const args = { keywords: "las", consent_given: true };
+    try {
+      expect(await post("ai/dream-numbers", { ...args, consent_given: false })).toMatchObject({ http: 400 });
+      expect(invoke).not.toHaveBeenCalled();
+      for (const output of [
+        "bad",
+        "null",
+        ...[
+          [1, 2, 3],
+          [1, 1, 2, 3, 4, 5],
+          [1, 2, 3, 4, 5, 50],
+        ].map((numbers) => JSON.stringify({ numbers, narrative: "opis" })),
+      ]) {
+        invoke.mockResolvedValueOnce(Response.json({ output }));
+        expect(await post("ai/dream-numbers", args)).toMatchObject({ http: 502 });
+      }
+      const result = { numbers: [1, 2, 3, 4, 5, 6], narrative: "opis" };
+      invoke.mockResolvedValueOnce(Response.json({ output: JSON.stringify(result) }));
+      expect(await post("ai/dream-numbers", args)).toMatchObject(result);
+      expect(JSON.parse(String(invoke.mock.calls[0][1]?.body))).toMatchObject({
+        category: "chat",
+        metadata: { source: "dream_numbers" },
+      });
+    } finally {
+      invoke.mockRestore();
+    }
+  });
+
+  it("retries statistics after an RPC error without duplicating or rewriting unchanged results", async () => {
+    state.results = [];
+    fetchResults.mockResolvedValue([
+      {
+        drawSystemId: 103,
+        drawDate: "2026-06-01T20:00:00Z",
+        results: [{ gameType: "Lotto", resultsJson: [1, 2, 3, 4, 5, 6] }],
+      },
+    ]);
+    fetchLottoGenericPrizesMock.mockResolvedValue([]);
+    computeStats.mockResolvedValueOnce({ data: null, error: { message: "private-db-error" } });
+    expect(await post("trigger-sync")).toMatchObject({ status: "failed", created: 1 });
+    expect(state.syncJobs[0]).toMatchObject({ status: "failed", records_created: 1 });
+    expect(state.syncJobs[0].error_message).not.toContain("private-db-error");
+    const result = state.results[0];
+    result.draw_date = "2026-06-01T20:00:00+00:00";
+    expect(await post("trigger-sync")).toMatchObject({ status: "completed", created: 0, updated: 0, skipped: 1 });
+    expect(state.results).toEqual([{ ...result, draw_date: "2026-06-01T20:00:00+00:00" }]);
+    expect(computeStats.mock.calls).toEqual([["running"], ["running"]]);
+  });
+
+  it("skips a current snapshot but recomputes after corrections and failed jobs", async () => {
+    for (const result of state.results) result.updated_at = "2026-01-01T00:00:00Z";
+    state.snapshot = { computed_at: "2026-02-01T00:00:00Z", total_draws: 2, date_to: state.results[1].draw_date };
+    expect(await post("trigger-sync")).toMatchObject({ status: "completed" });
+    expect(computeStats).not.toHaveBeenCalled();
+    state.results[0].updated_at = "2026-03-01T00:00:00Z";
+    computeStats.mockResolvedValueOnce({ data: null, error: { message: "timeout" } });
+    expect(await post("trigger-sync")).toMatchObject({ status: "failed" });
+    state.results[0].updated_at = "2026-01-01T00:00:00Z";
+    expect(await post("trigger-sync")).toMatchObject({ status: "completed" });
+    expect(computeStats).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports failed statistics in sync-current totals", async () => {
+    computeStats.mockResolvedValueOnce({ data: null, error: { message: "timeout" } });
+    expect(await post("sync-current")).toMatchObject({ status: "completed_with_errors", totals: { failed: 1 } });
+  });
+
+  it("does not complete CSV import before statistics succeed", async () => {
+    computeStats.mockResolvedValueOnce({ data: null, error: { message: "timeout" } });
+    const params = {
+      rows: [["110", "2026-06-01", "1 2 3 4 5 6"]],
+      mapping: { draw_system_id: 0, draw_date: 1, main_numbers: 2 },
+    };
+    expect(await post("import", params)).toMatchObject({ http: 500 });
+    expect(state.imports[0]).toMatchObject({ status: "failed", processed_count: 1 });
+    expect(await post("import", params)).toMatchObject({ http: 200 });
+    expect(computeStats.mock.calls).toEqual([["processing"], ["processing"]]);
+    expect(state.results).toHaveLength(3);
+    expect(state.results[2]).not.toHaveProperty("raw_payload.imported_by");
+    expect(state.results[2]).not.toHaveProperty("raw_payload.file");
   });
 
   it("requires draws.sync for /api/draws/sync-prizes", async () => {
@@ -320,14 +548,7 @@ describe("draws OpenAPI sync routes", () => {
     );
     const { res, getBody } = createResponseRecorder();
 
-    const authClient = {
-      auth: {
-        getUser: vi.fn(async () => ({
-          data: { user: { id: "user-1" } },
-          error: null,
-        })),
-      },
-    };
+    const authClient = activeDrawsUser("user-1");
 
     mockCreateClient.mockImplementation((_url: string, key: string) => {
       if (key === "anon-key") return authClient;
@@ -346,13 +567,15 @@ describe("draws OpenAPI sync routes", () => {
     fetchLottoGenericPrizesMock
       .mockResolvedValueOnce([
         {
+          gameType: "Lotto",
+          drawSystemId: 101,
           prizes: {
             1: { prize: 2, prizeValue: 24.5 },
             jackpot: { prize: 1, prizeValue: 12000000 },
           },
         },
       ])
-      .mockResolvedValueOnce([{ prizes: { 2: { prize: 4, prizeValue: 12 } } }]);
+      .mockResolvedValueOnce([{ gameType: "Lotto", drawSystemId: 102, prizes: { 2: { prize: 4, prizeValue: 12 } } }]);
 
     const req = createJsonRequest(
       "POST",
@@ -384,7 +607,9 @@ describe("draws OpenAPI sync routes", () => {
 
   it("fails when prize tier upsert fails", async () => {
     state.failTables = { draw_result_tiers: "tier upsert failed" };
-    fetchLottoGenericPrizesMock.mockResolvedValue([{ prizes: { 1: { prize: 2, prizeValue: 24.5 } } }]);
+    fetchLottoGenericPrizesMock.mockResolvedValue([
+      { gameType: "Lotto", drawSystemId: 101, prizes: { 1: { prize: 2, prizeValue: 24.5 } } },
+    ]);
 
     const req = createJsonRequest(
       "POST",
@@ -496,14 +721,7 @@ describe("draws OpenAPI sync routes", () => {
     const req = createJsonRequest("POST", "/api/draws/sync-jackpots", {}, { authorization: "Bearer token" });
     const { res, getBody } = createResponseRecorder();
 
-    const authClient = {
-      auth: {
-        getUser: vi.fn(async () => ({
-          data: { user: { id: "user-1" } },
-          error: null,
-        })),
-      },
-    };
+    const authClient = activeDrawsUser("user-1");
 
     mockCreateClient.mockImplementation((_url: string, key: string) => {
       if (key === "anon-key") return authClient;
@@ -642,14 +860,7 @@ describe("draws OpenAPI sync routes", () => {
     const req = createJsonRequest("POST", "/api/draws/sync-highest-wins", {}, { authorization: "Bearer token" });
     const { res, getBody } = createResponseRecorder();
 
-    const authClient = {
-      auth: {
-        getUser: vi.fn(async () => ({
-          data: { user: { id: "user-1" } },
-          error: null,
-        })),
-      },
-    };
+    const authClient = activeDrawsUser("user-1");
 
     mockCreateClient.mockImplementation((_url: string, key: string) => {
       if (key === "anon-key") return authClient;

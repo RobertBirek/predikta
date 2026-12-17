@@ -55,6 +55,10 @@ Automatyczny sync wyników działa przez 4 workery Compose korzystające z `depl
 - `draws-sync-eve` - `22:30` CET, łapie wszystkie gry wieczorne (Eurojackpot, Lotto, Lotto Plus, Mini Lotto, Ekstra Pensja, Ekstra Premia, Kaskada)
 - `draws-sync-fast` - co `900s` (15 min), `trigger-sync` tylko dla `Keno` i `Szybkie 600`
 
+Worker wymaga odpowiedzi JSON ze statusem `completed` i bez niepowodzeń w `totals.failed`. Sam kod HTTP 200 nie oznacza sukcesu. Przy błędzie tryb jednorazowy zwraca kod 1, a cykliczny zgłasza niepowodzenie w logu i zachowuje harmonogram. Test żywotności kontenera nie potwierdza świeżości wyników.
+
+Zapis wyników i przeliczenie statystyk to osobne operacje. Po błędzie statystyk część danych może już być zapisana. Ponów ten sam zakres i zweryfikuj zadanie oraz `computed_at` w `draw_stats_snapshots`. Przy braku zmian synchronizacja może pominąć przeliczenie po sprawdzeniu daty i liczby losowań, ostatniego zapisu oraz późniejszych nieudanych zadań.
+
 Zmienne środowiskowe:
 
 - `DRAW_SYNC_CRON_TZ`

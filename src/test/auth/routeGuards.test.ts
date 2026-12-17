@@ -35,7 +35,13 @@ vi.mock("@/hooks/useMaintenanceMode", () => ({
 }));
 
 vi.mock("@/hooks/useSystemModules", () => ({
-  useSystemModules: () => ({ modules: [], moduleState: {}, buildDisabledKeys: new Set(), loading: false, refetch: vi.fn() }),
+  useSystemModules: () => ({
+    modules: [],
+    moduleState: {},
+    buildDisabledKeys: new Set(),
+    loading: false,
+    refetch: vi.fn(),
+  }),
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({
@@ -83,7 +89,10 @@ function setupMfaMocks(settings: Array<{ key: string; value: boolean | string }>
     data: { totp: [] },
     error: null,
   });
-  mockGetAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: "aal1", nextLevel: "aal1" }, error: null });
+  mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+    data: { currentLevel: "aal1", nextLevel: "aal1" },
+    error: null,
+  });
 }
 
 function setDefaultHookMocks() {
@@ -111,7 +120,7 @@ function renderGuard(requireAdmin = false) {
       MemoryRouter,
       {},
       createElement(
-      ProtectedRoute,
+        ProtectedRoute,
         { requireAdmin, children: createElement("div", { "data-testid": "guarded-content" }, "Chronione") } as never,
         createElement("div", { "data-testid": "guarded-content" }, "Chronione"),
       ),
@@ -129,6 +138,13 @@ describe("Route guards", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("blokuje dostęp po błędzie odczytu wymagań MFA", async () => {
+    mockFrom.mockReturnValue({ select: () => ({ in: async () => ({ data: null, error: { message: "offline" } }) }) });
+    renderGuard();
+    expect(await screen.findByRole("alert")).toHaveTextContent("ustawień uwierzytelniania");
+    expect(screen.queryByTestId("guarded-content")).toBeNull();
   });
 
   it("T-10: redirect na /login gdy użytkownik jest niezalogowany", async () => {

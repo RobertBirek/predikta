@@ -11,10 +11,10 @@ import { LoadingState } from "@/features/shared/ui/states/LoadingState";
  */
 
 describe("Phase 3 smoke: shared UI states", () => {
-  it("P3-UI-01: LoadingState ma domyślny polski tytuł i animowany spinner", () => {
+  it("P3-UI-01: LoadingState ma domyślny polski tytuł i animowaną orbitę znaku", () => {
     const { container } = render(<LoadingState />);
     expect(screen.getByText("Ładowanie danych")).toBeInTheDocument();
-    expect(container.querySelector(".animate-spin")).toBeTruthy();
+    expect(container.querySelector(".animate-orbit")).toBeTruthy();
   });
 
   it("P3-UI-02: EmptyState bez description i action renderuje sam tytuł", () => {
@@ -24,12 +24,7 @@ describe("Phase 3 smoke: shared UI states", () => {
   });
 
   it("P3-UI-03: EmptyState renderuje opcjonalną ikonę", () => {
-    render(
-      <EmptyState
-        title="Brak rekordów"
-        icon={<svg data-testid="empty-icon" />}
-      />,
-    );
+    render(<EmptyState title="Brak rekordów" icon={<svg data-testid="empty-icon" />} />);
     expect(screen.getByTestId("empty-icon")).toBeInTheDocument();
   });
 

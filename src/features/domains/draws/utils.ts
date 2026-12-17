@@ -209,36 +209,32 @@ export function formatDrawDateTime(date: Date | null, timeZone = "Europe/Warsaw"
   return date.toLocaleString("pl-PL", { dateStyle: "medium", timeStyle: "short", timeZone });
 }
 
-export function generateWheel(poolSize: number, pickSize: number, guarantee: number, budget: number): number[][] {
-  const pool = Array.from({ length: poolSize }, (_, i) => i + 1);
-  const tickets: number[][] = [];
-  const combos = combinations(pool, pickSize);
-  const allTargets = combinations(pool, guarantee);
-  const uncovered = new Set(allTargets.map((t) => t.join(",")));
-
-  for (const ticket of combos) {
-    if (tickets.length * 3 >= budget) break;
-    const ticketSet = new Set(ticket);
-    let coversAny = false;
-    for (const target of uncovered) {
-      const targetNums = target.split(",").map(Number);
-      if (targetNums.filter((n) => ticketSet.has(n)).length >= guarantee) {
-        uncovered.delete(target);
-        coversAny = true;
-      }
-    }
-    if (coversAny) tickets.push(ticket);
-  }
-  return tickets;
+export function ticketLimits(game: {
+  key: string;
+  main_numbers_count: number;
+  main_numbers_count_min?: number | null;
+}) {
+  if (game.key === "keno" || game.key === "multi_multi") return { min: 1, max: 10 };
+  return { min: game.main_numbers_count_min ?? game.main_numbers_count, max: game.main_numbers_count };
 }
 
-function combinations(arr: number[], k: number): number[][] {
-  if (k === 0) return [[]];
-  if (arr.length === 0) return [];
-  const [first, ...rest] = arr;
-  const withFirst = combinations(rest, k - 1).map((c) => [first, ...c]);
-  const withoutFirst = combinations(rest, k);
-  return [...withFirst, ...withoutFirst].slice(0, 5000);
+// Limit pracy jest stały. Każdy kolejny zestaw zaczyna się za poprzednim.
+export function generateWheel(poolSize: number, pickSize: number, limit: number): number[][] {
+  if (
+    ![poolSize, pickSize, limit].every(Number.isSafeInteger) ||
+    poolSize > 80 ||
+    pickSize < 1 ||
+    pickSize > poolSize ||
+    limit < 1
+  )
+    return [];
+  const tickets: number[][] = [];
+  for (let i = 0; i < Math.min(5, limit); i++) {
+    const start = (i * pickSize) % poolSize;
+    if (i > 0 && start === 0) break;
+    tickets.push(Array.from({ length: pickSize }, (_, j) => ((start + j) % poolSize) + 1).sort((a, b) => a - b));
+  }
+  return tickets;
 }
 
 export function generateStatisticalPick(
@@ -348,39 +344,40 @@ export function exportToCSV(filename: string, headers: string[], rows: string[][
   URL.revokeObjectURL(url);
 }
 
-export function parseCSV(text: string): { headers: string[]; rows: string[][] } {
+export function parseCSV(text: string): { headers: string[]; rows: string[][]; invalidLines: number[] } {
   const trimmed = text.trim();
-  if (!trimmed) return { headers: [], rows: [] };
+  if (!trimmed) return { headers: [], rows: [], invalidLines: [] };
 
   const lines = trimmed.split("\n");
 
-  const parseLine = (line: string) => {
-    const result: string[] = [];
-    let current = "";
-    let inQuotes = false;
-    for (const ch of line) {
-      if (inQuotes) {
-        if (ch === '"') inQuotes = false;
-        else current += ch;
-      } else {
-        if (ch === '"') inQuotes = true;
-        else if (ch === "," || ch === ";") {
-          result.push(current.trim());
-          current = "";
-        } else {
-          current += ch;
-        }
-      }
+  const invalidLines: number[] = [];
+  const separator = lines[0].replace(/"(?:[^"]|"")*"/g, "").includes(";") ? ";" : ",";
+  const parseLine = (line: string, index: number) => {
+    const fields: string[] = [];
+    let buffer = "",
+      quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"' && quoted && line[i + 1] === '"') {
+        buffer += ch;
+        i++;
+      } else if (ch === '"') quoted = !quoted;
+      else if (ch === separator && !quoted) {
+        fields.push(buffer.trim());
+        buffer = "";
+      } else buffer += ch;
     }
-    result.push(current.trim());
-    return result;
+    if (quoted) invalidLines.push(index + 1);
+    fields.push(buffer.trim());
+    return fields;
   };
-
-  const headers = parseLine(lines[0]);
-  const rows = lines
-    .slice(1)
-    .map(parseLine)
-    .filter((r) => r.length === headers.length);
-
-  return { headers, rows };
+  const headers = parseLine(lines[0], 0);
+  const rows: string[][] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const row = parseLine(lines[i], i);
+    if (invalidLines[invalidLines.length - 1] === i + 1) continue;
+    if (row.length === headers.length) rows.push(row);
+    else invalidLines.push(i + 1);
+  }
+  return { headers, rows, invalidLines };
 }

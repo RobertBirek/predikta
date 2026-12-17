@@ -100,7 +100,7 @@ export default function AutomationsPage() {
           <div className="w-48">
             <label className="text-xs text-muted-foreground mb-1 block">Zdarzenie</label>
             <Select value={newEvent} onValueChange={setNewEvent}>
-              <SelectTrigger>
+              <SelectTrigger aria-label="Zdarzenie uruchamiające automatyzację">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

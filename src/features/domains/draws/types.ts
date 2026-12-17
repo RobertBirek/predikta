@@ -3,6 +3,7 @@ export interface DrawGame {
   key: string;
   name: string;
   main_numbers_count: number;
+  main_numbers_count_min?: number | null;
   main_numbers_min: number;
   main_numbers_max: number;
   special_numbers_count: number;
@@ -77,30 +78,33 @@ export interface DrawResult {
   draw_date: string;
   main_numbers: number[];
   special_numbers: number[];
-  source_type: string;
-  source_ref: string | null;
-  dedupe_key: string;
-  raw_payload: Record<string, unknown>;
-  synced_at: string | null;
-  created_at: string;
-  updated_at: string;
+  // Projekcje list wyników nie pobierają metadanych synchronizacji.
+  source_type?: string;
+  source_ref?: string | null;
+  dedupe_key?: string;
+  raw_payload?: Record<string, unknown>;
+  synced_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  draw_result_reviews?: { reason: "identity" | "historical" | "tiers" } | null;
   draw_result_tiers?: DrawResultTier[];
   draw_games?: { name: string } | null;
 }
 
 export interface DrawResultTier {
   id: string;
-  draw_result_id: string;
+  draw_result_id?: string;
   tier_code: string;
   tier_label: string;
   winners_count: number | null;
   prize_amount: number | null;
   currency: string;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface DrawStatsSnapshot {
+  draw_review_count?: number;
   id: string;
   game_id: string;
   snapshot_type: string;
@@ -197,8 +201,8 @@ export interface DrawImport {
   file_name: string;
   storage_path: string | null;
   status: ImportStatus;
-  mapping_json: Record<string, unknown>;
-  summary_json: Record<string, unknown>;
+  mapping_json?: Record<string, unknown>;
+  summary_json?: Record<string, unknown>;
   error_count: number;
   processed_count: number;
   started_at: string | null;
@@ -220,7 +224,7 @@ export interface DrawSyncJob {
   started_at: string | null;
   finished_at: string | null;
   error_message: string | null;
-  logs_json: unknown[];
+  logs_json?: unknown[];
   records_created: number;
   records_updated: number;
   records_skipped: number;
@@ -296,6 +300,8 @@ export interface DrawAiExplanationWithRelations extends DrawAiExplanation {
     id: string;
     draw_date: string;
     draw_system_id: number;
+    updated_at?: string;
+    draw_result_reviews?: { reason: string } | null;
     main_numbers: number[];
     special_numbers: number[];
   } | null;

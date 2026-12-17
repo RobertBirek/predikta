@@ -37,8 +37,11 @@ describe("Docker build context hardening", () => {
     expect(lines).toContain("docs/superpowers/");
   });
 
-  it("excludes deploy/scripts/", () => {
-    expect(lines).toContain("deploy/scripts/");
+  it("includes only the backup health script from deploy/scripts", () => {
+    expect(lines.filter((line) => line.includes("deploy/scripts"))).toEqual([
+      "deploy/scripts/**",
+      "!deploy/scripts/lib/backup-health.sh",
+    ]);
   });
 
   it("excludes .backups/", () => {

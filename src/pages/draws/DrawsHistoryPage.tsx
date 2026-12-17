@@ -1,3 +1,4 @@
+import { warsawMidnight } from "@/features/domains/draws/calendar";
 import { useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
@@ -17,6 +18,9 @@ import { useHasPermission } from "@/hooks/useHasPermission";
 
 function formatDate(date: string): string {
   return new Date(date).toLocaleDateString("pl-PL", {
+    timeZone: "Europe/Warsaw",
+    hour: "2-digit",
+    minute: "2-digit",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -46,6 +50,7 @@ function ResultCard({
   return (
     <div className="rounded-lg border">
       <button
+        aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
         className="w-full p-3 text-left flex items-center justify-between hover:bg-muted/30 transition-colors"
       >
@@ -73,7 +78,14 @@ function ResultCard({
           )}
         </div>
       </button>
-      {expanded && result.draw_result_tiers && (
+      {result.draw_result_reviews && (
+        <p className="p-3 text-sm text-amber-800 dark:text-amber-200">
+          {result.draw_result_reviews.reason === "tiers"
+            ? "Progi wygranych oczekują na weryfikację."
+            : "Wynik wymaga weryfikacji. Pomijamy go przy sprawdzaniu zestawów."}
+        </p>
+      )}
+      {expanded && !result.draw_result_reviews && result.draw_result_tiers && (
         <div className="border-t p-3 space-y-1.5">
           {result.draw_result_tiers.map((tier) => (
             <div key={tier.id} className="flex items-center justify-between text-sm">
@@ -120,8 +132,9 @@ export default function DrawsHistoryPage() {
     gameId,
     limit,
     page * limit,
-    dateFrom ? new Date(dateFrom).toISOString() : null,
-    dateTo ? new Date(dateTo + "T23:59:59").toISOString() : null,
+    dateFrom ? warsawMidnight(new Date(dateFrom)) : null,
+    dateTo ? warsawMidnight(new Date(Date.parse(dateTo) + 86400000)) : null,
+    true,
   );
 
   const selectedGame = games?.find((g: DrawGame) => g.id === gameId);
@@ -157,6 +170,7 @@ export default function DrawsHistoryPage() {
 
       <div className="flex gap-2 flex-wrap">
         <button
+          aria-pressed={!gameId}
           onClick={() => {
             setGameId(null);
             setPage(0);
@@ -168,6 +182,7 @@ export default function DrawsHistoryPage() {
         {games?.map((g: DrawGame) => (
           <button
             key={g.id}
+            aria-pressed={gameId === g.id}
             onClick={() => {
               setGameId(g.id);
               setPage(0);

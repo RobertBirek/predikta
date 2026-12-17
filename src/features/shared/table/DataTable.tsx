@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Skeleton } from '@/components/ui/skeleton';
-import SortableTableHead, { useTableSort } from '@/components/admin/SortableTableHead';
-import TablePagination from '@/components/admin/TablePagination';
-import { EmptyState } from '@/features/shared/ui/states/EmptyState';
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Skeleton } from "@/components/ui/skeleton";
+import SortableTableHead, { useTableSort } from "@/components/admin/SortableTableHead";
+import TablePagination from "@/components/admin/TablePagination";
+import { EmptyState } from "@/features/shared/ui/states/EmptyState";
 
 type DataTableColumn<T> = {
   id: string;
@@ -46,18 +46,18 @@ type DataTableProps<T extends { id: string }> = {
 export function DataTable<T extends { id: string }>({
   rows,
   columns,
-  searchPlaceholder = 'Szukaj...',
+  searchPlaceholder = "Szukaj...",
   searchableText,
   filters,
   bulkActions,
   pageSizeOptions,
   loading = false,
-  emptyTitle = 'Brak danych',
-  emptyDescription = 'Brak wyników dla wybranych filtrów.',
+  emptyTitle = "Brak danych",
+  emptyDescription = "Brak wyników dla wybranych filtrów.",
   rowActions,
   selectionResetToken,
 }: DataTableProps<T>) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -70,7 +70,7 @@ export function DataTable<T extends { id: string }>({
   const filteredRows = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
     const bySearch = normalizedSearch
-      ? rows.filter((row) => (searchableText?.(row) ?? '').toLowerCase().includes(normalizedSearch))
+      ? rows.filter((row) => (searchableText?.(row) ?? "").toLowerCase().includes(normalizedSearch))
       : rows;
 
     if (!sortField || !sortDir) return bySearch;
@@ -82,9 +82,9 @@ export function DataTable<T extends { id: string }>({
       const first = column.accessor?.(a);
       const second = column.accessor?.(b);
       if (first === second) return 0;
-      if (first == null) return sortDir === 'asc' ? -1 : 1;
-      if (second == null) return sortDir === 'asc' ? 1 : -1;
-      return first < second ? (sortDir === 'asc' ? -1 : 1) : (sortDir === 'asc' ? 1 : -1);
+      if (first == null) return sortDir === "asc" ? -1 : 1;
+      if (second == null) return sortDir === "asc" ? 1 : -1;
+      return first < second ? (sortDir === "asc" ? -1 : 1) : sortDir === "asc" ? 1 : -1;
     });
   }, [columns, rows, search, searchableText, sortDir, sortField]);
 
@@ -100,13 +100,28 @@ export function DataTable<T extends { id: string }>({
     <div className="min-w-0 max-w-full space-y-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-1 items-center gap-2">
-          <Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder={searchPlaceholder} className="max-w-sm" />
+          <Input
+            aria-label={searchPlaceholder}
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder={searchPlaceholder}
+            className="max-w-sm"
+          />
           {filters}
         </div>
         {bulkActions && bulkActions.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             {bulkActions.map((action) => (
-              <Button key={action.id} variant="outline" size="sm" onClick={() => action.onClick(selectedRows)} disabled={selectedRows.length === 0}>
+              <Button
+                key={action.id}
+                variant="outline"
+                size="sm"
+                onClick={() => action.onClick(selectedRows)}
+                disabled={selectedRows.length === 0}
+              >
                 {action.label} ({selectedRows.length})
               </Button>
             ))}
@@ -121,7 +136,9 @@ export function DataTable<T extends { id: string }>({
               <TableRow>
                 {selectable && <TableHead className="w-10" />}
                 {columns.map((column) => (
-                  <TableHead key={column.id} className={column.className}>{column.header}</TableHead>
+                  <TableHead key={column.id} className={column.className}>
+                    {column.header}
+                  </TableHead>
                 ))}
                 {rowActions && <TableHead className="w-px" />}
               </TableRow>
@@ -130,12 +147,20 @@ export function DataTable<T extends { id: string }>({
               {Array.from({ length: 5 }).map((_, rowIndex) => (
                 <TableRow key={rowIndex}>
                   {selectable && (
-                    <TableCell><Skeleton className="h-4 w-4" /></TableCell>
+                    <TableCell>
+                      <Skeleton className="h-4 w-4" />
+                    </TableCell>
                   )}
                   {columns.map((column) => (
-                    <TableCell key={column.id} className={column.className}><Skeleton className="h-4 w-full max-w-[12rem]" /></TableCell>
+                    <TableCell key={column.id} className={column.className}>
+                      <Skeleton className="h-4 w-full max-w-[12rem]" />
+                    </TableCell>
                   ))}
-                  {rowActions && <TableCell><Skeleton className="ml-auto h-8 w-8" /></TableCell>}
+                  {rowActions && (
+                    <TableCell>
+                      <Skeleton className="ml-auto h-8 w-8" />
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>
@@ -151,6 +176,7 @@ export function DataTable<T extends { id: string }>({
                 {selectable && (
                   <TableHead className="w-10">
                     <Checkbox
+                      aria-label="Zaznacz wszystkie wiersze na stronie"
                       checked={paginatedRows.length > 0 && paginatedRows.every((row) => selectedIds.has(row.id))}
                       onCheckedChange={(checked) => {
                         setSelectedIds((prev) => {
@@ -177,18 +203,21 @@ export function DataTable<T extends { id: string }>({
                       className={column.className}
                     />
                   ) : (
-                    <TableHead key={column.id} className={column.className}>{column.header}</TableHead>
+                    <TableHead key={column.id} className={column.className}>
+                      {column.header}
+                    </TableHead>
                   ),
                 )}
                 {rowActions && <TableHead className="w-px text-right">Akcje</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {paginatedRows.map((row) => (
+              {paginatedRows.map((row, index) => (
                 <TableRow key={row.id}>
                   {selectable && (
                     <TableCell>
                       <Checkbox
+                        aria-label={`Zaznacz wiersz ${(page - 1) * pageSize + index + 1}`}
                         checked={selectedIds.has(row.id)}
                         onCheckedChange={(checked) => {
                           setSelectedIds((prev) => {
@@ -201,7 +230,11 @@ export function DataTable<T extends { id: string }>({
                       />
                     </TableCell>
                   )}
-                  {columns.map((column) => <TableCell key={`${row.id}-${column.id}`} className={column.className}>{column.cell(row)}</TableCell>)}
+                  {columns.map((column) => (
+                    <TableCell key={`${row.id}-${column.id}`} className={column.className}>
+                      {column.cell(row)}
+                    </TableCell>
+                  ))}
                   {rowActions && <TableCell className="text-right">{rowActions(row)}</TableCell>}
                 </TableRow>
               ))}

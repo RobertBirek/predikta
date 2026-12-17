@@ -1,4 +1,4 @@
-import { supabase } from '@/integrations/supabase/client';
+import { supabase } from "@/integrations/supabase/client";
 
 type AuthSession = {
   access_token: string;
@@ -11,16 +11,16 @@ type AuthApiResponse<T> = T & {
 
 async function requestAuthApi<T>(path: string, body: Record<string, unknown>): Promise<AuthApiResponse<T>> {
   const response = await fetch(`/api/auth/${path}`, {
-    method: 'POST',
+    method: "POST",
     headers: {
-      'Content-Type': 'application/json',
+      "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
   });
 
   const payload = (await response.json()) as AuthApiResponse<T> & { error?: string };
   if (!response.ok) {
-    throw new Error(payload.error ?? 'Nie udało się wykonać operacji uwierzytelniania.');
+    throw new Error(payload.error ?? "Nie udało się wykonać operacji uwierzytelniania.");
   }
 
   return payload;
@@ -42,7 +42,7 @@ async function storeSession(session: AuthSession | null | undefined): Promise<vo
 }
 
 export async function loginViaApi(input: { email: string; password: string }) {
-  const payload = await requestAuthApi<{ user: { id: string } | null }>('login', input);
+  const payload = await requestAuthApi<{ user: { id: string } | null }>("login", input);
   await storeSession(payload.session);
   return payload;
 }
@@ -52,14 +52,16 @@ export async function registerViaApi(input: {
   lastName: string;
   email: string;
   password: string;
+  ageConfirmed: boolean;
   origin?: string;
   acceptedLegalDocuments?: Array<{ document_key: string; version: string; accepted_at?: string }>;
 }) {
-  const payload = await requestAuthApi<{ user: { id: string } | null }>('register', {
+  const payload = await requestAuthApi<{ user: { id: string } | null }>("register", {
     firstName: input.firstName,
     lastName: input.lastName,
     email: input.email,
     password: input.password,
+    ageConfirmed: input.ageConfirmed,
     origin: input.origin,
     acceptedLegalDocuments: input.acceptedLegalDocuments ?? [],
   });
@@ -68,5 +70,5 @@ export async function registerViaApi(input: {
 }
 
 export async function forgotPasswordViaApi(input: { email: string; redirectTo?: string }) {
-  return requestAuthApi<{ success: true }>('forgot-password', input);
+  return requestAuthApi<{ success: true }>("forgot-password", input);
 }

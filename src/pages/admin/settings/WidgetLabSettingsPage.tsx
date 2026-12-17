@@ -10,40 +10,68 @@ import { ImportSection } from "@/components/widget-lab/ImportSection";
 export default function WidgetLabSettingsPage() {
   const {
     fileInputRef,
-    catalog, catalogType, catalogSearch, catalogPage, catalogTotal,
-    catalogLoading, catalogError, importingAssetKey,
-    rawJson, parsed, parseError, target, confirmOpen, submitting,
-    isPaired, catalogPageCount, catalogFrom, catalogTo,
-    preview, lightEntries, darkEntries,
-    typo, spacing, overrides, hasTypography, hasSpacing, hasOverrides,
-    selectedCatalogIds, batchImporting,
-    setCatalogType, setCatalogSearch, setTarget, setConfirmOpen,
-    loadCatalog, handleSearchCatalog, goToCatalogPage, handleCatalogImport,
-    handleBatchImport, toggleCatalogSelection,
-    handleParse, handleFile, handleImport,
+    catalog,
+    catalogType,
+    catalogSearch,
+    catalogPage,
+    catalogTotal,
+    catalogLoading,
+    catalogError,
+    importingAssetKey,
+    rawJson,
+    parsed,
+    parseError,
+    target,
+    confirmOpen,
+    submitting,
+    isPaired,
+    catalogPageCount,
+    catalogFrom,
+    catalogTo,
+    preview,
+    lightEntries,
+    darkEntries,
+    typo,
+    spacing,
+    overrides,
+    hasTypography,
+    hasSpacing,
+    hasOverrides,
+    selectedCatalogIds,
+    batchImporting,
+    setCatalogType,
+    setCatalogSearch,
+    setTarget,
+    setConfirmOpen,
+    loadCatalog,
+    handleSearchCatalog,
+    goToCatalogPage,
+    handleCatalogImport,
+    handleBatchImport,
+    toggleCatalogSelection,
+    handleParse,
+    handleFile,
+    handleImport,
   } = useWidgetLab();
 
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <div className="flex items-start gap-3">
+          <div className="flex flex-col items-start gap-3 lg:flex-row">
             <div className="rounded-md bg-muted p-2">
               <Boxes className="h-5 w-5" />
             </div>
             <div>
               <CardTitle>Integracja WidgetLab</CardTitle>
               <CardDescription>
-                Importuj motywy wyeksportowane z aplikacji WidgetLab (schema_version 1.0).
-                Obsługujemy kolory (light + dark), border-radius, box-shadow, typografię,
-                skalę odstępów oraz nadpisania komponentów (z białej listy). Custom CSS jest
-                pomijany.
+                Importuj motywy wyeksportowane z aplikacji WidgetLab (schema_version 1.1). Obsługujemy kolory (light +
+                dark), border-radius, box-shadow, typografię, skalę odstępów oraz nadpisania komponentów (z białej
+                listy). Custom CSS jest pomijany.
               </CardDescription>
             </div>
             <Button asChild type="button" variant="outline">
-              <Link to="/admin/settings/widgetlab/library">
-                Otwórz bibliotekę UI
-              </Link>
+              <Link to="/admin/settings/widgetlab/library">Otwórz bibliotekę UI</Link>
             </Button>
           </div>
         </CardHeader>

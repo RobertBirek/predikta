@@ -1,0 +1,149 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as draws from "@/features/domains/draws/hooks";
+
+vi.mock("@/integrations/supabase/client", async () => {
+  const { createClient } = await import("@supabase/supabase-js");
+  const supabase = createClient("https://example.invalid", "test", {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: (...args) => fetch(...args) },
+  });
+  return {
+    supabase: {
+      from: supabase.from.bind(supabase),
+      auth: {
+        getSession: async () => ({ data: { session: { access_token: "test" } } }),
+      },
+    },
+  };
+});
+
+function setup() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  return { client, wrapper };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function useSharedData() {
+  return [
+    draws.useDrawGames(),
+    draws.useDrawGameInfos(),
+    draws.useDrawSchedules(),
+    draws.useDrawCatalog(),
+    draws.useDrawLocations(),
+    draws.useDrawJackpotSnapshots(),
+    draws.useDrawHighestWins(),
+    draws.useDrawResults("game"),
+    draws.useDrawLatestResults("game"),
+    draws.useDrawStatistics("game"),
+  ];
+}
+
+describe("Dane współdzielone losowań", () => {
+  it("nie ponawia świeżych zapytań przy powrocie na stronę", async () => {
+    const request = vi.fn(async () => Response.json([]));
+    vi.stubGlobal("fetch", request);
+    const { wrapper } = setup();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const first = renderHook(useSharedData, { wrapper });
+    await waitFor(() => expect(first.result.current.every((q) => q.isSuccess)).toBe(true));
+    expect(request).toHaveBeenCalledTimes(10);
+    first.unmount();
+    request.mockClear();
+    clock.mockReturnValue(now + 30_000);
+    const second = renderHook(useSharedData, { wrapper });
+    expect(second.result.current.every((q) => q.isSuccess && !q.isFetching)).toBe(true);
+    expect(request).not.toHaveBeenCalled();
+    second.unmount();
+    clock.mockReturnValue(now + 90_000);
+    const third = renderHook(useSharedData, { wrapper });
+    await waitFor(() => expect(third.result.current.every((q) => !q.isFetching)).toBe(true));
+    expect(request).toHaveBeenCalledTimes(6);
+  });
+
+  it("pomija surowe dane i logi, zachowując liczby i stopnie wygranych", async () => {
+    const urls: URL[] = [];
+    vi.stubGlobal("fetch", async (input: string) => {
+      urls.push(new URL(input));
+      return Response.json([]);
+    });
+    const { wrapper } = setup();
+    const { result } = renderHook(() => [...useSharedData(), draws.useDrawSyncJobs(), draws.useDrawImports()], {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.every((q) => q.isSuccess)).toBe(true));
+    const results = urls.filter((url) => url.pathname.endsWith("/draw_results"));
+    expect(results).toHaveLength(2);
+    for (const url of urls) {
+      if (/\/(draw_games|draw_game_schedules)$/.test(url.pathname)) continue;
+      const columns = url.searchParams.get("select")!;
+      expect(columns).not.toMatch(/\*|raw_payload|logs_json|mapping_json|summary_json/);
+      if (results.includes(url)) {
+        expect(columns).toContain("main_numbers,special_numbers");
+        expect(columns).toMatch(/draw_result_tiers\([^)]*prize_amount/);
+      }
+    }
+  });
+});
+
+const resultKeys = ["results", "latest_results", "statistics", "gaps"];
+
+function seed(client: QueryClient, keys: string[]) {
+  for (const key of [...keys, "journal", "games"]) client.setQueryData(["draws", key, "game", 10], []);
+  return () => {
+    const stale = (key: string) => client.getQueryState(["draws", key, "game", 10])?.isInvalidated;
+    expect(keys.filter((key) => !stale(key))).toEqual([]);
+    expect(stale("journal")).toBe(false);
+    expect(stale("games")).toBe(false);
+  };
+}
+
+describe("Odświeżanie pamięci podręcznej", () => {
+  it("odświeża wyniki także przy częściowym niepowodzeniu zwróconym przez HTTP 200", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ status: "failed", totals: { created: 1, failed: 1 } }));
+    const { client, wrapper } = setup();
+    const verify = seed(client, ["sync_jobs", ...resultKeys]);
+    const { result } = renderHook(draws.useTriggerCurrentSync, { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({});
+    });
+    verify();
+  });
+
+  it.each([
+    ["useTriggerSync", resultKeys],
+    ["useTriggerCurrentSync", resultKeys],
+    ["useTriggerPrizeSync", ["results", "latest_results"]],
+    ["useTriggerJackpotSync", ["jackpots", "game_infos"]],
+    ["useTriggerHighestWinsSync", ["highest_wins"]],
+  ] as const)("%s odświeża także po błędzie zapisu częściowego", async (name, keys) => {
+    const useSync = draws[name];
+    vi.stubGlobal("fetch", async () => Response.json({ error: "partial" }, { status: 500 }));
+    const { client, wrapper } = setup();
+    const verify = seed(client, ["sync_jobs", ...keys]);
+    const { result } = renderHook(() => useSync(), { wrapper });
+    await act(async () => {
+      await expect(result.current.mutateAsync({ game_id: "game", date_from: "2026-01-01" })).rejects.toThrow("partial");
+    });
+    verify();
+  });
+
+  it("odświeża historię importów i zależne dane po imporcie", async () => {
+    const { client } = setup();
+    const verify = seed(client, ["imports", ...resultKeys]);
+    await draws.invalidateDrawImport(client);
+    verify();
+  });
+});

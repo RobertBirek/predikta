@@ -109,12 +109,19 @@ export default function DrawsWinningsPage() {
       .flatMap((result) => result.draw_result_tiers ?? [])
       .filter((tier) => tier.prize_amount != null);
     const jackpotTiers = tiers.filter(isJackpotTier);
-    const totalPrize = tiers.reduce(
-      (sum, tier) => sum + (tier.prize_amount ?? 0) * Math.max(tier.winners_count ?? 1, 1),
-      0,
-    );
+    const complete =
+      filteredResults.length > 0 &&
+      filteredResults.length === results?.data.length &&
+      filteredResults.every((result) =>
+        result.draw_result_tiers?.every(
+          (tier) => tier.winners_count != null && tier.prize_amount != null && tier.currency === "PLN",
+        ),
+      );
+    const totalPrize = complete
+      ? tiers.reduce((sum, tier) => sum + (tier.prize_amount ?? 0) * (tier.winners_count ?? 0), 0)
+      : null;
     return { tiers, jackpotTiers, totalPrize };
-  }, [filteredResults]);
+  }, [filteredResults, results]);
 
   const latestJackpot = jackpots?.[0] ?? null;
   const topHighestWin = useMemo(() => {
@@ -133,10 +140,14 @@ export default function DrawsWinningsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Wygrane" description="Kwoty nagród i jackpoty z archiwalnych wyników." />
+      <PageHeader
+        title="Wygrane"
+        description="Kwoty z maksymalnie 50 ostatnich wyników. Pomijamy niezweryfikowane progi."
+      />
 
       <div className="flex gap-2 flex-wrap items-center">
         <button
+          aria-pressed={!gameId}
           onClick={() => setGameId(null)}
           className={`px-3 py-1 rounded text-sm ${!gameId ? "bg-primary text-primary-foreground" : "bg-muted"}`}
         >
@@ -145,6 +156,7 @@ export default function DrawsWinningsPage() {
         {games?.map((game) => (
           <button
             key={game.id}
+            aria-pressed={gameId === game.id}
             onClick={() => setGameId(game.id)}
             className={`px-3 py-1 rounded text-sm ${gameId === game.id ? "bg-primary text-primary-foreground" : "bg-muted"}`}
           >
@@ -159,11 +171,13 @@ export default function DrawsWinningsPage() {
           <div className="mt-2 text-2xl font-semibold">{filteredResults.length}</div>
         </div>
         <div className="rounded-xl border p-4">
-          <div className="text-xs uppercase tracking-widest text-muted-foreground">Trafione pule</div>
+          <div className="text-xs uppercase tracking-widest text-muted-foreground">Dostępne progi</div>
           <div className="mt-2 text-2xl font-semibold">{summary.tiers.length}</div>
         </div>
         <div className="rounded-xl border p-4">
-          <div className="text-xs uppercase tracking-widest text-muted-foreground">Suma wypłat</div>
+          <div className="text-xs uppercase tracking-widest text-muted-foreground">
+            Wypłaty według dostępnych progów
+          </div>
           <div className="mt-2 text-2xl font-semibold">{formatCurrency(summary.totalPrize, "PLN")}</div>
         </div>
         <div className="rounded-xl border p-4">

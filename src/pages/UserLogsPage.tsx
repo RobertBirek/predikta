@@ -1,20 +1,30 @@
-import { useEffect, useState, useMemo } from 'react';
-import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Calendar } from '@/components/ui/calendar';
-import { cn } from '@/lib/utils';
-import { format } from 'date-fns';
-import { pl } from 'date-fns/locale';
+import { useEffect, useState, useMemo } from "react";
+import { useAuth } from "@/contexts/AuthContext";
+import { supabase } from "@/integrations/supabase/client";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Calendar } from "@/components/ui/calendar";
+import { cn } from "@/lib/utils";
+import { format } from "date-fns";
+import { pl } from "date-fns/locale";
 import {
-  Loader2, LogIn, LogOut, UserCog, Shield, FolderOpen, Palette, Settings,
-  CalendarIcon, ArrowUpDown, ChevronLeft, ChevronRight,
-} from 'lucide-react';
-import { PageHeader } from '@/features/shared/ui/PageHeader';
+  Loader2,
+  LogIn,
+  LogOut,
+  UserCog,
+  Shield,
+  FolderOpen,
+  Palette,
+  Settings,
+  CalendarIcon,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
+import { PageHeader } from "@/features/shared/ui/PageHeader";
 
 type AuditLog = {
   id: string;
@@ -26,21 +36,24 @@ type AuditLog = {
   ip_address: string | null;
 };
 
-const ACTION_CONFIG: Record<string, { label: string; icon: React.ElementType; variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
-  'user.login': { label: 'Logowanie', icon: LogIn, variant: 'default' },
-  'user.logout': { label: 'Wylogowanie', icon: LogOut, variant: 'secondary' },
-  'profile.updated': { label: 'Zmiana profilu', icon: UserCog, variant: 'outline' },
-  'user.role_changed': { label: 'Zmiana roli', icon: Shield, variant: 'secondary' },
-  'user.groups_changed': { label: 'Zmiana grup', icon: FolderOpen, variant: 'secondary' },
-  'user.activated': { label: 'Aktywacja konta', icon: LogIn, variant: 'default' },
-  'user.deactivated': { label: 'Dezaktywacja konta', icon: LogOut, variant: 'destructive' },
-  'user.password_reset': { label: 'Reset hasła', icon: Shield, variant: 'outline' },
-  'settings.updated': { label: 'Zmiana ustawień', icon: Settings, variant: 'outline' },
-  'branding.updated': { label: 'Zmiana brandingu', icon: Palette, variant: 'outline' },
+const ACTION_CONFIG: Record<
+  string,
+  { label: string; icon: React.ElementType; variant: "default" | "secondary" | "destructive" | "outline" }
+> = {
+  "user.login": { label: "Logowanie", icon: LogIn, variant: "default" },
+  "user.logout": { label: "Wylogowanie", icon: LogOut, variant: "secondary" },
+  "profile.updated": { label: "Zmiana profilu", icon: UserCog, variant: "outline" },
+  "user.role_changed": { label: "Zmiana roli", icon: Shield, variant: "secondary" },
+  "user.groups_changed": { label: "Zmiana grup", icon: FolderOpen, variant: "secondary" },
+  "user.activated": { label: "Aktywacja konta", icon: LogIn, variant: "default" },
+  "user.deactivated": { label: "Dezaktywacja konta", icon: LogOut, variant: "destructive" },
+  "user.password_reset": { label: "Reset hasła", icon: Shield, variant: "outline" },
+  "settings.updated": { label: "Zmiana ustawień", icon: Settings, variant: "outline" },
+  "branding.updated": { label: "Zmiana brandingu", icon: Palette, variant: "outline" },
 };
 
 const ACTION_OPTIONS = [
-  { value: 'all', label: 'Wszystkie' },
+  { value: "all", label: "Wszystkie" },
   ...Object.entries(ACTION_CONFIG).map(([value, { label }]) => ({ value, label })),
 ];
 
@@ -50,10 +63,10 @@ export default function UserLogsPage() {
   const { user } = useAuth();
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
-  const [actionFilter, setActionFilter] = useState('all');
+  const [actionFilter, setActionFilter] = useState("all");
   const [dateFrom, setDateFrom] = useState<Date | undefined>();
   const [dateTo, setDateTo] = useState<Date | undefined>();
-  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
+  const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
   const [page, setPage] = useState(1);
 
   useEffect(() => {
@@ -61,18 +74,18 @@ export default function UserLogsPage() {
     const fetchLogs = async () => {
       setLoading(true);
       let q = supabase
-        .from('audit_logs')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: sortDir === 'asc' })
+        .from("audit_logs")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: sortDir === "asc" })
         .limit(500);
 
-      if (actionFilter !== 'all') q = q.eq('action', actionFilter);
-      if (dateFrom) q = q.gte('created_at', dateFrom.toISOString());
+      if (actionFilter !== "all") q = q.eq("action", actionFilter);
+      if (dateFrom) q = q.gte("created_at", dateFrom.toISOString());
       if (dateTo) {
         const end = new Date(dateTo);
         end.setHours(23, 59, 59, 999);
-        q = q.lte('created_at', end.toISOString());
+        q = q.lte("created_at", end.toISOString());
       }
 
       const { data } = await q;
@@ -84,16 +97,13 @@ export default function UserLogsPage() {
   }, [user, actionFilter, dateFrom, dateTo, sortDir]);
 
   const totalPages = Math.max(1, Math.ceil(logs.length / PAGE_SIZE));
-  const paginatedLogs = useMemo(
-    () => logs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [logs, page]
-  );
+  const paginatedLogs = useMemo(() => logs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [logs, page]);
 
   const clearFilters = () => {
-    setActionFilter('all');
+    setActionFilter("all");
     setDateFrom(undefined);
     setDateTo(undefined);
-    setSortDir('desc');
+    setSortDir("desc");
   };
 
   if (loading) {
@@ -115,12 +125,14 @@ export default function UserLogsPage() {
             <div className="space-y-1">
               <label className="text-xs font-medium text-muted-foreground">Typ zdarzenia</label>
               <Select value={actionFilter} onValueChange={setActionFilter}>
-                <SelectTrigger className="w-[180px]">
+                <SelectTrigger aria-label="Rodzaj akcji" className="w-[180px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {ACTION_OPTIONS.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                    <SelectItem key={o.value} value={o.value}>
+                      {o.label}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -130,13 +142,26 @@ export default function UserLogsPage() {
               <label className="text-xs font-medium text-muted-foreground">Od</label>
               <Popover>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" className={cn('w-[150px] justify-start text-left font-normal', !dateFrom && 'text-muted-foreground')}>
+                  <Button
+                    variant="outline"
+                    className={cn(
+                      "w-[150px] justify-start text-left font-normal",
+                      !dateFrom && "text-muted-foreground",
+                    )}
+                  >
                     <CalendarIcon className="mr-2 h-4 w-4" />
-                    {dateFrom ? format(dateFrom, 'dd.MM.yyyy') : 'Wybierz'}
+                    {dateFrom ? format(dateFrom, "dd.MM.yyyy") : "Wybierz"}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-auto p-0" align="start">
-                  <Calendar mode="single" selected={dateFrom} onSelect={setDateFrom} locale={pl} initialFocus className={cn('p-3 pointer-events-auto')} />
+                  <Calendar
+                    mode="single"
+                    selected={dateFrom}
+                    onSelect={setDateFrom}
+                    locale={pl}
+                    initialFocus
+                    className={cn("p-3 pointer-events-auto")}
+                  />
                 </PopoverContent>
               </Popover>
             </div>
@@ -145,22 +170,39 @@ export default function UserLogsPage() {
               <label className="text-xs font-medium text-muted-foreground">Do</label>
               <Popover>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" className={cn('w-[150px] justify-start text-left font-normal', !dateTo && 'text-muted-foreground')}>
+                  <Button
+                    variant="outline"
+                    className={cn("w-[150px] justify-start text-left font-normal", !dateTo && "text-muted-foreground")}
+                  >
                     <CalendarIcon className="mr-2 h-4 w-4" />
-                    {dateTo ? format(dateTo, 'dd.MM.yyyy') : 'Wybierz'}
+                    {dateTo ? format(dateTo, "dd.MM.yyyy") : "Wybierz"}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-auto p-0" align="start">
-                  <Calendar mode="single" selected={dateTo} onSelect={setDateTo} locale={pl} initialFocus className={cn('p-3 pointer-events-auto')} />
+                  <Calendar
+                    mode="single"
+                    selected={dateTo}
+                    onSelect={setDateTo}
+                    locale={pl}
+                    initialFocus
+                    className={cn("p-3 pointer-events-auto")}
+                  />
                 </PopoverContent>
               </Popover>
             </div>
 
-            <Button variant="outline" size="icon" onClick={() => setSortDir(d => d === 'desc' ? 'asc' : 'desc')} title="Zmień kolejność">
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() => setSortDir((d) => (d === "desc" ? "asc" : "desc"))}
+              title="Zmień kolejność"
+            >
               <ArrowUpDown className="h-4 w-4" />
             </Button>
 
-            <Button variant="ghost" size="sm" onClick={clearFilters}>Wyczyść filtry</Button>
+            <Button variant="ghost" size="sm" onClick={clearFilters}>
+              Wyczyść filtry
+            </Button>
 
             <span className="ml-auto text-xs text-muted-foreground">{logs.length} zdarzeń</span>
           </div>
@@ -184,7 +226,7 @@ export default function UserLogsPage() {
                 const config = ACTION_CONFIG[log.action] || {
                   label: log.action,
                   icon: Settings,
-                  variant: 'outline' as const,
+                  variant: "outline" as const,
                 };
                 const Icon = config.icon;
 
@@ -198,7 +240,7 @@ export default function UserLogsPage() {
                         <Badge variant={config.variant}>{config.label}</Badge>
                         {log.details && Object.keys(log.details).length > 0 && (
                           <span className="text-xs text-muted-foreground truncate">
-                            {log.action === 'user.login' && log.details.method
+                            {log.action === "user.login" && log.details.method
                               ? `metoda: ${log.details.method}`
                               : JSON.stringify(log.details).slice(0, 60)}
                           </span>
@@ -206,9 +248,9 @@ export default function UserLogsPage() {
                       </div>
                     </div>
                     <span className="text-xs text-muted-foreground whitespace-nowrap">
-                      {new Date(log.created_at).toLocaleString('pl-PL', {
-                        dateStyle: 'short',
-                        timeStyle: 'short',
+                      {new Date(log.created_at).toLocaleString("pl-PL", {
+                        dateStyle: "short",
+                        timeStyle: "short",
                       })}
                     </span>
                   </div>
@@ -220,13 +262,13 @@ export default function UserLogsPage() {
           {/* Pagination */}
           {totalPages > 1 && (
             <div className="flex items-center justify-center gap-2 pt-4">
-              <Button variant="outline" size="icon" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
+              <Button variant="outline" size="icon" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
                 <ChevronLeft className="h-4 w-4" />
               </Button>
               <span className="text-sm text-muted-foreground">
                 {page} / {totalPages}
               </span>
-              <Button variant="outline" size="icon" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>
+              <Button variant="outline" size="icon" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
                 <ChevronRight className="h-4 w-4" />
               </Button>
             </div>

@@ -1,8 +1,9 @@
-import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
-import { Session, User } from '@supabase/supabase-js';
-import { supabase } from '@/integrations/supabase/client';
-import { logAuditEvent } from '@/lib/auditLog';
-import { markProfileLastLogin } from '@/lib/profileLastLogin';
+import React, { createContext, useContext, useEffect, useState, useRef } from "react";
+import { Session, User } from "@supabase/supabase-js";
+import { supabase } from "@/integrations/supabase/client";
+import { logAuditEvent } from "@/lib/auditLog";
+import { markProfileLastLogin } from "@/lib/profileLastLogin";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 type AuthContextType = {
   session: Session | null;
@@ -20,17 +21,27 @@ const AuthContext = createContext<AuthContextType>({
 
 export const useAuth = () => useContext(AuthContext);
 
+function SessionQueries({ children }: React.PropsWithChildren) {
+  const [client] = useState(() => new QueryClient());
+  useEffect(() => () => client.clear(), [client]);
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const loggedLoginTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+    let acceptInitialSession = true;
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      acceptInitialSession = false;
       setSession(session);
       setLoading(false);
 
-      if (event === 'SIGNED_IN' && session?.user && session.access_token !== loggedLoginTokenRef.current) {
+      if (event === "SIGNED_IN" && session?.user && session.access_token !== loggedLoginTokenRef.current) {
         loggedLoginTokenRef.current = session.access_token;
         void markProfileLastLogin().catch(() => {
           // Login timestamp failure must not block auth state flow.
@@ -38,27 +49,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setTimeout(async () => {
           try {
             await logAuditEvent({
-              action: 'user.login',
-              entityType: 'user',
+              action: "user.login",
+              entityType: "user",
               entityId: session.user.id,
-              details: { method: 'password' },
+              details: { method: "password" },
             });
           } catch {
             // Audit failure must not block auth state flow.
           }
         }, 0);
       }
-      if (event === 'SIGNED_OUT') {
+      if (event === "SIGNED_OUT") {
         loggedLoginTokenRef.current = null;
       }
     });
 
     supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!acceptInitialSession) return;
       setSession(session);
       setLoading(false);
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      acceptInitialSession = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   const signOut = async () => {
@@ -66,8 +81,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (userId) {
       try {
         await logAuditEvent({
-          action: 'user.logout',
-          entityType: 'user',
+          action: "user.logout",
+          entityType: "user",
           entityId: userId,
         });
       } catch {
@@ -79,7 +94,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   return (
     <AuthContext.Provider value={{ session, user: session?.user ?? null, loading, signOut }}>
-      {children}
+      <SessionQueries key={session?.user.id ?? "anonymous"}>{children}</SessionQueries>
     </AuthContext.Provider>
   );
 };

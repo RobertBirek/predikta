@@ -42,18 +42,21 @@ export default function DrawsLocationsPage() {
 
       <div className="flex gap-2 flex-wrap items-center">
         <button
+          aria-pressed={typeFilter === "all"}
           onClick={() => setTypeFilter("all")}
           className={`px-3 py-1 rounded text-sm ${typeFilter === "all" ? "bg-primary text-primary-foreground" : "bg-muted"}`}
         >
           Wszystkie
         </button>
         <button
+          aria-pressed={typeFilter === "point"}
           onClick={() => setTypeFilter("point")}
           className={`px-3 py-1 rounded text-sm ${typeFilter === "point" ? "bg-primary text-primary-foreground" : "bg-muted"}`}
         >
           Punkty LOTTO
         </button>
         <button
+          aria-pressed={typeFilter === "department"}
           onClick={() => setTypeFilter("department")}
           className={`px-3 py-1 rounded text-sm ${typeFilter === "department" ? "bg-primary text-primary-foreground" : "bg-muted"}`}
         >
@@ -62,6 +65,7 @@ export default function DrawsLocationsPage() {
         <div className="relative ml-auto">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <input
+            aria-label="Szukaj miasta"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Szukaj miasta..."

@@ -3,11 +3,29 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
-  ({ className, ...props }, ref) => (
-    <div className="relative w-full overflow-auto">
-      <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
-    </div>
-  ),
+  ({ className, ...props }, ref) => {
+    const container = React.useRef<HTMLDivElement>(null);
+    const [scrollable, setScrollable] = React.useState(false);
+    React.useEffect(() => {
+      const wrapper = container.current;
+      if (!wrapper) return;
+      const measure = () => setScrollable(wrapper.scrollWidth > wrapper.clientWidth);
+      const observer = new ResizeObserver(measure);
+      observer.observe(wrapper);
+      if (wrapper.firstElementChild) observer.observe(wrapper.firstElementChild);
+      measure();
+      return () => observer.disconnect();
+    }, []);
+    return (
+      <div
+        ref={container}
+        tabIndex={scrollable ? 0 : undefined}
+        className="relative w-full overflow-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      >
+        <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
+      </div>
+    );
+  },
 );
 Table.displayName = "Table";
 

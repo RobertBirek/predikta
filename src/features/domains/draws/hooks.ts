@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type {
   DrawGame,
@@ -36,6 +36,7 @@ type DrawsQuery<T = unknown> = PromiseLike<DrawsQueryResponse<T>> & {
   limit: (count: number) => DrawsQuery<T>;
   eq: (column: string, value: unknown) => DrawsQuery<T>;
   gte: (column: string, value: unknown) => DrawsQuery<T>;
+  lt: (column: string, value: unknown) => DrawsQuery<T>;
   lte: (column: string, value: unknown) => DrawsQuery<T>;
   not: (column: string, operator: string, value: unknown) => DrawsQuery<T>;
   single: () => Promise<DrawsQueryResponse<T>>;
@@ -66,19 +67,31 @@ type SyncCurrentResponse = {
   }>;
 };
 
-type WalletJournalRow = { cost: number | null; win_amount: number | null };
-type WalletTransactionRow = { amount: number | null; category: string | null };
+const CATALOG_STALE_MS = 5 * 60_000;
+const RESULTS_STALE_MS = 60_000;
+const RESULT_COLUMNS =
+  "id,game_id,draw_system_id,draw_date,main_numbers,special_numbers,draw_games(name),draw_result_reviews(reason)," +
+  "draw_result_tiers(id,tier_code,tier_label,winners_count,prize_amount,currency)";
+
+type WithoutPayload<T> = Omit<T, "raw_payload">;
 
 // ---- Games ----
 export function useDrawGames() {
   return useQuery({
     queryKey: ["draws", "games"],
+    staleTime: CATALOG_STALE_MS,
     queryFn: async () => {
       const { data, error } = await fromDraws<DrawGame[]>("draw_games").select("*").order("name");
       if (error) throw error;
       return data ?? [];
     },
   });
+}
+
+function reviewedResults<T extends DrawResult>(rows: T[], includePending = false) {
+  return rows
+    .filter((r) => includePending || !r.draw_result_reviews || r.draw_result_reviews.reason === "tiers")
+    .map((r) => (r.draw_result_reviews ? { ...r, draw_result_tiers: [] } : r));
 }
 
 // ---- Results ----
@@ -88,20 +101,23 @@ export function useDrawResults(
   offset = 0,
   dateFrom?: string | null,
   dateTo?: string | null,
+  includePending = false,
 ) {
   return useQuery({
-    queryKey: ["draws", "results", gameId, limit, offset, dateFrom, dateTo],
+    queryKey: ["draws", "results", gameId, limit, offset, dateFrom, dateTo, includePending],
+    staleTime: RESULTS_STALE_MS,
     queryFn: async () => {
       let q = fromDraws<DrawResult[]>("draw_results")
-        .select("*, draw_result_tiers(*), draw_games(name)")
+        .select(RESULT_COLUMNS)
         .order("draw_date", { ascending: false })
+        .order("id", { ascending: false })
         .range(offset, offset + limit - 1);
       if (gameId) q = q.eq("game_id", gameId);
       if (dateFrom) q = q.gte("draw_date", dateFrom);
-      if (dateTo) q = q.lte("draw_date", dateTo);
+      if (dateTo) q = q.lt("draw_date", dateTo);
       const { data, error } = await q;
       if (error) throw error;
-      return { data: data ?? [] };
+      return { data: reviewedResults(data ?? [], includePending) };
     },
   });
 }
@@ -110,16 +126,19 @@ export function useDrawResults(
 export function useDrawStatistics(gameId: string | null) {
   return useQuery({
     queryKey: ["draws", "statistics", gameId],
+    staleTime: RESULTS_STALE_MS,
     queryFn: async () => {
       if (!gameId) return null;
-      const { data, error } = await fromDraws<DrawStatsSnapshot>("draw_stats_snapshots")
-        .select("*")
+      const { data, error } = await fromDraws<Omit<DrawStatsSnapshot, "summary_json">>("draw_stats_snapshots")
+        .select(
+          "id,game_id,snapshot_type,date_from,date_to,total_draws,frequency_main,frequency_special,hot_numbers,cold_numbers,computed_at,created_at,draw_review_count",
+        )
         .eq("game_id", gameId)
         .order("computed_at", { ascending: false })
         .limit(1)
         .maybeSingle();
       if (error) throw error;
-      return data as DrawStatsSnapshot | null;
+      return data;
     },
     enabled: !!gameId,
   });
@@ -176,25 +195,8 @@ export function useGenerateSet() {
   });
 }
 
-const DRAW_AI_CONSENT_KEY = "predikta.draws.ai.consent";
-
 export function useDrawAiConsent() {
-  const [consent, setConsent] = useState(() => {
-    try {
-      return localStorage.getItem(DRAW_AI_CONSENT_KEY) === "true";
-    } catch {
-      return false;
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(DRAW_AI_CONSENT_KEY, consent ? "true" : "false");
-    } catch {
-      // ignore storage failures in privacy-restricted environments
-    }
-  }, [consent]);
-
+  const [consent, setConsent] = useState(false);
   return { consent, setConsent };
 }
 
@@ -204,7 +206,7 @@ export function useDrawAiExplanations(gameId?: string | null, limit = 20) {
     queryFn: async () => {
       let q = fromDraws<DrawAiExplanationWithRelations[]>("draw_ai_explanations")
         .select(
-          "*, draw_games(name), draw_results(id, draw_date, draw_system_id, main_numbers, special_numbers), generated_sets(id, generation_mode, main_numbers, special_numbers)",
+          "*, draw_games(name), draw_results(id, draw_date, draw_system_id, main_numbers, special_numbers, updated_at, draw_result_reviews(reason)), generated_sets(id, generation_mode, main_numbers, special_numbers)",
         )
         .order("created_at", { ascending: false })
         .limit(limit);
@@ -307,7 +309,11 @@ export function useCreateJournalEntry() {
       if (error) throw error;
       return data as UserDrawJournalEntry;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["draws", "journal"] }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["draws", "journal"] }),
+        qc.invalidateQueries({ queryKey: ["draws", "wallet"] }),
+      ]),
   });
 }
 
@@ -318,7 +324,11 @@ export function useDeleteJournalEntry() {
       const { error } = await fromDraws("user_draw_journal").delete().eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["draws", "journal"] }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["draws", "journal"] }),
+        qc.invalidateQueries({ queryKey: ["draws", "wallet"] }),
+      ]),
   });
 }
 
@@ -369,7 +379,9 @@ export function useDrawSyncJobs(gameId?: string | null) {
     queryKey: ["draws", "sync_jobs", gameId],
     queryFn: async () => {
       let q = fromDraws<DrawSyncJob[]>("draw_sync_jobs")
-        .select("*")
+        .select(
+          "id,game_id,job_type,trigger_type,status,date_from,date_to,attempts_count,started_at,finished_at,error_message,records_created,records_updated,records_skipped,created_at",
+        )
         .order("created_at", { ascending: false })
         .limit(50);
       if (gameId) q = q.eq("game_id", gameId);
@@ -384,15 +396,17 @@ export function useDrawSyncJobs(gameId?: string | null) {
 export function useDrawLatestResults(gameId?: string | null, limit = 5) {
   return useQuery({
     queryKey: ["draws", "latest_results", gameId, limit],
+    staleTime: RESULTS_STALE_MS,
     queryFn: async () => {
       let q = fromDraws<(DrawResult & { draw_games?: { name: string } })[]>("draw_results")
-        .select("*, draw_games(name), draw_result_tiers(*)")
+        .select(RESULT_COLUMNS)
         .order("draw_date", { ascending: false })
+        .order("id", { ascending: false })
         .limit(limit);
       if (gameId) q = q.eq("game_id", gameId);
       const { data, error } = await q;
       if (error) throw error;
-      return data ?? [];
+      return reviewedResults(data ?? []);
     },
   });
 }
@@ -401,6 +415,7 @@ export function useDrawLatestResults(gameId?: string | null, limit = 5) {
 export function useDrawSchedules(gameId?: string | null) {
   return useQuery({
     queryKey: ["draws", "schedules", gameId],
+    staleTime: CATALOG_STALE_MS,
     queryFn: async () => {
       let q = fromDraws<DrawGameSchedule[]>("draw_game_schedules")
         .select("*")
@@ -418,8 +433,11 @@ export function useDrawSchedules(gameId?: string | null) {
 export function useDrawGameInfos() {
   return useQuery({
     queryKey: ["draws", "game_infos"],
+    staleTime: RESULTS_STALE_MS,
     queryFn: async () => {
-      const { data, error } = await fromDraws<DrawGameInfo[]>("draw_game_infos").select("*");
+      const { data, error } = await fromDraws<WithoutPayload<DrawGameInfo>[]>("draw_game_infos").select(
+        "game_id,external_game_type,coupon_price_text,draws_label,next_draw_at,closest_prize_value,closest_prize_pool_type,play_site_path,synced_at,created_at,updated_at",
+      );
       if (error) throw error;
       return data ?? [];
     },
@@ -429,9 +447,10 @@ export function useDrawGameInfos() {
 export function useDrawJackpotSnapshots(gameId?: string | null, limit = 20) {
   return useQuery({
     queryKey: ["draws", "jackpots", gameId, limit],
+    staleTime: RESULTS_STALE_MS,
     queryFn: async () => {
-      let q = fromDraws<DrawJackpotSnapshot[]>("draw_jackpot_snapshots")
-        .select("*")
+      let q = fromDraws<WithoutPayload<DrawJackpotSnapshot>[]>("draw_jackpot_snapshots")
+        .select("id,game_id,snapshot_at,next_draw_at,jackpot_value,jackpot_plus_value,source_ref,created_at")
         .order("snapshot_at", { ascending: false })
         .limit(limit);
       if (gameId) q = q.eq("game_id", gameId);
@@ -445,9 +464,12 @@ export function useDrawJackpotSnapshots(gameId?: string | null, limit = 20) {
 export function useDrawHighestWins(gameId?: string | null, limit = 20) {
   return useQuery({
     queryKey: ["draws", "highest_wins", gameId, limit],
+    staleTime: RESULTS_STALE_MS,
     queryFn: async () => {
-      let q = fromDraws<DrawHighestWin[]>("draw_highest_wins")
-        .select("*")
+      let q = fromDraws<WithoutPayload<DrawHighestWin>[]>("draw_highest_wins")
+        .select(
+          "id,game_id,external_game_type,win_date_utc,amount_fixed,bonus,place,address,rank,source_ref,created_at",
+        )
         .order("amount_fixed", { ascending: false, nullsFirst: false })
         .order("win_date_utc", { ascending: false })
         .limit(limit);
@@ -465,13 +487,29 @@ export function useDrawImports(limit = 20) {
     queryKey: ["draws", "imports", limit],
     queryFn: async () => {
       const { data, error } = await fromDraws<DrawImport[]>("draw_imports")
-        .select("*")
+        .select(
+          "id,user_id,game_id,import_type,file_name,storage_path,status,error_count,processed_count,started_at,finished_at,created_at",
+        )
         .order("created_at", { ascending: false })
         .limit(limit);
       if (error) throw error;
       return data ?? [];
     },
   });
+}
+
+// Zapis części wyników może poprzedzać błąd importu lub przeliczenia statystyk.
+const RESULT_QUERIES = ["results", "latest_results", "statistics", "gaps"];
+
+function invalidateDrawQueries(qc: QueryClient, ...keys: string[]) {
+  return qc.invalidateQueries({
+    queryKey: ["draws"],
+    predicate: ({ queryKey }) => typeof queryKey[1] === "string" && keys.includes(queryKey[1]),
+  });
+}
+
+export function invalidateDrawImport(qc: QueryClient) {
+  return invalidateDrawQueries(qc, "imports", ...RESULT_QUERIES);
 }
 
 // ---- Trigger Sync ----
@@ -501,11 +539,7 @@ export function useTriggerSync() {
         error?: string;
       };
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["draws", "sync_jobs"] });
-      qc.invalidateQueries({ queryKey: ["draws", "results"] });
-      qc.invalidateQueries({ queryKey: ["draws", "statistics"] });
-    },
+    onSettled: () => invalidateDrawQueries(qc, "sync_jobs", ...RESULT_QUERIES),
   });
 }
 
@@ -531,11 +565,7 @@ export function useTriggerCurrentSync() {
       if (!resp.ok) throw new Error(json.error || "Błąd synchronizacji");
       return json as SyncCurrentResponse;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["draws", "sync_jobs"] });
-      qc.invalidateQueries({ queryKey: ["draws", "results"] });
-      qc.invalidateQueries({ queryKey: ["draws", "statistics"] });
-    },
+    onSettled: () => invalidateDrawQueries(qc, "sync_jobs", ...RESULT_QUERIES),
   });
 }
 
@@ -558,10 +588,7 @@ export function useTriggerPrizeSync() {
       if (!resp.ok) throw new Error(json.error || "Błąd synchronizacji wygranych");
       return json;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["draws", "sync_jobs"] });
-      qc.invalidateQueries({ queryKey: ["draws", "results"] });
-    },
+    onSettled: () => invalidateDrawQueries(qc, "sync_jobs", "results", "latest_results"),
   });
 }
 
@@ -584,11 +611,7 @@ export function useTriggerJackpotSync() {
       if (!resp.ok) throw new Error(json.error || "Błąd synchronizacji kumulacji");
       return json;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["draws", "sync_jobs"] });
-      qc.invalidateQueries({ queryKey: ["draws", "game_infos"] });
-      qc.invalidateQueries({ queryKey: ["draws", "jackpots"] });
-    },
+    onSettled: () => invalidateDrawQueries(qc, "sync_jobs", "game_infos", "jackpots"),
   });
 }
 
@@ -611,10 +634,7 @@ export function useTriggerHighestWinsSync() {
       if (!resp.ok) throw new Error(json.error || "Błąd synchronizacji największych wygranych");
       return json;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["draws", "sync_jobs"] });
-      qc.invalidateQueries({ queryKey: ["draws", "highest_wins"] });
-    },
+    onSettled: () => invalidateDrawQueries(qc, "sync_jobs", "highest_wins"),
   });
 }
 
@@ -751,8 +771,12 @@ export function useCheckGaps() {
           first_date: string | null;
           last_date: string | null;
           total_draws: number;
-          schedule_count: number;
-          gap_days: number;
+          schedule_count: number | null;
+          gap_days: number | null;
+          missing_draws: number | null;
+          last_missing: string | null;
+          last_expected: string | null;
+          is_interval: boolean | null;
         }>;
       };
     },
@@ -764,32 +788,27 @@ export function useWalletSummary() {
   return useQuery({
     queryKey: ["draws", "wallet"],
     queryFn: async (): Promise<WalletSummary> => {
-      const { data: journals, error: journalErr } = await fromDraws<WalletJournalRow[]>("user_draw_journal")
-        .select("cost,win_amount")
-        .not("status", "eq", "draft");
-      if (journalErr) throw journalErr;
+      const { data, error } = await rpcDraws<WalletSummary>("draw_wallet_summary");
+      if (error || !data) throw error ?? new Error("Brak salda");
+      return data;
+    },
+  });
+}
 
-      const { data: transactions, error: txErr } =
-        await fromDraws<WalletTransactionRow[]>("user_draw_transactions").select("amount,category");
-      if (txErr) throw txErr;
-
-      const totalCosts = (journals ?? []).reduce((sum, journal) => sum + (journal.cost ?? 0), 0);
-      const totalWinnings = (journals ?? []).reduce((sum, journal) => sum + (journal.win_amount ?? 0), 0);
-      const totalDeposits = (transactions ?? []).reduce(
-        (sum, transaction) => sum + (transaction.category === "deposit" ? (transaction.amount ?? 0) : 0),
-        0,
-      );
-      const totalWithdrawals = (transactions ?? []).reduce(
-        (sum, transaction) => sum + (transaction.category === "withdrawal" ? (transaction.amount ?? 0) : 0),
-        0,
-      );
-      const balance = totalDeposits - totalWithdrawals - totalCosts + totalWinnings;
-      const netReturn = totalWinnings - totalCosts;
-      const roi = totalCosts > 0 ? (netReturn / totalCosts) * 100 : null;
-      const playedCount = (journals ?? []).length;
-      const wonCount = (journals ?? []).filter((journal) => (journal.win_amount ?? 0) > 0).length;
-
-      return { totalDeposits, totalWithdrawals, totalCosts, totalWinnings, balance, roi, playedCount, wonCount };
+export function useCheckDrawSet(id: string, favorite: boolean) {
+  return useQuery({
+    queryKey: ["draws", "check", id, favorite],
+    enabled: false,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await rpcDraws<{
+        total: number;
+        first: string | null;
+        last: string | null;
+        counts: Record<string, number>;
+      }>("check_draw_set", { p_id: id, p_favorite: favorite });
+      if (error || !data) throw error ?? new Error("Brak zestawu");
+      return data;
     },
   });
 }
@@ -798,8 +817,13 @@ export function useWalletSummary() {
 export function useDrawCatalog(type?: string | null) {
   return useQuery({
     queryKey: ["draws", "catalog", type],
+    staleTime: CATALOG_STALE_MS,
     queryFn: async () => {
-      let q = fromDraws<DrawCatalogItem[]>("draw_catalog_items").select("*").order("name");
+      let q = fromDraws<WithoutPayload<DrawCatalogItem>[]>("draw_catalog_items")
+        .select(
+          "id,catalog_type,external_id,name,description,price,status,highest_win,image_url,date_release,date_sales_end,source_ref,created_at,updated_at",
+        )
+        .order("name");
       if (type) q = q.eq("catalog_type", type);
       const { data, error } = await q;
       if (error) throw error;
@@ -811,8 +835,14 @@ export function useDrawCatalog(type?: string | null) {
 export function useDrawLocations(city?: string | null) {
   return useQuery({
     queryKey: ["draws", "locations", city],
+    staleTime: CATALOG_STALE_MS,
     queryFn: async () => {
-      let q = fromDraws<DrawLocation[]>("draw_locations").select("*").order("city").order("name");
+      let q = fromDraws<WithoutPayload<DrawLocation>[]>("draw_locations")
+        .select(
+          "id,location_type,name,address,city,zip_code,phone,email,gps_lat,gps_lng,opening_hours,source_ref,created_at,updated_at",
+        )
+        .order("city")
+        .order("name");
       if (city) q = q.eq("city", city);
       const { data, error } = await q;
       if (error) throw error;

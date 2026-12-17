@@ -4,6 +4,22 @@
 
 Zdefiniować kontrakty backendowe dla Predikty: Platform API (bootstrap, auth, backups, admin) oraz Domain API (domena `draws`).
 
+## Prywatność konta
+
+Przy wymuszeniu MFA dla administratorów lub wszystkich kont `POST /api/auth/erase-account` wymaga zweryfikowanego TOTP i sesji `aal2`. Odpowiedzi `403 mfa_required` i `503 mfa_unavailable` poprzedzają przygotowanie wniosku i usuwanie plików.
+
+- `supabase.rpc("export_my_data")` — dane własne w JSON v2. Klient pobiera pliki ze zwróconych ścieżek `avatars` przez Storage i osadza je jako `dataUrl`. Błąd pobrania lub zmiana konta przerywa eksport.
+- `supabase.rpc("request_account_erasure")` — zwraca UUID wniosku. Ponowienie podczas obsługi zwraca ten sam identyfikator.
+- `POST /api/auth/erase-account` — Bearer aktywnego superadministratora z `compliance.manage`, JSON `{ "requestId": "<uuid>", "confirm": true }`. Właściciela ustala baza. `200 { "erased": true }` dopiero po zakończeniu. `400` błędne dane, `401/403` sesja lub uprawnienia/wniosek, `409` konieczna weryfikacja plików lub powiązań, `502` niepowodzenie Storage. Pliki współdzielone (np. branding) wymagają osobnego rozstrzygnięcia własności. Usunięcia awatarów nie można wycofać; po błędzie ponów ten sam otwarty wniosek.
+
+## Synchronizacja wyników
+
+Chronione operacje `/api/draws` wymagają aktywnego profilu bez `deleted_at` (`403 account_inactive`). `GET /api/draws/sync-health` wymaga `draws.sync`, tak jak lista zadań.
+
+`GET /api/draws/check-gaps` wymaga `draws.manage`. W `games[]` pole `total_draws` liczy wyniki, `schedule_count` oczekiwane terminy, `missing_draws` brakujące terminy, a `gap_days` dni z brakami. `last_expected` i `last_missing` podają lokalny czas `Europe/Warsaw`. `missing_draws: null` oznacza brak podstaw do porównania. Raport od pierwszego dnia historii do teraz stosuje aktualny harmonogram; jego historyczne zmiany i opóźnienie synchronizacji mogą zawyżać liczbę braków.
+
+`POST /api/draws/trigger-sync` zwraca wynik pojedynczej gry (`completed` albo `failed`). `POST /api/draws/sync-current` może zwrócić `completed_with_errors` z licznikiem `totals.failed`. Klienci muszą sprawdzać treść odpowiedzi także dla HTTP 200. Błąd aktualizacji statystyk nie wycofuje zapisanych wyników. Import CSV zgłasza błąd, gdy nie udało się potwierdzić przeliczenia.
+
 ## Zasady dostępu
 
 ### Backend Node API

@@ -1,30 +1,30 @@
-import { useState, useEffect } from 'react';
-import { Button } from '@/components/ui/button';
-import { fetchCookieSettings } from '@/features/cookies/api';
-
-const STORAGE_KEY = 'cookie-consent';
+import { useState, useEffect } from "react";
+import { Button } from "@/components/ui/button";
+import { fetchCookieSettings } from "@/features/cookies/api";
+import { setCookieConsent, useCookieConsent } from "@/lib/cookieConsent";
 
 export default function CookieConsent() {
-  const [visible, setVisible] = useState(false);
-  const [settings, setSettings] = useState<{ title: string; description: string; policy_link: string } | null>(null);
+  const consent = useCookieConsent();
+  const [settings, setSettings] = useState<{
+    enabled: boolean;
+    title: string;
+    description: string;
+    policy_link: string;
+  } | null>(null);
 
   useEffect(() => {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === 'accepted') return;
-
-    fetchCookieSettings().then((s) => {
-      if (!s.enabled) return;
-      setSettings(s);
-      setVisible(true);
-    }).catch(() => {});
+    fetchCookieSettings()
+      .then((s) => {
+        setSettings(s);
+      })
+      .catch(() => {
+        setSettings(null);
+      });
   }, []);
 
-  const accept = () => {
-    localStorage.setItem(STORAGE_KEY, 'accepted');
-    setVisible(false);
-  };
+  if (consent !== "undecided" || !settings?.enabled) return null;
 
-  if (!visible || !settings) return null;
+  const choose = (value: "accepted" | "rejected") => setCookieConsent(value);
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-[100] border-t bg-background/95 backdrop-blur p-4 shadow-lg">
@@ -32,11 +32,20 @@ export default function CookieConsent() {
         <div className="text-center sm:text-left">
           <p className="text-sm font-medium">{settings.title}</p>
           <p className="text-xs text-muted-foreground mt-1">
-            {settings.description}{' '}
-            <a href={settings.policy_link} className="underline hover:text-foreground">Dowiedz się więcej</a>
+            {settings.description}{" "}
+            <a href={settings.policy_link} className="underline hover:text-foreground">
+              Dowiedz się więcej
+            </a>
           </p>
         </div>
-        <Button size="sm" onClick={accept}>Akceptuję</Button>
+        <div className="flex gap-2">
+          <Button type="button" size="sm" onClick={() => choose("accepted")}>
+            Akceptuję
+          </Button>
+          <Button type="button" size="sm" onClick={() => choose("rejected")}>
+            Odrzucam
+          </Button>
+        </div>
       </div>
     </div>
   );

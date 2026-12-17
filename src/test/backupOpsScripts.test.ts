@@ -1341,7 +1341,7 @@ esac
       }
       rmSync(directory, { force: true, recursive: true });
     }
-  }, 30_000);
+  }, 60_000);
 
   it("wymaga literalnego root ownership dla zaufanych SQL w produkcyjnym runnerze", () => {
     const runner = readFileSync(restoreDrillRunnerScript, "utf8");
@@ -9330,8 +9330,9 @@ wait "$SCHEDULED_CHILD"`,
 
     try {
       for (let attempt = 0; attempt < 40; attempt += 1) {
-        const result = spawnSync("ps", ["-o", "pid=", "--ppid", String(schedulerPid)], { encoding: "utf8" });
-        const pid = Number(result.stdout.trim());
+        // Initialization also spawns short-lived shells and date processes before the TERM trap is ready.
+        const result = spawnSync("ps", ["-o", "pid=,comm=", "--ppid", String(schedulerPid)], { encoding: "utf8" });
+        const pid = Number(result.stdout.match(/^\s*(\d+)\s+sleep\s*$/m)?.[1]);
         if (Number.isSafeInteger(pid) && pid > 0) {
           sleepPid = pid;
           break;

@@ -1,15 +1,47 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  initializeAnalytics,
+  watchAnalyticsConsent,
   injectGoogleTagManager,
   isValidGtmContainerId,
   normalizeGtmContainerId,
 } from "@/lib/analytics";
+import { setCookieConsent } from "@/lib/cookieConsent";
+
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc } }));
 
 describe("Google Tag Manager analytics", () => {
   afterEach(() => {
+    localStorage.clear();
     document.head.innerHTML = "";
     vi.restoreAllMocks();
+  });
+
+  it("nie uruchamia GTM po cofnięciu zgody podczas pobierania ustawień", async () => {
+    rpc.mockResolvedValue({ data: { enabled: true, gtm_container_id: "GTM-ABC1234" } });
+    setCookieConsent("accepted");
+    const loading = initializeAnalytics();
+    setCookieConsent("rejected");
+    await loading;
+    expect(document.querySelector("script")).toBeNull();
+  });
+
+  it("po cofnięciu zgody w innej karcie zamyka dokument z uruchomionym GTM", async () => {
+    const reload = vi.fn();
+    rpc.mockResolvedValue({ data: { enabled: true, gtm_container_id: "GTM-ABC1234" } });
+    const stop = watchAnalyticsConsent(reload);
+    try {
+      setCookieConsent("accepted");
+      await vi.waitFor(() => expect(document.querySelector("script")).not.toBeNull());
+      expect(reload).not.toHaveBeenCalled();
+      localStorage.clear();
+      window.dispatchEvent(new StorageEvent("storage", { key: null }));
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
   });
 
   it("normalizuje i waliduje GTM container ID", () => {

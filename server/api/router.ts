@@ -1,4 +1,5 @@
 ﻿import type { IncomingMessage, ServerResponse } from "node:http";
+import { serveSitemap } from "./sitemap";
 
 import { handleApiKeysRequest } from "../api-keys/router";
 import { toApiError } from "../backups/errors";
@@ -13,6 +14,10 @@ import { handlePaymentsApiRequest } from "../payments/router";
 import { handleSecuritySettingsApiRequest } from "../security/router";
 
 export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  if ((req.method === "GET" || req.method === "HEAD") && req.url?.split("?")[0] === "/sitemap.xml") {
+    await serveSitemap(res);
+    return true;
+  }
   if (await handleHealthApiRequest(req, res)) {
     return true;
   }

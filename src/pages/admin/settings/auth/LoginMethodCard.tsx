@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
-import { Switch } from '@/components/ui/switch';
-import { Badge } from '@/components/ui/badge';
+import type { ReactNode } from "react";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
 
 type LoginMethodCardProps = {
   icon: ReactNode;
@@ -56,6 +56,7 @@ export function LoginMethodCard({
           </div>
         </div>
         <Switch
+          aria-label={name}
           checked={enabled}
           onCheckedChange={onToggle}
           disabled={toggleDisabled || comingSoon || !onToggle}

@@ -1,5 +1,8 @@
-import { useState, useCallback, useMemo } from "react";
-import { useDrawGames, useDrawImports } from "@/features/domains/draws/hooks";
+import { toast } from "sonner";
+import { useState, useCallback, useMemo, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { invalidateDrawImport, useDrawGames, useDrawImports } from "@/features/domains/draws/hooks";
+import { supabase } from "@/integrations/supabase/client";
 import { parseCSV } from "@/features/domains/draws/utils";
 import type { DrawGame, DrawImport } from "@/features/domains/draws/types";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
@@ -15,12 +18,14 @@ interface MappingConfig {
 }
 
 export default function DrawsImportPage() {
+  const qc = useQueryClient();
   const { data: games } = useDrawGames();
   const { data: imports, isLoading: importsLoading } = useDrawImports();
   const [gameId, setGameId] = useState<string>("");
   const [dragOver, setDragOver] = useState(false);
   const [csvData, setCsvData] = useState<{ headers: string[]; rows: string[][] } | null>(null);
   const [fileName, setFileName] = useState("");
+  const restoreFileFocus = useRef(false);
   const [mapping, setMapping] = useState<MappingConfig>({ draw_system_id: 0, draw_date: 1, main_numbers: 2 });
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<{ created: number; skipped: number; errors: number; total: number } | null>(
@@ -37,6 +42,13 @@ export default function DrawsImportPage() {
     reader.onload = (e) => {
       const text = e.target?.result as string;
       const parsed = parseCSV(text);
+      if (parsed.invalidLines.length) {
+        setCsvData(null);
+        toast.error(
+          `Błędne wiersze CSV (${parsed.invalidLines.length}) — ${parsed.invalidLines.slice(0, 20).join(", ")}`,
+        );
+        return;
+      }
       setCsvData(parsed);
       if (parsed.headers.length >= 3) {
         setMapping({ draw_system_id: 0, draw_date: 1, main_numbers: 2 });
@@ -64,6 +76,7 @@ export default function DrawsImportPage() {
   );
 
   const clearFile = () => {
+    restoreFileFocus.current = true;
     setCsvData(null);
     setFileName("");
     setResult(null);
@@ -75,9 +88,12 @@ export default function DrawsImportPage() {
     setResult(null);
 
     try {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) throw new Error("Brak aktywnej sesji użytkownika.");
       const resp = await fetch("/api/draws/import", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           game_id: selectedGameId,
           file_name: fileName,
@@ -89,9 +105,11 @@ export default function DrawsImportPage() {
       const json = await resp.json();
       if (!resp.ok) throw new Error(json.error || "Błąd importu");
       setResult(json);
+      if (json.error_details?.length) toast.error(json.error_details.slice(0, 3).join(" · "));
     } catch {
       setResult({ created: 0, skipped: 0, errors: 1, total: csvData.rows.length });
     } finally {
+      await invalidateDrawImport(qc);
       setImporting(false);
     }
   };
@@ -107,8 +125,9 @@ export default function DrawsImportPage() {
         {games?.map((g: DrawGame) => (
           <button
             key={g.id}
+            aria-pressed={selectedGameId === g.id}
             onClick={() => setGameId(g.id)}
-            className={`px-3 py-1 rounded text-sm ${gameId === g.id ? "bg-primary text-primary-foreground" : "bg-muted"}`}
+            className={`px-3 py-1 rounded text-sm ${selectedGameId === g.id ? "bg-primary text-primary-foreground" : "bg-muted"}`}
           >
             {g.name}
           </button>
@@ -135,9 +154,20 @@ export default function DrawsImportPage() {
               <>
                 <Upload className="h-8 w-8 mx-auto text-muted-foreground mb-3" />
                 <p className="text-sm text-muted-foreground mb-2">Przeciągnij plik CSV lub kliknij aby wybrać</p>
-                <label className="inline-block cursor-pointer px-4 py-2 bg-primary text-primary-foreground rounded text-sm hover:opacity-90">
+                <label className="inline-block cursor-pointer px-4 py-2 bg-primary text-primary-foreground rounded text-sm hover:opacity-90 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
                   Wybierz plik
-                  <input type="file" accept=".csv" onChange={handleFileInput} className="hidden" />
+                  <input
+                    type="file"
+                    accept=".csv"
+                    onChange={handleFileInput}
+                    className="sr-only"
+                    ref={(input) => {
+                      if (input && restoreFileFocus.current) {
+                        restoreFileFocus.current = false;
+                        input.focus();
+                      }
+                    }}
+                  />
                 </label>
                 <p className="text-xs text-muted-foreground mt-2">Obsługiwane separatory: przecinek, średnik</p>
               </>
@@ -152,7 +182,11 @@ export default function DrawsImportPage() {
                       {csvData.rows.length} wierszy, {csvData.headers.length} kolumn
                     </span>
                   </div>
-                  <button onClick={clearFile} className="text-muted-foreground hover:text-foreground">
+                  <button
+                    aria-label={`Usuń plik ${fileName}`}
+                    onClick={clearFile}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
@@ -165,8 +199,12 @@ export default function DrawsImportPage() {
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2">
                     <div>
-                      <label className="text-xs text-muted-foreground block mb-1">ID losowania *</label>
+                      <label htmlFor="csv-id" className="text-xs text-muted-foreground block mb-1">
+                        ID losowania *
+                      </label>
                       <select
+                        id="csv-id"
+                        autoFocus
                         value={mapping.draw_system_id}
                         onChange={(e) => setMapping({ ...mapping, draw_system_id: Number(e.target.value) })}
                         className="w-full rounded border px-2 py-1.5 text-sm bg-background"
@@ -179,8 +217,11 @@ export default function DrawsImportPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="text-xs text-muted-foreground block mb-1">Data losowania *</label>
+                      <label htmlFor="csv-date" className="text-xs text-muted-foreground block mb-1">
+                        Data losowania *
+                      </label>
                       <select
+                        id="csv-date"
                         value={mapping.draw_date}
                         onChange={(e) => setMapping({ ...mapping, draw_date: Number(e.target.value) })}
                         className="w-full rounded border px-2 py-1.5 text-sm bg-background"
@@ -193,8 +234,11 @@ export default function DrawsImportPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="text-xs text-muted-foreground block mb-1">Liczby główne *</label>
+                      <label htmlFor="csv-main" className="text-xs text-muted-foreground block mb-1">
+                        Liczby główne *
+                      </label>
                       <select
+                        id="csv-main"
                         value={mapping.main_numbers}
                         onChange={(e) => setMapping({ ...mapping, main_numbers: Number(e.target.value) })}
                         className="w-full rounded border px-2 py-1.5 text-sm bg-background"
@@ -207,8 +251,11 @@ export default function DrawsImportPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="text-xs text-muted-foreground block mb-1">Liczby specjalne</label>
+                      <label htmlFor="csv-special" className="text-xs text-muted-foreground block mb-1">
+                        Liczby specjalne
+                      </label>
                       <select
+                        id="csv-special"
                         value={mapping.special_numbers ?? ""}
                         onChange={(e) =>
                           setMapping({

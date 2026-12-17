@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import { TableHead } from '@/components/ui/table';
-import { ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { useState } from "react";
+import { TableHead } from "@/components/ui/table";
+import { ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
+import { cn } from "@/lib/utils";
 
-export type SortDir = 'asc' | 'desc' | null;
+export type SortDir = "asc" | "desc" | null;
 
 interface SortableTableHeadProps {
   label: string;
@@ -26,15 +26,19 @@ export default function SortableTableHead({
 
   return (
     <TableHead
-      className={cn('cursor-pointer select-none hover:text-foreground transition-colors', className)}
-      onClick={() => onSort(field)}
+      className={cn("select-none hover:text-foreground transition-colors", className)}
+      aria-sort={active && currentDir ? (currentDir === "asc" ? "ascending" : "descending") : undefined}
     >
-      <span className="inline-flex items-center gap-1">
+      <button
+        type="button"
+        onClick={() => onSort(field)}
+        className="inline-flex min-h-9 items-center gap-1 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+      >
         {label}
-        {active && currentDir === 'asc' && <ArrowUp className="h-3 w-3" />}
-        {active && currentDir === 'desc' && <ArrowDown className="h-3 w-3" />}
+        {active && currentDir === "asc" && <ArrowUp className="h-3 w-3" />}
+        {active && currentDir === "desc" && <ArrowDown className="h-3 w-3" />}
         {!active && <ArrowUpDown className="h-3 w-3 opacity-30" />}
-      </span>
+      </button>
     </TableHead>
   );
 }
@@ -45,12 +49,14 @@ export function useTableSort(defaultField: string | null = null, defaultDir: Sor
 
   const handleSort = (field: string) => {
     if (sortField === field) {
-      if (sortDir === 'asc') setSortDir('desc');
-      else if (sortDir === 'desc') { setSortField(null); setSortDir(null); }
-      else setSortDir('asc');
+      if (sortDir === "asc") setSortDir("desc");
+      else if (sortDir === "desc") {
+        setSortField(null);
+        setSortDir(null);
+      } else setSortDir("asc");
     } else {
       setSortField(field);
-      setSortDir('asc');
+      setSortDir("asc");
     }
   };
 

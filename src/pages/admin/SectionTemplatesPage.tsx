@@ -91,7 +91,7 @@ export default function SectionTemplatesPage() {
         <div className="flex gap-3 items-end flex-wrap">
           <div className="w-40">
             <Select value={newType} onValueChange={setNewType}>
-              <SelectTrigger>
+              <SelectTrigger aria-label="Typ sekcji">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

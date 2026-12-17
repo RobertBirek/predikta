@@ -13,7 +13,8 @@ import {
 import type { DrawGame, DrawResult, NumberFrequency, UserDrawFavorite } from "@/features/domains/draws/types";
 import { getNextDrawDate } from "@/features/domains/draws/utils";
 import JackpotMeter from "@/components/draws/JackpotMeter";
-import { LoadingState } from "@/features/shared/ui/states/LoadingState";
+import { DrawScope, GameChoice } from "@/components/draws/DrawScope";
+import { DrawsDashboardSkeleton } from "@/components/draws/DrawsDashboardSkeleton";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
 import {
   Calendar,
@@ -125,7 +126,7 @@ export default function DrawsDashboardPage() {
   const infoByGameId = useMemo(() => new Map((gameInfos ?? []).map((item) => [item.game_id, item])), [gameInfos]);
   const latestJackpot = jackpots?.[0] ?? null;
   const maxJackpot = useMemo(() => Math.max(...(jackpots ?? []).map((j) => j.jackpot_value ?? 0), 1), [jackpots]);
-  if (gamesLoading) return <LoadingState title="Analiza losowań" />;
+  if (gamesLoading) return <DrawsDashboardSkeleton />;
 
   const handleDeleteFavorite = async (favoriteId: string) => {
     try {
@@ -151,18 +152,17 @@ export default function DrawsDashboardPage() {
     return (
       <div className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-card via-card to-muted/30">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,hsl(var(--primary)/0.08)_0%,transparent_60%)] pointer-events-none" />
-        <div className="relative p-8 md:p-10">
-          <div className="flex flex-col gap-6">
+        <div className="relative p-5 md:p-8">
+          <div className="flex flex-col gap-5">
             <div>
-              <h1 className="text-3xl md:text-4xl font-bold tracking-tight">Losowania Lotto</h1>
-              <p className="text-muted-foreground mt-2 text-lg">
-                Analiza, statystyki i narzędzia dla{" "}
-                <span className="font-semibold text-foreground">{games?.length ?? 10} gier</span> liczbowych
+              <h1 className="text-3xl md:text-4xl font-bold tracking-tight">Przegląd losowań</h1>
+              <p className="text-muted-foreground mt-2 text-sm">
+                Wybierz grę, aby zobaczyć ostatnie wyniki i rozkład liczb.
               </p>
             </div>
 
             <div className="flex flex-wrap gap-6 text-sm">
-              <StatBadge label="gier" value={String(games?.length ?? 10)} />
+              <StatBadge label="w katalogu" value={String(orderedGames.length)} />
             </div>
 
             <div className="flex flex-wrap gap-3">
@@ -208,7 +208,7 @@ export default function DrawsDashboardPage() {
                 {game.special_numbers_count > 0 ? `+${game.special_numbers_count}` : ""} z {game.main_numbers_max}
                 {game.special_numbers_max ? ` +${game.special_numbers_max}` : ""}
               </div>
-              <div className="text-[10px] text-muted-foreground">{info?.draws_label ?? ""}</div>
+              <div className="text-xs text-muted-foreground">{info?.draws_label ?? ""}</div>
               {!game.is_active && <div className="mt-2 text-[10px] text-muted-foreground italic">Nieaktywna</div>}
             </button>
           );
@@ -270,7 +270,7 @@ export default function DrawsDashboardPage() {
   // ─── Compliance footer ──────────────────────────────────────
   function ComplianceFooter() {
     return (
-      <div className="text-xs text-muted-foreground/60 border-t pt-4 mt-8 text-center leading-relaxed">
+      <div className="text-xs text-muted-foreground border-t pt-4 mt-8 text-center leading-relaxed">
         Predikta to narzędzie analityczne i edukacyjne. Generator liczb służy wyłącznie celom rozrywkowym. Wyniki gier
         liczbowych są losowe — żadne narzędzie statystyczne ani AI nie jest w stanie ich przewidzieć. Predikta nie
         gwarantuje wygranych.
@@ -282,29 +282,18 @@ export default function DrawsDashboardPage() {
     <div className="space-y-8 animate-fade-up">
       {/* Game selector pills */}
       <div className="flex gap-1.5 flex-wrap">
-        <button
-          onClick={() => setGameId(null)}
-          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-            !gameId ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted hover:bg-muted/70"
-          }`}
-        >
+        <GameChoice active={!gameId} onClick={() => setGameId(null)}>
           Wszystkie
-        </button>
+        </GameChoice>
         {orderedGames.map((g: DrawGame) => (
-          <button
-            key={g.id}
-            onClick={() => setGameId(g.id)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              gameId === g.id ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted hover:bg-muted/70"
-            }`}
-          >
+          <GameChoice key={g.id} active={gameId === g.id} onClick={() => setGameId(g.id)}>
             {g.name}
-          </button>
+          </GameChoice>
         ))}
       </div>
 
       {isLoading ? (
-        <LoadingState title="Ładowanie danych" />
+        <DrawsDashboardSkeleton />
       ) : !selectedGame ? (
         // ── OVERVIEW ──────────────────────────────────────────
         <>
@@ -316,10 +305,13 @@ export default function DrawsDashboardPage() {
       ) : (
         // ── GAME DETAIL ───────────────────────────────────────
         <>
+          <DrawScope dashboard name={selectedGame.name} stats={stats} />
           <div className="grid gap-4 grid-cols-2 md:grid-cols-4">
             {/* Total draws */}
             <StatCard icon={Hash} label="Liczba losowań">
-              <div className="text-2xl font-bold">{stats?.total_draws ?? "—"}</div>
+              <div className="text-2xl font-bold tabular-nums">
+                {stats?.total_draws?.toLocaleString("pl-PL") ?? "—"}
+              </div>
             </StatCard>
 
             {/* Next draw */}
@@ -373,7 +365,7 @@ export default function DrawsDashboardPage() {
 
           {/* Chart + recent results */}
           <div className="grid gap-6 lg:grid-cols-3">
-            <div className="lg:col-span-2 rounded-xl border">
+            <div className="min-w-0 lg:col-span-2 rounded-xl border bg-card">
               <div className="p-4 border-b">
                 <h3 className="font-medium flex items-center gap-2 text-sm">
                   <BarChart3 className="h-4 w-4" />
@@ -384,24 +376,38 @@ export default function DrawsDashboardPage() {
                 {chartData.length === 0 ? (
                   <EmptyState title="Brak danych" description="Uruchom synchronizację i przelicz statystyki." />
                 ) : (
-                  <div className="h-56">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={chartData} margin={{ top: 4, right: 4, left: -16, bottom: 0 }}>
-                        <XAxis
-                          dataKey="name"
-                          tick={{ fontSize: 10 }}
-                          interval={chartData.length > 30 ? 4 : 0}
-                          tickLine={false}
-                        />
-                        <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} width={28} />
-                        <Tooltip
-                          contentStyle={{ borderRadius: 8, fontSize: 12 }}
-                          formatter={(value: number) => [`${value} razy`, "Wystąpienia"]}
-                        />
-                        <Bar dataKey="count" fill="hsl(var(--primary))" radius={[2, 2, 0, 0]} maxBarSize={24} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
+                  <>
+                    <div className="h-56">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={chartData} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+                          <XAxis dataKey="name" tick={{ fontSize: 10 }} minTickGap={12} tickLine={false} />
+                          <YAxis
+                            tick={{ fontSize: 11 }}
+                            tickLine={false}
+                            axisLine={false}
+                            width={50}
+                            allowDecimals={false}
+                          />
+                          <Tooltip
+                            contentStyle={{ borderRadius: 8, fontSize: 12 }}
+                            formatter={(value: number) => [`${value} razy`, "Wystąpienia"]}
+                          />
+                          <Bar dataKey="count" fill="hsl(var(--primary))" radius={[2, 2, 0, 0]} maxBarSize={24} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <details key={selectedGame.id} className="mt-3 text-sm">
+                      <summary className="cursor-pointer font-medium">Liczby i liczba wystąpień</summary>
+                      <dl className="mt-3 grid grid-cols-2 gap-x-6 tabular-nums sm:grid-cols-3">
+                        {chartData.map(({ name, count }) => (
+                          <div key={name} className="flex justify-between border-t py-2">
+                            <dt className="font-semibold">{name}</dt>
+                            <dd>{count.toLocaleString("pl-PL")}×</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </details>
+                  </>
                 )}
               </div>
             </div>
@@ -444,7 +450,7 @@ export default function DrawsDashboardPage() {
             <div className="rounded-xl border p-4">
               <h3 className="font-medium mb-2 text-sm flex items-center gap-2">
                 <Flame className="h-3.5 w-3.5 text-red-500" />
-                Najczęstsze (Hot)
+                Najczęstsze liczby
               </h3>
               <div className="flex flex-wrap gap-2">
                 {stats?.hot_numbers?.length ? (
@@ -462,7 +468,7 @@ export default function DrawsDashboardPage() {
             <div className="rounded-xl border p-4">
               <h3 className="font-medium mb-2 text-sm flex items-center gap-2">
                 <Zap className="h-3.5 w-3.5 text-blue-500" />
-                Najrzadsze (Cold)
+                Najrzadsze liczby
               </h3>
               <div className="flex flex-wrap gap-2">
                 {stats?.cold_numbers?.length ? (
@@ -506,6 +512,7 @@ export default function DrawsDashboardPage() {
                         )}
                       </div>
                       <button
+                        aria-label={`Usuń z ulubionych: ${fav.main_numbers.join(", ")}${fav.special_numbers?.length ? `, specjalne: ${fav.special_numbers.join(", ")}` : ""}`}
                         onClick={() => void handleDeleteFavorite(fav.id)}
                         className="text-muted-foreground hover:text-red-500 transition-colors"
                       >

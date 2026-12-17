@@ -289,43 +289,55 @@ export function moonPhase(date: Date): number {
   return phase < 0 ? phase + 1 : phase;
 }
 
-export function spearmanCorrelation(x: number[], y: number[]): { r: number; pValue: number } {
-  const n = Math.min(x.length, y.length);
-  if (n < 3) return { r: 0, pValue: 1 };
+export function spearmanCorrelation(x: number[], y: number[]) {
+  const n = x.length;
+  if (n < 3 || y.length !== n || ![...x, ...y].every(Number.isFinite)) return null;
   const rank = (arr: number[]) => {
     const sorted = arr.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
-    const ranks = new Array(n);
-    sorted.forEach((item, idx) => {
-      ranks[item.i] = idx + 1;
-    });
+    const ranks = new Array<number>(n);
+    for (let i = 0; i < n; ) {
+      let end = i + 1;
+      while (end < n && sorted[end].v === sorted[i].v) end++;
+      const centered = (i + end - n) / 2;
+      for (; i < end; i++) ranks[sorted[i].i] = centered;
+    }
     return ranks;
   };
-  const rx = rank(x.slice(0, n));
-  const ry = rank(y.slice(0, n));
-  const d2 = rx.reduce((s, _, i) => s + (rx[i] - ry[i]) ** 2, 0);
-  const r = 1 - (6 * d2) / (n * (n * n - 1));
-  const tStat = r * Math.sqrt((n - 2) / (1 - r * r));
-  const pValue = 2 * (1 - standardNormalCDF(Math.abs(tStat)));
-  return { r, pValue: Number.isNaN(pValue) ? 1 : pValue };
+  const rx = rank(x),
+    ry = rank(y);
+  const dot = (a: number[], b: number[]) => a.reduce((s, v, i) => s + v * b[i], 0);
+  const denominator = Math.sqrt(dot(rx, rx) * dot(ry, ry));
+  if (!denominator) return null;
+  const r = dot(rx, ry) / denominator;
+  // Przybliżenie normalne rozkładu permutacyjnego tylko dla dużych prób.
+  return { r, pValue: n < 30 ? null : 2 * (1 - standardNormalCDF(Math.abs(r) * Math.sqrt(n - 1))) };
 }
 
-export function memoryOfBallsTest(draws: number[][]): { chi2: number; pValue: number; n: number } {
-  if (draws.length < 2) return { chi2: 0, pValue: 1, n: 0 };
-  let observedSame = 0;
-  let total = 0;
-  for (let i = 0; i < draws.length - 1; i++) {
+export function memoryOfBallsTest(draws: number[][], pool: number) {
+  if (draws.length < 2 || !Number.isInteger(pool) || pool < 2) return null;
+  let observed = 0,
+    expected = 0,
+    variance = 0;
+  for (let i = 0; i < draws.length; i++) {
     const current = new Set(draws[i]);
-    const next = new Set(draws[i + 1]);
-    for (const n of current) {
-      total++;
-      if (next.has(n)) observedSame++;
-    }
+    if (!current.size || current.size !== draws[i].length || current.size > pool) return null;
+    if (i === 0) continue;
+    const a = draws[i - 1].length,
+      b = current.size;
+    observed += draws[i - 1].filter((n) => current.has(n)).length;
+    expected += (a * b) / pool;
+    variance += (a * b * (pool - a) * (pool - b)) / (pool * pool * (pool - 1));
   }
-  if (total === 0) return { chi2: 0, pValue: 1, n: 0 };
-  const expected = total / 49; // probability for any specific number
-  const chi2 = (observedSame - expected) ** 2 / expected;
-  const pValue = chiSquarePValue(chi2, 1);
-  return { chi2, pValue, n: total };
+  if (variance <= 0) return null;
+  const chi2 = (observed - expected) ** 2 / variance;
+  return {
+    observed,
+    expected,
+    variance,
+    chi2,
+    pValue: draws.length < 31 || expected < 5 ? null : chiSquarePValue(chi2, 1),
+    n: draws.length - 1,
+  };
 }
 
 export function modulusTest(
@@ -352,33 +364,19 @@ export function simulateStrategy(
   rangeMin: number,
   rangeMax: number,
   simulations: number,
-): { totalCost: number; totalWins: number; netReturn: number; roi: number; hitDistribution: number[] } {
-  const hitDistribution = new Array(pickCount + 1).fill(0);
-  let totalWins = 0;
-  const costPerDraw = 3;
-  let totalCost = 0;
-
-  for (let sim = 0; sim < simulations; sim++) {
-    const randomPick = new Set<number>();
-    while (randomPick.size < pickCount) {
-      randomPick.add(Math.floor(Math.random() * (rangeMax - rangeMin + 1)) + rangeMin);
-    }
-    const pick = Array.from(randomPick);
-
-    for (const draw of historicalDraws) {
-      totalCost += costPerDraw;
-      const drawSet = new Set(draw);
-      const hits = pick.filter((n) => drawSet.has(n)).length;
+) {
+  if (!Number.isInteger(pickCount) || pickCount < 1 || pickCount > rangeMax - rangeMin + 1)
+    throw new RangeError("Nieprawidłowa pula");
+  const hitDistribution = new Array<number>(pickCount + 1).fill(0);
+  const draws = historicalDraws.map((draw) => new Set(draw));
+  for (let i = 0; i < simulations; i++) {
+    const pool = Array.from({ length: rangeMax - rangeMin + 1 }, (_, n) => n + rangeMin);
+    const pick = Array.from({ length: pickCount }, () => pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    for (const draw of draws) {
+      let hits = 0;
+      for (const n of pick) if (draw.has(n)) hits++;
       hitDistribution[hits]++;
-      if (hits >= 3) {
-        const prize = hits === 6 ? 10000000 : hits === 5 ? 5000 : hits === 4 ? 150 : hits === 3 ? 24 : 0;
-        totalWins += prize;
-      }
     }
   }
-
-  const netReturn = totalWins - totalCost;
-  const roi = totalCost > 0 ? (netReturn / totalCost) * 100 : 0;
-
-  return { totalCost, totalWins, netReturn, roi, hitDistribution };
+  return { hitDistribution };
 }

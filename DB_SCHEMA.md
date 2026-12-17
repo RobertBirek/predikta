@@ -3,6 +3,27 @@
 > **Stan dokumentu:** 2026-06-24 — opisuje **rzeczywisty stan bazy** po migracjach P0, Phase 2, AI Providers, legal docs, analytics, payments, API keys oraz **planowany słownik encji domeny `draws`** (sekcja Domain Schema poniżej).
 > Sekcja "Backlog zmian schematu" na końcu pliku zbiera różnice między tym stanem a docelowym modelem domeny z `DOMAIN_MODEL.md`.
 
+## Prywatność konta po migracji `20261216150000_account_privacy.sql`
+
+Test integracyjny `bash scripts/test-supabase-migrations.sh` odtwarza wszystkie migracje na świeżym PostgreSQL z GoTrue i Storage. Wymaga lokalnych obrazów z wersjami wskazanymi w skrypcie, używa sieci wewnętrznej bez publikowania portów i syntetycznych danych. Sprawdza zachowanie SQL i RLS, nie przesyła plików przez HTTP.
+
+- `export_my_data()` — RPC `VOLATILE`, pojedynczy JSON v2 dla `auth.uid()`, bez limitu liczby pozycji kolekcji PostgREST. Wartości kluczy, notatki wewnętrzne i surowe odpowiedzi płatnicze są wyłączone. Zapis audytu jest częścią transakcji.
+- `request_account_erasure()` — tworzy lub zwraca własny otwarty wniosek. `guard_erasure_status` blokuje ręczne zakończenie, zmianę właściciela i odrzucenie po rozpoczęciu. Wycofano dostęp aplikacji do `anonymize_user`.
+- `process_account_erasure(actor, rid, finalize)` — tylko `service_role`. Weryfikuje aktywnego superadministratora z `compliance.manage` oraz wniosek innego użytkownika bez roli `super_admin`. Po usunięciu awatarów finalizacja usuwa preferencje, powiadomienia, członkostwa i konto Auth; FK `ON DELETE CASCADE` obejmują profil, wnioski i dane draws. Zostają dziennik audytu i zapisy rozliczeń zgodnie z regułami FK. Wpis `compliance.account_erased` identyfikuje wniosek po usunięciu jego rekordu.
+- Test: `bash scripts/test-postgres.sh` na izolowanym PostgreSQL z minimalnym schematem testowym. W CI używa `PREDIKTA_TEST_POSTGRES_IMAGE_ID`, lokalnie wymaga lokalnego `postgres:16-alpine` albo wskazania ID obrazu.
+
+## Kompletność po migracji `20261216140000_check_draw_schedule_gaps.sql`
+
+`check_draw_schedule_gaps(p_as_of timestamptz default now())` zwraca jedną tablicę JSONB dla aktywnych gier. Wywołanie tylko przez `service_role`. Funkcja porównuje minuty losowań w `Europe/Warsaw` z aktualnym harmonogramem, w tym z interwałami gier szybkich. Test SQL obejmuje ponad 1000 wyników, zmiany czasu, duplikat i brak najnowszego terminu.
+
+## Statystyki przyrostowe — `20261216160000_incremental_draw_frequency.sql`
+
+`draw_frequency_state` przechowuje liczbę losowań i częstości liczb głównych oraz specjalnych per gra. RLS bez polityk klienckich. Funkcja `compute_draw_statistics(uuid,text)` zapisuje snapshot i jest dostępna dla API przez `service_role`. Operacje na tej samej grze blokują wiersz stanu na czas transakcji. Daty korzystają z indeksu `idx_draw_results_game_date`.
+
+Triggery po instrukcji INSERT, UPDATE i DELETE aktualizują liczniki. Powyżej 4096 wierszy przejściowych na grę (UPDATE liczy stary i nowy wiersz) ustawiają `total_draws = NULL`. Pierwsze wywołanie RPC, także po unieważnieniu lub TRUNCATE, odbudowuje liczniki z historii. Importy muszą mieć włączone triggery.
+
+Regresja: `bash scripts/test-postgres.sh`. Benchmark: `bash scripts/benchmark-draw-statistics.sh` (lokalny obraz `postgres:16-alpine`, 675 tys. syntetycznych wyników, tmpfs 1536 MiB, porównanie snapshotów i 4 równoległych klientów).
+
 ## Zasada: DB_SCHEMA.md vs DOMAIN_MODEL.md
 
 - **DB_SCHEMA.md** opisuje faktyczny stan self-hosted Supabase po zastosowanych migracjach — to jest źródło prawdy dla aktualnego stanu bazy.
@@ -284,7 +305,7 @@ Jeden globalny rekord. Płaski model tokenów (light + dark dla każdego element
 Pola identyfikacji:
 
 - id uuid pk
-- app_name text not null default 'SaaS Starter'
+- app_name text not null default 'Predikta'
 - app_description text default ''
 - default_theme text default 'system' not null
 
@@ -329,6 +350,11 @@ RLS: public SELECT (strony logowania potrzebują brandingu); super_admin manage.
 - name text not null
 - description text default ''
 - tokens_json jsonb default '{}' not null (po Phase 2 C-05; wcześniej `color_data`)
+- typography_json jsonb default '{}' not null (rodziny fontów motywu; aplikowane runtime przez `applyThemeTypography`)
+- spacing_json jsonb default '{}' not null (informacyjne — nieaplikowane runtime)
+- overrides_json jsonb default '{}' not null
+- source text (np. `widgetlab`, `system`)
+- source_meta jsonb
 - border_radius text default '0.5rem'
 - box_shadow text default 'none'
 - is_default boolean default false not null
@@ -336,7 +362,9 @@ RLS: public SELECT (strony logowania potrzebują brandingu); super_admin manage.
 - created_at timestamptz default now() not null
 - updated_at timestamptz default now() not null
 
-RLS: read authenticated, manage admin.
+RLS: bezpośredni SELECT tylko `authenticated`; manage admin. Rola `anon` nie odczytuje tabeli — może wywołać wyłącznie `get_public_branding_theme_typography()`, które zwraca `{ "fontFamily": ... }` dla motywu `is_default=true`.
+
+Seed systemowy: motyw `Predikta Core` (`source='system'`, `is_default=true`, gdy nie istnieje inny domyślny motyw) z migracji `20260913120000_predikta_brand_identity.sql` — zgodny z kształtem tokenów mapera WidgetLab 1.1. Migracja audytuje tylko wykonaną zmianę seeda jako akcję systemową; trigger audytu importów pomija `source <> 'widgetlab'`.
 
 > ⚠️ DB_SCHEMA wspominał `is_active` i `is_system` — zastąpione pojedynczym `is_default`.
 
@@ -678,6 +706,7 @@ Funkcje aktualnie zarejestrowane w schemacie `public`:
 - `handle_new_user()` — handler dla `auth.users` AFTER INSERT (tworzy profile + nadaje rolę 'user')
 - `get_public_tables()` — pomocnicze API dla Edge Function `db-management`
 - `get_public_analytics_config()` — publiczny, bezpieczny odczyt konfiguracji GTM z `app_settings`
+- `get_public_branding_theme_typography()` — publiczny, bezpieczny odczyt wyłącznie `fontFamily` aktywnego motywu z `branding_themes`
 - `get_active_entitlement_keys(_user_id uuid) -> text[]` — aktywne entitlementy płatności dla bieżącego użytkownika lub admina z `payments.read`
 - `prevent_last_auth_provider_disabled()` — trigger BEFORE UPDATE/DELETE na `auth_providers`; blokuje operację, gdy jej skutkiem byłoby 0 aktywnych providerów (`is_enabled = true`). SECURITY DEFINER. Dzielona przez UPDATE i DELETE blokada `pg_advisory_xact_lock(84224002)` jest pobierana przed zliczeniem, więc współbieżne mutacje są serializowane.
 - `prevent_last_super_admin_loss()` — trigger BEFORE DELETE/UPDATE na `user_roles`; blokuje usunięcie lub zdegradowanie ostatniego konta `super_admin`. Dzielona przez DELETE i UPDATE blokada `pg_advisory_xact_lock(84224001)` jest pobierana przed zliczeniem, więc współbieżne mutacje są serializowane.

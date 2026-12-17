@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -37,6 +37,7 @@ export default function DrawsJournalPage() {
   const createEntry = useCreateJournalEntry();
   const deleteEntry = useDeleteJournalEntry();
   const [showForm, setShowForm] = useState(!!prefillNumbers);
+  const formTrigger = useRef<HTMLButtonElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
   const [title, setTitle] = useState("");
@@ -69,6 +70,7 @@ export default function DrawsJournalPage() {
   };
 
   const resetForm = () => {
+    formTrigger.current?.focus();
     setShowForm(false);
     setTitle("");
     setNumbers("");
@@ -86,6 +88,7 @@ export default function DrawsJournalPage() {
         {games?.map((g: DrawGame) => (
           <button
             key={g.id}
+            aria-pressed={gameId === g.id}
             onClick={() => setGameId(g.id)}
             className={`px-3 py-1 rounded text-sm ${gameId === g.id ? "bg-primary text-primary-foreground" : "bg-muted"}`}
           >
@@ -95,6 +98,7 @@ export default function DrawsJournalPage() {
         {gameId && (
           <>
             <select
+              aria-label="Filtruj według statusu"
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value as JournalEntryStatus | "")}
               className="px-2 py-1 rounded border text-xs bg-background"
@@ -105,6 +109,8 @@ export default function DrawsJournalPage() {
               <option value="checked">Sprawdzone</option>
             </select>
             <button
+              ref={formTrigger}
+              aria-expanded={showForm}
               onClick={() => setShowForm(!showForm)}
               className="ml-auto px-3 py-1 rounded border text-sm flex items-center gap-1 hover:bg-muted"
             >
@@ -118,14 +124,22 @@ export default function DrawsJournalPage() {
         <div className="rounded-xl border p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-medium text-sm">Nowy wpis w dzienniku</h3>
-            <button onClick={resetForm} className="text-muted-foreground hover:text-foreground">
+            <button
+              aria-label="Zamknij formularz wpisu"
+              onClick={resetForm}
+              className="text-muted-foreground hover:text-foreground"
+            >
               <X className="h-4 w-4" />
             </button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label className="text-xs text-muted-foreground block mb-1">Tytuł *</label>
+              <label htmlFor="journal-title" className="text-xs text-muted-foreground block mb-1">
+                Tytuł *
+              </label>
               <input
+                id="journal-title"
+                required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="np. Zestaw na środę"
@@ -133,8 +147,12 @@ export default function DrawsJournalPage() {
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="text-xs text-muted-foreground block mb-1">Liczby * (np. 1,5,12,23,34,45)</label>
+              <label htmlFor="journal-numbers" className="text-xs text-muted-foreground block mb-1">
+                Liczby * (np. 1,5,12,23,34,45)
+              </label>
               <input
+                id="journal-numbers"
+                required
                 value={numbers}
                 onChange={(e) => setNumbers(e.target.value)}
                 placeholder="1,5,12,23,34,45"
@@ -142,8 +160,11 @@ export default function DrawsJournalPage() {
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground block mb-1">Koszt (zł)</label>
+              <label htmlFor="journal-cost" className="text-xs text-muted-foreground block mb-1">
+                Koszt (zł)
+              </label>
               <input
+                id="journal-cost"
                 type="number"
                 step="0.01"
                 min="0"
@@ -154,8 +175,11 @@ export default function DrawsJournalPage() {
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground block mb-1">Wygrana (zł)</label>
+              <label htmlFor="journal-win" className="text-xs text-muted-foreground block mb-1">
+                Wygrana (zł)
+              </label>
               <input
+                id="journal-win"
                 type="number"
                 step="0.01"
                 min="0"
@@ -166,8 +190,11 @@ export default function DrawsJournalPage() {
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground block mb-1">Status</label>
+              <label htmlFor="journal-status" className="text-xs text-muted-foreground block mb-1">
+                Status
+              </label>
               <select
+                id="journal-status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as JournalEntryStatus)}
                 className="w-full rounded border px-3 py-2 text-sm bg-background"
@@ -178,8 +205,11 @@ export default function DrawsJournalPage() {
               </select>
             </div>
             <div>
-              <label className="text-xs text-muted-foreground block mb-1">Notatka</label>
+              <label htmlFor="journal-notes" className="text-xs text-muted-foreground block mb-1">
+                Notatka
+              </label>
               <input
+                id="journal-notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Opcjonalna notatka"
@@ -255,6 +285,7 @@ export default function DrawsJournalPage() {
                 </div>
               </div>
               <button
+                aria-label={`Usuń wpis: ${e.title}`}
                 onClick={() => setDeleteTarget(e.id)}
                 className="ml-2 text-muted-foreground hover:text-red-500 flex-shrink-0"
               >

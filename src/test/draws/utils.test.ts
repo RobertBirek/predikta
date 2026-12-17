@@ -195,6 +195,10 @@ describe("draws — parseCSV", () => {
     const r = parseCSV(" A , B \n 1 , 2 ");
     expect(r.headers).toEqual(["A", "B"]);
   });
+  it("keeps comma-separated numbers inside semicolon CSV", () => {
+    expect(parseCSV("id;date;numbers\n1;2026-01-01;1,2,3,4,5,6").rows[0][2]).toBe("1,2,3,4,5,6");
+    expect(parseCSV('x;y\n1;2\n"bad;3').invalidLines).toEqual([3]);
+  });
   it("filters mismatched rows", () => {
     const r = parseCSV("A,B,C\n1,2,3\n4,5");
     expect(r.rows).toHaveLength(1);

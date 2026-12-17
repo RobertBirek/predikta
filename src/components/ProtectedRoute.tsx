@@ -28,12 +28,18 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
   const { moduleState, loading: modulesLoading } = useSystemModules();
   const { permissions, rolePermissions, loading: permissionsLoading } = usePermissions();
   const location = useLocation();
+  const [mfaError,setMfaError]=useState(false);
+  const [retry,setRetry]=useState(0);
   const [mfaReady, setMfaReady] = useState(false);
   const [mfaAllowed, setMfaAllowed] = useState(false);
   const [legalReady, setLegalReady] = useState(false);
   const [legalAllowed, setLegalAllowed] = useState(false);
 
   useEffect(() => {
+    let active=true;
+    setMfaReady(false);
+    setMfaAllowed(false);
+    setMfaError(false);
     const fetchMfaState = async () => {
       if (!user) {
         setMfaReady(true);
@@ -43,7 +49,7 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
       const mfaApi = supabase.auth.mfa as typeof supabase.auth.mfa & {
         getAuthenticatorAssuranceLevel?: () => Promise<{ data: { currentLevel?: string | null; nextLevel?: string | null } | null; error: unknown }>;
       };
-      const [{ data: settings }, { data: factors, error: factorErr }, assurance] = await Promise.all([
+      const [{ data: settings,error:settingsError }, { data: factors, error: factorErr }, assurance] = await Promise.all([
         supabase
           .from('app_settings')
           .select('key, value')
@@ -52,6 +58,8 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
         mfaApi.getAuthenticatorAssuranceLevel?.() ?? Promise.resolve({ data: null, error: null }),
       ]);
 
+      if (!active) return;
+      if (settingsError || factorErr || assurance.error || !settings) throw new Error("MFA");
       const map = new Map((settings || []).map((row) => [row.key, row.value]));
       const enforceAdmins = map.get('mfa_enforced_for_admins') === true || map.get('mfa_enforced_for_admins') === 'true';
       const enforceAll = map.get('mfa_enforced_for_all') === true || map.get('mfa_enforced_for_all') === 'true';
@@ -63,8 +71,11 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
       setMfaReady(true);
     };
 
-    fetchMfaState();
-  }, [isAdmin, user]);
+    void fetchMfaState().catch(()=>{
+      if(active) setMfaError(true);
+    });
+    return ()=>{active=false;};
+  }, [isAdmin, user,retry]);
 
   useEffect(() => {
     const fetchLegalState = async () => {
@@ -88,6 +99,10 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
     fetchLegalState();
   }, [user]);
 
+  if(mfaError && user) return <div role="alert" className="p-6">
+    Nie udało się sprawdzić ustawień uwierzytelniania.
+    <button className="ml-3 underline" onClick={()=>setRetry(n=>n+1)}>Spróbuj ponownie</button>
+  </div>;
   if (authLoading || roleLoading || profileLoading || maintenanceLoading || modulesLoading || permissionsLoading || !mfaReady || !legalReady) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">

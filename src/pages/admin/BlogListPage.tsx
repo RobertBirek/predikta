@@ -45,6 +45,7 @@ export default function BlogListPage() {
           <span className="font-medium">{row.title}</span>
           {row.is_published && (
             <a
+              aria-label={`Otwórz wpis ${row.title} w nowej karcie`}
               href={`/blog/${row.slug}`}
               target="_blank"
               rel="noopener noreferrer"
@@ -108,13 +109,14 @@ export default function BlogListPage() {
         emptyDescription="Dodaj pierwszy wpis blogowy."
         rowActions={(row) => (
           <div className="flex gap-1">
-            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => navigate(row.id)}>
+            <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Edytuj wpis ${row.title}`} onClick={() => navigate(row.id)}>
               <Pencil className="h-4 w-4" />
             </Button>
             <Button
               variant="ghost"
               size="icon"
               className="h-8 w-8 text-destructive"
+              aria-label={`Usuń wpis ${row.title}`}
               onClick={() => setDeleteId(row.id)}
             >
               <Trash2 className="h-4 w-4" />

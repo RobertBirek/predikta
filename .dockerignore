@@ -14,7 +14,8 @@ deploy/compose.override*
 *.log
 logs
 docs/superpowers/
-deploy/scripts/
+deploy/scripts/**
+!deploy/scripts/lib/backup-health.sh
 .backups/
 deploy/volumes
 deploy/volumes*

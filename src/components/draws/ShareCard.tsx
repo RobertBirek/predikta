@@ -3,19 +3,13 @@ import { useCallback, useRef } from "react";
 const CARD_W = 1080;
 const CARD_H = 1080;
 
-export default function ShareCard({
-  numbers,
-  label,
-  hits,
-  winnings,
-  gameName,
-}: {
+export interface ShareCardProps {
   numbers: number[];
-  label: string;
-  hits: string;
-  winnings: string;
-  gameName: string;
-}) {
+  historicalMatches: string;
+  historicalValue: string;
+}
+
+export default function ShareCard({ numbers, historicalMatches, historicalValue }: ShareCardProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const generate = useCallback(() => {
@@ -27,24 +21,24 @@ export default function ShareCard({
     canvas.width = CARD_W;
     canvas.height = CARD_H;
 
-    // Gradient background
+    // Gradient background w barwach identyfikacji Predikty (atrament → granat → atrament)
     const grad = ctx.createLinearGradient(0, 0, CARD_W, CARD_H);
-    grad.addColorStop(0, "#1e3a5f");
-    grad.addColorStop(0.5, "#2d5a87");
-    grad.addColorStop(1, "#1a1a2e");
+    grad.addColorStop(0, "#0B1020");
+    grad.addColorStop(0.5, "#16233C");
+    grad.addColorStop(1, "#0B1020");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, CARD_W, CARD_H);
 
     // Title
-    ctx.fillStyle = "white";
-    ctx.font = "bold 48px system-ui, -apple-system, sans-serif";
+    ctx.fillStyle = "#E7ECF5";
+    ctx.font = "600 48px 'Space Grotesk', system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("Predikta", CARD_W / 2, 100);
 
-    // Subtitle
-    ctx.font = "28px system-ui";
-    ctx.fillStyle = "rgba(255,255,255,0.7)";
-    ctx.fillText("Sprawdź swoje liczby", CARD_W / 2, 155);
+    // Neutralny opis analizy; grafika nie zawiera nazwy gry ani komunikatów promocyjnych.
+    ctx.font = "400 28px 'Inter', system-ui, sans-serif";
+    ctx.fillStyle = "rgba(231,236,245,0.7)";
+    ctx.fillText("Analiza zestawu liczb", CARD_W / 2, 155);
 
     // Numbers
     const radius = 42;
@@ -57,11 +51,12 @@ export default function ShareCard({
 
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.fillStyle = "hsl(var(--primary))";
+      // Canvas nie rozwiązuje var() — czytamy potrójną wartość HSL z computed style.
+      ctx.fillStyle = resolveCssHsl("--primary", "#22D3EE");
       ctx.fill();
 
-      ctx.fillStyle = "white";
-      ctx.font = "bold 32px monospace";
+      ctx.fillStyle = resolveCssHsl("--primary-foreground", "#0B1020");
+      ctx.font = "700 32px 'JetBrains Mono', monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(String(n), x, y);
@@ -73,34 +68,38 @@ export default function ShareCard({
     roundRect(ctx, 120, boxY, 840, 240, 24);
     ctx.fill();
 
-    ctx.fillStyle = "#22c55e";
-    ctx.font = "bold 56px system-ui";
-    ctx.fillText(hits, CARD_W / 2, boxY + 80);
+    ctx.fillStyle = "#E7ECF5";
+    ctx.font = "700 56px 'Space Grotesk', system-ui, sans-serif";
+    ctx.fillText(historicalMatches, CARD_W / 2, boxY + 80);
 
-    ctx.fillStyle = "rgba(255,255,255,0.8)";
-    ctx.font = "24px system-ui";
-    ctx.fillText("trafionych losowań", CARD_W / 2, boxY + 125);
+    ctx.fillStyle = "rgba(231,236,245,0.8)";
+    ctx.font = "400 24px 'Inter', system-ui, sans-serif";
+    ctx.fillText("Zgodności w historii", CARD_W / 2, boxY + 125);
 
-    ctx.fillStyle = "#22c55e";
-    ctx.font = "bold 40px system-ui";
-    ctx.fillText(winnings, CARD_W / 2, boxY + 195);
+    ctx.fillStyle = "#E7ECF5";
+    ctx.font = "700 40px 'Space Grotesk', system-ui, sans-serif";
+    ctx.fillText(historicalValue, CARD_W / 2, boxY + 195);
 
-    // Footer
-    ctx.fillStyle = "rgba(255,255,255,0.4)";
-    ctx.font = "20px system-ui";
-    ctx.fillText(`Gra: ${gameName} • ${label}`, CARD_W / 2, 920);
+    // Widoczne informacje compliance na grafice udostępnianej poza aplikacją.
+    ctx.fillStyle = "rgba(231,236,245,0.4)";
+    ctx.font = "700 28px 'Inter', system-ui, sans-serif";
+    ctx.fillText("18+", CARD_W / 2, 870);
 
-    ctx.fillStyle = "rgba(255,255,255,0.25)";
-    ctx.font = "16px system-ui";
-    ctx.fillText("Wygenerowano w predikta.pl • Cel edukacyjny", CARD_W / 2, 970);
-  }, [numbers, label, hits, winnings, gameName]);
+    ctx.fillStyle = "rgba(231,236,245,0.7)";
+    ctx.font = "400 20px 'Inter', system-ui, sans-serif";
+    ctx.fillText("Dane historyczne · cel informacyjny", CARD_W / 2, 920);
+
+    ctx.fillStyle = "rgba(231,236,245,0.55)";
+    ctx.font = "400 18px 'Inter', system-ui, sans-serif";
+    ctx.fillText("Brak gwarancji wyniku lub wygranej", CARD_W / 2, 965);
+  }, [numbers, historicalMatches, historicalValue]);
 
   const download = useCallback(() => {
     generate();
     const canvas = canvasRef.current;
     if (!canvas) return;
     const link = document.createElement("a");
-    link.download = `predikta-sprawdzone-${Date.now()}.png`;
+    link.download = `predikta-analiza-historyczna-${Date.now()}.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
   }, [generate]);
@@ -129,6 +128,12 @@ export default function ShareCard({
       </button>
     </div>
   );
+}
+
+/** Canvas nie rozumie `hsl(var(--x))` — zmienna CSS przechowuje potrójną wartość HSL. */
+function resolveCssHsl(variable: string, fallback: string): string {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
+  return value ? `hsl(${value})` : fallback;
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {

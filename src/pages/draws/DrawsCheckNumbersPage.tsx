@@ -1,118 +1,80 @@
 import { useMemo, useState } from "react";
-import { useDrawGames, useDrawResults, useUserFavorites, useGeneratedSets } from "@/features/domains/draws/hooks";
+import { useDrawGames, useCheckDrawSet, useUserFavorites, useGeneratedSets } from "@/features/domains/draws/hooks";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
-import { Search, Trophy } from "lucide-react";
-import ShareCard from "@/components/draws/ShareCard";
-
-function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat("pl-PL", { style: "currency", currency: "PLN" }).format(amount);
-}
-
-const PRIZES: Record<number, { label: string; amount: number }> = {
-  6: { label: "Szóstka", amount: 10000000 },
-  5: { label: "Piątka", amount: 5000 },
-  4: { label: "Czwórka", amount: 150 },
-  3: { label: "Trójka", amount: 24 },
-};
-
-function checkSet(mainNumbers: number[], allDraws: Array<{ main_numbers: number[]; draw_date: string }>) {
-  const hits: { date: string; count: number }[] = [];
-  const set = new Set(mainNumbers);
-  for (const draw of allDraws) {
-    const matchCount = draw.main_numbers.filter((n) => set.has(n)).length;
-    if (matchCount >= 3) {
-      hits.push({ date: draw.draw_date, count: matchCount });
-    }
-  }
-  const distribution: Record<string, number> = {};
-  let totalWinnings = 0;
-  for (const h of hits) {
-    distribution[`${h.count}x`] = (distribution[`${h.count}x`] ?? 0) + 1;
-    if (PRIZES[h.count]) totalWinnings += PRIZES[h.count].amount;
-  }
-  return { hits: hits.length, distribution, totalWinnings };
-}
-
-function SetCard({
-  label,
-  numbers,
-  gameName,
-  allDraws,
-}: {
+import { Search } from "lucide-react";
+type Ticket = {
+  id: string;
+  favorite: boolean;
   label: string;
   numbers: number[];
+  special: number[];
+  gameId: string;
   gameName: string;
-  allDraws: Array<{ main_numbers: number[]; draw_date: string }>;
-}) {
-  const result = useMemo(() => checkSet(numbers, allDraws), [numbers, allDraws]);
+};
+
+function SetCard({ id, favorite, label, numbers, special, gameName }: Ticket) {
+  const { data, isFetching, isError, refetch } = useCheckDrawSet(id, favorite);
+  const date = (value: string | null) =>
+    value && new Date(value).toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw" });
   return (
-    <div className="rounded-xl border bg-card p-4 space-y-2">
-      <div className="flex items-center justify-between">
-        <div className="font-medium text-sm truncate">{label}</div>
-        <span className="text-xs text-muted-foreground">{gameName}</span>
+    <section className="rounded-xl border bg-card p-4 space-y-2">
+      <h2 className="font-medium">
+        {gameName} · {label}
+      </h2>
+      <div className="font-mono text-sm">
+        {numbers.join(", ")}
+        {special.length > 0 && " + " + special.join(", ")}
       </div>
-      <div className="font-mono text-sm">{numbers.join(", ")}</div>
-      {result.hits > 0 ? (
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 text-sm">
-            <Trophy className="h-4 w-4 text-amber-500" />
-            <span className="font-medium">{result.hits} trafionych losowań</span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {Object.entries(result.distribution)
-              .sort(([a], [b]) => parseInt(b) - parseInt(a))
-              .map(([tier, count]) => (
-                <span
-                  key={tier}
-                  className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-700 dark:bg-green-900 dark:text-green-200"
-                >
-                  {tier}: {count}x
-                </span>
-              ))}
-          </div>
-          <div className="text-sm font-medium text-green-600">
-            Łączna wygrana: {result.totalWinnings > 0 ? formatCurrency(result.totalWinnings) : "0,00 zł"}
-          </div>
-          <ShareCard
-            numbers={numbers}
-            label={label}
-            hits={`${result.hits}x`}
-            winnings={result.totalWinnings > 0 ? formatCurrency(result.totalWinnings) : "0,00 zł"}
-            gameName={gameName}
-          />
-        </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          Brak trafień w historii — żadne losowanie nie zawierało 3+ liczb z tego zestawu.
-        </p>
-      )}
-    </div>
+      <button
+        className="rounded bg-primary px-3 py-2 text-sm text-primary-foreground"
+        disabled={isFetching}
+        onClick={() => void refetch()}
+      >
+        {isFetching ? "Sprawdzanie…" : data ? "Sprawdź ponownie" : "Sprawdź historię"}
+      </button>
+      <div aria-live="polite" className="text-sm space-y-1">
+        {isError ? (
+          <p role="alert">Nie udało się sprawdzić wyników. Spróbuj ponownie.</p>
+        ) : (
+          data &&
+          (data.total === 0 ? (
+            <p>Brak dostępnych wyników tej gry.</p>
+          ) : (
+            <>
+              <p>
+                Sprawdzono {data.total} losowań od {date(data.first)} do {date(data.last)}.
+              </p>
+              <p className="text-muted-foreground">Trafienia główne + dodatkowe</p>
+              {Object.entries(data.counts)
+                .sort(([a], [b]) => b.localeCompare(a, "pl", { numeric: true }))
+                .map(([hits, count]) => (
+                  <p key={hits}>
+                    {hits} · {count} losowań
+                  </p>
+                ))}
+            </>
+          ))
+        )}
+      </div>
+    </section>
   );
 }
 
 export default function DrawsCheckNumbersPage() {
   const { data: games } = useDrawGames();
-  const { data: favorites } = useUserFavorites();
-  const { data: sets } = useGeneratedSets(200);
+  const { data: favorites, isLoading: loadingFav, isError: errorFav } = useUserFavorites();
+  const { data: sets, isLoading: loadingSets, isError: errorSets } = useGeneratedSets(200);
   const [gameId, setGameId] = useState<string | null>(null);
-  const { data: results, isLoading } = useDrawResults(gameId, 1000, 0);
-
-  const allDraws = useMemo(
-    () => (results?.data ?? []) as Array<{ main_numbers: number[]; draw_date: string }>,
-    [results],
-  );
-
-  const gameResults = useMemo(() => {
-    if (!gameId) return [];
-    return allDraws;
-  }, [allDraws, gameId]);
-
+  const isLoading = loadingFav || loadingSets;
   const items = useMemo(() => {
-    const list: Array<{ label: string; numbers: number[]; gameId: string; gameName: string }> = [];
+    const list: Ticket[] = [];
     for (const fav of favorites ?? []) {
       list.push({
+        id: fav.id,
+        favorite: true,
+        special: fav.special_numbers ?? [],
         label: fav.label || `Ulubione #${fav.id.slice(0, 8)}`,
         numbers: fav.main_numbers,
         gameId: fav.game_id,
@@ -121,24 +83,28 @@ export default function DrawsCheckNumbersPage() {
     }
     for (const set of sets ?? []) {
       list.push({
+        id: set.id,
+        favorite: false,
+        special: set.special_numbers ?? [],
         label: `${set.generation_mode} — ${new Date(set.created_at).toLocaleDateString("pl-PL")}`,
         numbers: set.main_numbers,
         gameId: set.game_id,
-        gameName: "—",
+        gameName: games?.find((g) => g.id === set.game_id)?.name ?? "—",
       });
     }
     return list.filter((item) => !gameId || item.gameId === gameId);
-  }, [favorites, sets, gameId]);
+  }, [favorites, sets, gameId, games]);
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Sprawdź swoje liczby"
-        description="Porównaj ulubione zestawy i zapisane kupony z historycznymi wynikami."
+        description="Wybierz ulubiony zestaw lub jeden z 200 ostatnio zapisanych. Porównanie pomija wyniki z niezgodnym typem gry. Nie wyceniamy trafień."
       />
 
       <div className="flex gap-2 flex-wrap">
         <button
+          aria-pressed={!gameId}
           onClick={() => setGameId(null)}
           className={`px-3 py-1 rounded text-sm ${!gameId ? "bg-primary text-primary-foreground" : "bg-muted"}`}
         >
@@ -147,6 +113,7 @@ export default function DrawsCheckNumbersPage() {
         {games?.map((g: { id: string; name: string }) => (
           <button
             key={g.id}
+            aria-pressed={gameId === g.id}
             onClick={() => setGameId(g.id)}
             className={`px-3 py-1 rounded text-sm ${gameId === g.id ? "bg-primary text-primary-foreground" : "bg-muted"}`}
           >
@@ -155,7 +122,9 @@ export default function DrawsCheckNumbersPage() {
         ))}
       </div>
 
-      {isLoading ? (
+      {errorSets || errorFav ? (
+        <p role="alert">Nie udało się pobrać zestawów.</p>
+      ) : isLoading ? (
         <LoadingState title="Ładowanie wyników" />
       ) : !items.length ? (
         <EmptyState
@@ -165,8 +134,8 @@ export default function DrawsCheckNumbersPage() {
         />
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {items.map((item, i) => (
-            <SetCard key={i} {...item} allDraws={gameResults} />
+          {items.map((item) => (
+            <SetCard key={item.id} {...item} />
           ))}
         </div>
       )}

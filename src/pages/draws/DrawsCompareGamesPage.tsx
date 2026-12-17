@@ -41,6 +41,7 @@ export default function DrawsCompareGamesPage() {
         {[0, 1].map((idx) => (
           <div key={idx} className="space-y-3">
             <select
+              aria-label={`Gra ${idx + 1} do porównania`}
               value={gameIds[idx]}
               onChange={(e) => toggleGame(idx, e.target.value)}
               className="w-full px-3 py-2 rounded border text-sm bg-background"

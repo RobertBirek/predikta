@@ -56,6 +56,35 @@ describe("DrawsSyncPage", () => {
     });
   });
 
+  it("distinguishes missing slots from days and unassessed games", () => {
+    mockUseCheckGaps.mockReturnValue({
+      data: {
+        games: [
+          {
+            game_id: "1",
+            game_name: "Gra A",
+            gap_days: 1,
+            missing_draws: 2,
+            last_missing: "2026-03-29 22:00",
+            is_interval: true,
+          },
+          { game_id: "2", game_name: "Gra B", gap_days: null, missing_draws: null, first_date: null },
+        ],
+      },
+    });
+    render(
+      <MemoryRouter>
+        <DrawsSyncPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/Brakujące terminy: 2/)).toBeInTheDocument();
+    expect(screen.getByText(/Dni z brakami: 1/)).toBeInTheDocument();
+    expect(screen.getByText(/W grach szybkich/)).toBeInTheDocument();
+    expect(screen.getByText(/2026-03-29 22:00/)).toBeInTheDocument();
+    expect(screen.getByText(/Brak wyników do analizy/)).toBeInTheDocument();
+    expect(screen.queryByText(/kompletne dane/)).not.toBeInTheDocument();
+  });
+
   it("renders separate buttons for wyniki, wygrane, kumulacje and największe wygrane", () => {
     render(
       <MemoryRouter>

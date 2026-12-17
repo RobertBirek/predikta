@@ -3,7 +3,7 @@
   "files": [
     {
       "path": "deploy/compose.restore-drill.yaml",
-      "sha256": "baddc329f6f8da2c085345dc9c539a676d875e656806b09d70838b81c5171ac8",
+      "sha256": "df4e1e842aab14d794cb9d20d7671873505549d1db1bb27d17ec27b16731ee5d",
       "max_bytes": 65536
     },
     {
@@ -33,7 +33,7 @@
     },
     {
       "path": "deploy/scripts/lib/restore-drill-compose-guard.mjs",
-      "sha256": "2980e64716c940cc81ca022effbbd3b71b5c0c5cc851184b50046d73410981c3",
+      "sha256": "b390d36d319d2ac9e8346b6541f353ea9ae5e7d1d5d76d95bce07d552aa8d9bc",
       "max_bytes": 131072
     },
     {

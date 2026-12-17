@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
+import { isTrackingConsentGranted } from "@/lib/cookieConsent";
 
 export type SectionAnalyticsSummary = {
   section_id: string;
@@ -14,6 +15,8 @@ export async function trackSectionEvent(
   eventType: "view" | "click",
   metadata?: Record<string, unknown>,
 ) {
+  if (!isTrackingConsentGranted()) return;
+
   await supabase.from("section_analytics").insert({
     section_id: sectionId,
     event_type: eventType,

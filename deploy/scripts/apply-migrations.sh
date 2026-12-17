@@ -87,20 +87,15 @@ CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
   version text PRIMARY KEY,
   inserted_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS sha256 text;
 SQL
 
 mapfile -t migration_files < <(printf '%s\n' "${MIGRATIONS_DIR}"/*.sql | sort)
 
 for migration_file in "${migration_files[@]}"; do
-  version="$(basename "${migration_file}" .sql)"
-  applied="$(${COMPOSE_CMD[@]} exec -T db psql -U postgres -d "${POSTGRES_DB:-postgres}" -tA -c "SELECT 1 FROM supabase_migrations.schema_migrations WHERE version='${version}' LIMIT 1;")"
-  if [ "${applied}" = "1" ]; then
-    continue
-  fi
-
-  printf 'Applying migration: %s\n' "${version}"
-  "${COMPOSE_CMD[@]}" exec -T db psql -U postgres -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1 < "${migration_file}"
-  "${COMPOSE_CMD[@]}" exec -T db psql -U postgres -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1 -c "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ('${version}') ON CONFLICT DO NOTHING;"
+  printf 'Checking migration: %s\n' "$(basename "$migration_file")"
+  bash "$SCRIPT_DIR/lib/migration-sql.sh" "$migration_file" |
+    "${COMPOSE_CMD[@]}" exec -T db psql -Xq -U postgres -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1
 done
 
 sync_service_role_vault_secret

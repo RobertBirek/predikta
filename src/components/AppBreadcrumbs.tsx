@@ -1,4 +1,5 @@
-import { Link, useLocation } from 'react-router-dom';
+import { Fragment } from "react";
+import { Link, useLocation } from "react-router-dom";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -6,18 +7,10 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb';
-import {
-  getAppSectionDefinition,
-  getRouteMeta,
-  APP_ROUTES,
-  type AppSection,
-} from '@/features/routing/route-config';
+} from "@/components/ui/breadcrumb";
+import { getAppSectionDefinition, getRouteMeta, APP_ROUTES, type AppSection } from "@/features/routing/route-config";
 
-function getRouteMetaByBreadcrumbs(
-  breadcrumbs: string[],
-  section: AppSection,
-) {
+function getRouteMetaByBreadcrumbs(breadcrumbs: string[], section: AppSection) {
   return APP_ROUTES.find(
     (r) =>
       r.section === section &&
@@ -39,10 +32,10 @@ export default function AppBreadcrumbs() {
     const isFirst = index === 0;
     let href: string | undefined;
     if (isFirst) {
-      href = routeMeta?.section ? getAppSectionDefinition(routeMeta.section).rootPath : '/';
+      href = routeMeta?.section ? getAppSectionDefinition(routeMeta.section).rootPath : "/";
     } else if (!isLast) {
       const prefix = crumbs.slice(0, index + 1);
-      const route = getRouteMetaByBreadcrumbs(prefix, routeMeta?.section ?? 'admin');
+      const route = getRouteMetaByBreadcrumbs(prefix, routeMeta?.section ?? "admin");
       href = route?.path;
     }
     return { crumb, isLast, href };
@@ -52,16 +45,18 @@ export default function AppBreadcrumbs() {
     <Breadcrumb className="mb-4">
       <BreadcrumbList>
         {crumbsWithHref.map(({ crumb, isLast, href }, index) => (
-          <BreadcrumbItem key={`${crumb}-${index}`}>
+          <Fragment key={`${crumb}-${index}`}>
             {index > 0 && <BreadcrumbSeparator />}
-            {isLast ? (
-              <BreadcrumbPage>{crumb}</BreadcrumbPage>
-            ) : (
-              <BreadcrumbLink asChild>
-                <Link to={href ?? '/'}>{crumb}</Link>
-              </BreadcrumbLink>
-            )}
-          </BreadcrumbItem>
+            <BreadcrumbItem>
+              {isLast ? (
+                <BreadcrumbPage>{crumb}</BreadcrumbPage>
+              ) : (
+                <BreadcrumbLink asChild>
+                  <Link to={href ?? "/"}>{crumb}</Link>
+                </BreadcrumbLink>
+              )}
+            </BreadcrumbItem>
+          </Fragment>
         ))}
       </BreadcrumbList>
     </Breadcrumb>

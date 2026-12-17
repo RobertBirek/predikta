@@ -62,8 +62,25 @@ jobs:
       - name: Test
         run: npm run test
 
+      - name: Draw schedule and privacy RPC regression (isolated PostgreSQL)
+        run: bash scripts/test-postgres.sh
+
       - name: Build
         run: npm run build
+
+      - name: Verify Supabase migrations and PostgREST permissions
+        run: |
+          for image in supabase/postgres:15.8.1.085 supabase/gotrue:v2.186.0 supabase/storage-api:v1.48.26 postgrest/postgrest:v14.8; do
+            docker pull "$image"
+          done
+          PREDIKTA_TEST_REST=1 bash scripts/test-supabase-migrations.sh
+
+      - name: Build application images
+        run: |
+          docker build -f Dockerfile.api -t predikta-api:verify .
+          docker run --rm --network none --entrypoint test predikta-api:verify -r /app/backup-health.sh
+          docker build -f Dockerfile.web --build-arg VITE_SUPABASE_URL --build-arg VITE_SUPABASE_PUBLISHABLE_KEY .
+          docker build -f Dockerfile.functions .
 
       - name: Audit
         run: npm audit --audit-level=moderate
@@ -114,7 +131,7 @@ jobs:
 
   e2e-smoke-production:
     runs-on: ubuntu-latest
-    needs: verify
+    needs: deploy
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     environment: production
     env:
@@ -158,22 +175,22 @@ jobs:
           retention-days: 7
 
   deploy:
+    concurrency:
+      group: predikta-production
+      cancel-in-progress: false
+    environment: production
     runs-on: self-hosted
     needs: verify
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     steps:
-      - name: Pull latest code
+      - name: Verify production checkout and select tested revision
         working-directory: /opt/predikta
-        run: git pull
-
-      - name: Rebuild and restart stack
-        working-directory: /opt/predikta/deploy
-        run: docker compose --env-file .env -f compose.yaml up -d --build
-
-      - name: Apply migrations
-        working-directory: /opt/predikta/deploy
-        run: ./scripts/apply-migrations.sh
-
-      - name: Smoke test
-        working-directory: /opt/predikta/deploy
-        run: ./scripts/smoke-test.sh
+        run: |
+          set -euo pipefail
+          test "$(git branch --show-current)" = "$GITHUB_REF_NAME"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git fetch origin "$GITHUB_REF_NAME"
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git merge --ff-only "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash deploy/scripts/release-verified.sh "$GITHUB_SHA"

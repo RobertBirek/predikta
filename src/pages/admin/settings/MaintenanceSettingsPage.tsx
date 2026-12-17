@@ -96,7 +96,12 @@ export default function MaintenanceSettingsPage() {
             </p>
             <StatusBadge variant="maintenance" status={enabled ? "enabled" : "disabled"} />
           </div>
-          <Switch id="maintenance-toggle" checked={enabled} onCheckedChange={setEnabled} />
+          <Switch
+            id="maintenance-toggle"
+            aria-label="Włącz tryb konserwacji"
+            checked={enabled}
+            onCheckedChange={setEnabled}
+          />
         </div>
 
         {enabled && (
