@@ -23,7 +23,7 @@
     },
     {
       "path": "deploy/scripts/s3-backup-sync.mjs",
-      "sha256": "a15e3b3422b84b150b2f06a7bdbe7d9e7fc142f34a901bd7d34c599423a19469",
+      "sha256": "b9b36a7a9a415b35ca83424aa5f50a2408b0682b5b9e520d4d3eb622d0ddae19",
       "max_bytes": 262144
     },
     {

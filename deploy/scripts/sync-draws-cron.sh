@@ -118,9 +118,15 @@ run_trigger_sync() {
     log "trigger-sync: gra '$game_key' nie znaleziona, pomijam"
     return 1
   fi
-  read -r date_from date_to <<EOF
-$(build_lookback_window)
-EOF
+  if [[ -n "${DRAW_SYNC_RETRY_DAY:-}" ]]; then
+    [[ "${DRAW_SYNC_CRON_ONCE:-}" == true ]] || return 1
+    [[ "$DRAW_SYNC_RETRY_DAY" == "$(TZ=Europe/Warsaw date +%F)" ||
+       "$DRAW_SYNC_RETRY_DAY" == "$(TZ=Europe/Warsaw date -d yesterday +%F)" ]] || return 1
+    date_from=$DRAW_SYNC_RETRY_DAY
+    date_to=$date_from
+  else
+    read -r date_from date_to <<<"$(build_lookback_window)"
+  fi
   local body="{\"game_id\":\"${game_id}\",\"date_from\":\"${date_from}T00:00:00.000Z\",\"date_to\":\"${date_to}T23:59:59.999Z\"}"
   log "trigger-sync: game=${game_key} date_from=${date_from} date_to=${date_to}"
   post_sync "$jwt" trigger-sync "$body"

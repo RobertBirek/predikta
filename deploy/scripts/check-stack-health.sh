@@ -198,6 +198,10 @@ while IFS= read -r line; do
   fi
 done < <("${COMPOSE_CMD[@]}" ps -a --format '{{.Name}}|{{.State}}|{{.Health}}' 2>/dev/null || true)
 
+# Zachowaj monitorowanie po pierwszej próbie odtworzenia, o ile nie wyłączono go jawnie.
+if [[ -z "$RESTORE_DRILL_ENABLED" && -n "$(backup_health_get "$BACKUP_HEALTH_FILE" drill_last_result)" ]]; then
+  RESTORE_DRILL_ENABLED=true
+fi
 # ---- Świeżość backupów ----
 check_backup_failure local
 check_backup_freshness local "${BACKUP_MAX_AGE_SECONDS}"
@@ -222,7 +226,7 @@ fi
 
 # ---- URL-e ----
 if [ -n "${APP_BASE_URL:-}" ]; then
-  code="$(curl -ksS -o /dev/null -w '%{http_code}' --max-time 20 "${APP_BASE_URL}/" || echo 000)"
+  code="$(curl -ksS -o /dev/null -w '%{http_code}' --max-time 20 "${APP_BASE_URL}/")" || code=000
   if [ "${code}" -lt 200 ] || [ "${code}" -ge 400 ]; then
     problems=$((problems + 1))
     alert "Predikta stack: frontend niedostępny" "HTTP ${code} na ${APP_BASE_URL}/"
@@ -230,12 +234,65 @@ if [ -n "${APP_BASE_URL:-}" ]; then
 fi
 
 if [ -n "${VITE_SUPABASE_URL:-}" ]; then
-  code="$(curl -ksS -o /dev/null -w '%{http_code}' --max-time 20 "${VITE_SUPABASE_URL}/rest/v1/" || echo 000)"
+  code="$(curl -ksS -o /dev/null -w '%{http_code}' --max-time 20 "${VITE_SUPABASE_URL}/rest/v1/")" || code=000
   # 404/401/400 z PostgREST oznacza, że żyje; tylko brak odpowiedzi to problem.
   if [ "${code}" = "000" ]; then
     problems=$((problems + 1))
     alert "Predikta stack: Supabase niedostępny" "brak odpowiedzi z ${VITE_SUPABASE_URL}/rest/v1/"
   fi
+fi
+
+check_operations() {
+  local kind="$1" detail="$2" key="alerted:ops-$1" previous
+  if [[ -z "$detail" ]]; then
+    state_set "$key" 0
+    return
+  fi
+  problems=$((problems + 1))
+  previous="$(state_get "$key")"
+  if [[ -z "$previous" ]] || (( now - previous >= REALERT_SECONDS )); then
+    alert "Predikta $kind" "$detail"
+    state_set "$key" "$now"
+  else
+    log "PROBLEM (throttled) $kind $detail"
+  fi
+}
+
+# Zapas dla odtworzenia to dwa archiwa, ich rozpakowana zawartość i rezerwa.
+drill_space() {
+  local key value path bytes required
+  local -a limits=()
+  for key in RESTORE_DRILL_MAX_ARCHIVE_BYTES RESTORE_DRILL_MAX_DECOMPRESSED_BYTES RESTORE_DRILL_WORK_RESERVE_BYTES; do
+    value="$(read_env_keys "$key")"
+    value="${value#*=}"
+    [[ -z "$value" || "$value" =~ ^[1-9][0-9]{0,15}$ ]] || return 1
+    limits+=("$value")
+  done
+  required=$((2 * ${limits[0]:-10737418240} + ${limits[1]:-21474836480} + ${limits[2]:-67108864}))
+  path="$(read_env_keys RESTORE_DRILL_WORK_ROOT)"
+  path="${path#*=}"
+  bytes=$(df -B1 --output=avail -- "${path:-/var/tmp/predikta-restore-drill}" | tail -1) || return 1
+  [[ "$bytes" =~ ^[[:space:]]*[0-9]+$ ]] || return 1
+  if (( bytes < required + 2147483648 )); then
+    printf 'Mało miejsca do odtwarzania, wolne bajty %s, wymagane %s plus 2 GiB zapasu' "$bytes" "$required"
+  fi
+}
+
+if [[ "$RESTORE_DRILL_ENABLED" == true ]]; then
+  check_backup_failure drill
+  detail=$(drill_space) || detail="Brak pomiaru miejsca na odtworzenie"
+  check_operations dysk "$detail"
+fi
+
+retry=false
+if [[ -f "$DEPLOY_DIR/../.runtime/enable-draw-retry" && "$problems" -eq 0 ]]; then
+  retry=true
+fi
+if result=$(python3 -B "$SCRIPT_DIR/lib/draw_watch.py" "$retry" "${COMPOSE_CMD[@]}"); then
+  if [[ -n "$result" ]]; then log "$result"; fi
+  check_operations losowania ""
+else
+  check_operations losowania "${result:-Błąd monitora losowań}"
 fi
 
 if [ "${problems}" -gt 0 ]; then

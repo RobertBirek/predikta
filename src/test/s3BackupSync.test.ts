@@ -94,3 +94,29 @@ describe("selectLatestArchive", () => {
     expect(script).not.toContain("response.arrayBuffer()");
   });
 });
+
+describe("retencja S3", () => {
+  it("chroni ręczne kopie, trzy najnowsze archiwa i pliki nadal obecne lokalnie", () => {
+    const output = runModule(`
+      import { planRetention } from ${JSON.stringify(scriptUrl)};
+      const entries = [1,2,3,4,5].map(day => ({
+        key: "scratch-full_2026-10-0"+day+"T00-00-00-000Z_12345678.tar.gz",
+        lastModified: new Date("2026-10-0"+day+"T00:00:00Z"),
+      }));
+      entries.push({ key: "manual.tar.gz", lastModified: new Date(0) });
+      const plan = planRetention(entries, 30, new Set([entries[0].key]), Date.parse("2026-12-15"));
+      console.log(plan.length, plan[0].key);
+    `);
+    expect(output.trim()).toBe("1 scratch-full_2026-10-02T00-00-00-000Z_12345678.tar.gz");
+  });
+
+  it("odrzuca nieprawidłową retencję przed usunięciem obiektów", () => {
+    const output = runModule(`
+      import { planRetention } from ${JSON.stringify(scriptUrl)};
+      for (const days of [0, -1, NaN]) {
+        try { planRetention([], days, new Set()); } catch { console.log("ok"); }
+      }
+    `);
+    expect(output.trim().split("\n")).toHaveLength(3);
+  });
+});

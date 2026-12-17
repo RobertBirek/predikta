@@ -92,6 +92,7 @@ async function s3Request(method, key, { body, expectStatus = [200] } = {}) {
 async function listObjects() {
   const response = await s3Request("GET", null, { expectStatus: [200] });
   const xml = await response.text();
+  if (/<IsTruncated>\s*true\s*<\/IsTruncated>/i.test(xml)) throw new Error("Niepełna lista S3");
   const entries = [];
   for (const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
     const block = match[1];
@@ -102,6 +103,28 @@ async function listObjects() {
     }
   }
   return entries;
+}
+
+// Osobna retencja dla każdego profilu. Pomijaj ręczne kopie i obce klucze.
+export function planRetention(entries, days, localFiles, now = Date.now()) {
+  if (!Number.isSafeInteger(days) || days < 1 || days > 36500) throw new Error("Błędna retencja S3");
+  const groups = new Map();
+  const keys = new Set();
+  for (const entry of entries) {
+    const match = /^(automatyczny-backup-nocny|scratch-full)_\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z_[0-9a-f]{8}\.tar\.gz$/.exec(entry.key);
+    if (!match) continue;
+    const time = entry.lastModified.getTime();
+    if (!Number.isFinite(time) || time > now || keys.has(entry.key)) throw new Error("Błędny katalog S3");
+    keys.add(entry.key);
+    if (!groups.has(match[1])) groups.set(match[1], []);
+    groups.get(match[1]).push(entry);
+  }
+  const cutoff = now - days * 86_400_000;
+  return [...groups.values()].flatMap((group) =>
+    group.sort((a, b) => b.lastModified - a.lastModified)
+      .slice(3)
+      .filter((entry) => entry.lastModified.getTime() < cutoff && !localFiles.has(entry.key)),
+  );
 }
 
 export function selectLatestArchive(entries, prefix = "") {
@@ -184,7 +207,7 @@ async function main() {
   try {
     localFiles = readdirSync(localDir).filter((f) => f.endsWith(".tar.gz"));
   } catch {
-    log("katalog lokalny nie istnieje:", localDir);
+    fail("brak dostępu do katalogu lokalnego");
   }
 
   const remote = await listObjects();
@@ -203,10 +226,9 @@ async function main() {
   }
   log(`wgranych nowych: ${uploaded}`);
 
-  const cutoff = Date.now() - retentionDays * 86_400_000;
+  if (!localFiles.length) fail("Brak lokalnych archiwów");
   let pruned = 0;
-  for (const entry of remote) {
-    if (entry.lastModified.getTime() >= cutoff) continue;
+  for (const entry of planRetention(remote, retentionDays, new Set(localFiles))) {
     log(`prune: ${entry.key} (${entry.lastModified.toISOString()})`);
     await s3Request("DELETE", entry.key, { expectStatus: [200, 204] });
     pruned += 1;

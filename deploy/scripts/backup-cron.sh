@@ -50,28 +50,13 @@ run_backup() {
 
 prune_old_backups() {
   local jwt="$1" auth_url="${BASE_API_URL:-http://admincore-api:8787}"
-  local cutoff now_epoch created_epoch
-  cutoff="$(date -d "${RETENTION_DAYS} days ago" +%FT%TZ 2>/dev/null || date -u -d "${RETENTION_DAYS} days ago" +%FT%TZ)"
-
   local backups
   backups="$(curl -fsS "$auth_url/api/backups" \
     -H "Authorization: Bearer ${jwt}" \
     -H "apikey: ${ANON_KEY}")"
 
-  # Lista ma postać {"backups":[{id, created_at, ...}]} — usuwamy starsze od cutoff.
   local ids
-  if ! ids="$(printf '%s' "$backups" | python3 -c '
-import json, sys
-try:
-    data = json.load(sys.stdin)
-    items = data.get("backups", []) if isinstance(data, dict) else data
-except Exception:
-    raise SystemExit(1)
-cutoff = sys.argv[1]
-for item in items:
-    if isinstance(item, dict) and item.get("created_at", "") < cutoff:
-        print(item["id"])
-' "$cutoff")"; then
+  if ! ids="$(printf '%s' "$backups" | python3 "$SCRIPT_DIR/lib/backup_retention.py" "$RETENTION_DAYS")"; then
     return 1
   fi
 
@@ -130,13 +115,6 @@ run_once() {
     log "backup: tworzenie nieudane"
     return 1
   fi
-  if ! prune_old_backups "$jwt"; then
-    backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result failed
-    backup_health_set "${BACKUP_HEALTH_FILE}" local_last_error_stage prune
-    log "prune: nieudane"
-    return 1
-  fi
-
   backup_health_set "${BACKUP_HEALTH_FILE}" local_success_at "$(date +%s)" || return 1
   backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result success || return 1
 
@@ -145,7 +123,6 @@ run_once() {
     unconfigured)
       backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result skipped || return 1
       backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_stage unconfigured || return 1
-      return 0
       ;;
     partial)
       backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result failed || return 1
@@ -165,6 +142,14 @@ run_once() {
       backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result success || return 1
       ;;
   esac
+  if ! prune_old_backups "$jwt"; then
+    backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result failed
+    backup_health_set "${BACKUP_HEALTH_FILE}" local_last_error_stage prune
+    log "prune: nieudane"
+    return 1
+  fi
+
+  return 0
 }
 
 sleep_until_next_run() {

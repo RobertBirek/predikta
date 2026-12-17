@@ -93,6 +93,11 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Test operational safeguards
+        run: |
+          for file in deploy/scripts/{check-stack-health,release-verified,sync-draws-cron,backup-cron}.sh; do bash -n "$file"; done
+          python3 -B scripts/test-operations.py
+
       - name: Test root-owned restore files in an isolated container
         run: bash scripts/test-ci-root-owned.sh
 
@@ -226,9 +231,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git branch --show-current)" = "$GITHUB_REF_NAME"
-          test -z "$(git status --porcelain --untracked-files=all)"
+          exec 9>"$(git rev-parse --git-path predikta-release.lock)"
+          flock -n 9
+          changes=$(git status --porcelain --untracked-files=all -- . ':(exclude)docs/**' ':(exclude).opencode/**' ':(exclude).superpowers/**' ':(exclude)opencode.json' ':(exclude)AGENTS.md')
+          [[ -z "$changes" ]]
           git fetch origin "$GITHUB_REF_NAME"
           test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
-          git merge --ff-only "$GITHUB_SHA"
+          git merge --ff-only --no-overwrite-ignore "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           bash deploy/scripts/release-verified.sh "$GITHUB_SHA"
