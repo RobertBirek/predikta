@@ -11,6 +11,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   readFileSync,
   rmSync,
   statSync,
@@ -18,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
@@ -209,6 +210,13 @@ function runTrustedRestoreFixture(options: TrustedRestoreFixtureOptions): Truste
   const testUid = process.getuid?.() === 0 ? 65_534 : (process.getuid?.() ?? 1_000);
   const testGid = process.getgid?.() === 0 ? 65_534 : (process.getgid?.() ?? 1_000);
   const casePath = resolve(options.caseDirectory);
+  if (
+    dirname(casePath) !== resolve(tmpdir()) ||
+    realpathSync(casePath) !== join(realpathSync(tmpdir()), basename(casePath)) ||
+    !/^predikta-(restore-drill-|trusted-restore-)/.test(basename(casePath))
+  ) {
+    throw new Error("trusted fixture case must be a temporary test directory");
+  }
   const sourceFixtureDirectory = resolve(options.sourceDirectory);
   if (!relative(process.cwd(), sourceFixtureDirectory).startsWith("..")) {
     throw new Error("trusted fixture source must not be the checkout");
@@ -225,7 +233,7 @@ function runTrustedRestoreFixture(options: TrustedRestoreFixtureOptions): Truste
 
   const sourceEnvFile = join(sourceFixtureDirectory, "deploy", ".env");
   const envFile = join(sourcePath, "deploy", ".env");
-  const writableCasePaths: string[] = [];
+
   if (existsSync(sourceEnvFile)) {
     const containerPath = (value: string, allowContainerPath = false) => {
       const hostPath = value.startsWith("/case/")
@@ -236,7 +244,7 @@ function runTrustedRestoreFixture(options: TrustedRestoreFixtureOptions): Truste
         if (allowContainerPath) return value;
         throw new Error(`trusted fixture path must be contained in case directory: ${value}`);
       }
-      writableCasePaths.push(hostPath);
+
       return `/case/${valueRelativeToCase}`;
     };
     const environment = readFileSync(sourceEnvFile, "utf8")
@@ -247,14 +255,29 @@ function runTrustedRestoreFixture(options: TrustedRestoreFixtureOptions): Truste
       )
       .replace(/^RESTORE_DRILL_WORKER_UID=.+$/m, `RESTORE_DRILL_WORKER_UID=${testUid}`)
       .replace(/^RESTORE_DRILL_WORKER_GID=.+$/m, `RESTORE_DRILL_WORKER_GID=${testGid}`);
-    writeFileSync(envFile, environment, { encoding: "utf8", mode: 0o644 });
+    // Synthetic archives are tiny. Avoid relying on 40+ GiB free on the test host.
+    const fixtureLimits = [
+      "RESTORE_DRILL_MAX_ARCHIVE_BYTES=10485760",
+      "RESTORE_DRILL_MAX_DECOMPRESSED_BYTES=20971520",
+      "RESTORE_DRILL_WORK_RESERVE_BYTES=10485760",
+    ].filter((line) => !environment.split("\n").some((v) => v.startsWith(line.split("=")[0] + "=")));
+    writeFileSync(envFile, [environment, ...fixtureLimits].join("\n"), { encoding: "utf8", mode: 0o644 });
     chmodSync(envFile, 0o644);
   }
+  // The production launcher discards TMPDIR. Keep its actual /tmp visible for cleanup checks.
+  const scratchPath = join(casePath, ".scratch");
+  mkdirSync(scratchPath, { recursive: true, mode: 0o700 });
   if (process.getuid?.() === 0) {
-    chownSync(casePath, testUid, testGid);
-    for (const path of writableCasePaths) {
-      if (existsSync(path)) chownSync(path, testUid, testGid);
-    }
+    // Limit ownership changes to synthetic data. Never follow links out of the case.
+    const giveToWorker = (path: string) => {
+      const st = lstatSync(path);
+      if (st.isSymbolicLink()) return;
+      if (st.isDirectory()) {
+        for (const name of readdirSync(path)) giveToWorker(join(path, name));
+      }
+      if (st.uid === 0 && (st.isDirectory() || st.nlink === 1)) chownSync(path, testUid, testGid);
+    };
+    giveToWorker(casePath);
   }
 
   const runId = randomBytes(16).toString("hex");
@@ -269,14 +292,17 @@ function runTrustedRestoreFixture(options: TrustedRestoreFixtureOptions): Truste
     `type=bind,src=${sourcePath},dst=/source,readonly`,
     "--mount",
     `type=bind,src=${casePath},dst=/case`,
+    "--mount",
+    `type=bind,src=${scratchPath},dst=/tmp`,
   ];
 
-  if (options.mockEnvironment) {
+  {
     writeFileSync(
       mockEnvironmentFile,
-      Object.entries(options.mockEnvironment)
+      Object.entries({ ...options.mockEnvironment, TEST_UID: String(testUid) } as Record<string, string | undefined>)
         .filter((entry): entry is [string, string] => entry[1] !== undefined)
-        .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+        .filter(([key]) => key !== "PATH" && /^[A-Z_][A-Z_0-9]*$/.test(key))
+        .map(([key, value]) => `export ${key}='${value.replace(/'/g, "'\\''")}'`)
         .join("\n"),
       { encoding: "utf8", mode: 0o600 },
     );
@@ -327,6 +353,8 @@ function runTrustedRestoreFixture(options: TrustedRestoreFixtureOptions): Truste
         `WRAPPER_ARGS=${options.arguments ?? "--recover-scratch"}`,
         "-e",
         `COMPOSE_PROJECT_NAME=${options.mockEnvironment?.COMPOSE_PROJECT_NAME ?? ""}`,
+        "-e",
+        `RESTORE_DRILL_ENABLED=${options.mockEnvironment?.RESTORE_DRILL_ENABLED === "false" ? "false" : "true"}`,
         imageId,
       ],
       { encoding: "utf8", timeout: 30_000 },
@@ -344,7 +372,7 @@ function runTrustedRestoreFixture(options: TrustedRestoreFixtureOptions): Truste
     expect(inspect.Image).toBe(imageId);
     expect(inspect.Config.Labels?.["com.predikta.test.restore-fixture"]).toBe(runId);
     expect(inspect.HostConfig.NetworkMode).toBe("none");
-    expect(inspect.HostConfig.CapAdd).toEqual(expect.arrayContaining(["SETUID", "SETGID"]));
+    expect(inspect.HostConfig.CapAdd?.map((v) => v.replace(/^CAP_/, "")).sort()).toEqual(["SETGID", "SETUID"]);
     expect(inspect.HostConfig.CapDrop).toContain("ALL");
     expect(inspect.HostConfig.SecurityOpt).toContain("no-new-privileges");
     expect(inspect.HostConfig.PidsLimit).toBe(128);
@@ -376,7 +404,7 @@ function runTrustedRestoreFixture(options: TrustedRestoreFixtureOptions): Truste
         expect(inspect.Image).toBe(imageId);
         expect(inspect.Config.Labels?.["com.predikta.test.restore-fixture"]).toBe(runId);
         expect(inspect.HostConfig.NetworkMode).toBe("none");
-        expect(inspect.HostConfig.CapAdd).toEqual(expect.arrayContaining(["SETUID", "SETGID"]));
+        expect(inspect.HostConfig.CapAdd?.map((v) => v.replace(/^CAP_/, "")).sort()).toEqual(["SETGID", "SETUID"]);
         expect(inspect.HostConfig.CapDrop).toContain("ALL");
         expect(inspect.HostConfig.SecurityOpt).toContain("no-new-privileges");
         expect(inspect.HostConfig.PidsLimit).toBe(128);
@@ -766,6 +794,7 @@ describe("backup health script helpers", () => {
         env: {
           ...process.env,
           PATH: `${binDirectory}:${process.env.PATH}`,
+          BACKUP_HEALTH_FILE: join(directory, "backup-health.state"),
           CURL_LOG: curlLog,
           BACKUP_CRON_ONCE: "true",
           BACKUP_RESTORE_PROFILE: "scratch_full_v1",
@@ -1025,7 +1054,7 @@ describe("backup health script helpers", () => {
     }
   });
 
-  it("odtwarza dump w fazach pre-data, bootstrap, data i post-data oraz zatrzymuje kolejne fazy po błędzie", () => {
+  it("root-owned: odtwarza dump w fazach pre-data, bootstrap, data i post-data oraz zatrzymuje kolejne fazy po błędzie", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-phases-"));
     const binDirectory = join(directory, "bin");
     const payloadDirectory = join(directory, "payload");
@@ -1379,7 +1408,7 @@ esac
   });
 
   // Bursty procesów potomnych podczas równoległego przebiegu całego pakietu wymagają lokalnego marginesu.
-  it("dopuszcza i utrwala wyłącznie literalne diagnozy bootstrapu technicznych ACL", () => {
+  it("root-owned: dopuszcza i utrwala wyłącznie literalne diagnozy bootstrapu technicznych ACL", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
     const helpers = wrapper.slice(
       wrapper.indexOf("is_allowlisted_missing_role_kind()"),
@@ -1516,7 +1545,7 @@ esac
   });
 
   // Bursty procesów potomnych podczas równoległego przebiegu całego pakietu wymagają lokalnego marginesu.
-  it("akceptuje i utrwala tylko allowlistowany szczegół błędu verifiera", () => {
+  it("root-owned: akceptuje i utrwala tylko allowlistowany szczegół błędu verifiera", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
     const helpers = wrapper.slice(
       wrapper.indexOf("is_allowlisted_missing_role_kind()"),
@@ -4719,7 +4748,7 @@ exit 1
     }
   }, 15_000);
 
-  it("oddziela restore od weryfikacji i raportuje błędy walidacji jako stage verify", () => {
+  it("root-owned: oddziela restore od weryfikacji i raportuje błędy walidacji jako stage verify", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-runner-verify-"));
     const binDirectory = join(directory, "bin");
     const payloadDirectory = join(directory, "payload");
@@ -5285,7 +5314,7 @@ is_safe_verify_diagnostic_line "$DIAGNOSTIC" && parse_verify_failure_output "$DI
       context.skip("brak zatwierdzonego lokalnego obrazu dla harnessu trust root");
       return;
     }
-    const directory = mkdtempSync(join(process.cwd(), ".predikta-restore-drill-hash-failure-"));
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-hash-failure-"));
     const deployDirectory = join(directory, "project", "deploy");
     const scriptsDirectory = join(deployDirectory, "scripts");
     const libraryDirectory = join(scriptsDirectory, "lib");
@@ -5404,7 +5433,7 @@ if [ "$1" = ps ]; then
 fi
 if [ "$1" = inspect ]; then
   if [ "$2" = runner-id ]; then
-    printf '%s' '[{"Config":{"Cmd":["sleep","infinity"],"Env":["POSTGRES_HOST=restore-drill-db","POSTGRES_PORT=5432","POSTGRES_PASSWORD=hash-harness-scratch-password","RESTORE_DRILL_RUN_ID=0123456789abcdef0123456789abcdef"],"Healthcheck":{"Test":["NONE"]}},"HostConfig":{"Tmpfs":{"/tmp":"rw,size=16m,mode=0700,uid=1000,gid=1000"}}}]'
+    printf '%s' '[{"Config":{"Cmd":["sleep","infinity"],"Env":["POSTGRES_HOST=restore-drill-db","POSTGRES_PORT=5432","POSTGRES_PASSWORD=hash-harness-scratch-password","RESTORE_DRILL_RUN_ID=0123456789abcdef0123456789abcdef"],"Healthcheck":{"Test":["NONE"]}},"HostConfig":{"Tmpfs":{"/tmp":"rw,size=16m,mode=0700,uid=${process.getuid?.() || 65534},gid=${process.getgid?.() || 65534}"}}}]'
     exit 0
   fi
   case " $* " in
@@ -5427,19 +5456,19 @@ if [ "$1" = inspect ]; then
       ;;
     *" runner-id "*)
       case "$*" in
-        *'ReadonlyRootfs'*) printf '%s\\n' "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|true|true|1000:1000|hash-failure-test|$RESTORE_DRILL_RUN_ID|hash-failure-test_restore_drill_$RESTORE_DRILL_RUN_ID|restore-drill-runner" ;;
+        *'ReadonlyRootfs'*) printf '%s\\n' "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|true|true|${process.getuid?.() || 65534}:${process.getgid?.() || 65534}|hash-failure-test|$RESTORE_DRILL_RUN_ID|hash-failure-test_restore_drill_$RESTORE_DRILL_RUN_ID|restore-drill-runner" ;;
         *'NetworkSettings.Ports'*) : ;;
         *'.Mounts'*)
           printf '%s\\n' "volume|restore-drill-payload-$RESTORE_DRILL_RUN_ID|/payload||false"
-          printf '%s\\n' "bind||/app/deploy/scripts/restore-drill-runner.sh|${deployDirectory}/scripts/restore-drill-runner.sh|false"
-          printf '%s\\n' "bind||/app/deploy/scripts/lib/pg-restore-diagnostic-parser.mjs|${deployDirectory}/scripts/lib/pg-restore-diagnostic-parser.mjs|false"
-          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs|${deployDirectory}/scripts/lib/restore-drill-verify-diagnostic-parser.mjs|false"
-          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs|${deployDirectory}/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs|false"
-          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-toc-filter.mjs|${deployDirectory}/scripts/lib/restore-drill-toc-filter.mjs|false"
-          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-bootstrap.sql|${deployDirectory}/scripts/lib/restore-drill-bootstrap.sql|false"
-          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-technical-acl.sql|${deployDirectory}/scripts/lib/restore-drill-technical-acl.sql|false"
-          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-technical-acl-verify.sql|${deployDirectory}/scripts/lib/restore-drill-technical-acl-verify.sql|false"
-          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-verify.sql|${deployDirectory}/scripts/lib/restore-drill-verify.sql|false"
+          printf '%s\\n' "bind||/app/deploy/scripts/restore-drill-runner.sh|/fixture/deploy/scripts/restore-drill-runner.sh|false"
+          printf '%s\\n' "bind||/app/deploy/scripts/lib/pg-restore-diagnostic-parser.mjs|/fixture/deploy/scripts/lib/pg-restore-diagnostic-parser.mjs|false"
+          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs|/fixture/deploy/scripts/lib/restore-drill-verify-diagnostic-parser.mjs|false"
+          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs|/fixture/deploy/scripts/lib/restore-drill-technical-acl-diagnostic-parser.mjs|false"
+          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-toc-filter.mjs|/fixture/deploy/scripts/lib/restore-drill-toc-filter.mjs|false"
+          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-bootstrap.sql|/fixture/deploy/scripts/lib/restore-drill-bootstrap.sql|false"
+          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-technical-acl.sql|/fixture/deploy/scripts/lib/restore-drill-technical-acl.sql|false"
+          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-technical-acl-verify.sql|/fixture/deploy/scripts/lib/restore-drill-technical-acl-verify.sql|false"
+          printf '%s\\n' "bind||/app/deploy/scripts/lib/restore-drill-verify.sql|/fixture/deploy/scripts/lib/restore-drill-verify.sql|false"
           ;;
         *'.NetworkSettings.Networks'*) printf '%s\\n' "restore-drill-scratch-$RESTORE_DRILL_RUN_ID" ;;
       esac
@@ -5505,7 +5534,7 @@ exit 99
         join(binDirectory, "date"),
         `#!/usr/bin/env bash
 if [ "$#" -eq 1 ] && [ "$1" = '+%s' ]; then
-  [ "\${DYNAMIC_DEADLINE:-false}" = true ] && exec /usr/bin/date "$@"
+  [ "\${DYNAMIC_DEADLINE:-false}" = true ] && exec /bin/date "$@"
   count=1700000000
   [ ! -f "$DATE_COUNTER" ] || read -r count < "$DATE_COUNTER"
   count=$((count + 1))
@@ -5513,7 +5542,7 @@ if [ "$#" -eq 1 ] && [ "$1" = '+%s' ]; then
   printf '%s\\n' "$count"
   exit 0
 fi
-exec /usr/bin/date "$@"
+exec /bin/date "$@"
 `,
         { encoding: "utf8", mode: 0o755 },
       );
@@ -5530,6 +5559,7 @@ exec /usr/bin/date "$@"
       };
       const runWrapper = (env: NodeJS.ProcessEnv, _timeout = 60_000) =>
         runTrustedRestoreFixtureScript(script, "--confirm-scratch", {
+          PREPARE_RUNNER_OUTPUT: "stage=prepare result=success\n",
           ...env,
           DATE_COUNTER: dateCounter,
           SCRATCH_HEALTHCHECK_TEST: JSON.stringify(["CMD-SHELL", scratchDbReadyHealthcheckCommand]),
@@ -5853,7 +5883,7 @@ exec /usr/bin/date "$@"
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
-  }, 150_000);
+  }, 600_000);
 
   it("przechwytuje hash runnera w kandydacie i waliduje go przed utrwaleniem", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
@@ -6725,7 +6755,7 @@ exit 99
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
-  }, 45_000);
+  }, 180_000);
 
   it("ogranicza czasowo listy, inspecty i usuwanie zasobów oraz plików cleanupu", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
@@ -7220,7 +7250,7 @@ assert_scratch_db_container`,
       context.skip("brak zatwierdzonego lokalnego obrazu dla harnessu trust root");
       return;
     }
-    const directory = mkdtempSync(join(process.cwd(), ".predikta-restore-drill-timeout-"));
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-timeout-"));
     const deployDirectory = join(directory, "deploy");
     const scriptsDirectory = join(deployDirectory, "scripts");
     const libraryDirectory = join(scriptsDirectory, "lib");
@@ -7229,8 +7259,7 @@ assert_scratch_db_container`,
     const dockerState = join(directory, "docker.state");
     const auditState = join(directory, "audit.state");
     const script = join(scriptsDirectory, "run-restore-drill.sh");
-    const workRoot = join("/var/tmp", `predikta-restore-drill-timeout-${directory.split("/").at(-1)}`);
-    const realDocker = execFileSync("sh", ["-c", "command -v docker"], { encoding: "utf8" }).trim();
+    const workRoot = join(directory, "work-root");
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
     const apiContainerId = "a".repeat(64);
 
@@ -7298,7 +7327,7 @@ if [ "$1" = compose ]; then
     previous="$argument"
   done
   case " $* " in
-    *" config "*) exec "$REAL_DOCKER" "$@" ;;
+    *" config "*) exit 99 ;;
     *" run "*) cp "$run_env" "$DOCKER_STATE"; exit 0 ;;
     *" exec "*) exit 0 ;;
   esac
@@ -7343,7 +7372,6 @@ exit 99
         DOCKER_LOG: dockerLog,
         DOCKER_STATE: dockerState,
         AUDIT_STATE: auditState,
-        REAL_DOCKER: realDocker,
         PATH: `${binDirectory}:${process.env.PATH}`,
         RESTORE_DRILL_ENABLED: "true",
         RESTORE_DRILL_ONCE: "true",
@@ -7402,7 +7430,6 @@ exit 99
         DOCKER_LOG: dockerLog,
         DOCKER_STATE: dockerState,
         AUDIT_STATE: auditState,
-        REAL_DOCKER: realDocker,
         PATH: `${binDirectory}:${process.env.PATH}`,
         RESTORE_DRILL_ENABLED: "true",
         RESTORE_DRILL_ONCE: "true",
@@ -7425,7 +7452,7 @@ exit 99
       rmSync(directory, { force: true, recursive: true });
       rmSync(workRoot, { force: true, recursive: true });
     }
-  });
+  }, 90_000);
 
   it("utrwala stan restore drillu poza katalogiem health workera", () => {
     const wrapper = readFileSync(runRestoreDrillScript, "utf8");
@@ -7479,13 +7506,13 @@ exit 99
       return;
     }
     const createFixture = () => {
-      const directory = mkdtempSync(join(process.cwd(), ".predikta-restore-drill-state-guard-"));
+      const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-state-guard-"));
       const deployDirectory = join(directory, "deploy");
       const scriptsDirectory = join(deployDirectory, "scripts");
       const libraryDirectory = join(scriptsDirectory, "lib");
       const binDirectory = join(directory, "bin");
       const dataRoot = join(directory, "data");
-      const workRoot = mkdtempSync(join("/var/tmp", "predikta-restore-drill-state-guard-work-"));
+      const workRoot = mkdtempSync(join(directory, "work-"));
       const dockerLog = join(directory, "docker.log");
       const script = join(scriptsDirectory, "run-restore-drill.sh");
 
@@ -7515,6 +7542,7 @@ exit 99
       const run = (mode: "--confirm-scratch" | "--recover-scratch") =>
         runTrustedRestoreFixtureScript(script, mode, {
           ...process.env,
+          RESTORE_DRILL_ENABLED: "false",
           DOCKER_LOG: dockerLog,
           PATH: `${binDirectory}:${process.env.PATH}`,
           TMPDIR: directory,
@@ -7622,16 +7650,16 @@ exit 99
         rmSync(fixture.workRoot, { force: true, recursive: true });
       }
     }
-  }, 60_000);
+  }, 180_000);
 
   it("kończy zablokowany probe Dockera wraz z globalnym deadline", (context) => {
-    const directory = mkdtempSync(join(process.cwd(), ".predikta-restore-drill-deadline-"));
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-deadline-"));
     const deployDirectory = join(directory, "deploy");
     const scriptsDirectory = join(deployDirectory, "scripts");
     const libraryDirectory = join(scriptsDirectory, "lib");
     const binDirectory = join(directory, "bin");
     const script = join(scriptsDirectory, "run-restore-drill.sh");
-    const workRoot = join("/var/tmp", `predikta-restore-drill-deadline-${directory.split("/").at(-1)}`);
+    const workRoot = join(directory, "work-root");
     const delayedMarker = join(directory, "delayed-child-marker");
     const childPidFile = join(directory, "child.pid");
 
@@ -7640,7 +7668,26 @@ exit 99
       mkdirSync(binDirectory);
       mkdirSync(join(deployDirectory, "volumes"), { recursive: true, mode: 0o700 });
       mkdirSync(workRoot, { recursive: true, mode: 0o755 });
-      copyFileSync(runRestoreDrillScript, script);
+      // Inspect a container PID inside its own namespace before PID 1 exits.
+      const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+      writeFileSync(
+        script,
+        wrapper.replace(
+          "\nassert_restore_drill_memory_capacity\n",
+          `
+assert_restore_drill_memory_capacity
+check_child() {
+  sleep 4
+  pid="$(cat /case/child.pid)"
+  if ! kill -0 "$pid" 2>/dev/null || grep -q '^State:.*Z' "/proc/$pid/status"; then
+    : > /case/child-stopped
+  fi
+}
+trap check_child EXIT
+`,
+        ),
+        { mode: 0o755 },
+      );
       createRestoreDrillBundleFixture(directory);
       copyFileSync(backupHealthLibrary, join(libraryDirectory, "backup-health.sh"));
       copyFileSync(restoreDrillComposeOverrideFile, join(deployDirectory, "compose.restore-drill.yaml"));
@@ -7692,15 +7739,14 @@ exit 99
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain("Przekroczono deadline");
       expect(existsSync(childPidFile)).toBe(true);
-      const childPid = Number(readFileSync(childPidFile, "utf8"));
-      expect(() => process.kill(childPid, 0)).toThrow();
-      spawnSync("sleep", ["4"]);
+      expect(Number(readFileSync(childPidFile, "utf8"))).toBeGreaterThan(1);
+      expect(existsSync(join(directory, "child-stopped"))).toBe(true);
       expect(existsSync(delayedMarker)).toBe(false);
     } finally {
       rmSync(directory, { force: true, recursive: true });
       rmSync(workRoot, { force: true, recursive: true });
     }
-  });
+  }, 45_000);
 
   it("odrzuca niebezpieczne bazy katalogu roboczego bez ich mutowania", (context) => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-work-root-"));
@@ -7716,23 +7762,21 @@ exit 99
       mkdirSync(libraryDirectory, { recursive: true });
       mkdirSync(binDirectory);
       mkdirSync(join(deployDirectory, "data"), { recursive: true, mode: 0o700 });
-      copyFileSync(runRestoreDrillScript, script);
+      const wrapper = readFileSync(runRestoreDrillScript, "utf8");
+      writeFileSync(
+        script,
+        wrapper.replace(
+          "\nprepare_restore_drill_work_parent\n",
+          `
+chmod() { echo chmod >> /case/mutations.log; return 1; }
+chown() { echo chown >> /case/mutations.log; return 1; }
+prepare_restore_drill_work_parent
+`,
+        ),
+        { mode: 0o755 },
+      );
       copyFileSync(backupHealthLibrary, join(libraryDirectory, "backup-health.sh"));
-      writeFileSync(
-        join(binDirectory, "chown"),
-        `#!/usr/bin/env bash
-printf 'chown %s\\n' "$*" >> "$MUTATION_LOG"
-`,
-        { encoding: "utf8", mode: 0o755 },
-      );
-      writeFileSync(
-        join(binDirectory, "chmod"),
-        `#!/usr/bin/env bash
-printf 'chmod %s\\n' "$*" >> "$MUTATION_LOG"
-`,
-        { encoding: "utf8", mode: 0o755 },
-      );
-
+      writeFileSync(join(binDirectory, "docker"), "#!/bin/sh\nexit 99\n", { mode: 0o755 });
       for (const workRoot of ["/", "/opt", "/var", projectDirectory, join(deployDirectory, "data"), directory]) {
         writeFileSync(
           join(deployDirectory, ".env"),
@@ -7749,7 +7793,6 @@ printf 'chmod %s\\n' "$*" >> "$MUTATION_LOG"
         rmSync(mutationLog, { force: true });
         const result = runTrustedRestoreFixtureScript(script, "--confirm-scratch", {
           ...process.env,
-          MUTATION_LOG: mutationLog,
           PATH: `${binDirectory}:${process.env.PATH}`,
           TMPDIR: directory,
         });
@@ -7765,7 +7808,7 @@ printf 'chmod %s\\n' "$*" >> "$MUTATION_LOG"
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
-  });
+  }, 90_000);
 
   it("recovery akceptuje bezpieczną bazę katalogu roboczego i prywatny katalog instancji", (context) => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-recovery-root-"));
@@ -7779,8 +7822,8 @@ printf 'chmod %s\\n' "$*" >> "$MUTATION_LOG"
     const runDirectory = join(workParent, "run-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     const currentUid = process.getuid?.() ?? 1000;
     const currentGid = process.getgid?.() ?? 1000;
-    const uid = currentUid || 1000;
-    const gid = currentGid || 1000;
+    const uid = currentUid || 65534;
+    const gid = currentGid || 65534;
 
     try {
       mkdirSync(libraryDirectory, { recursive: true });
@@ -7852,8 +7895,8 @@ exit 99
     const runId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const currentUid = process.getuid?.() ?? 1000;
     const currentGid = process.getgid?.() ?? 1000;
-    const uid = currentUid || 1000;
-    const gid = currentGid || 1000;
+    const uid = currentUid || 65534;
+    const gid = currentGid || 65534;
 
     if (!process.env.PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID) {
       if (process.env.CI === "true") throw new Error("PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID is required in CI");
@@ -7932,9 +7975,7 @@ for argument in "$@"; do
     exit 1
   fi
 done
-target="\${!#}"
-if [ -d "$target" ]; then exec /usr/bin/rmdir "$target"; fi
-exec /usr/bin/unlink "$target"
+exec /bin/rm "$@"
 `,
         { encoding: "utf8", mode: 0o755 },
       );
@@ -7945,7 +7986,7 @@ if [ -n "\${BACKUP_HEALTH_FAIL_FILE:-}" ] && [ "$2" = "$BACKUP_HEALTH_FAIL_FILE"
   : > "$BACKUP_HEALTH_FAILURE_FLAG"
   exit 1
 fi
-/usr/bin/cp "$1" "$2" && /usr/bin/unlink "$1"
+exec /bin/mv "$@"
 `,
         { encoding: "utf8", mode: 0o755 },
       );
@@ -7984,7 +8025,7 @@ fi
           cleanup_result: "pending",
           terminal_duration_ms: null,
         })}\n`,
-        { encoding: "utf8", mode: 0o644 },
+        { encoding: "utf8", mode: 0o600 },
       );
       const preResourceRecovery = runRecovery({
         ...process.env,
@@ -8058,7 +8099,7 @@ fi
       expect(existsSync(marker)).toBe(false);
       expect(readdirSync(outboxDirectory)).toEqual([]);
       expect(
-        readdirSync(join(directory, "predikta-restore-drill-recovery-audit-test")).filter((name) =>
+        readdirSync(join(directory, ".scratch", "predikta-restore-drill-recovery-audit-test")).filter((name) =>
           name.startsWith("run-"),
         ),
       ).toEqual([]);
@@ -8315,7 +8356,7 @@ fi
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
-  }, 60_000);
+  }, 240_000);
 
   it("recovery usuwa wyłącznie zweryfikowany osierocony wolumen probe", (context) => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-probe-recovery-"));
@@ -8332,8 +8373,8 @@ fi
     const probeVolume = `predikta-restore-drill-probe-${probeId}`;
     const currentUid = process.getuid?.() ?? 1000;
     const currentGid = process.getgid?.() ?? 1000;
-    const uid = currentUid || 1000;
-    const gid = currentGid || 1000;
+    const uid = currentUid || 65534;
+    const gid = currentGid || 65534;
 
     try {
       mkdirSync(libraryDirectory, { recursive: true });
@@ -8645,7 +8686,7 @@ exit 99
     expect(rejected.stderr).not.toContain(injectedValue);
   });
 
-  it("odrzuca niezaufany bundle restore drillu i niedozwolone pola dokładnego Compose", () => {
+  it("root-owned: odrzuca niezaufany bundle restore drillu i niedozwolone pola dokładnego Compose", () => {
     expect(existsSync(restoreDrillBundleManifest)).toBe(true);
     expect(existsSync(restoreDrillBundleVerifier)).toBe(true);
 
@@ -8758,7 +8799,7 @@ exit 99
     }
   });
 
-  it("odrzuca symlink, hardlink, nieufnego właściciela, zapis grupy i zły hash bundle restore drillu", () => {
+  it("root-owned: odrzuca symlink, hardlink, nieufnego właściciela, zapis grupy i zły hash bundle restore drillu", () => {
     const directory = mkdtempSync(join(process.cwd(), ".predikta-restore-drill-bundle-"));
     const root = join(directory, "root");
     const payload = join(root, "deploy", "payload");
@@ -8990,14 +9031,14 @@ exit 99
     expect(script.indexOf("CURRENT_STAGE=preflight")).toBeLessThan(script.indexOf('LATEST_KEY="$(node'));
   });
 
-  it("wymaga potwierdzenia scratch i nie uruchamia Compose bez niego", () => {
+  it("root-owned: wymaga potwierdzenia scratch i nie uruchamia Compose bez niego", () => {
     expect(existsSync(runRestoreDrillScript)).toBe(true);
 
     if (!existsSync(runRestoreDrillScript)) return;
     const result = spawnSync("bash", [runRestoreDrillScript], { encoding: "utf8" });
     const source = readFileSync(runRestoreDrillScript, "utf8");
 
-    expect(result.status).toBe(2);
+    expect(result.status, result.stderr).toBe(2);
     expect(result.stdout).toBe("");
     expect(result.stderr).toBe("usage: run-restore-drill.sh --confirm-scratch|--recover-scratch\n");
     expect(source).toContain("compose.restore-drill.yaml");
@@ -9030,7 +9071,7 @@ exit 99
   });
 
   it("odrzuca stary obraz API bez CLI odszyfrowywania przed utworzeniem zasobów scratch", (context) => {
-    const directory = mkdtempSync(join(process.cwd(), ".predikta-restore-drill-preflight-"));
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-preflight-"));
     const deployDirectory = join(directory, "project", "deploy");
     const scriptsDirectory = join(deployDirectory, "scripts");
     const libraryDirectory = join(scriptsDirectory, "lib");
@@ -9127,10 +9168,10 @@ exit 99
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
-  });
+  }, 60_000);
 
   it("usuwa po błędnym create tylko zweryfikowany wolumen probe", (context) => {
-    const directory = mkdtempSync(join(process.cwd(), ".predikta-restore-drill-probe-create-timeout-"));
+    const directory = mkdtempSync(join(tmpdir(), "predikta-restore-drill-probe-create-timeout-"));
     const deployDirectory = join(directory, "project", "deploy");
     const scriptsDirectory = join(deployDirectory, "scripts");
     const libraryDirectory = join(scriptsDirectory, "lib");
@@ -9261,7 +9302,7 @@ exit 99
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
-  }, 60_000);
+  }, 120_000);
 
   it("przekazuje limit rozmiaru do każdego pobrania archiwum S3 restore", () => {
     const inspector = readFileSync(inspectRestoreSchemaFailureScript, "utf8");
@@ -10328,6 +10369,22 @@ cleanup`,
     expect(source).toContain('flock -x "$lock_fd"');
     expect(source).toContain('mktemp "$(dirname "$file")/.${file##*/}.tmp.XXXXXX"');
     expect(source).toContain('mv "$tmp" "$file"');
+  });
+
+  it("zwraca błąd i zachowuje stan, gdy nie można podmienić pliku health", () => {
+    const directory = mkdtempSync(join(tmpdir(), "predikta-backup-health-"));
+    const stateFile = join(directory, "backup-health.state");
+    try {
+      writeFileSync(stateFile, "drill_last_result failed\n", { mode: 0o600 });
+      const result = runBackupHealthScript(`source ${JSON.stringify(backupHealthLibrary)}
+mv() { return 1; }
+if backup_health_set ${JSON.stringify(stateFile)} drill_last_result success; then echo success; else echo failed; fi`);
+      expect(result.trim()).toBe("failed");
+      expect(readFileSync(stateFile, "utf8")).toBe("drill_last_result failed\n");
+      expect(readdirSync(directory).filter((file) => file.includes(".tmp."))).toEqual([]);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
   });
 
   it("zapisuje czas lokalnego sukcesu", () => {

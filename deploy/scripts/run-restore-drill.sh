@@ -133,7 +133,7 @@ readonly DEPLOY_DIR="${SCRIPT_DIR%/*}"
 readonly PROJECT_ROOT="${DEPLOY_DIR%/*}"
 readonly RESTORE_DRILL_TRUSTED_BACKUP_HEALTH_PATH="${SCRIPT_DIR}/lib/backup-health.sh"
 readonly RESTORE_DRILL_TRUSTED_BUNDLE_VERIFIER_PATH="${SCRIPT_DIR}/lib/restore-drill-bundle-verify.mjs"
-readonly RESTORE_DRILL_TRUSTED_BACKUP_HEALTH_SHA256='d8576a1fc743219cf4a836211611c7e53600dae924d4f0a6ec8375cbe74d12d4'
+readonly RESTORE_DRILL_TRUSTED_BACKUP_HEALTH_SHA256='229cee564ee8469f300f724742198e71dec95a17f6394bae77b87434c332be4a'
 readonly RESTORE_DRILL_TRUSTED_BUNDLE_VERIFIER_SHA256='a842f859b135b9246aa678b5fdd2578fe4f136d0707ee818b71032bef31d8beb'
 
 restore_drill_verify_trust_root_file "$RESTORE_DRILL_TRUSTED_BACKUP_HEALTH_PATH" "$RESTORE_DRILL_TRUSTED_BACKUP_HEALTH_SHA256" ||
@@ -537,8 +537,12 @@ assert_admincore_archive_crypto_cli() {
 
 resolve_local_image_id() {
   local source_image="$1" image_id
-  image_id="$(run_with_deadline docker image inspect --format '{{.Id}}' "$source_image")" ||
+  image_id="$(run_with_deadline docker image inspect --format '{{.Id}}' "$source_image")" || {
+    case "$?" in
+      124|137) die "Przekroczono deadline podczas inspekcji obrazu $source_image" ;;
+    esac
     die "Brak lokalnego obrazu: $source_image. Zbuduj lub pobierz właściwy obraz przed uruchomieniem restore drillu."
+  }
   [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || die "Obraz $source_image nie ma prawidłowego lokalnego ID sha256"
   printf '%s' "$image_id"
 }
@@ -2263,7 +2267,8 @@ assert_resolved_compose_config
 clear_static_compose_guard_inputs
 # Fetcher credentials and all resource-creating Docker operations begin only after started is durable.
 resolve_restore_drill_startup_inputs
-( assert_admincore_archive_crypto_cli "$RESTORE_DRILL_API_IMAGE_ID" ) || die 'Nie można zweryfikować CLI odszyfrowywania archiwów restore drillu'
+# Keep probe identity in this shell so the EXIT trap can verify and remove it on failure.
+assert_admincore_archive_crypto_cli "$RESTORE_DRILL_API_IMAGE_ID"
 umask 077
 RUN_ENV_FILE="${SCRATCH_TMP_DIR}/run-${RUN_ID}.env"
 (set -o noclobber; : > "$RUN_ENV_FILE") || die 'Nie można utworzyć pliku środowiska restore drillu'

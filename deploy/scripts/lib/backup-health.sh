@@ -142,18 +142,18 @@ backup_health_set() {
     if [ -f "$file" ]; then
       owner="$(stat -c '%u:%g' -- "$file")" || exit 1
     fi
-    tmp="$(mktemp "$(dirname "$file")/.${file##*/}.tmp.XXXXXX")"
+    tmp="$(mktemp "$(dirname "$file")/.${file##*/}.tmp.XXXXXX")" || exit 1
     trap 'rm -f "$tmp"' EXIT
     if [ -f "$file" ]; then
       awk -v key="$key" '$1 != key' "$file" > "$tmp" || exit 1
     else
-      : > "$tmp"
+      : > "$tmp" || exit 1
     fi
-    printf '%s %s\n' "$key" "$value" >> "$tmp"
-    chmod 600 "$tmp"
+    printf '%s %s\n' "$key" "$value" >> "$tmp" || exit 1
+    chmod 600 "$tmp" || exit 1
     [ -z "$owner" ] || chown "$owner" "$tmp" || exit 1
-    mv "$tmp" "$file"
-    chmod 600 "$file"
+    mv "$tmp" "$file" || exit 1
+    chmod 600 "$file" || exit 1
     tmp=""
     trap - EXIT
   )

@@ -59,8 +59,12 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Test
-        run: npm run test
+      - name: Test root-owned restore files in an isolated container
+        run: bash scripts/test-ci-root-owned.sh
+
+      - name: Test remaining cases on the runner
+        run: |
+          npm run test -- -t '^(?!.*root-owned:)'
 
       - name: Draw schedule and privacy RPC regression (isolated PostgreSQL)
         run: bash scripts/test-postgres.sh
