@@ -74,8 +74,20 @@ begin
     snapshot := public.compute_draw_statistics(game);
     if exists (
       with expected as (
-        select special,n,count(*) freq from public.draw_results r,
-          lateral (select false special,unnest(r.main_numbers) n union all select true,unnest(r.special_numbers)) v
+        select special,n,count(*) freq from public.draw_results r
+          join public.draw_games g on g.id=r.game_id,
+          lateral (
+            select false special,unnest(r.main_numbers) n
+            union all
+            -- Lotto 5064 i 5186 mają historyczne dane spoza puli gry.
+            -- RPC nie publikuje puli specjalnej dla Lotto. Nowy wyjątek ma zatrzymać korektę.
+            select true,unnest(r.special_numbers)
+            where g.special_numbers_count > 0 or g.key <> 'lotto'
+              or (r.draw_system_id,r.special_numbers) not in ((5064,array[13]),(5186,array[28]))
+              or not exists (
+              select from public.draw_result_reviews where result_id=r.id and reason='historical'
+            )
+          ) v
           where r.game_id=game group by special,n
       ), observed as (
         select v.special, (x->>'number')::int n,(x->>'count')::bigint freq from public.draw_stats_snapshots s,

@@ -21,12 +21,23 @@ from plan p join public.draw_results r on r.dedupe_key=p.key||p.id, lateral json
 insert into public.draw_result_reviews(result_id,reason)
 select r.id,case when p.before-'tiers' <> p.after-'tiers' then 'identity' else 'tiers' end
 from plan p join public.draw_results r on r.dedupe_key=p.key||p.id;
+with anomaly as (
+  insert into public.draw_results(game_id,draw_system_id,draw_date,main_numbers,special_numbers,raw_payload,dedupe_key)
+  select id,5064,'2011-10-01 20:15Z','{79,3,38,33,39,15}','{13}','{}','historical-lotto'
+  from public.draw_games where key='lotto' returning id
+)
+insert into public.draw_result_reviews(result_id,reason) select id,'historical' from anomaly;
 commit;
 SQL
 } | repair_test_psql
 # Niezgodny numer przed korektą musi zatrzymać wykonanie.
 if { bash scripts/draw-repair/run.sh "$fixture" | sed "/^set local lock_timeout/i update plan set before='{}' where id=7352;"; } | repair_test_psql >/dev/null 2>&1; then
   echo "Nie wykryto zmiany danych!" >&2
+  exit 1
+fi
+# Bez oznaczenia historycznego nie wolno pominąć nieoczekiwanej puli.
+if bash scripts/draw-repair/run.sh "$fixture" | sed "/^set local lock_timeout/i delete from public.draw_result_reviews where reason='historical';" | repair_test_psql >/dev/null 2>&1; then
+  echo "Nie wykryto nieoznaczonej puli specjalnej!" >&2
   exit 1
 fi
 for mode in preview apply apply undo apply; do

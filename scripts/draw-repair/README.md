@@ -13,7 +13,7 @@ Skrypty dotyczą Lotto, Lotto Plus, Ekstra Pensji i Ekstra Premii. W 620 porówn
 
 `DRAW_REPAIR_FIXTURE="$PWD/plan.jsonl" PREDIKTA_TEST_REST=1 bash scripts/test-supabase-migrations.sh` tworzy jednorazową bazę, sprawdza przerwanie migracji, odrzucenie zmienionej próbki, próbę bez zapisu, korektę, ponowienie, cofnięcie i drugą korektę. Każde przeliczenie porównuje częstotliwości obu pul z całą historią w bazie testowej.
 
-Wersja do przeglądu ma SHA-256 `775900b60fbb171818bd44ed2f96e2fe6696aef97010dbafec150a1202a4dda2`. Plik zawiera publiczne liczby i progi. Nie obejmuje 300 odstępstw historycznych, które wymagają odrębnych źródeł.
+Wersja do przeglądu ma SHA-256 `775900b60fbb171818bd44ed2f96e2fe6696aef97010dbafec150a1202a4dda2`. Plik zawiera publiczne liczby i progi. Nie obejmuje 300 odstępstw historycznych, które wymagają odrębnych źródeł. Kontrola częstotliwości puli głównej obejmuje całą historię. Lotto nie ma puli specjalnej, więc kontrola pomija historyczne wartości tej puli w oznaczonych losowaniach 5064 i 5186. Nieoznaczona anomalia zatrzymuje operację.
 
 ## Operacja na zatwierdzonej instalacji
 
