@@ -1,0 +1,113 @@
+name: Verify Predikta 5a1bfed
+on:
+  push:
+    branches: [ops/verify-5a1bfed]
+permissions:
+  contents: read
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+jobs:
+  harness:
+    runs-on: ubuntu-latest
+    outputs:
+      checksum: ${{ steps.freeze.outputs.checksum }}
+      image: ${{ steps.freeze.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 58d5dd2d33ed4b62d723ee0305d793b6503b3112
+          persist-credentials: false
+      - name: Freeze trusted tooling independently from the candidate
+        id: freeze
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:deploy/test-images/restore-drill-trust-root)" = bae8b13aa4a3e613e27670b63e7961cf4151907c
+          mkdir "$RUNNER_TEMP/tool"
+          git archive HEAD:deploy/test-images/restore-drill-trust-root | tar xf - -C "$RUNNER_TEMP/tool"
+          cd "$RUNNER_TEMP/tool"
+          sed -i 's|^FROM alpine:3.21$|FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab|' Dockerfile
+          docker build --provenance=false -t predikta-trust-root:58d5dd2 .
+          docker image inspect --format 'image={{.Id}}' predikta-trust-root:58d5dd2 | tee -a "$GITHUB_OUTPUT"
+          docker image save predikta-trust-root:58d5dd2 | gzip -1 > "$RUNNER_TEMP/trusted.tar.gz"
+          echo "checksum=$(sha256sum < "$RUNNER_TEMP/trusted.tar.gz" | cut -d' ' -f1)" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trusted-tool
+          path: ${{ runner.temp }}/trusted.tar.gz
+          retention-days: 7
+  verify:
+    needs: harness
+    runs-on: ubuntu-latest
+    env:
+      VITE_SUPABASE_URL: http://localhost:54321
+      VITE_SUPABASE_PUBLISHABLE_KEY: test-publishable-key
+      PREDIKTA_TEST_POSTGRES_IMAGE_REF: postgres@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+      PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID: ${{ needs.harness.outputs.image }}
+      ARCHIVE_SHA: ${{ needs.harness.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 5a1bfed33a5c32a458d5ca21968963bc7f1c92c8
+          persist-credentials: false
+      - name: Verify the exact candidate
+        run: test "$(git rev-parse HEAD)" = 5a1bfed33a5c32a458d5ca21968963bc7f1c92c8
+      - uses: actions/download-artifact@v4
+        with:
+          name: trusted-tool
+          path: ${{ runner.temp }}
+      - name: Load and verify pinned images
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ && "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "$ARCHIVE_SHA  $RUNNER_TEMP/trusted.tar.gz" | sha256sum --check
+          docker load -i "$RUNNER_TEMP/trusted.tar.gz"
+          test "$(docker image inspect --format '{{.Id}}' predikta-trust-root:58d5dd2)" = "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID"
+          docker pull "$PREDIKTA_TEST_POSTGRES_IMAGE_REF"
+          id=$(docker image inspect --format '{{.Id}}' "$PREDIKTA_TEST_POSTGRES_IMAGE_REF")
+          # Docker's containerd store reports the index, classic store reports the linux/amd64 config.
+          case "$id" in
+            sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777|sha256:de3a4eab8fdfa507ea92aac488b916b08089e515db49b055fe71dfa271ba3a28) ;;
+            *) exit 1 ;;
+          esac
+          echo "PREDIKTA_TEST_POSTGRES_IMAGE_ID=$id" | tee -a "$GITHUB_ENV"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm run test
+
+      - name: Draw schedule and privacy RPC regression (isolated PostgreSQL)
+        run: bash scripts/test-postgres.sh
+
+      - name: Build
+        run: npm run build
+
+      - name: Verify Supabase migrations and PostgREST permissions
+        run: |
+          for image in supabase/postgres:15.8.1.085 supabase/gotrue:v2.186.0 supabase/storage-api:v1.48.26 postgrest/postgrest:v14.8; do
+            docker pull "$image"
+          done
+          PREDIKTA_TEST_REST=1 bash scripts/test-supabase-migrations.sh
+
+      - name: Build application images
+        run: |
+          docker build -f Dockerfile.api -t predikta-api:verify .
+          docker run --rm --network none --entrypoint test predikta-api:verify -r /app/backup-health.sh
+          docker build -f Dockerfile.web --build-arg VITE_SUPABASE_URL --build-arg VITE_SUPABASE_PUBLISHABLE_KEY .
+          docker build -f Dockerfile.functions .
+
+      - name: Audit
+        run: npm audit --audit-level=moderate
+
