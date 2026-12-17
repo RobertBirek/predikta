@@ -7,6 +7,19 @@ permissions:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 jobs:
+  restore:
+    name: 13 restore scenarios on isolated d24a789 copy
+    runs-on: self-hosted
+    permissions: {}
+    timeout-minutes: 30
+    steps:
+      - name: Run pinned local test bundle without checkout or deployment credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          script="/opt/predikta-drill-KGSoId2U/publish/restore-ci"
+          echo "374dbd02c7385950ae4f6f9ef7188eed81ab55c227ed0ebe582b56db9e1aa4f7  $script" | sha256sum --check
+          env -i HOME=/root PATH=/tmp/pred-verify-yKY33i8J/bin:/usr/bin:/bin CI=true NO_COLOR=1 /bin/bash "$script"
   harness:
     runs-on: ubuntu-latest
     outputs:
@@ -89,7 +102,10 @@ jobs:
 
       - name: Test remaining cases on the runner
         run: |
-          npm run test -- -t '^(?!.*root-owned:)'
+          set -euo pipefail
+          pattern=$(awk -F'"' '/^  it\(/{name=$2}/context.skip\("brak zatwierdzonego/{print name}' src/test/backupOpsScripts.test.ts |paste -sd'|' -)
+          test "$(echo "$pattern"|tr '|' '\n'|wc -l)" = 13
+          npm run test -- -t "^(?!.*(root-owned:|$pattern))"
 
       - name: Draw schedule and privacy RPC regression (isolated PostgreSQL)
         run: bash scripts/test-postgres.sh
