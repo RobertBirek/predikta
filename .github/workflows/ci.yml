@@ -129,7 +129,8 @@ jobs:
         run: npm audit --audit-level=moderate
 
   e2e-smoke-staging:
-    runs-on: ubuntu-latest
+    # Playwright 1.59 nie ma zależności Chromium dla Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     needs: verify
     if: github.event_name == 'pull_request' && vars.E2E_STAGING_URL != ''
     env:
@@ -173,7 +174,8 @@ jobs:
           retention-days: 7
 
   e2e-smoke-production:
-    runs-on: ubuntu-latest
+    # Playwright 1.59 nie ma zależności Chromium dla Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     needs: deploy
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     environment: production
