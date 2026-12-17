@@ -147,3 +147,22 @@ describe("Odświeżanie pamięci podręcznej", () => {
     verify();
   });
 });
+
+it("wyszukuje wspólny numer po indeksie gier i oddziela zapytania w pamięci podręcznej", async () => {
+  const urls: URL[] = [];
+  vi.stubGlobal("fetch", async (input: string) => {
+    urls.push(new URL(input));
+    return Response.json([]);
+  });
+  const { wrapper } = setup();
+  const { result, rerender } = renderHook(
+    (drawNumber) => draws.useDrawResults(null, 21, 0, null, null, true, { drawNumber, gameIds: ["a", "b"] }),
+    { wrapper, initialProps: 5064 },
+  );
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  rerender(5186);
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(urls.map((url) => url.searchParams.get("draw_system_id"))).toEqual(["eq.5064", "eq.5186"]);
+  expect(urls[0].searchParams.get("game_id")).toBe("in.(a,b)");
+  expect(urls[0].searchParams.get("limit")).toBe("21");
+});

@@ -11,7 +11,8 @@ import {
   useDeleteFavorite,
 } from "@/features/domains/draws/hooks";
 import type { DrawGame, DrawResult, NumberFrequency, UserDrawFavorite } from "@/features/domains/draws/types";
-import { getNextDrawDate } from "@/features/domains/draws/utils";
+import { useDrawFilters } from "@/features/domains/draws/useDrawFilters";
+import { formatDrawDateTime, getNextDrawDate } from "@/features/domains/draws/utils";
 import JackpotMeter from "@/components/draws/JackpotMeter";
 import { DrawScope, GameChoice } from "@/components/draws/DrawScope";
 import { DrawsDashboardSkeleton } from "@/components/draws/DrawsDashboardSkeleton";
@@ -33,8 +34,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
-import { format, differenceInMilliseconds } from "date-fns";
-import { pl } from "date-fns/locale";
+import { differenceInMilliseconds } from "date-fns";
 
 const DAYS_PL = ["Niedz.", "Pon.", "Wt.", "Śr.", "Czw.", "Pt.", "Sob."];
 
@@ -98,7 +98,7 @@ function NumberBall({
 
 export default function DrawsDashboardPage() {
   const { data: games, isLoading: gamesLoading } = useDrawGames();
-  const [gameId, setGameId] = useState<string | null>(null);
+  const { gameId, setGameId } = useDrawFilters();
 
   const selectedGame = useMemo(() => games?.find((g: DrawGame) => g.id === gameId) ?? null, [games, gameId]);
   const orderedGames = useMemo(
@@ -218,10 +218,13 @@ export default function DrawsDashboardPage() {
   }
 
   // ─── Quick links row ────────────────────────────────────────
-  const quickLinks = [
+  const analysisLinks = [
     { to: "/draws/history", icon: Calendar, label: "Historia" },
     { to: "/draws/winnings", icon: TrendingUp, label: "Wygrane" },
     { to: "/draws/statistics", icon: BarChart3, label: "Statystyki" },
+  ];
+  const quickLinks = [
+    ...analysisLinks,
     { to: "/draws/generator", icon: Dices, label: "Generator" },
     { to: "/draws/tickets", icon: Star, label: "Moje kupony" },
     { to: "/draws/ai", icon: Sparkles, label: "AI" },
@@ -306,6 +309,18 @@ export default function DrawsDashboardPage() {
         // ── GAME DETAIL ───────────────────────────────────────
         <>
           <DrawScope dashboard name={selectedGame.name} stats={stats} />
+          <nav aria-label={`Analiza gry ${selectedGame.name}`} className="flex flex-wrap gap-2">
+            {analysisLinks.map(({ to, icon: Icon, label }) => (
+              <Link
+                key={to}
+                to={`${to}?game_id=${encodeURIComponent(selectedGame.id)}`}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border bg-card px-3 text-sm font-medium hover:border-primary focus-visible:outline-ring"
+              >
+                <Icon className="size-4" aria-hidden />
+                {label}
+              </Link>
+            ))}
+          </nav>
           <div className="grid gap-4 grid-cols-2 md:grid-cols-4">
             {/* Total draws */}
             <StatCard icon={Hash} label="Liczba losowań">
@@ -337,7 +352,7 @@ export default function DrawsDashboardPage() {
             </StatCard>
 
             {/* Hot number */}
-            <StatCard icon={Flame} label="Hot number">
+            <StatCard icon={Flame} label="Najczęstsza liczba">
               {stats?.hot_numbers?.[0] ? (
                 <div className="flex items-center gap-2">
                   <NumberBall number={stats.hot_numbers[0].number} />
@@ -374,7 +389,7 @@ export default function DrawsDashboardPage() {
               </div>
               <div className="p-4">
                 {chartData.length === 0 ? (
-                  <EmptyState title="Brak danych" description="Uruchom synchronizację i przelicz statystyki." />
+                  <EmptyState title="Brak danych" description="Statystyki tej gry nie są jeszcze dostępne." />
                 ) : (
                   <>
                     <div className="h-56">
@@ -421,15 +436,21 @@ export default function DrawsDashboardPage() {
               </div>
               <div className="p-4 space-y-3">
                 {!latestResults?.length ? (
-                  <EmptyState title="Brak danych" description="Uruchom synchronizację." />
+                  <EmptyState title="Brak danych" description="Nie ma jeszcze wyników tej gry." />
                 ) : (
                   latestResults.map((r: DrawResult & { draw_games?: { name: string } }) => (
                     <div key={r.id} className="space-y-1.5 pb-3 border-b last:border-0 last:pb-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-muted-foreground">
-                          {format(new Date(r.draw_date), "dd.MM.yyyy", { locale: pl })}
-                        </span>
-                        <span className="text-xs text-muted-foreground">#{r.draw_system_id}</span>
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                        <time className="text-muted-foreground" dateTime={r.draw_date}>
+                          {formatDrawDateTime(new Date(r.draw_date))}
+                        </time>
+                        <Link
+                          className="inline-flex min-h-8 items-center font-medium text-primary underline underline-offset-4"
+                          aria-label={`Pokaż losowanie ${selectedGame.name} #${r.draw_system_id}`}
+                          to={`/draws/history?game_id=${encodeURIComponent(selectedGame.id)}&draw=${r.draw_system_id}`}
+                        >
+                          #{r.draw_system_id}
+                        </Link>
                       </div>
                       <div className="flex gap-1 flex-wrap">
                         {r.main_numbers.map((n, i) => (

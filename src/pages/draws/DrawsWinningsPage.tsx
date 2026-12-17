@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useDrawFilters } from "@/features/domains/draws/useDrawFilters";
+import { useMemo } from "react";
 import { Trophy } from "lucide-react";
 import {
   useDrawGameInfos,
@@ -88,8 +88,7 @@ function ResultTile({
 export default function DrawsWinningsPage() {
   const { data: games } = useDrawGames();
   const { data: gameInfos } = useDrawGameInfos();
-  const [searchParams] = useSearchParams();
-  const [gameId, setGameId] = useState<string | null>(() => searchParams.get("game_id"));
+  const { gameId, setGameId } = useDrawFilters();
   const { data: results, isLoading } = useDrawResults(gameId, 50, 0);
   const { data: jackpots } = useDrawJackpotSnapshots(gameId, 10);
   const { data: highestWins } = useDrawHighestWins(gameId, 10);

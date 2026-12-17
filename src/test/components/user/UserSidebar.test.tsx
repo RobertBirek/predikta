@@ -181,4 +181,23 @@ describe("UserSidebar", () => {
     expect(screen.getByText("Profil")).toBeInTheDocument();
     expect(screen.getByText("Plan i rozliczenia")).toBeInTheDocument();
   });
+
+  it.each([
+    ["/draws/history", "/draws/history"],
+    ["/draws/games/abc", "/draws/games"],
+    ["/draws/ai-vs-random", "/draws/ai-vs-random"],
+  ])("highlights only the active menu item on %s", (path, active) => {
+    const { container } = render(
+      <MemoryRouter initialEntries={[path]}>
+        <SidebarProvider>
+          <UserSidebar />
+        </SidebarProvider>
+      </MemoryRouter>,
+    );
+
+    const current = container.querySelectorAll('a[aria-current="page"]');
+    expect(current).toHaveLength(1);
+    expect(current[0]).toHaveAttribute("href", active);
+    expect(container.querySelectorAll('a[data-active="true"]')).toHaveLength(1);
+  });
 });

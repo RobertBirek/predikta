@@ -118,3 +118,63 @@ for (const width of [360, 1440]) {
     expect(await fits()).toBeLessThanOrEqual(width);
   });
 }
+
+test("Bramka pozwala wyjść bez potwierdzania wieku przy szerokości 320 px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/draws/history");
+  const gate = page.getByRole("alertdialog", { name: "Weryfikacja wieku" });
+  await expect(gate.getByRole("link", { name: "Przeczytaj regulamin" })).toHaveAttribute("href", "/terms");
+  expect(await gate.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await gate.getByRole("link", { name: "Wróć do panelu" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  expect(await page.evaluate(() => localStorage.getItem("predikta.age_gate.draws"))).toBeNull();
+  await page.goto("/draws/history");
+  await expect(gate).toBeVisible();
+});
+
+test("Historia przechowuje filtry w adresie, oddziela zgody i pozwala wrócić", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const game = "00000000-0000-4000-8000-000000000001";
+  const queries: URLSearchParams[] = [];
+  await page.route("**/rest/v1/draw_results?*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    queries.push(query);
+    const rows = [123, 124].map((number) => ({
+      id: String(number),
+      draw_system_id: number,
+      game_id: game,
+      draw_games: { name: "Gra testowa" },
+      draw_date: "2026-03-29T18:00:00Z",
+      main_numbers: [1, 2, 3, 4, 5, 6],
+      special_numbers: [],
+      draw_result_tiers: [],
+    }));
+    const filter = query.get("draw_system_id");
+    await route.fulfill({ json: rows.filter((row) => !filter || filter === "eq." + row.draw_system_id) });
+  });
+  await page.goto("/draws/history?game_id=" + game);
+  await page.getByRole("button", { name: /Mam ukończone/ }).click();
+  const first = page.getByRole("button", { name: /Gra testowa #123/ });
+  await first.click();
+  const consent = page.getByRole("checkbox", { name: /Zgadzam się na wysłanie/ });
+  await consent.check();
+  await expect(page.getByRole("button", { name: "Wyjaśnij AI" })).toBeEnabled();
+  await first.click();
+  await page.getByRole("button", { name: /Gra testowa #124/ }).click();
+  await expect(consent).not.toBeChecked();
+  await page.getByLabel("Numer losowania").fill("123");
+  await page.getByLabel("Data od").fill("2026-03-29");
+  await page.getByLabel("Data do").fill("2026-03-29");
+  await page.getByRole("button", { name: "Szukaj", exact: true }).click();
+  await expect(page.getByRole("article")).toHaveCount(1);
+  expect(queries.at(-1)?.get("game_id")).toBe("eq." + game);
+  expect(queries.at(-1)?.getAll("draw_date")).toEqual(["gte.2026-03-28T23:00:00.000Z", "lt.2026-03-29T22:00:00.000Z"]);
+  await page.reload();
+  await expect(first).toBeVisible();
+  await expect(page.getByLabel("Numer losowania")).toHaveValue("123");
+  await page.getByRole("button", { name: "Wyczyść filtry" }).click();
+  await expect(page.getByRole("article")).toHaveCount(2);
+  await page.goBack();
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await expect(page.getByLabel("Numer losowania")).toHaveValue("123");
+});

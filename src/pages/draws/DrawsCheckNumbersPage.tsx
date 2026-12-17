@@ -1,4 +1,7 @@
-import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { useDrawFilters } from "@/features/domains/draws/useDrawFilters";
+import { useMemo } from "react";
 import { useDrawGames, useCheckDrawSet, useUserFavorites, useGeneratedSets } from "@/features/domains/draws/hooks";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
@@ -66,7 +69,7 @@ export default function DrawsCheckNumbersPage() {
   const { data: games } = useDrawGames();
   const { data: favorites, isLoading: loadingFav, isError: errorFav } = useUserFavorites();
   const { data: sets, isLoading: loadingSets, isError: errorSets } = useGeneratedSets(200);
-  const [gameId, setGameId] = useState<string | null>(null);
+  const { gameId, setGameId } = useDrawFilters();
   const isLoading = loadingFav || loadingSets;
   const items = useMemo(() => {
     const list: Ticket[] = [];
@@ -129,7 +132,14 @@ export default function DrawsCheckNumbersPage() {
       ) : !items.length ? (
         <EmptyState
           title="Brak zestawów"
-          description="Dodaj ulubione liczby lub zapisz zestaw z generatora."
+          description="Zapisz zestaw w generatorze, aby porównać go z historycznymi wynikami."
+          action={
+            <Button asChild variant="outline">
+              <Link to={gameId ? `/draws/generator?game_id=${encodeURIComponent(gameId)}` : "/draws/generator"}>
+                Przejdź do generatora
+              </Link>
+            </Button>
+          }
           icon={<Search className="h-8 w-8" />}
         />
       ) : (

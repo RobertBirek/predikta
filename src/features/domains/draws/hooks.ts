@@ -35,6 +35,7 @@ type DrawsQuery<T = unknown> = PromiseLike<DrawsQueryResponse<T>> & {
   range: (from: number, to: number) => DrawsQuery<T>;
   limit: (count: number) => DrawsQuery<T>;
   eq: (column: string, value: unknown) => DrawsQuery<T>;
+  in: (column: string, values: string[]) => DrawsQuery<T>;
   gte: (column: string, value: unknown) => DrawsQuery<T>;
   lt: (column: string, value: unknown) => DrawsQuery<T>;
   lte: (column: string, value: unknown) => DrawsQuery<T>;
@@ -102,9 +103,12 @@ export function useDrawResults(
   dateFrom?: string | null,
   dateTo?: string | null,
   includePending = false,
+  options: { enabled?: boolean; drawNumber?: number; gameIds?: string[] } = {},
 ) {
+  const { drawNumber, gameIds, enabled = true } = options;
   return useQuery({
-    queryKey: ["draws", "results", gameId, limit, offset, dateFrom, dateTo, includePending],
+    queryKey: ["draws", "results", gameId, limit, offset, dateFrom, dateTo, includePending, drawNumber, gameIds],
+    enabled,
     staleTime: RESULTS_STALE_MS,
     queryFn: async () => {
       let q = fromDraws<DrawResult[]>("draw_results")
@@ -113,6 +117,11 @@ export function useDrawResults(
         .order("id", { ascending: false })
         .range(offset, offset + limit - 1);
       if (gameId) q = q.eq("game_id", gameId);
+      if (drawNumber != null) {
+        q = q.eq("draw_system_id", drawNumber);
+        // Numer może wystąpić w kilku grach. Wykorzystaj indeks (game_id, draw_system_id).
+        if (!gameId && gameIds?.length) q = q.in("game_id", gameIds);
+      }
       if (dateFrom) q = q.gte("draw_date", dateFrom);
       if (dateTo) q = q.lt("draw_date", dateTo);
       const { data, error } = await q;

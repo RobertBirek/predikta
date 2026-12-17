@@ -78,4 +78,22 @@ describe("AdminSidebar", () => {
     expect(screen.getByText("Statystyki")).toBeInTheDocument();
     expect(screen.getByText("Ustawienia")).toBeInTheDocument();
   });
+
+  it.each([
+    ["/admin/draws", "/admin/draws"],
+    ["/admin/draws/settings", "/admin/draws/settings"],
+  ])("highlights only the active menu item on %s", (path, active) => {
+    const { container } = render(
+      <MemoryRouter initialEntries={[path]}>
+        <SidebarProvider>
+          <AdminSidebar />
+        </SidebarProvider>
+      </MemoryRouter>,
+    );
+
+    const current = container.querySelectorAll('a[aria-current="page"]');
+    expect(current).toHaveLength(1);
+    expect(current[0]).toHaveAttribute("href", active);
+    expect(container.querySelectorAll('a[data-active="true"]')).toHaveLength(1);
+  });
 });

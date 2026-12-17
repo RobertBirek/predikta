@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useDrawFilters } from "@/features/domains/draws/useDrawFilters";
 import {
   useDrawGames,
   useDrawStatistics,
@@ -43,7 +43,7 @@ function FrequencyBar({ items, label, colorClass }: { items: NumberFrequency[]; 
 
 export default function DrawsStatisticsPage() {
   const { data: games } = useDrawGames();
-  const [gameId, setGameId] = useState<string | null>(null);
+  const { gameId, setGameId } = useDrawFilters();
   const { data: stats, isLoading, refetch } = useDrawStatistics(gameId);
   const computeStats = useComputeStatistics();
   const { allowed: canManageStatistics, loading: permissionLoading } = useHasPermission("draws.manage");

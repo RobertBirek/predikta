@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { LucideIcon } from "lucide-react";
 import { Dices, LayoutDashboard, Settings, User } from "lucide-react";
+import { isSidebarIndex, isSidebarRouteActive } from "@/features/routing/sidebarMatch";
 import { NavLink } from "@/components/NavLink";
 import { SidebarAppFooter } from "@/components/SidebarAppFooter";
 import { useBrandingLogo } from "@/hooks/useBrandingLogo";
@@ -201,17 +202,14 @@ export default function UserSidebar() {
                   <SidebarGroupContent>
                     <SidebarMenu>
                       {routes.map((route) => {
-                        const isRouteActive =
-                          route.path === "/dashboard"
-                            ? location.pathname === "/dashboard"
-                            : location.pathname.startsWith(route.path);
+                        const isRouteActive = isSidebarRouteActive(route.path, location.pathname);
 
                         return (
                           <SidebarMenuItem key={route.path}>
                             <SidebarMenuButton asChild isActive={isRouteActive}>
                               <NavLink
                                 to={route.path}
-                                end={route.path === "/dashboard"}
+                                end={isSidebarIndex(route.path)}
                                 className="hover:bg-sidebar-accent/50 border-l-2 border-transparent pl-3 rounded-none"
                                 activeClassName="bg-sidebar-accent text-sidebar-accent-foreground font-medium border-l-sidebar-foreground"
                               >
@@ -251,13 +249,11 @@ export default function UserSidebar() {
                     {groupName}
                   </p>
                   {routes.map((route) => {
-                    const isRouteActive =
-                      route.path === "/dashboard"
-                        ? location.pathname === "/dashboard"
-                        : location.pathname.startsWith(route.path);
+                    const isRouteActive = isSidebarRouteActive(route.path, location.pathname);
                     return (
                       <button
                         key={route.path}
+                        aria-current={isRouteActive ? "page" : undefined}
                         onClick={() => {
                           navigate(route.path);
                           setFlyoutArea(null);

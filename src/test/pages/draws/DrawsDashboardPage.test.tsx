@@ -167,7 +167,12 @@ describe("DrawsDashboardPage", () => {
     expect(screen.getByText("Wszystkie")).toBeInTheDocument();
     expect(screen.getAllByText("Gra testowa").length).toBeGreaterThanOrEqual(1);
 
-    fireEvent.click(screen.getAllByRole("button")[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Gra testowa" }));
+    expect(screen.getByRole("link", { name: "Historia" })).toHaveAttribute("href", "/draws/history?game_id=game-1");
+    expect(screen.getByRole("link", { name: "Statystyki" })).toHaveAttribute(
+      "href",
+      "/draws/statistics?game_id=game-1",
+    );
     expect(screen.getByText(/następne losowanie/i)).toBeInTheDocument();
 
     await act(async () => {

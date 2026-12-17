@@ -110,4 +110,13 @@ describe("DrawsStatisticsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gra testowa" }));
     expect(screen.queryByRole("button", { name: "Przelicz" })).not.toBeInTheDocument();
   });
+  it("otwiera statystyki wskazane w linku szczegółów gry", () => {
+    render(
+      <MemoryRouter initialEntries={["/draws/statistics?game_id=game-1"]}>
+        <DrawsStatisticsPage />
+      </MemoryRouter>,
+    );
+    expect(mockUseDrawStatistics).toHaveBeenCalledWith("game-1");
+    expect(screen.getByRole("button", { name: "Gra testowa" })).toHaveAttribute("aria-pressed", "true");
+  });
 });
