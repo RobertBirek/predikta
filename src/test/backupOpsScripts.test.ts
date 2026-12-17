@@ -10507,7 +10507,7 @@ backup_health_set ${JSON.stringify(stateFile)} local_success_at 2026-08-19T02:30
       runBackupHealthScript(`source ${JSON.stringify(backupHealthLibrary)}
 backup_health_prepare ${JSON.stringify(directory)} 1000:1000`);
 
-      execFileSync(
+      const workerState = execFileSync(
         "setpriv",
         [
           "--reuid=1000",
@@ -10516,17 +10516,20 @@ backup_health_prepare ${JSON.stringify(directory)} 1000:1000`);
           "bash",
           "-ceu",
           `source ${JSON.stringify(backupHealthLibrary)}
-backup_health_set ${JSON.stringify(stateFile)} local_last_result success`,
+backup_health_set ${JSON.stringify(stateFile)} local_last_result success
+cat -- ${JSON.stringify(stateFile)}`,
         ],
         { encoding: "utf8" },
       );
 
-      expect(readFileSync(stateFile, "utf8")).toBe("drill_last_result success\nlocal_last_result success\n");
+      expect(workerState).toBe("drill_last_result success\nlocal_last_result success\n");
       expect(statSync(stateFile).uid).toBe(1000);
       expect(statSync(lockFile).uid).toBe(1000);
       expect(statSync(stateFile).mode & 0o777).toBe(0o600);
       expect(statSync(lockFile).mode & 0o777).toBe(0o600);
     } finally {
+      // Przywróć własność katalogu przed sprzątaniem bez CAP_DAC_OVERRIDE.
+      chownSync(directory, 0, 0);
       rmSync(directory, { force: true, recursive: true });
     }
   });
