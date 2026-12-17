@@ -1,7 +1,7 @@
-name: Verify Predikta 5a1bfed
+name: Verify Predikta d24a789
 on:
   push:
-    branches: [ops/verify-5a1bfed]
+    branches: [ops/verify-d24a789]
 permissions:
   contents: read
 env:
@@ -15,21 +15,20 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 58d5dd2d33ed4b62d723ee0305d793b6503b3112
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Freeze trusted tooling independently from the candidate
         id: freeze
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD:deploy/test-images/restore-drill-trust-root)" = bae8b13aa4a3e613e27670b63e7961cf4151907c
+          test "$(git rev-parse HEAD:deploy/test-images/restore-drill-trust-root)" = 27b767eef79c0e4cae45e6f8c45d0e24f5742642
           mkdir "$RUNNER_TEMP/tool"
           git archive HEAD:deploy/test-images/restore-drill-trust-root | tar xf - -C "$RUNNER_TEMP/tool"
           cd "$RUNNER_TEMP/tool"
-          sed -i 's|^FROM alpine:3.21$|FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab|' Dockerfile
-          docker build --provenance=false -t predikta-trust-root:58d5dd2 .
-          docker image inspect --format 'image={{.Id}}' predikta-trust-root:58d5dd2 | tee -a "$GITHUB_OUTPUT"
-          docker image save predikta-trust-root:58d5dd2 | gzip -1 > "$RUNNER_TEMP/trusted.tar.gz"
+          docker build --provenance=false -t predikta-trust-root:27b767eef7 .
+          docker image inspect --format 'image={{.Id}}' predikta-trust-root:27b767eef7 | tee -a "$GITHUB_OUTPUT"
+          docker image save predikta-trust-root:27b767eef7 | gzip -1 > "$RUNNER_TEMP/trusted.tar.gz"
           echo "checksum=$(sha256sum < "$RUNNER_TEMP/trusted.tar.gz" | cut -d' ' -f1)" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
@@ -48,10 +47,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 5a1bfed33a5c32a458d5ca21968963bc7f1c92c8
+          ref: d24a7896ddba3bbcea16ee20dad71c1cfa8169f8
           persist-credentials: false
       - name: Verify the exact candidate
-        run: test "$(git rev-parse HEAD)" = 5a1bfed33a5c32a458d5ca21968963bc7f1c92c8
+        run: test "$(git rev-parse HEAD)" = d24a7896ddba3bbcea16ee20dad71c1cfa8169f8
       - uses: actions/download-artifact@v4
         with:
           name: trusted-tool
@@ -63,7 +62,7 @@ jobs:
           [[ "$ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ && "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
           echo "$ARCHIVE_SHA  $RUNNER_TEMP/trusted.tar.gz" | sha256sum --check
           docker load -i "$RUNNER_TEMP/trusted.tar.gz"
-          test "$(docker image inspect --format '{{.Id}}' predikta-trust-root:58d5dd2)" = "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID"
+          test "$(docker image inspect --format '{{.Id}}' predikta-trust-root:27b767eef7)" = "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID"
           docker pull "$PREDIKTA_TEST_POSTGRES_IMAGE_REF"
           id=$(docker image inspect --format '{{.Id}}' "$PREDIKTA_TEST_POSTGRES_IMAGE_REF")
           # Docker's containerd store reports the index, classic store reports the linux/amd64 config.
@@ -85,8 +84,12 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Test
-        run: npm run test
+      - name: Test root-owned restore files in an isolated container
+        run: bash scripts/test-ci-root-owned.sh
+
+      - name: Test remaining cases on the runner
+        run: |
+          npm run test -- -t '^(?!.*root-owned:)'
 
       - name: Draw schedule and privacy RPC regression (isolated PostgreSQL)
         run: bash scripts/test-postgres.sh
@@ -110,4 +113,3 @@ jobs:
 
       - name: Audit
         run: npm audit --audit-level=moderate
-
