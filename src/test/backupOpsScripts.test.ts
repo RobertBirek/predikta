@@ -3,7 +3,6 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   chownSync,
-  cpSync,
   copyFileSync,
   existsSync,
   linkSync,
@@ -229,7 +228,26 @@ function runTrustedRestoreFixture(options: TrustedRestoreFixtureOptions): Truste
     rmSync(sourceStage, { force: true, recursive: true });
     throw new Error("trusted fixture source and case must be disjoint");
   }
-  cpSync(sourceFixtureDirectory, sourcePath, { dereference: false, preserveTimestamps: true, recursive: true });
+  // Only the synthetic bundle is visible during privileged setup. State and mocks stay in /case.
+  const bundle = JSON.parse(readFileSync(restoreDrillBundleManifest, "utf8")) as { files: { path: string }[] };
+  for (const path of [
+    ...bundle.files.map((file) => file.path),
+    "deploy/scripts/lib/backup-health.sh",
+    "deploy/scripts/lib/restore-drill-bundle.manifest.json",
+  ]) {
+    if (!path.startsWith("deploy/") || path.split("/").includes("..")) throw new Error("unsafe fixture path");
+    const src = join(sourceFixtureDirectory, path);
+    if (
+      !lstatSync(src).isFile() ||
+      relative(realpathSync(sourceFixtureDirectory), realpathSync(src)).startsWith("..")
+    ) {
+      throw new Error("fixture requires local regular files");
+    }
+    const dest = join(sourcePath, path);
+    mkdirSync(dirname(dest), { recursive: true });
+    copyFileSync(src, dest);
+    chmodSync(dest, 0o644);
+  }
 
   const sourceEnvFile = join(sourceFixtureDirectory, "deploy", ".env");
   const envFile = join(sourcePath, "deploy", ".env");
@@ -260,6 +278,8 @@ function runTrustedRestoreFixture(options: TrustedRestoreFixtureOptions): Truste
       "RESTORE_DRILL_MAX_ARCHIVE_BYTES=10485760",
       "RESTORE_DRILL_MAX_DECOMPRESSED_BYTES=20971520",
       "RESTORE_DRILL_WORK_RESERVE_BYTES=10485760",
+      "RESTORE_DRILL_PAYLOAD_TMPFS_BYTES=33554432",
+      "RESTORE_DRILL_POSTGRES_TMPFS_BYTES=67108864",
     ].filter((line) => !environment.split("\n").some((v) => v.startsWith(line.split("=")[0] + "=")));
     writeFileSync(envFile, [environment, ...fixtureLimits].join("\n"), { encoding: "utf8", mode: 0o644 });
     chmodSync(envFile, 0o644);
@@ -1824,18 +1844,19 @@ esac
   it("wymaga zatwierdzonego lokalnego image ID dla harnessu ACL w CI", () => {
     const workflow = readFileSync(ciWorkflow, "utf8");
 
-    expect(workflow).toContain("PREDIKTA_TEST_POSTGRES_IMAGE_REF: ${{ vars.PREDIKTA_TEST_POSTGRES_IMAGE_REF }}");
-    expect(workflow).toContain("PREDIKTA_TEST_POSTGRES_IMAGE_ID: ${{ vars.PREDIKTA_TEST_POSTGRES_IMAGE_ID }}");
+    expect(workflow).toMatch(/PREDIKTA_TEST_POSTGRES_IMAGE_REF: postgres@sha256:[a-f0-9]{64}/);
     expect(workflow).toContain('docker pull "$PREDIKTA_TEST_POSTGRES_IMAGE_REF"');
-    expect(workflow).toContain("docker image inspect --format '{{.Id}}' \"$PREDIKTA_TEST_POSTGRES_IMAGE_REF\"");
-    expect(workflow).toContain('[[ "$PREDIKTA_TEST_POSTGRES_IMAGE_REF" =~ @sha256:[a-f0-9]{64}$ ]]');
-    expect(workflow).toContain('[[ "$PREDIKTA_TEST_POSTGRES_IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]]');
-    expect(workflow).toContain("PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF: ${{ vars.PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF }}");
-    expect(workflow).toContain("PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID: ${{ vars.PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID }}");
-    expect(workflow).toContain('docker pull "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF"');
-    expect(workflow).toContain("docker image inspect --format '{{.Id}}' \"$PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF\"");
-    expect(workflow).toContain('[[ "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF" =~ @sha256:[a-f0-9]{64}$ ]]');
-    expect(workflow).toContain('[[ "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]]');
+    expect(workflow).toContain('case "$id" in');
+    expect(workflow).toContain("*) exit 1 ;;");
+    expect(workflow).toContain("PREDIKTA_TEST_POSTGRES_IMAGE_ID=$id");
+    const tool = workflow.slice(workflow.indexOf("  harness:"), workflow.indexOf("  verify:"));
+    expect(tool).toMatch(/ref: [a-f0-9]{40}/);
+    expect(tool).toMatch(/git rev-parse HEAD:deploy\/test-images\/restore-drill-trust-root\)" = [a-f0-9]{40}/);
+    expect(tool).not.toContain("github.sha");
+    expect(workflow).toContain("needs: harness");
+    expect(workflow).toContain("PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID: ${{ needs.harness.outputs.image }}");
+    expect(workflow.indexOf("sha256sum --check")).toBeLessThan(workflow.indexOf("docker load"));
+    expect(workflow).toContain('= "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID"');
   });
 
   it("definiuje immutable trust root harness bez wykonywania fixture jako root", () => {
@@ -10472,7 +10493,7 @@ backup_health_set ${JSON.stringify(stateFile)} local_success_at 2026-08-19T02:30
 
   it.runIf(
     process.getuid?.() === 0 && spawnSync("bash", ["-ceu", "command -v setpriv"], { encoding: "utf8" }).status === 0,
-  )("przekazuje stan utworzony przez roota workerowi bez osłabiania trybu pliku", () => {
+  )("root-owned: przekazuje stan utworzony przez roota workerowi bez osłabiania trybu pliku", () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-backup-health-"));
     const stateFile = join(directory, "backup-health.state");
     const lockFile = `${stateFile}.lock`;

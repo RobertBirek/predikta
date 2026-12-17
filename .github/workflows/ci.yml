@@ -6,24 +6,78 @@ on:
     branches:
       - main
       - master
+      - 'ops/predikta-*'
+
+permissions:
+  contents: read
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  harness:
+    runs-on: ubuntu-latest
+    outputs:
+      checksum: ${{ steps.freeze.outputs.checksum }}
+      image: ${{ steps.freeze.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 6e2fd2de405a9d6befdc877325a214a4d87bd80c
+          persist-credentials: false
+      - name: Freeze trusted tooling independently from the candidate
+        id: freeze
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:deploy/test-images/restore-drill-trust-root)" = 27b767eef79c0e4cae45e6f8c45d0e24f5742642
+          mkdir "$RUNNER_TEMP/tool"
+          git archive HEAD:deploy/test-images/restore-drill-trust-root | tar xf - -C "$RUNNER_TEMP/tool"
+          cd "$RUNNER_TEMP/tool"
+          docker build --provenance=false -t predikta-trust-root:27b767eef7 .
+          docker image inspect --format 'image={{.Id}}' predikta-trust-root:27b767eef7 | tee -a "$GITHUB_OUTPUT"
+          docker image save predikta-trust-root:27b767eef7 | gzip -1 > "$RUNNER_TEMP/trusted.tar.gz"
+          echo "checksum=$(sha256sum < "$RUNNER_TEMP/trusted.tar.gz" | cut -d' ' -f1)" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trusted-tool
+          path: ${{ runner.temp }}/trusted.tar.gz
+          retention-days: 1
   verify:
+    needs: harness
     runs-on: ubuntu-latest
     env:
       VITE_SUPABASE_URL: http://localhost:54321
       VITE_SUPABASE_PUBLISHABLE_KEY: test-publishable-key
-      PREDIKTA_TEST_POSTGRES_IMAGE_REF: ${{ vars.PREDIKTA_TEST_POSTGRES_IMAGE_REF }}
-      PREDIKTA_TEST_POSTGRES_IMAGE_ID: ${{ vars.PREDIKTA_TEST_POSTGRES_IMAGE_ID }}
-      PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF: ${{ vars.PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF }}
-      PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID: ${{ vars.PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID }}
+      PREDIKTA_TEST_POSTGRES_IMAGE_REF: postgres@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+      PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID: ${{ needs.harness.outputs.image }}
+      ARCHIVE_SHA: ${{ needs.harness.outputs.checksum }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify the exact candidate
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: trusted-tool
+          path: ${{ runner.temp }}
+      - name: Load and verify pinned images
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ && "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "$ARCHIVE_SHA  $RUNNER_TEMP/trusted.tar.gz" | sha256sum --check
+          docker load -i "$RUNNER_TEMP/trusted.tar.gz"
+          test "$(docker image inspect --format '{{.Id}}' predikta-trust-root:27b767eef7)" = "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID"
+          docker pull "$PREDIKTA_TEST_POSTGRES_IMAGE_REF"
+          id=$(docker image inspect --format '{{.Id}}' "$PREDIKTA_TEST_POSTGRES_IMAGE_REF")
+          # Docker's containerd store reports the index, classic store reports the linux/amd64 config.
+          case "$id" in
+            sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777|sha256:de3a4eab8fdfa507ea92aac488b916b08089e515db49b055fe71dfa271ba3a28) ;;
+            *) exit 1 ;;
+          esac
+          echo "PREDIKTA_TEST_POSTGRES_IMAGE_ID=$id" | tee -a "$GITHUB_ENV"
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
@@ -32,26 +86,6 @@ jobs:
 
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
-
-      - name: Load pinned PostgreSQL image for ACL harness
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$PREDIKTA_TEST_POSTGRES_IMAGE_REF" =~ @sha256:[a-f0-9]{64}$ ]]
-          [[ "$PREDIKTA_TEST_POSTGRES_IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
-          docker pull "$PREDIKTA_TEST_POSTGRES_IMAGE_REF"
-           actual_id="$(docker image inspect --format '{{.Id}}' "$PREDIKTA_TEST_POSTGRES_IMAGE_REF")"
-           [ "$actual_id" = "$PREDIKTA_TEST_POSTGRES_IMAGE_ID" ]
-
-      - name: Load pinned image for trust-root harness
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF" =~ @sha256:[a-f0-9]{64}$ ]]
-          [[ "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
-          docker pull "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF"
-          actual_id="$(docker image inspect --format '{{.Id}}' "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_REF")"
-          [ "$actual_id" = "$PREDIKTA_TEST_TRUST_ROOT_IMAGE_ID" ]
 
       - name: Typecheck
         run: npm run typecheck
@@ -92,7 +126,7 @@ jobs:
   e2e-smoke-staging:
     runs-on: ubuntu-latest
     needs: verify
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && vars.E2E_STAGING_URL != ''
     env:
       E2E_BASE_URL: ${{ vars.E2E_STAGING_URL }}
     steps:
