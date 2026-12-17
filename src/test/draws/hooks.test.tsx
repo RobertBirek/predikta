@@ -15,6 +15,7 @@ vi.mock("@/integrations/supabase/client", async () => {
     supabase: {
       from: supabase.from.bind(supabase),
       auth: {
+        getUser: async () => ({ data: { user: { id: "own" } } }),
         getSession: async () => ({ data: { session: { access_token: "test" } } }),
       },
     },
@@ -165,4 +166,31 @@ it("wyszukuje wspólny numer po indeksie gier i oddziela zapytania w pamięci po
   expect(urls.map((url) => url.searchParams.get("draw_system_id"))).toEqual(["eq.5064", "eq.5186"]);
   expect(urls[0].searchParams.get("game_id")).toBe("in.(a,b)");
   expect(urls[0].searchParams.get("limit")).toBe("21");
+});
+
+it("pobiera pełny dziennik nawet przy limicie odpowiedzi mniejszym od strony", async () => {
+  const urls: URL[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    const u = new URL(url);
+    urls.push(u);
+    const i = Number(u.searchParams.get("offset"));
+    return Response.json([{ id: i }], { headers: { "Content-Range": i + "-" + i + "/2" } });
+  });
+  const { wrapper } = setup();
+  const { result } = renderHook(() => draws.useUserJournal("game", "checked"), { wrapper });
+  await waitFor(() => expect(result.current.data).toEqual([{ id: 0 }, { id: 1 }]));
+  expect(urls).toHaveLength(2);
+  expect(urls[1].searchParams.get("status")).toBe("eq.checked");
+  expect(urls[1].searchParams.get("game_id")).toBe("eq.game");
+});
+
+it("zachowuje jawne zera kwot w zapytaniu zapisu gry", async () => {
+  const request = vi.fn(async (_url: string, _options: RequestInit) => Response.json({ id: "j" }));
+  vi.stubGlobal("fetch", request);
+  const { wrapper } = setup();
+  const { result } = renderHook(() => draws.useCreateJournalEntry(), { wrapper });
+  await act(async () => {
+    await result.current.mutateAsync({ game_id: "game", main_numbers: [2], title: "T", cost: 0, win_amount: 0 });
+  });
+  expect(JSON.parse(String(request.mock.calls[0][1].body))).toMatchObject({ cost: 0, win_amount: 0 });
 });

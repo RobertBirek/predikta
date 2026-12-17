@@ -271,15 +271,25 @@ export function useUserJournal(gameId?: string | null, status?: string | null) {
   return useQuery({
     queryKey: ["draws", "journal", gameId, status],
     queryFn: async () => {
-      let q = fromDraws<UserDrawJournalEntry[]>("user_draw_journal")
-        .select("*")
-        .order("play_date", { ascending: false })
-        .order("created_at", { ascending: false });
-      if (gameId) q = q.eq("game_id", gameId);
-      if (status) q = q.eq("status", status);
-      const { data, error } = await q;
-      if (error) throw error;
-      return data ?? [];
+      // PostgREST może ograniczyć odpowiedź poniżej rozmiaru żądanej strony.
+      const entries: UserDrawJournalEntry[] = [];
+      let total: number | null = null;
+      do {
+        let q = fromDraws<UserDrawJournalEntry[]>("user_draw_journal")
+          .select("*", entries.length === 0 ? { count: "exact" } : {})
+          .order("play_date", { ascending: false, nullsFirst: false })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(entries.length, entries.length + 499);
+        if (gameId) q = q.eq("game_id", gameId);
+        if (status) q = q.eq("status", status);
+        const { data, error, count } = await q;
+        if (error) throw error;
+        total ??= count ?? null;
+        if (!data?.length) break;
+        entries.push(...data);
+      } while (total != null && entries.length < total);
+      return entries;
     },
   });
 }
@@ -307,8 +317,8 @@ export function useCreateJournalEntry() {
           main_numbers: entry.main_numbers,
           special_numbers: entry.special_numbers || [],
           play_date: entry.play_date || null,
-          cost: entry.cost || null,
-          win_amount: entry.win_amount || null,
+          cost: entry.cost ?? null,
+          win_amount: entry.win_amount ?? null,
           status: entry.status || "draft",
           notes: entry.notes || null,
           tags: [],

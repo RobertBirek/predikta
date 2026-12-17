@@ -43,8 +43,8 @@ function FrequencyBar({ items, label, colorClass }: { items: NumberFrequency[]; 
 
 export default function DrawsStatisticsPage() {
   const { data: games } = useDrawGames();
-  const { gameId, setGameId } = useDrawFilters();
-  const { data: stats, isLoading, refetch } = useDrawStatistics(gameId);
+  const { gameId, params, update } = useDrawFilters();
+  const { data: stats, isLoading, isError, refetch } = useDrawStatistics(gameId);
   const computeStats = useComputeStatistics();
   const { allowed: canManageStatistics, loading: permissionLoading } = useHasPermission("draws.manage");
   const { data: jackpots } = useDrawJackpotSnapshots(gameId, 50);
@@ -63,7 +63,13 @@ export default function DrawsStatisticsPage() {
 
       <div className="flex gap-2 flex-wrap items-center">
         {games?.map((g: DrawGame) => (
-          <GameChoice key={g.id} active={gameId === g.id} onClick={() => setGameId(g.id)}>
+          <GameChoice
+            key={g.id}
+            active={gameId === g.id}
+            onClick={() => {
+              if (gameId !== g.id) update({ game_id: g.id, compare: null });
+            }}
+          >
             {g.name}
           </GameChoice>
         ))}
@@ -87,6 +93,13 @@ export default function DrawsStatisticsPage() {
           description="Wybierz grę aby zobaczyć statystyki."
           icon={<BarChart3 className="h-8 w-8" />}
         />
+      ) : isError ? (
+        <p role="alert">
+          Nie udało się pobrać statystyk.{" "}
+          <button className="min-h-10 text-primary underline" onClick={() => void refetch()}>
+            Spróbuj ponownie
+          </button>
+        </p>
       ) : isLoading ? (
         <LoadingState title="Statystyki" />
       ) : (
@@ -115,6 +128,20 @@ export default function DrawsStatisticsPage() {
             </div>
           ) : (
             <>
+              {game && stats.frequency_main?.length > 0 && (
+                <div className="rounded-xl border p-4">
+                  <NumberHeatmap
+                    key={game.id}
+                    selection={params.get("compare")}
+                    onSelect={(numbers) => update({ compare: numbers.join(",") })}
+                    total={stats.total_draws}
+                    frequencies={stats.frequency_main ?? []}
+                    min={game.main_numbers_min}
+                    max={game.main_numbers_max}
+                  />
+                </div>
+              )}
+
               {stats.frequency_main?.length > 0 && (
                 <FrequencyBar
                   items={stats.frequency_main}
@@ -128,16 +155,6 @@ export default function DrawsStatisticsPage() {
                   label={`Częstotliwość liczb specjalnych`}
                   colorClass="bg-primary"
                 />
-              )}
-
-              {game && stats.frequency_main?.length > 0 && (
-                <div className="rounded-xl border p-4">
-                  <NumberHeatmap
-                    frequencies={stats.frequency_main ?? []}
-                    min={game.main_numbers_min}
-                    max={game.main_numbers_max}
-                  />
-                </div>
               )}
 
               <div className="grid gap-4 md:grid-cols-2">

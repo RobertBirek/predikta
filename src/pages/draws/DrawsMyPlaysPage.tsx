@@ -23,8 +23,8 @@ import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Plus, Trash2, X, Wallet, TrendingUp, TrendingDown, BarChart3, Download } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
-import { format, subMonths, startOfMonth, endOfMonth, isWithinInterval } from "date-fns";
-import { pl } from "date-fns/locale";
+import { warsawDate, warsawMidnight } from "@/features/domains/draws/calendar";
+import { journalMonths } from "@/features/domains/draws/journalMonths";
 import { exportToCSV } from "@/features/domains/draws/utils";
 
 const STATUS_LABELS: Record<JournalEntryStatus, string> = {
@@ -38,9 +38,18 @@ function formatCurrency(amount: number | null, currency = "PLN"): string {
   return new Intl.NumberFormat("pl-PL", { style: "currency", currency }).format(amount);
 }
 
+function formatPercent(value: number) {
+  return value.toLocaleString("pl-PL", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
+}
+
 function formatDate(date: string | null): string {
   if (!date) return "—";
-  return new Date(date).toLocaleDateString("pl-PL");
+  return new Date(date).toLocaleDateString("pl-PL", {
+    timeZone: "Europe/Warsaw",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
 }
 
 export default function DrawsMyPlaysPage() {
@@ -54,7 +63,12 @@ export default function DrawsMyPlaysPage() {
 
   const [gameId, setGameId] = useState<string | null>(prefillGameId ?? null);
   const [filterStatus, setFilterStatus] = useState<JournalEntryStatus | "">("");
-  const { data: entries, isLoading: entriesLoading } = useUserJournal(gameId, filterStatus || null);
+  const journal = useUserJournal(gameId, filterStatus || null);
+  const { data: entries, isLoading: entriesLoading } = journal;
+  const [visibleCount, setVisibleCount] = useState(25);
+  const today = warsawDate(new Date());
+  const [playDate, setPlayDate] = useState(today);
+  const [entryGame, setEntryGame] = useState(prefillGameId);
   const createEntry = useCreateJournalEntry();
   const deleteEntry = useDeleteJournalEntry();
   const createTransaction = useCreateUserTransaction();
@@ -77,47 +91,37 @@ export default function DrawsMyPlaysPage() {
   const [txCategory, setTxCategory] = useState<"deposit" | "withdrawal">("deposit");
   const [txTitle, setTxTitle] = useState("");
 
-  // Monthly chart data
-  const monthlyData = useMemo(() => {
-    const now = new Date();
-    const months: { label: string; koszty: number; wygrane: number }[] = [];
-
-    for (let i = 5; i >= 0; i--) {
-      const month = subMonths(now, i);
-      const start = startOfMonth(month);
-      const end = endOfMonth(month);
-      const monthEntries = (entries ?? []).filter((e) => {
-        if (!e.play_date) return false;
-        const d = new Date(e.play_date);
-        return isWithinInterval(d, { start, end });
-      });
-      months.push({
-        label: format(month, "MMM", { locale: pl }),
-        koszty: monthEntries.reduce((s, e) => s + (e.cost ?? 0), 0),
-        wygrane: monthEntries.reduce((s, e) => s + (e.win_amount ?? 0), 0),
-      });
-    }
-    return months;
-  }, [entries]);
+  const { months: monthlyData, undated } = useMemo(() => journalMonths(entries ?? [], today), [entries, today]);
+  const gameNames = new Map(games?.map((game) => [game.id, game.name]));
 
   const handleCreateEntry = async () => {
-    if (!gameId || !title.trim() || !numbers.trim()) return;
-    const mainNumbers = numbers
-      .split(",")
-      .map((n) => Number(n.trim()))
-      .filter((n) => !isNaN(n));
-    if (mainNumbers.length === 0) return;
-
-    await createEntry.mutateAsync({
-      game_id: gameId,
-      title: title.trim(),
-      main_numbers: mainNumbers,
-      cost: cost ? Number(cost) : undefined,
-      win_amount: winAmount ? Number(winAmount) : undefined,
-      status,
-      notes: notes.trim() || undefined,
-    });
-
+    if (!entryGame || !title.trim() || !numbers.trim() || !playDate || createEntry.isPending) return;
+    const mainNumbers = numbers.split(",").map((n) => Number(n.trim()));
+    if (
+      mainNumbers.some((n) => !Number.isSafeInteger(n) || n < 1) ||
+      new Set(mainNumbers).size !== mainNumbers.length
+    ) {
+      toast.error("Podaj różne dodatnie liczby całkowite oddzielone przecinkami.");
+      return;
+    }
+    try {
+      await createEntry.mutateAsync({
+        game_id: entryGame,
+        title: title.trim(),
+        main_numbers: mainNumbers,
+        play_date: warsawMidnight(new Date(playDate)),
+        cost: cost ? Number(cost) : undefined,
+        win_amount: winAmount ? Number(winAmount) : undefined,
+        status,
+        notes: notes.trim() || undefined,
+      });
+    } catch {
+      toast.error("Nie udało się zapisać gry. Sprawdź dane i spróbuj ponownie.");
+      return;
+    }
+    if (gameId && gameId !== entryGame) setGameId(entryGame);
+    if (filterStatus && filterStatus !== status) setFilterStatus("");
+    setVisibleCount(25);
     toast.success("Dodano grę");
     resetForm();
   };
@@ -148,6 +152,7 @@ export default function DrawsMyPlaysPage() {
     formTrigger.current?.focus();
     setShowForm(false);
     setTitle("");
+    setPlayDate(today);
     setNumbers("");
     setCost("");
     setWinAmount("");
@@ -159,16 +164,18 @@ export default function DrawsMyPlaysPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Moje gry" description="Śledzenie wpłat, wygranych i statystyk." />
+      <PageHeader title="Moje gry" description="Prywatny dziennik gier. Saldo obejmuje wszystkie gry bez szkiców." />
 
       {/* Wallet summary */}
-      <div className="grid gap-3 md:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8 [overflow-wrap:anywhere]">
         <div className="rounded-xl border bg-card p-4 col-span-2">
           <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-muted-foreground mb-1">
             <Wallet className="h-3.5 w-3.5" />
             Saldo
           </div>
-          <div className={`text-2xl font-semibold ${(wallet?.balance ?? 0) >= 0 ? "text-green-600" : "text-red-600"}`}>
+          <div
+            className={`text-2xl font-semibold ${(wallet?.balance ?? 0) >= 0 ? "text-green-700 dark:text-green-300" : "text-red-700 dark:text-red-300"}`}
+          >
             {formatCurrency(wallet?.balance ?? null)}
           </div>
         </div>
@@ -190,8 +197,10 @@ export default function DrawsMyPlaysPage() {
         </div>
         <div className="rounded-xl border p-4">
           <div className="text-xs uppercase tracking-widest text-muted-foreground">ROI</div>
-          <div className={`mt-2 text-lg font-semibold ${(wallet?.roi ?? 0) >= 0 ? "text-green-600" : "text-red-600"}`}>
-            {wallet?.roi != null ? `${wallet.roi.toFixed(1)}%` : "—"}
+          <div
+            className={`mt-2 text-lg font-semibold ${(wallet?.roi ?? 0) >= 0 ? "text-green-700 dark:text-green-300" : "text-red-700 dark:text-red-300"}`}
+          >
+            {wallet?.roi != null ? formatPercent(wallet.roi) : "—"}
           </div>
         </div>
         <div className="rounded-xl border p-4">
@@ -203,26 +212,92 @@ export default function DrawsMyPlaysPage() {
       </div>
 
       {/* Monthly chart */}
-      {monthlyData.length > 0 && (
+      {!journal.isError && !entriesLoading && (
         <div className="rounded-xl border p-4">
           <div className="flex items-center gap-2 mb-3">
             <BarChart3 className="h-4 w-4 text-muted-foreground" />
             <h3 className="font-medium text-sm">Miesięczny przegląd</h3>
           </div>
-          <div className="h-48">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={monthlyData} margin={{ top: 4, right: 4, left: -12, bottom: 0 }}>
-                <XAxis dataKey="label" tick={{ fontSize: 10 }} tickLine={false} />
-                <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} width={36} />
-                <Tooltip
-                  contentStyle={{ borderRadius: 8, fontSize: 12 }}
-                  formatter={(value: number) => [`${value.toFixed(2)} zł`, ""]}
-                />
-                <Bar dataKey="koszty" fill="hsl(var(--primary))" radius={[2, 2, 0, 0]} maxBarSize={24} name="Koszty" />
-                <Bar dataKey="wygrane" fill="#22c55e" radius={[2, 2, 0, 0]} maxBarSize={24} name="Wygrane" />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          <p className="mb-3 text-sm text-muted-foreground">
+            {gameNames.get(gameId ?? "") ?? "Wszystkie gry"} ·{" "}
+            {filterStatus ? STATUS_LABELS[filterStatus] : "zagrane i sprawdzone"} · ostatnie 6 miesięcy
+          </p>
+          {undated > 0 && <p className="mb-3 text-sm">Wpisy bez daty poza wykresem i tabelą ({undated}).</p>}
+          {monthlyData.some((month) => month.count) ? (
+            <>
+              <div className="mb-2 flex flex-wrap gap-4 text-xs" aria-hidden="true">
+                <span className="flex items-center gap-1.5">
+                  <span className="size-2.5 rounded-sm bg-primary" />
+                  Koszty (zł)
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="size-2.5 rounded-sm bg-green-500" />
+                  Wygrane (zł)
+                </span>
+              </div>
+              <div className="h-48" aria-hidden="true">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={monthlyData} margin={{ top: 4, right: 4, left: -12, bottom: 0 }}>
+                    <XAxis
+                      dataKey="label"
+                      tickFormatter={(value: string) => value.split(" ")[0]}
+                      interval={0}
+                      tick={{ fontSize: 11 }}
+                      tickLine={false}
+                    />
+                    <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} width={36} />
+                    <Tooltip
+                      contentStyle={{ borderRadius: 8, fontSize: 12, background: "hsl(var(--card))" }}
+                      itemStyle={{ color: "hsl(var(--card-foreground))" }}
+                      formatter={(value: number) => formatCurrency(value)}
+                    />
+                    <Bar
+                      dataKey="koszty"
+                      fill="hsl(var(--primary))"
+                      radius={[2, 2, 0, 0]}
+                      maxBarSize={24}
+                      name="Koszty"
+                    />
+                    <Bar dataKey="wygrane" fill="#22c55e" radius={[2, 2, 0, 0]} maxBarSize={24} name="Wygrane" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <details className="mt-2 text-sm">
+                <summary className="cursor-pointer py-2 font-medium text-primary">Bilans miesiąc po miesiącu</summary>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-right tabular-nums">
+                    <caption className="sr-only">Koszty, wygrane i bilans gier według miesiąca w złotych</caption>
+                    <thead>
+                      <tr>
+                        <th className="text-left">Miesiąc</th>
+                        <th>Koszty</th>
+                        <th>Wygrane</th>
+                        <th>Bilans</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {monthlyData.map((m) => (
+                        <tr key={m.key} className="border-t">
+                          <th scope="row" className="py-2 text-left font-medium">
+                            {m.label}
+                          </th>
+                          <td>{formatCurrency(m.koszty)}</td>
+                          <td>{formatCurrency(m.wygrane)}</td>
+                          <td>{formatCurrency(m.bilans)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </>
+          ) : (
+            <p className="text-sm">
+              {filterStatus === "draft"
+                ? "Szkice nie wpływają na bilans."
+                : "W tym okresie nie ma zagranych ani sprawdzonych gier z datą."}
+            </p>
+          )}
         </div>
       )}
 
@@ -259,7 +334,8 @@ export default function DrawsMyPlaysPage() {
               return;
             }
             const rows = entries.map((e) => [
-              e.play_date ?? "",
+              e.play_date ? warsawDate(new Date(e.play_date)) : "",
+              gameNames.get(e.game_id) ?? "",
               e.title,
               e.main_numbers.join(" "),
               e.cost?.toFixed(2) ?? "",
@@ -267,8 +343,8 @@ export default function DrawsMyPlaysPage() {
               e.status,
             ]);
             exportToCSV(
-              `moje-gry-${new Date().toISOString().slice(0, 10)}.csv`,
-              ["Data", "Tytuł", "Liczby", "Koszt", "Wygrana", "Status"],
+              `moje-gry-${today}.csv`,
+              ["Data", "Gra", "Tytuł", "Liczby", "Koszt", "Wygrana", "Status"],
               rows,
             );
             toast.success("Dane wyeksportowane");
@@ -341,7 +417,10 @@ export default function DrawsMyPlaysPage() {
               aria-label="Filtruj według gry"
               value={gameId ?? ""}
               className="rounded border px-2 py-1 text-xs bg-background w-32"
-              onChange={(e) => setGameId(e.target.value || null)}
+              onChange={(e) => {
+                setVisibleCount(25);
+                setGameId(e.target.value || null);
+              }}
             >
               <option value="">Wszystkie gry</option>
               {games?.map((g: DrawGame) => (
@@ -353,7 +432,10 @@ export default function DrawsMyPlaysPage() {
             <select
               aria-label="Filtruj według statusu"
               value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value as JournalEntryStatus | "")}
+              onChange={(e) => {
+                setVisibleCount(25);
+                setFilterStatus(e.target.value as JournalEntryStatus | "");
+              }}
               className="px-2 py-1 rounded border text-xs bg-background"
             >
               <option value="">Wszystkie</option>
@@ -364,7 +446,12 @@ export default function DrawsMyPlaysPage() {
             <button
               ref={formTrigger}
               aria-expanded={showForm}
-              onClick={() => setShowForm(!showForm)}
+              onClick={() => {
+                if (showForm) return resetForm();
+                setEntryGame(gameId);
+                setPlayDate(today);
+                setShowForm(true);
+              }}
               className="px-3 py-1 rounded border text-sm flex items-center gap-1 hover:bg-muted"
             >
               <Plus className="h-3 w-3" /> Dodaj grę
@@ -374,10 +461,17 @@ export default function DrawsMyPlaysPage() {
 
         {/* Add entry form */}
         {showForm && (
-          <div className="p-4 border-b space-y-3">
+          <form
+            className="p-4 border-b space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleCreateEntry();
+            }}
+          >
             <div className="flex items-center justify-between">
               <h3 className="font-medium text-sm">Nowa gra</h3>
               <button
+                type="button"
                 aria-label="Zamknij formularz gry"
                 onClick={resetForm}
                 className="text-muted-foreground hover:text-foreground"
@@ -393,8 +487,8 @@ export default function DrawsMyPlaysPage() {
                 <select
                   id="play-game"
                   required
-                  value={gameId ?? ""}
-                  onChange={(e) => setGameId(e.target.value || null)}
+                  value={entryGame ?? ""}
+                  onChange={(e) => setEntryGame(e.target.value || null)}
                   className="w-full rounded border px-3 py-2 text-sm bg-background"
                 >
                   <option value="">Wybierz grę</option>
@@ -482,9 +576,10 @@ export default function DrawsMyPlaysPage() {
                 </label>
                 <input
                   id="play-date"
-                  readOnly
+                  required
                   type="date"
-                  value={new Date().toISOString().slice(0, 10)}
+                  value={playDate}
+                  onChange={(e) => setPlayDate(e.target.value)}
                   className="w-full rounded border px-3 py-2 text-sm bg-background"
                 />
               </div>
@@ -502,23 +597,24 @@ export default function DrawsMyPlaysPage() {
               </div>
             </div>
             <button
-              onClick={handleCreateEntry}
-              disabled={createEntry.isPending || !title.trim() || !numbers.trim()}
+              type="submit"
+              disabled={createEntry.isPending || !entryGame || !playDate || !title.trim() || !numbers.trim()}
               className="px-4 py-2 bg-primary text-primary-foreground rounded text-sm disabled:opacity-50"
             >
-              {createEntry.isPending ? "Zapisywanie..." : "Dodaj grę"}
+              {createEntry.isPending ? "Zapisywanie..." : "Zapisz grę"}
             </button>
-          </div>
+          </form>
         )}
 
         {/* Entry list */}
         <div className="p-4">
-          {!gameId ? (
-            <EmptyState
-              title="Wybierz grę"
-              description="Wybierz grę lub wpisz nazwę w filtrze aby zobaczyć historię."
-              icon={<BarChart3 className="h-8 w-8" />}
-            />
+          {journal.isError ? (
+            <div role="alert" className="flex flex-wrap items-center gap-3">
+              Nie udało się pobrać historii gier.
+              <button onClick={() => void journal.refetch()} className="min-h-10 text-primary underline">
+                Spróbuj ponownie
+              </button>
+            </div>
           ) : entriesLoading ? (
             <div className="space-y-2">
               {Array.from({ length: 3 }).map((_, i) => (
@@ -537,7 +633,7 @@ export default function DrawsMyPlaysPage() {
             />
           ) : (
             <div className="space-y-2">
-              {(entries ?? []).map((e: UserDrawJournalEntry) => (
+              {entries.slice(0, visibleCount).map((e: UserDrawJournalEntry) => (
                 <div key={e.id} className="rounded-lg border p-3 flex items-center justify-between">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
@@ -554,23 +650,30 @@ export default function DrawsMyPlaysPage() {
                         {STATUS_LABELS[e.status] || e.status}
                       </span>
                     </div>
-                    <div className="text-sm text-muted-foreground font-mono">
+                    <p className="text-sm font-medium">{gameNames.get(e.game_id) ?? "Nieznana gra"}</p>
+                    <div className="text-sm text-muted-foreground font-mono break-words">
                       {e.main_numbers?.join(", ")}
                       {e.special_numbers?.length ? (
-                        <span className="text-amber-600"> | {e.special_numbers.join(", ")}</span>
+                        <span className="text-amber-800 dark:text-amber-200"> | {e.special_numbers.join(", ")}</span>
                       ) : null}
                     </div>
-                    <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
-                      {e.play_date && <span>{formatDate(e.play_date)}</span>}
-                      {e.cost != null && e.cost > 0 && <span>Koszt: {e.cost.toFixed(2)} zł</span>}
+                    <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-muted-foreground">
+                      <span>{e.play_date ? formatDate(e.play_date) : "Brak daty"}</span>
+                      {e.cost != null && e.cost > 0 && <span>Koszt: {formatCurrency(e.cost)}</span>}
                       {e.win_amount != null && e.win_amount > 0 && (
-                        <span className="text-green-600 dark:text-green-400 font-medium">
-                          Wygrana: {e.win_amount.toFixed(2)} zł
+                        <span className="text-green-700 dark:text-green-300 font-medium">
+                          Wygrana: {formatCurrency(e.win_amount)}
                         </span>
                       )}
                       {e.cost != null && e.cost > 0 && e.win_amount != null && (
-                        <span className={e.win_amount >= e.cost ? "text-green-600" : "text-red-600"}>
-                          {(((e.win_amount - e.cost) / e.cost) * 100).toFixed(1)}% ROI
+                        <span
+                          className={
+                            e.win_amount >= e.cost
+                              ? "text-green-700 dark:text-green-300"
+                              : "text-red-700 dark:text-red-300"
+                          }
+                        >
+                          {formatPercent(((e.win_amount - e.cost) / e.cost) * 100)} ROI
                         </span>
                       )}
                     </div>
@@ -578,12 +681,20 @@ export default function DrawsMyPlaysPage() {
                   <button
                     aria-label={`Usuń grę: ${e.title}`}
                     onClick={() => setDeleteTarget(e.id)}
-                    className="ml-2 text-muted-foreground hover:text-red-500 flex-shrink-0"
+                    className="ml-2 grid size-10 shrink-0 place-items-center text-muted-foreground hover:text-destructive"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               ))}
+              {entries.length > visibleCount && (
+                <button
+                  className="min-h-10 px-3 text-sm text-primary underline"
+                  onClick={() => setVisibleCount(visibleCount + 25)}
+                >
+                  Pokaż kolejne wpisy
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -610,14 +721,16 @@ export default function DrawsMyPlaysPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className={`font-mono ${t.category === "deposit" ? "text-green-600" : "text-red-600"}`}>
+                  <span
+                    className={`font-mono ${t.category === "deposit" ? "text-green-700 dark:text-green-300" : "text-red-700 dark:text-red-300"}`}
+                  >
                     {t.category === "deposit" ? "+" : "-"}
-                    {t.amount.toFixed(2)} zł
+                    {formatCurrency(t.amount)}
                   </span>
                   <button
                     aria-label={`Usuń transakcję: ${t.title || (t.category === "deposit" ? "Wpłata" : "Wypłata")}, ${formatCurrency(t.amount)}, ${formatDate(t.created_at)}`}
                     onClick={() => setDeleteTxTarget(t.id)}
-                    className="text-muted-foreground hover:text-red-500"
+                    className="grid size-10 place-items-center text-muted-foreground hover:text-destructive"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>

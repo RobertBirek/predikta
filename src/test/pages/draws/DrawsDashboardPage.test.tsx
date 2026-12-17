@@ -239,4 +239,20 @@ describe("DrawsDashboardPage", () => {
     expect(screen.getAllByText(/kumulacja/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/12\s?000\s?000,00\s?zł/).length).toBeGreaterThan(0);
   });
+
+  it("otwiera dziennik i porównanie liczby dla gry z panelu", () => {
+    mockUseDrawStatistics.mockReturnValue({
+      data: { hot_numbers: [{ number: 7, count: 10 }], frequency_main: [], total_draws: 42 },
+    });
+    render(
+      <MemoryRouter initialEntries={["/draws?game_id=game-1"]}>
+        <DrawsDashboardPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: /Porównaj liczbę 7/ })).toHaveAttribute(
+      "href",
+      "/draws/statistics?game_id=game-1&compare=7",
+    );
+    expect(screen.getByRole("link", { name: "Moje gry" })).toHaveAttribute("href", "/draws/plays?game_id=game-1");
+  });
 });

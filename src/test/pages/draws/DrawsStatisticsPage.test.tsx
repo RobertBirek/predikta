@@ -119,4 +119,38 @@ describe("DrawsStatisticsPage", () => {
     expect(mockUseDrawStatistics).toHaveBeenCalledWith("game-1");
     expect(screen.getByRole("button", { name: "Gra testowa" })).toHaveAttribute("aria-pressed", "true");
   });
+
+  it("porównuje dwie liczby z linku i klawiatury, z uwzględnieniem zera", () => {
+    render(
+      <MemoryRouter initialEntries={["/draws/statistics?game_id=game-1&compare=7,7,82"]}>
+        <DrawsStatisticsPage />
+      </MemoryRouter>,
+    );
+    const seven = screen.getByRole("button", { name: "Liczba 7, wystąpienia 10" });
+    expect(seven).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("23,81%");
+    fireEvent.keyDown(seven, { key: "ArrowRight" });
+    const eight = screen.getByRole("button", { name: "Liczba 8, wystąpienia 0" });
+    expect(eight).toHaveFocus();
+    fireEvent.click(eight);
+    expect(screen.getByRole("status")).toHaveTextContent("Różnica wystąpień 10");
+    fireEvent.click(screen.getByRole("button", { name: "Liczba 1, wystąpienia 0" }));
+    expect(seven).toHaveAttribute("aria-pressed", "false");
+    expect(eight).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Wyczyść wybór" }));
+    expect(eight).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("przy awarii odczytu pozwala ponowić próbę bez przeliczania", () => {
+    const refetch = vi.fn();
+    mockUseDrawStatistics.mockReturnValue({ isError: true, refetch });
+    render(
+      <MemoryRouter initialEntries={["/draws/statistics?game_id=game-1"]}>
+        <DrawsStatisticsPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Spróbuj ponownie" }));
+    expect(refetch).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Brak danych statystycznych")).not.toBeInTheDocument();
+  });
 });

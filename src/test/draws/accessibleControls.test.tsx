@@ -181,7 +181,7 @@ describe("Dostępność kontrolek losowań", () => {
     expect(filter).toHaveDisplayValue("Test");
     await user.click(screen.getByRole("button", { name: "Dodaj grę" }));
     expect(screen.getByLabelText("Gra")).toHaveDisplayValue("Test");
-    expect(screen.getByLabelText("Data gry")).toHaveAttribute("readonly");
+    expect(screen.getByLabelText("Data gry")).toBeRequired();
     await user.selectOptions(filter, "");
     expect(filter).toHaveDisplayValue("Wszystkie gry");
   });

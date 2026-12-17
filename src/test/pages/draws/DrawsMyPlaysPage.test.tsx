@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 
@@ -22,6 +22,7 @@ vi.mock("@/features/domains/draws/hooks", () => ({
   useDeleteUserTransaction: () => mockUseDeleteUserTransaction(),
 }));
 
+import { journalMonths } from "@/features/domains/draws/journalMonths";
 import DrawsMyPlaysPage from "@/pages/draws/DrawsMyPlaysPage";
 
 describe("DrawsMyPlaysPage", () => {
@@ -83,7 +84,7 @@ describe("DrawsMyPlaysPage", () => {
     expect(screen.getByText("Saldo")).toBeInTheDocument();
     expect(screen.getByText("94,00 zł")).toBeInTheDocument();
     expect(screen.getByText("ROI")).toBeInTheDocument();
-    expect(screen.getByText(/-20\.0%/)).toBeInTheDocument();
+    expect(screen.getByText(/-20,0%/)).toBeInTheDocument();
 
     expect(screen.getByText("Saldo")).toBeInTheDocument();
     expect(screen.getByText("Wpłaty")).toBeInTheDocument();
@@ -95,5 +96,66 @@ describe("DrawsMyPlaysPage", () => {
     expect(screen.getByText("Wpłata")).toBeInTheDocument();
     expect(screen.getByText("Wypłata")).toBeInTheDocument();
     expect(screen.getByText("Eksport CSV")).toBeInTheDocument();
+  });
+
+  it("pokazuje wpisy wszystkich gier bez wymuszania wyboru", () => {
+    render(
+      <MemoryRouter>
+        <DrawsMyPlaysPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("button", { name: "Usuń grę: Test" })).toBeVisible();
+    expect(screen.getByText("Gra testowa", { selector: "p" })).toBeVisible();
+  });
+
+  it("zapisuje wybrany dzień czasu polskiego oraz zerową wygraną", async () => {
+    const mutateAsync = vi.fn().mockResolvedValue({});
+    mockUseCreateJournalEntry.mockReturnValue({ mutateAsync });
+    render(
+      <MemoryRouter>
+        <DrawsMyPlaysPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Dodaj grę" }));
+    for (const [label, value] of [
+      ["Gra", "game-1"],
+      ["Data gry", "2026-07-01"],
+      [/^Tytuł/, "Lipiec"],
+      [/^Liczby/, "1,2,3,4,5,6"],
+      [/^Wygrana/, "0"],
+      ["Status", "checked"],
+    ] as const)
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    expect(screen.getByLabelText("Filtruj według gry")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz grę" }));
+    await waitFor(() =>
+      expect(mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          game_id: "game-1",
+          play_date: "2026-06-30T22:00:00.000Z",
+          win_amount: 0,
+          status: "checked",
+        }),
+      ),
+    );
+  });
+
+  it("liczy miesiące w Polsce, oddziela szkice i braki dat oraz sumuje w groszach", () => {
+    const entry = { play_date: "2026-06-30T22:00:00Z", status: "played" as const, cost: 0.1, win_amount: 0 };
+    const { months, undated } = journalMonths(
+      [
+        entry,
+        { ...entry, cost: 0.2, status: "checked", win_amount: 2 },
+        { ...entry, status: "draft", cost: 50 },
+        { ...entry, play_date: null },
+        { ...entry, play_date: "2026-06-30T21:59:59Z" },
+      ],
+      "2026-08-03",
+    );
+    expect(months).toHaveLength(6);
+    expect(months[3]).toMatchObject({ key: "2026-06", count: 1, koszty: 0.1 });
+    expect(months[4]).toMatchObject({ key: "2026-07", count: 2, koszty: 0.3, bilans: 1.7 });
+    expect(undated).toBe(1);
+    expect(journalMonths([], "2027-01-02").months[0].key).toBe("2026-08");
   });
 });

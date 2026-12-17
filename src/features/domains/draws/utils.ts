@@ -332,9 +332,15 @@ export function generateBalancedPick(
   return generateNumbers(count, min, max);
 }
 
+export function csvCell(value: string): string {
+  // Tytuł gry może zawierać separator, cudzysłów lub początek formuły arkusza.
+  const text = /^\s*[=+@-]/.test(value) ? "'" + value : value;
+  return /[;"\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
+
 export function exportToCSV(filename: string, headers: string[], rows: string[][]): void {
   const bom = "\uFEFF";
-  const csv = bom + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\n");
+  const csv = bom + [headers, ...rows].map((row) => row.map(csvCell).join(";")).join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { generateNumbers, getNextDrawDate, parseCSV } from "@/features/domains/draws/utils";
+import { csvCell, generateNumbers, getNextDrawDate, parseCSV } from "@/features/domains/draws/utils";
 
 describe("draws — generateNumbers", () => {
   it("returns empty array for count = 0", () => expect(generateNumbers(0, 1, 10)).toEqual([]));
@@ -436,4 +436,10 @@ describe("draws — utils module", () => {
     const r = parseCSV("col1,col2,col3\n1 2 3,4 5 6,7 8 9");
     expect(r.rows[0]).toEqual(["1 2 3", "4 5 6", "7 8 9"]);
   });
+});
+
+it("chroni komórki eksportu przed rozdzieleniem tytułu i interpretacją formuł", () => {
+  expect(csvCell('Tytuł; "Lotto"')).toBe('"Tytuł; ""Lotto"""');
+  expect(csvCell("  =1+1")).toBe("'  =1+1");
+  expect(csvCell("2026-07-01")).toBe("2026-07-01");
 });

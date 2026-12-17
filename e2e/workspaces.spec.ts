@@ -178,3 +178,71 @@ test("Historia przechowuje filtry w adresie, oddziela zgody i pozwala wrócić",
   await expect(page.getByRole("article")).toHaveCount(1);
   await expect(page.getByLabel("Numer losowania")).toHaveValue("123");
 });
+
+test("Porównanie liczb z panelu działa klawiaturą i zachowuje wybór po odświeżeniu", async ({ page }) => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const frequencies = [
+    { number: 7, count: 10 },
+    { number: 8, count: 6 },
+  ];
+  await page.setViewportSize({ width: 360, height: 820 });
+  await page.route("**/rest/v1/draw_stats_snapshots?*", (route) =>
+    route.fulfill({
+      json: [
+        {
+          game_id: id,
+          total_draws: 42,
+          frequency_main: frequencies,
+          hot_numbers: frequencies,
+          cold_numbers: [],
+          frequency_special: [],
+          computed_at: "2026-10-12T12:30:00Z",
+        },
+      ],
+    }),
+  );
+  await page.goto("/draws?game_id=" + id);
+  await page.getByRole("button", { name: /Mam ukończone/ }).click();
+  await page.getByRole("link", { name: /Porównaj liczbę 7/ }).click();
+  const seven = page.getByRole("button", { name: /Liczba 7,/ });
+  await expect(seven).toHaveAttribute("aria-pressed", "true");
+  await seven.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+  await expect(page.getByText("Różnica wystąpień 4")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Różnica wystąpień 4")).toBeVisible();
+  await page.getByRole("button", { name: "Wyczyść wybór" }).click();
+  await expect(seven).toHaveAttribute("aria-pressed", "false");
+  await expect(page).not.toHaveURL(/compare=/);
+  expect(await page.locator("html").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("Moje gry zapisują polską datę i kwotę zero, a wszystkie gry pokazują wpisy", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 820 });
+  const entries: Record<string, unknown>[] = [];
+  await page.route("**/rest/v1/user_draw_journal?*", async (route) => {
+    if (route.request().method() === "POST") {
+      const row = { ...route.request().postDataJSON(), id: "own-test" };
+      entries.push(row);
+      return route.fulfill({ json: row });
+    }
+    return route.fulfill({ json: entries });
+  });
+  await page.goto("/draws/plays");
+  await page.getByRole("button", { name: /Mam ukończone/ }).click();
+  await page.getByRole("button", { name: "Dodaj grę" }).click();
+  await page.getByLabel("Gra", { exact: true }).selectOption({ label: "Gra testowa" });
+  await page.getByLabel(/^Tytuł/).fill("Mój wpis");
+  await page.getByLabel(/^Liczby/).fill("1,2,3,4,5,6");
+  await page.getByLabel("Data gry").fill("2026-07-01");
+  await page.getByLabel(/^Wygrana/).fill("0");
+  await page.getByLabel(/^Status$/).selectOption("checked");
+  await page.getByRole("button", { name: "Zapisz grę" }).click();
+  await expect(page.getByText("Mój wpis", { exact: true })).toBeVisible();
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({ play_date: "2026-06-30T22:00:00.000Z", win_amount: 0 });
+  await expect(page.getByText("01.07.2026")).toBeVisible();
+  await expect(page.getByLabel("Filtruj według gry")).toHaveValue("");
+  expect(await page.locator("html").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});

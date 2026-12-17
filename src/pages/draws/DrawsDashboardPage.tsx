@@ -222,6 +222,7 @@ export default function DrawsDashboardPage() {
     { to: "/draws/history", icon: Calendar, label: "Historia" },
     { to: "/draws/winnings", icon: TrendingUp, label: "Wygrane" },
     { to: "/draws/statistics", icon: BarChart3, label: "Statystyki" },
+    { to: "/draws/plays", icon: Star, label: "Moje gry" },
   ];
   const quickLinks = [
     ...analysisLinks,
@@ -232,7 +233,7 @@ export default function DrawsDashboardPage() {
 
   function QuickLinks() {
     return (
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
         {quickLinks.map((link) => (
           <Link
             key={link.to}
@@ -354,10 +355,15 @@ export default function DrawsDashboardPage() {
             {/* Hot number */}
             <StatCard icon={Flame} label="Najczęstsza liczba">
               {stats?.hot_numbers?.[0] ? (
-                <div className="flex items-center gap-2">
+                <Link
+                  to={`/draws/statistics?game_id=${encodeURIComponent(selectedGame.id)}&compare=${stats.hot_numbers[0].number}`}
+                  aria-label={`Porównaj liczbę ${stats.hot_numbers[0].number}, wystąpienia ${stats.hot_numbers[0].count}`}
+                  className="flex min-h-10 flex-wrap items-center gap-2 rounded-md text-sm focus-visible:outline-ring"
+                >
                   <NumberBall number={stats.hot_numbers[0].number} />
-                  <span className="text-xs text-muted-foreground">({stats.hot_numbers[0].count}x)</span>
-                </div>
+                  <span className="tabular-nums">{stats.hot_numbers[0].count.toLocaleString("pl-PL")}×</span>
+                  <span className="text-primary underline">Porównaj</span>
+                </Link>
               ) : (
                 <div className="text-lg font-bold">—</div>
               )}
@@ -482,7 +488,7 @@ export default function DrawsDashboardPage() {
                     </div>
                   ))
                 ) : (
-                  <span className="text-sm text-muted-foreground">Przelicz statystyki</span>
+                  <span className="text-sm text-muted-foreground">Brak danych</span>
                 )}
               </div>
             </div>
@@ -500,7 +506,7 @@ export default function DrawsDashboardPage() {
                     </div>
                   ))
                 ) : (
-                  <span className="text-sm text-muted-foreground">Przelicz statystyki</span>
+                  <span className="text-sm text-muted-foreground">Brak danych</span>
                 )}
               </div>
             </div>
