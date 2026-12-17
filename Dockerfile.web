@@ -18,10 +18,13 @@ ENV VITE_SUPABASE_PROJECT_ID=${VITE_SUPABASE_PROJECT_ID}
 ENV VITE_APP_VERSION=${VITE_APP_VERSION}
 ENV VITE_DISABLED_MODULES=${VITE_DISABLED_MODULES}
 
-RUN npm run build
+# Zachowaj tylko jeden poprzedni zestaw plików Vite, bez kopiowania starszych generacji.
+RUN mkdir -p previous-assets && npm run build && cd dist && find assets -type f > /app/web-assets.txt
 
 FROM nginx:1.27-alpine AS runtime
 COPY deploy/nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY --from=builder /app/web-assets.txt /opt/web-assets.txt
+COPY --from=builder /app/previous-assets/ /usr/share/nginx/html/assets/
 COPY --from=builder /app/dist /usr/share/nginx/html
 
 RUN mkdir -p /var/cache/nginx/client_temp /var/cache/nginx/proxy_temp /var/cache/nginx/fastcgi_temp /var/cache/nginx/uwsgi_temp /var/cache/nginx/scgi_temp && \

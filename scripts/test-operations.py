@@ -11,6 +11,7 @@ from uuid import UUID
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy/scripts/lib"))
 from backup_retention import candidates
 import draw_watch as watch
+import web_release as web
 
 
 class DrawWatch(unittest.TestCase):
@@ -79,6 +80,69 @@ class Retention(unittest.TestCase):
         for key, value in [("created_at", ""), ("id", "../"), ("size_bytes", 0)]:
             with self.assertRaises(ValueError):
                 candidates([*self.items, dict(self.items[-1], **{"id": str(UUID(int=6)), key: value})], 14, self.now)
+
+
+class WebRelease(unittest.TestCase):
+    def test_scope_and_mixed_changes(self):
+        ops = ["src/test/a.ts", "e2e/example.spec.ts", "deploy/scripts/lib/web_release.py"]
+        self.assertEqual(web.scope(ops), "ops")
+        self.assertEqual(web.scope(ops + ["src/pages/draws/page.tsx", "Dockerfile.web"]), "web")
+        for shared in ("src/features/domains/draws/calendar.ts", "server/api.ts", "package.json",
+                       "supabase/migrations/test.sql", "deploy/compose.yaml", "unknown"):
+            self.assertEqual(web.scope(["src/x.tsx", shared]), "full")
+
+    def test_routing_is_scoped_and_rejects_ambiguous_routes(self):
+        def route(hosts, upstream):
+            return {"match": [{"host": list(hosts)}], "handle": [
+                {"handler": "reverse_proxy", "upstreams": [{"dial": upstream}]}]}
+
+        routes = [route(["other.test"], "other"), route(web.SITES[1], "b"), route(web.SITES[0], "a")]
+        servers = {"srv0": {"routes": routes}}
+        found = web.routes(servers)
+        self.assertEqual([addr for _, addr in found], ["a", "b"])
+        self.assertIn("/routes/2/", found[0][0])
+        routes.append(routes[-1])
+        with self.assertRaises(RuntimeError):
+            web.routes(servers)
+        routes.pop()
+        routes[-1]["match"][0]["host"].append("other.test")
+        with self.assertRaises(RuntimeError):
+            web.routes(servers)
+
+    def test_configuration_update_is_limited_to_web(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(web, "ENV", Path(tmp) / ".env"):
+            web.ENV.write_bytes(b"ADMINCORE_WEB_IMAGE=old\nADMINCORE_GIT_SHA=api\n")
+            web.save_web_image("old", "new")
+            with self.assertRaises(RuntimeError):
+                web.save_web_image("old", "stale")
+            self.assertEqual(web.ENV.read_bytes(), b"ADMINCORE_WEB_IMAGE=new\nADMINCORE_GIT_SHA=api\n")
+
+    @patch.object(web, "save_web_image")
+    @patch.object(web, "check_image")
+    @patch.object(web, "document", side_effect=[b"old", b"new"])
+    @patch.object(web, "probe")
+    @patch.object(web, "switch")
+    @patch.object(web, "replace")
+    def test_failed_switch_restores_previous_image(self, replace, switch, probe, document, check, save):
+        replace.side_effect = [RuntimeError("health"), None]
+        with self.assertRaisesRegex(RuntimeError, "health"):
+            web.publish([], "api", "old", "new", "old_id", "new_id", "stage")
+        self.assertEqual([call.args[1] for call in replace.call_args_list], ["new", "old"])
+        switch.assert_called_with("stage:80", web.CANONICAL + ":80")
+        probe.assert_called_with(None, "api", b"old")
+        save.assert_not_called()
+
+    @patch.object(web, "probe")
+    @patch.object(web, "check_image")
+    @patch.object(web, "image_id", return_value="candidate")
+    @patch.object(web.subprocess, "run")
+    def test_compose_targets_only_web(self, run, image, check, probe):
+        web.replace(["docker", "compose"], "tag", "candidate", b"index", "api")
+        command = run.call_args.args[0]
+        self.assertIn("--no-deps", command)
+        self.assertIn("--wait", command)
+        self.assertEqual(command[-1], "admincore-web")
+        self.assertNotIn("db", command)
 
 
 if __name__ == "__main__":
