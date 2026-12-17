@@ -2028,11 +2028,7 @@ esac
         "-c",
         sql,
       ]);
-    const revokeTestMemberships = () =>
-      psql(
-        "supabase_admin",
-        "postgres",
-        `REVOKE inherited_role_a FROM supabase_auth_admin;
+    const resetMemberships = `REVOKE inherited_role_a FROM supabase_auth_admin;
            REVOKE inherited_role_a FROM supabase_storage_admin;
             REVOKE inherited_role_b FROM inherited_role_a;
             REVOKE authenticator FROM supabase_storage_admin;
@@ -2044,10 +2040,10 @@ esac
           REVOKE unexpected_login_role FROM supabase_auth_admin, supabase_storage_admin, inherited_role_a, inherited_role_b, application_role_a, application_role_b;
          REVOKE anon, authenticated, service_role, application_role_a, application_role_b FROM supabase_auth_admin;
          REVOKE anon, authenticated, service_role, application_role_a, application_role_b FROM supabase_storage_admin;
-         REVOKE application_role_a FROM anon, authenticated, service_role, application_role_b;
+         REVOKE application_role_a FROM anon, authenticated, service_role, application_role_b, authenticator;
          REVOKE application_role_b FROM anon, authenticated, service_role, application_role_a;
           REVOKE anon, authenticated, service_role FROM application_role_a, application_role_b;
-           REVOKE pg_read_all_data, pg_write_all_data FROM anon, authenticated, service_role, authenticator, unexpected_login_role;
+           REVOKE pg_read_all_data, pg_write_all_data FROM anon, authenticated, service_role, authenticator, unexpected_login_role, application_role_a;
            DO $$ BEGIN IF to_regclass('auth.users') IS NOT NULL THEN EXECUTE 'REVOKE ALL PRIVILEGES ON auth.users FROM authenticator'; END IF; END $$;
            ALTER ROLE anon NOSUPERUSER NOBYPASSRLS;
           ALTER ROLE authenticated NOSUPERUSER NOBYPASSRLS;
@@ -2056,8 +2052,8 @@ esac
            DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'auth') THEN ALTER SCHEMA auth OWNER TO supabase_admin; END IF; END $$;
           ALTER ROLE supabase_auth_admin NOSUPERUSER NOBYPASSRLS NOINHERIT;
            ALTER ROLE supabase_storage_admin NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1;
-          ALTER ROLE unexpected_login_role NOSUPERUSER NOBYPASSRLS;`,
-      );
+          ALTER ROLE unexpected_login_role NOSUPERUSER NOBYPASSRLS;`;
+    const revokeTestMemberships = () => psql("supabase_admin", "postgres", resetMemberships);
     const hasExactFailureToken = (
       result: { status: number | null; stdout: string; stderr: string },
       expectedToken: string,
@@ -2266,46 +2262,62 @@ esac
           `BEGIN;\nSET LOCAL search_path = pg_catalog;\n${technicalVerifier}\nROLLBACK;`,
         );
 
+      // One docker exec per phase. Recreate the database and reconnect after
+      // bootstrap so session-local settings cannot leak into verification.
       const runRejectedCase = (
         mutation: string | null,
         bootstrapExpectedToken: string,
         verifierExpectedToken: string,
         asView = false,
       ) => {
-        expect(revokeTestMemberships().status).toBe(0);
-        try {
-          createFixture(asView);
-          if (mutation) {
-            const mutationResult = psql("supabase_admin", "predikta_restore_drill", mutation);
-            expect(mutationResult.status, `${mutationResult.stdout}\n${mutationResult.stderr}`).toBe(0);
-          }
-          expect(hasExactFailureToken(runBootstrap(), bootstrapExpectedToken), mutation ?? "invalid relation").toBe(
+        const fixture = asView
+          ? "CREATE VIEW auth.users AS SELECT 1::integer AS id;"
+          : "CREATE TABLE auth.users (id integer, email text);";
+        const prepareVerifier = asView
+          ? "GRANT USAGE ON SCHEMA auth TO supabase_auth_admin; GRANT SELECT, INSERT, UPDATE, DELETE ON auth.users TO supabase_auth_admin; GRANT USAGE ON SCHEMA storage TO supabase_storage_admin; GRANT SELECT, INSERT, UPDATE, DELETE ON storage.buckets, storage.objects TO supabase_storage_admin;"
+          : "\\i /tmp/technical-acl/bootstrap.sql";
+        for (const phase of ["bootstrap", "verify"] as const) {
+          const result = docker(
+            [
+              "exec",
+              "-i",
+              container,
+              "psql",
+              "-X",
+              "-q",
+              "-v",
+              "ON_ERROR_STOP=1",
+              "-v",
+              `expected_run_id=${runId}`,
+              "-U",
+              "supabase_admin",
+              "-d",
+              "postgres",
+            ],
+            [
+              resetMemberships,
+              "DROP DATABASE IF EXISTS predikta_restore_drill WITH (FORCE);",
+              "CREATE DATABASE predikta_restore_drill OWNER supabase_admin;",
+              "\\connect predikta_restore_drill",
+              "CREATE SCHEMA auth; CREATE SCHEMA storage;",
+              fixture,
+              "CREATE TABLE storage.buckets(id integer); CREATE TABLE storage.objects(id integer);",
+              phase === "verify" ? prepareVerifier : "",
+              "\\connect predikta_restore_drill",
+              mutation ?? "",
+              "\\connect predikta_restore_drill",
+              `\\echo checking-${phase}`,
+              phase === "bootstrap"
+                ? "\\i /tmp/technical-acl/bootstrap.sql"
+                : "BEGIN;\n\\i /tmp/technical-acl/restore-drill-technical-acl-verify.sql\nROLLBACK;",
+            ].join("\n") + "\n",
+          );
+          // An error in setup or mutation must never satisfy a rejection case.
+          expect(result.stdout, result.stderr).toContain(`checking-${phase}`);
+          const expected = phase === "bootstrap" ? bootstrapExpectedToken : verifierExpectedToken;
+          expect(hasExactFailureToken(result, expected), `${mutation ?? "invalid relation"}\n${result.stderr}`).toBe(
             true,
           );
-
-          if (asView) {
-            expect(
-              psql(
-                "supabase_admin",
-                "predikta_restore_drill",
-                "GRANT USAGE ON SCHEMA auth TO supabase_auth_admin; GRANT SELECT, INSERT, UPDATE, DELETE ON auth.users TO supabase_auth_admin; GRANT USAGE ON SCHEMA storage TO supabase_storage_admin; GRANT SELECT, INSERT, UPDATE, DELETE ON storage.buckets, storage.objects TO supabase_storage_admin;",
-              ).status,
-            ).toBe(0);
-            expect(hasExactFailureToken(runTechnicalVerifier(), verifierExpectedToken), "invalid relation").toBe(true);
-            return;
-          }
-
-          expect(revokeTestMemberships().status).toBe(0);
-          createFixture();
-          expect(runBootstrap().status).toBe(0);
-          if (mutation) expect(psql("supabase_admin", "predikta_restore_drill", mutation).status).toBe(0);
-          const verifierResult = runTechnicalVerifier();
-          expect(verifierResult.status, mutation ?? "invalid relation").not.toBe(0);
-          expect(hasExactFailureToken(verifierResult, verifierExpectedToken), mutation ?? "invalid relation").toBe(
-            true,
-          );
-        } finally {
-          expect(revokeTestMemberships().status).toBe(0);
         }
       };
       const runAcceptedCase = (mutation: string) => {
@@ -2474,13 +2486,13 @@ esac
         ],
         [
           "GRANT authenticator TO supabase_storage_admin WITH ADMIN OPTION;",
-          "restore_drill_technical_acl_membership_present",
-          "restore_drill_technical_acl_membership_present",
+          "restore_drill_technical_acl_application_membership_present",
+          "restore_drill_technical_acl_application_membership_present",
         ],
         [
           "GRANT authenticator TO supabase_storage_admin;",
-          "restore_drill_technical_acl_membership_present",
-          "restore_drill_technical_acl_membership_present",
+          "restore_drill_technical_acl_application_membership_present",
+          "restore_drill_technical_acl_application_membership_present",
         ],
         [
           "ALTER ROLE supabase_storage_admin BYPASSRLS;",
@@ -2494,18 +2506,18 @@ esac
         ],
         [
           "GRANT SELECT ON auth.users TO authenticator;",
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
         ],
         [
           "ALTER ROLE authenticator SUPERUSER;",
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
         ],
         [
           "ALTER SCHEMA auth OWNER TO authenticator;",
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
         ],
       ] as const) {
         runRejectedCase(mutation, bootstrapExpectedToken, verifierExpectedToken);
@@ -2539,23 +2551,23 @@ esac
       for (const applicationRole of ["anon", "authenticated", "service_role"]) {
         runRejectedCase(
           `GRANT SELECT, INSERT, UPDATE, DELETE ON auth.users TO ${applicationRole};`,
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
         );
         runRejectedCase(
           `GRANT SELECT (id) ON auth.users TO ${applicationRole};`,
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
         );
         runRejectedCase(
           `GRANT USAGE, CREATE ON SCHEMA auth TO ${applicationRole};`,
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
         );
         runRejectedCase(
           `GRANT SELECT ON auth.users TO ${applicationRole} WITH GRANT OPTION;`,
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
-          "restore_drill_technical_acl_technical_ancestry_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
+          "restore_drill_technical_acl_application_effective_privilege_present",
         );
       }
 
@@ -2571,13 +2583,18 @@ esac
       );
       runRejectedCase(
         "ALTER ROLE anon SUPERUSER;",
-        "restore_drill_technical_acl_technical_ancestry_privilege_present",
-        "restore_drill_technical_acl_technical_ancestry_privilege_present",
+        "restore_drill_technical_acl_application_effective_privilege_present",
+        "restore_drill_technical_acl_application_effective_privilege_present",
       );
       runRejectedCase(
         "ALTER SCHEMA auth OWNER TO authenticated;",
-        "restore_drill_technical_acl_technical_ancestry_privilege_present",
-        "restore_drill_technical_acl_technical_ancestry_privilege_present",
+        "restore_drill_technical_acl_application_effective_privilege_present",
+        "restore_drill_technical_acl_application_effective_privilege_present",
+      );
+      runRejectedCase(
+        "GRANT pg_read_all_data TO application_role_a; GRANT application_role_a TO authenticator;",
+        "restore_drill_technical_acl_membership_predefined_privilege_present",
+        "restore_drill_technical_acl_membership_predefined_privilege_present",
       );
       runAcceptedCase("GRANT pg_read_all_data TO application_role_a; GRANT authenticated TO application_role_a;");
 
@@ -2641,8 +2658,8 @@ esac
 
       runRejectedCase(
         "GRANT SELECT ON auth.users TO application_role_a; GRANT application_role_a TO authenticated;",
-        "restore_drill_technical_acl_membership_predefined_privilege_present",
-        "restore_drill_technical_acl_membership_predefined_privilege_present",
+        "restore_drill_technical_acl_application_effective_privilege_present",
+        "restore_drill_technical_acl_application_effective_privilege_present",
       );
       runAcceptedCase("GRANT SELECT ON auth.users TO application_role_a; GRANT authenticated TO application_role_a;");
 

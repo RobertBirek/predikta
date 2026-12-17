@@ -73,7 +73,7 @@
     },
     {
       "path": "deploy/scripts/lib/restore-drill-technical-acl-verify.sql",
-      "sha256": "6b185d2956fb58d0d9f36d4a8741f236a3c0b8b128c75f59e68f9890d62cb996",
+      "sha256": "6788e635a98b092d7c76ef1a05231caae4cd25b0d659d5ababeec5815016d25f",
       "max_bytes": 65536
     },
     {

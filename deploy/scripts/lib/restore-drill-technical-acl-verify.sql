@@ -7,6 +7,7 @@ DECLARE
   counted_table text;
   required_privilege text;
   application_role record;
+  application_role_ids oid[];
   login_role record;
   technical_role record;
   verification_phase text;
@@ -179,6 +180,21 @@ BEGIN
        )
   ) THEN RAISE EXCEPTION 'restore_drill_technical_acl_membership_admin_option_present'; END IF;
 
+  -- NOINHERIT does not remove membership. Follow grants toward parent
+  -- roles only, including roles reachable by the authenticator.
+  WITH RECURSIVE application_parents(role_oid) AS (
+    SELECT oid FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role', 'authenticator')
+    UNION
+    SELECT membership.roleid FROM pg_auth_members membership
+      JOIN application_parents child ON child.role_oid = membership.member
+  )
+  SELECT array_agg(role_oid) INTO application_role_ids FROM application_parents;
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+     WHERE oid = ANY(application_role_ids)
+       AND rolname IN ('pg_read_all_data', 'pg_write_all_data')
+  ) THEN RAISE EXCEPTION 'restore_drill_technical_acl_membership_predefined_privilege_present'; END IF;
+
   IF EXISTS (
     WITH RECURSIVE technical_ancestry(role_oid) AS (
       SELECT oid FROM pg_roles WHERE rolname IN ('supabase_auth_admin', 'supabase_storage_admin')
@@ -331,7 +347,7 @@ BEGIN
          AND owner.rolname = 'supabase_admin'
     ) THEN RAISE EXCEPTION 'restore_drill_technical_acl_owner_invalid'; END IF;
     FOR application_role IN
-       SELECT oid, rolname, rolsuper FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role', 'authenticator')
+       SELECT oid, rolname, rolsuper FROM pg_roles WHERE oid = ANY(application_role_ids)
     LOOP
       IF application_role.rolsuper THEN RAISE EXCEPTION 'restore_drill_technical_acl_application_effective_privilege_present'; END IF;
       IF EXISTS (
