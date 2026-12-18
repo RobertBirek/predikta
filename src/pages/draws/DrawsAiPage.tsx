@@ -1,3 +1,4 @@
+import { DrawReport } from "@/components/draws/DrawReport";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Bot, Calendar, Dices, MessageSquare, Sparkles } from "lucide-react";
@@ -113,7 +114,7 @@ export default function DrawsAiPage() {
     <div className="space-y-4">
       <PageHeader
         title="AI dla losowań"
-        description="Historia wyjaśnień wyników i zapisanych zestawów oraz globalna zgoda na wysyłkę kontekstu do providera AI."
+        description="Wybierz grę, aby otworzyć raport i zadać pytanie o historyczne wyniki."
       />
 
       <div className="grid gap-3 md:grid-cols-[1.2fr_0.8fr]">
@@ -177,6 +178,13 @@ export default function DrawsAiPage() {
         ))}
       </div>
 
+      {selectedGame && <DrawReport key={selectedGame.id} gameId={selectedGame.id} ai />}
+      <p className="text-xs text-muted-foreground">
+        Predikta to narzędzie analityczne i edukacyjne. Generator liczb (w tym generator AI) służy wyłącznie celom
+        rozrywkowym. Wyniki gier liczbowych są losowe — żadne narzędzie statystyczne ani AI nie jest w stanie ich
+        przewidzieć z gwarantowaną skutecznością. Predikta nie gwarantuje żadnych wygranych. Korzystaj odpowiedzialnie.
+        Tylko dla osób pełnoletnich (18+).
+      </p>
       {selectedGame ? (
         <div className="rounded-lg border bg-muted/20 p-3 text-sm text-muted-foreground">
           Pokazywane są wyjaśnienia dla gry <span className="font-medium text-foreground">{selectedGame.name}</span>.

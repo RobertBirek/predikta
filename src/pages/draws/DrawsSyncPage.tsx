@@ -1,3 +1,4 @@
+import { ReviewCenter } from "@/components/draws/ReviewCenter";
 import { useState } from "react";
 import {
   useDrawGames,
@@ -175,6 +176,7 @@ export default function DrawsSyncPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Synchronizacja" description="Synchronizuj dane z zewnętrznymi źródłami." />
+      <ReviewCenter />
 
       <div className="rounded-xl border bg-card p-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="space-y-1">

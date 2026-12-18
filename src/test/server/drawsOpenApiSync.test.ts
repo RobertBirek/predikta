@@ -592,6 +592,14 @@ describe("draws OpenAPI sync routes", () => {
     expect(state.results[2]).not.toHaveProperty("raw_payload.file");
   });
 
+  it.each(["reviews", "ai/question"])("wymaga uprawnień przed odczytem danych dla %s", async (route) => {
+    const authClient = activeDrawsUser("user-1");
+    mockCreateClient.mockImplementation((_url: string, key: string) =>
+      key === "anon-key" ? authClient : createServiceClient(state, false),
+    );
+    expect(await post(route, { consent_given: true })).toMatchObject({ http: 403, code: "forbidden" });
+  });
+
   it("requires draws.sync for /api/draws/sync-prizes", async () => {
     const req = createJsonRequest(
       "POST",

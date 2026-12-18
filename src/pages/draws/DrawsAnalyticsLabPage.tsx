@@ -1,3 +1,5 @@
+import { DrawReport } from "@/components/draws/DrawReport";
+import { PeriodAnalysis } from "@/components/draws/PeriodAnalysis";
 import { useEffect, useMemo, useState } from "react";
 import { useDrawGames, useDrawResults } from "@/features/domains/draws/hooks";
 import { supabase } from "@/integrations/supabase/client";
@@ -185,8 +187,8 @@ export default function DrawsAnalyticsLabPage() {
             <p className="font-medium">Informacja edukacyjna</p>
             <p className="mt-1">
               Wszystkie wyniki analiz mają charakter edukacyjny i statystyczny. Żadne narzędzie analityczne ani AI nie
-              jest w stanie przewidzieć wyników gier liczbowych z gwarantowaną skutecznością. Wyniki gier są losowe —
-              testy statystyczne to potwierdzają. Monte Carlo i systemy pokrycia nie zmieniają ujemnego expected value.
+              jest w stanie przewidzieć wyników gier liczbowych z gwarantowaną skutecznością. Testy opisują badaną
+              próbę. Nie dowodzą losowości ani przewagi żadnej strategii.
             </p>
           </div>
         </div>
@@ -239,6 +241,8 @@ export default function DrawsAnalyticsLabPage() {
               <Sigma className="h-3.5 w-3.5 mr-1.5" />
               Testy losowości
             </TabsTrigger>
+            <TabsTrigger value="report">Raport</TabsTrigger>
+            <TabsTrigger value="periods">Porównaj okresy</TabsTrigger>
             <TabsTrigger value="frequencies">
               <BarChart3 className="h-3.5 w-3.5 mr-1.5" />
               Częstotliwości
@@ -375,6 +379,12 @@ export default function DrawsAnalyticsLabPage() {
           </TabsContent>
 
           {/* Frequencies */}
+          <TabsContent value="report" className="mt-2">
+            <DrawReport gameId={gameId} />
+          </TabsContent>
+          <TabsContent value="periods" className="mt-2">
+            {game && <PeriodAnalysis key={game.id} game={game} rows={allDraws} />}
+          </TabsContent>
           <TabsContent value="frequencies" className="space-y-4 mt-2">
             {freqData.length > 0 && (
               <div className="rounded-xl border p-4">

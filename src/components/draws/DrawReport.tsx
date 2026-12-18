@@ -1,0 +1,196 @@
+import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { drawsRequest } from "@/features/domains/draws/request";
+import { formatDrawDateTime } from "@/features/domains/draws/utils";
+import { localAnswer, type PeriodReport } from "@/features/domains/draws/localReport";
+
+type Message = { question: string; answer: string; external: boolean };
+const time = (s: string) => formatDrawDateTime(new Date(s));
+export function DrawReport({ gameId, ai = false }: { gameId: string; ai?: boolean }) {
+  const [days, setDays] = useState(30);
+  return (
+    <section className="space-y-3 rounded-xl border bg-card p-4 text-sm">
+      <div className="flex flex-wrap justify-between items-center gap-2">
+        <h3 className="text-base font-semibold">Raport okresowy</h3>
+        <label>
+          Ostatnie dni{" "}
+          <select
+            className="rounded border bg-background p-2"
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+          >
+            {[7, 30, 90].map((d) => (
+              <option key={d}>{d}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <ReportBody key={gameId + ":" + days} days={days} gameId={gameId} ai={ai} />
+    </section>
+  );
+}
+function ReportBody({ gameId, days, ai }: { gameId: string; days: number; ai: boolean }) {
+  const [report, setReport] = useState<PeriodReport>();
+  const [enabled, setEnabled] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [question, setQuestion] = useState("");
+  const [chat, setChat] = useState<Message[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setError("");
+    setReport(undefined);
+    setChat([]);
+    setConsent(false);
+    drawsRequest<{ report: PeriodReport; enabled: boolean }>(
+      "report",
+      { game_id: gameId, days, check_model: ai },
+      controller.signal,
+    )
+      .then((result) => {
+        if (!controller.signal.aborted) {
+          setReport(result.report);
+          setEnabled(result.enabled);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setError("Nie udało się pobrać danych lub brakuje potwierdzonych wyników w tym okresie.");
+      });
+    return () => controller.abort();
+  }, [gameId, days, ai, reload]);
+  if (!report)
+    return error ? (
+      <p role="alert">
+        {error}{" "}
+        <button className="underline" onClick={() => setReload((r) => r + 1)}>
+          Ponów
+        </button>
+      </p>
+    ) : (
+      <p role="status">Przygotowywanie raportu…</p>
+    );
+  async function ask(external: boolean) {
+    if (!report || busy || !question.trim() || (external && (!enabled || !consent))) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = external
+        ? await drawsRequest<{ answer: string; report: PeriodReport }>("ai/question", {
+            game_id: gameId,
+            days,
+            question: question.trim(),
+            previous: chat.at(-1)?.external ? chat.at(-1)?.question : undefined,
+            consent_given: consent,
+          })
+        : { answer: localAnswer(report, question), report };
+      setReport(result.report);
+      setChat((history) => [...history.slice(-7), { question, answer: result.answer, external }]);
+      setQuestion("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Błąd odpowiedzi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <p>
+        <strong>
+          {report.name} · {report.total} losowań
+        </strong>{" "}
+        · {time(report.first)} – {time(report.last)}
+      </p>
+      <p className="text-muted-foreground">
+        Liczby główne. W okresie jest {report.available} wyników. Badamy maksymalnie 500 najnowszych. Pominięte w tej
+        próbie · {report.skipped}.
+      </p>
+      <p className="rounded-lg bg-muted p-3">{localAnswer(report, "Podsumowanie")}</p>
+      <details>
+        <summary className="cursor-pointer">Częstotliwości i odstępy</summary>
+        <div className="max-h-60 overflow-auto">
+          <table className="w-full text-left tabular-nums">
+            <thead>
+              <tr>
+                <th>Liczba</th>
+                <th>Wystąpienia</th>
+                <th>Losowania od wystąpienia</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.counts.map((c) => (
+                <tr key={c.number}>
+                  <td>{c.number}</td>
+                  <td>{c.count}</td>
+                  <td>{c.ago ?? "Brak w próbie"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <div aria-live="polite" className="space-y-2">
+        {chat.map((m, i) => (
+          <div className="border-l-2 border-primary pl-3 whitespace-pre-wrap [overflow-wrap:anywhere]" key={i}>
+            <p className="font-medium">{m.question}</p>
+            <p>
+              {m.external ? "AI" : "Raport lokalny"} · {m.answer}
+            </p>
+          </div>
+        ))}
+      </div>
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ask(false);
+        }}
+      >
+        <label className="block">
+          Pytanie o raport
+          <input
+            className="mt-1 w-full rounded-md border bg-background p-2"
+            value={question}
+            disabled={busy}
+            onChange={(e) => setQuestion(e.target.value)}
+            maxLength={400}
+            placeholder="Jak często pojawiała się liczba 7?"
+          />
+        </label>
+        <p className="text-xs text-muted-foreground">
+          Lokalnie sprawdzisz wskazane liczby oraz najczęstsze i najrzadsze wyniki. Historia nie przewiduje kolejnych
+          losowań.
+        </p>
+        {ai &&
+          (!enabled ? (
+            <p>Brak aktywnego modelu czatu. Dostępne są odpowiedzi lokalne.</p>
+          ) : (
+            <label className="flex items-start gap-2">
+              <input
+                className="mt-1"
+                type="checkbox"
+                checked={consent}
+                disabled={busy}
+                onChange={(e) => setConsent(e.target.checked)}
+              />
+              Zgadzam się na przekazanie dostawcy AI pytania, poprzedniego pytania do AI i statystyk gry w celu
+              wyjaśnienia raportu. Nie wpisuj danych osobowych.
+            </label>
+          ))}
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy || !question.trim()} variant="outline">
+            Sprawdź lokalnie
+          </Button>
+          {ai && enabled && (
+            <Button type="button" disabled={busy || !question.trim() || !consent} onClick={() => void ask(true)}>
+              {busy ? "Czekam na odpowiedź…" : "Zapytaj AI"}
+            </Button>
+          )}
+        </div>
+        {error && <p role="alert">{error}</p>}
+      </form>
+    </>
+  );
+}
