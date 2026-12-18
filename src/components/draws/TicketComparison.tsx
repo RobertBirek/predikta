@@ -1,9 +1,10 @@
+import { AllDraws } from "./TicketTools";
 import { useMemo, useState } from "react";
 import { ChartColumn, ChevronDown, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { COMPARISON_WINDOWS, useTicketComparison } from "@/features/domains/draws/hooks";
 import { compareTickets, type Comparison } from "@/features/domains/draws/ticketComparison";
-import { formatDrawDateTime } from "@/features/domains/draws/utils";
+import { exportToCSV, formatDrawDateTime } from "@/features/domains/draws/utils";
 
 const percent = new Intl.NumberFormat("pl-PL", { style: "percent", maximumFractionDigits: 1 });
 const PAGE_SIZE = 5;
@@ -75,7 +76,10 @@ function HitDistribution({ counts }: { counts: number[] }) {
   );
 }
 
-function Details({ group }: { group: Comparison }) {
+function Details({ group, limit, common }: { group: Comparison; limit: number; common: boolean }) {
+  const timeline = group.timeline.filter((t) => t.checked).reverse();
+  const [picked, setPicked] = useState<string[]>([]);
+  const selected = group.rows.filter((row) => picked.includes(row.ticket.id));
   const [offset, setOffset] = useState(0);
   const start = Math.min(offset, Math.floor((group.rows.length - 1) / PAGE_SIZE) * PAGE_SIZE);
   return (
@@ -85,6 +89,67 @@ function Details({ group }: { group: Comparison }) {
         <div className="space-y-2">
           <p className="font-medium">Rozkład trafień głównych</p>
           <HitDistribution counts={group.distribution} />
+          <p className="pt-2 font-medium">Kupony z trafieniem głównym w kolejnych losowaniach</p>
+          <div className="flex h-16 items-end gap-px border-b" aria-hidden>
+            {timeline.map((t, i) => (
+              <div
+                key={i}
+                className="flex-1 bg-primary"
+                style={{ height: Math.max(2, (100 * t.hits) / t.checked) + "%", opacity: t.hits ? 1 : 0.25 }}
+              />
+            ))}
+          </div>
+          <div className="flex flex-wrap justify-between gap-1 text-xs text-muted-foreground">
+            <span>{formatDrawDateTime(new Date(timeline[0].date))}</span>
+            <span>{formatDrawDateTime(new Date(timeline[timeline.length - 1].date))}</span>
+          </div>
+          <details>
+            <summary className="cursor-pointer">Dane wykresu</summary>
+            <ul className="max-h-44 overflow-auto tabular-nums">
+              {timeline.map((t, i) => (
+                <li key={i}>
+                  {formatDrawDateTime(new Date(t.date))} · {t.hits} z {t.checked} ({percent.format(t.hits / t.checked)})
+                </li>
+              ))}
+            </ul>
+          </details>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              exportToCSV(
+                "trafienia.csv",
+                [
+                  "Gra",
+                  "Zakres",
+                  "Wspólny okres",
+                  "Zapisano",
+                  "Główne",
+                  "Dodatkowe",
+                  "Porównania",
+                  "Z trafieniem głównym",
+                  "Z dodatkowym",
+                  "Maks. głównych",
+                  "Pominięte",
+                ],
+                group.rows.map((r) => [
+                  group.name,
+                  String(limit),
+                  common ? "tak" : "nie",
+                  r.ticket.created_at,
+                  r.ticket.main_numbers.join(" "),
+                  r.ticket.special_numbers.join(" "),
+                  String(r.checked),
+                  String(r.withHit),
+                  String(r.withSpecial),
+                  r.checked ? String(r.best) : "",
+                  String(r.skipped),
+                ]),
+              )
+            }
+          >
+            Pobierz CSV dla grupy
+          </Button>
           {group.special && (
             <p>
               Co najmniej jedna dodatkowa liczba trafiona w {group.withSpecial} z {group.checked} porównań.
@@ -99,6 +164,29 @@ function Details({ group }: { group: Comparison }) {
       )}
       <div>
         <h4 className="pb-2 font-semibold">Porównanie kuponów</h4>
+        {selected.length > 0 && (
+          <div className="mb-3 space-y-3 rounded-lg border p-3">
+            <p>Pełna historia wybranych zestawów · do 4 kuponów</p>
+            <p className="text-xs text-muted-foreground">
+              Obejmuje również wcześniejsze losowania. Pomijamy wyniki w trakcie weryfikacji liczb.
+            </p>
+            {selected.map(({ ticket }) => (
+              <div key={ticket.id}>
+                <button
+                  className="float-right underline"
+                  onClick={() => setPicked((ids) => ids.filter((id) => id !== ticket.id))}
+                >
+                  Odłącz
+                </button>
+                <strong>
+                  {ticket.main_numbers.join(" ")}
+                  {ticket.special_numbers.length ? " + " + ticket.special_numbers.join(" ") : ""}
+                </strong>
+                <AllDraws id={ticket.id} />
+              </div>
+            ))}
+          </div>
+        )}
         <ul className="divide-y border-t">
           {group.rows.slice(start, start + PAGE_SIZE).map((row) => (
             <li
@@ -113,6 +201,21 @@ function Details({ group }: { group: Comparison }) {
                 <p className="text-xs text-muted-foreground">
                   Zapisano {formatDrawDateTime(new Date(row.ticket.created_at))}
                 </p>
+                <label className="flex gap-2 items-center py-1">
+                  <input
+                    type="checkbox"
+                    checked={picked.includes(row.ticket.id)}
+                    disabled={selected.length >= 4 && !picked.includes(row.ticket.id)}
+                    onChange={(e) =>
+                      setPicked(
+                        e.target.checked
+                          ? [...selected.map((r) => r.ticket.id), row.ticket.id]
+                          : picked.filter((id) => id !== row.ticket.id),
+                      )
+                    }
+                  />
+                  Porównaj w pełnej historii
+                </label>
                 {row.checked > 0 && (
                   <p className="text-xs">
                     Maks. trafień głównych · {row.best}
@@ -248,7 +351,7 @@ function Report({ owner }: { owner: string }) {
               </button>
             ))}
           </div>
-          <Details key={active.id} group={active} />
+          <Details key={active.id} group={active} limit={limit} common={common} />
         </div>
       ) : (
         <p>Brak kuponów do porównania.</p>

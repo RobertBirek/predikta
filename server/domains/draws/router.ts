@@ -1595,6 +1595,7 @@ async function syncDrawGame(params: {
   let skipped = 0;
   let errorMessage: string | null = null;
   const syncErrors: string[] = [];
+  let retriedDay: string | undefined;
   const generic = supportsLottoGenericPrizes(gameType);
   const candidates: PrizeCandidate[] = [];
   const prizes = { missing: 0, attempted: 0, pending: 0, written: 0, failed: 0 };
@@ -1603,13 +1604,42 @@ async function syncDrawGame(params: {
   try {
     for (let cursor = start; cursor <= end; cursor = addUtcDays(cursor, 1)) {
       const dayIso = toUtcNoon(cursor).toISOString();
-      const fetched = await fetchLottoDrawResultsForDate({
-        baseUrl,
-        apiKey,
-        gameType,
-        drawDateIso: dayIso,
-      });
+      const requestDay = (): ReturnType<typeof fetchLottoDrawResultsForDate> =>
+        fetchLottoDrawResultsForDate({
+          baseUrl,
+          apiKey,
+          gameType,
+          drawDateIso: dayIso,
+        });
 
+      let fetched = await requestDay();
+      // Jedno ponowienie na zadanie. Brak numeru nie może oznaczać poprawnego pustego dnia.
+      if (
+        !retriedDay &&
+        fetched.some((group) =>
+          group.results?.some(
+            (item) =>
+              (!item.gameType || item.gameType === gameType) && (item.drawSystemId ?? group.drawSystemId) == null,
+          ),
+        )
+      ) {
+        retriedDay = dayIso.slice(0, 10);
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const retry = await requestDay();
+        const ids = retry
+          .flatMap((group) =>
+            (group.results ?? [])
+              .filter((r) => r.gameType === gameType)
+              .map((r) => r.drawSystemId ?? group.drawSystemId),
+          )
+          .filter((id) => id != null);
+        const initial = fetched.flatMap((group) =>
+          (group.results ?? [])
+            .filter((r) => !r.gameType || r.gameType === gameType)
+            .map((r) => r.drawSystemId ?? group.drawSystemId),
+        );
+        if (ids.length >= initial.length && initial.every((id) => id == null || ids.includes(id))) fetched = retry;
+      }
       if (!fetched.length) {
         continue;
       }
@@ -1640,7 +1670,11 @@ async function syncDrawGame(params: {
             !validResult(gameType, result.resultsJson, result.specialResults ?? [])
           ) {
             skipped++;
-            syncErrors.push(`Nieprawidłowy lub niejednoznaczny wynik ${gameType} #${drawSystemId ?? "?"}.`);
+            syncErrors.push(
+              drawSystemId == null
+                ? `Brak identyfikatora losowania ${gameType} w odpowiedzi z dnia ${dayIso.slice(0, 10)}.`
+                : `Nieprawidłowy lub niejednoznaczny wynik ${gameType} #${Number.isSafeInteger(drawSystemId) ? drawSystemId : "?"}.`,
+            );
             continue;
           }
           const mainNumbers = normalizeNumberArray(result.resultsJson);
@@ -1777,6 +1811,7 @@ async function syncDrawGame(params: {
             date_to: end.toISOString(),
             alerts,
             ...(!generic && { prizes }),
+            retriedDay,
             errors: syncErrors.slice(0, 50),
           },
         ],
@@ -1805,6 +1840,7 @@ async function syncDrawGame(params: {
             date_from: start.toISOString(),
             date_to: end.toISOString(),
             ...(!generic && { prizes }),
+            retriedDay,
             errors: syncErrors.slice(0, 50),
             error: errorMessage,
           },

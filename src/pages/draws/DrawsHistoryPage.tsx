@@ -237,6 +237,7 @@ export default function DrawsHistoryPage() {
                 <HistoryResult
                   key={r.id}
                   result={r}
+                  game={games.data?.find((g) => g.id === r.game_id)}
                   gameName={
                     r.draw_games?.name ??
                     games.data?.find((g) => g.id === r.game_id)?.name ??

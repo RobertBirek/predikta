@@ -1,3 +1,5 @@
+import { validResult } from "@/features/domains/draws/ticketComparison";
+import type { DrawGame } from "@/features/domains/draws/types";
 import { useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import type { DrawResult } from "@/features/domains/draws/types";
@@ -13,15 +15,26 @@ const date = new Intl.DateTimeFormat("pl-PL", {
 
 export function HistoryResult({
   result,
+  game,
   gameName,
   children,
 }: {
   result: DrawResult;
+  game?: DrawGame;
   gameName: string;
   children?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
   const review = result.draw_result_reviews;
+  const api = result.source_type === "api_sync" && result.source_ref?.startsWith("lotto.pl:");
+  const source = api
+    ? "LOTTO OpenAPI"
+    : result.source_type === "import"
+      ? result.source_ref === "lottoanalyzer-export"
+        ? "Archiwum LottoAnalyzer"
+        : "Import"
+      : "Brak informacji";
+  const synced = result.synced_at && Number.isFinite(Date.parse(result.synced_at)) ? result.synced_at : null;
   const time = date.format(new Date(result.draw_date));
   const label = [
     `${gameName} #${result.draw_system_id}`,
@@ -89,6 +102,23 @@ export function HistoryResult({
         </p>
       )}
       <div id={detailsId} hidden={!expanded} className="space-y-3 border-t p-3 text-sm sm:p-4">
+        <dl className="flex flex-wrap gap-x-8 gap-y-2 border-l-2 border-primary pl-3">
+          <div>
+            <dt className="text-xs text-muted-foreground">Źródło wyniku</dt>
+            <dd>{source}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Synchronizacja</dt>
+            <dd>{synced ? <time dateTime={synced}>{date.format(new Date(synced))}</time> : "Brak daty"}</dd>
+          </div>
+          {expanded && (
+            <NumberCheck
+              key={JSON.stringify([result.main_numbers, result.special_numbers, review, game?.id])}
+              result={result}
+              game={game}
+            />
+          )}
+        </dl>
         {expanded &&
           (review ? (
             <p>Do zakończenia weryfikacji szczegóły wygranych są niedostępne.</p>
@@ -122,5 +152,27 @@ export function HistoryResult({
           ))}
       </div>
     </article>
+  );
+}
+
+function NumberCheck({ result, game }: { result: DrawResult; game?: DrawGame }) {
+  const [checked] = useState(() => new Date());
+  const pending = result.draw_result_reviews && result.draw_result_reviews.reason !== "tiers";
+  return (
+    <div>
+      <dt className="text-xs text-muted-foreground">Kontrola liczebności i zakresu zestawu</dt>
+      <dd>
+        {pending ? (
+          "Wynik do wyjaśnienia"
+        ) : !game ? (
+          "Brak reguł gry"
+        ) : (
+          <>
+            {validResult(game, result) ? "Zgodne z obecnymi regułami" : "Poza obecnymi regułami"} ·{" "}
+            <time dateTime={checked.toISOString()}>{date.format(checked)}</time>
+          </>
+        )}
+      </dd>
+    </div>
   );
 }

@@ -23,6 +23,8 @@ vi.mock("react-router-dom", async () => {
 
 vi.mock("@/features/domains/draws/hooks", () => ({
   useGeneratedSets: (...args: unknown[]) => mockUseGeneratedSets(...args),
+  useAddFavorite: () => ({ mutate: vi.fn() }),
+  useCheckDrawSet: () => ({ data: { total: 500, first: "2020-01-01", last: "2026-01-01", counts: { "3+0": 10 } } }),
   useSetTicketAlert: () => mockAlerts(),
   useTicketComparison: (owner: string) => mockReport(owner),
   COMPARISON_WINDOWS: [20, 50, 100],
@@ -117,6 +119,8 @@ describe("DrawsTicketsPage", () => {
     fireEvent.click(open);
     expect(mockReport).toHaveBeenCalledWith("user-1");
     expect(screen.getByRole("button", { name: /Gra testowa.*11 z 11/ })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getAllByLabelText("Porównaj w pełnej historii")[0]);
+    expect(screen.getByText(/500 losowań/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Starsze" }));
     expect(screen.getByText("6–10 z 11")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /Druga gra/ }));
@@ -357,7 +361,7 @@ describe("DrawsTicketsPage", () => {
     expect(mockNavigate).toHaveBeenNthCalledWith(1, "/draws/generator?game_id=game-1&numbers=1,2,3,4,5,6&special=7");
     expect(mockNavigate).toHaveBeenNthCalledWith(
       2,
-      "/draws/journal?game_id=game-1&numbers=1%2C2%2C3%2C4%2C5%2C6&special=7",
+      "/draws/journal?game_id=game-1&numbers=1%2C2%2C3%2C4%2C5%2C6&special=7&ticket=set-1",
     );
   });
 

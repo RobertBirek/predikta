@@ -45,6 +45,10 @@ describe("Porównania historyczne", () => {
       { checked: 1, best: 2 },
       { checked: 2, best: 0 },
     ]);
+    expect(a.timeline.slice(0, 2)).toMatchObject([
+      { checked: 2, hits: 1 },
+      { checked: 1, hits: 0 },
+    ]);
     expect(b.checked).toBe(1);
     const same = compareTickets(tickets, games, 50, true);
     expect(same.groups.map((g) => g.checked)).toEqual([2, 1]);

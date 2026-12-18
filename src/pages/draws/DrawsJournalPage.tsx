@@ -1,3 +1,4 @@
+import { warsawDate } from "@/features/domains/draws/calendar";
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -42,6 +43,17 @@ export default function DrawsJournalPage() {
 
   const [title, setTitle] = useState("");
   const [numbers, setNumbers] = useState(prefillNumbers ?? "");
+  const [special, setSpecial] = useState(searchParams.get("special") ?? "");
+  const [day, setDay] = useState(warsawDate(new Date()));
+  const ticketId = searchParams.get("ticket");
+  const linked =
+    gameId === prefillGameId &&
+    numbers === prefillNumbers &&
+    special === (searchParams.get("special") ?? "") &&
+    ticketId &&
+    /^[a-f0-9-]{36}$/i.test(ticketId)
+      ? ticketId
+      : undefined;
   const [cost, setCost] = useState("");
   const [winAmount, setWinAmount] = useState("");
   const [status, setStatus] = useState<JournalEntryStatus>("draft");
@@ -55,16 +67,33 @@ export default function DrawsJournalPage() {
       .filter((n) => !isNaN(n));
     if (mainNumbers.length === 0) return;
 
-    await createEntry.mutateAsync({
-      game_id: gameId,
-      title: title.trim(),
-      main_numbers: mainNumbers,
-      cost: cost ? Number(cost) : undefined,
-      win_amount: winAmount ? Number(winAmount) : undefined,
-      status,
-      notes: notes.trim() || undefined,
-    });
-
+    const extra = special.trim() ? special.split(",").map((n) => Number(n.trim())) : [];
+    if (
+      !day ||
+      [...mainNumbers, ...extra].some((n) => !Number.isSafeInteger(n) || n < 1) ||
+      mainNumbers.length !== numbers.split(",").length ||
+      [cost, winAmount].some((s) => s && (!Number.isFinite(Number(s)) || Number(s) < 0))
+    ) {
+      toast.error("Sprawdź datę, liczby i kwoty wpisu.");
+      return;
+    }
+    try {
+      await createEntry.mutateAsync({
+        special_numbers: extra,
+        ticket_id: linked,
+        play_date: day + "T12:00:00Z",
+        game_id: gameId,
+        title: title.trim(),
+        main_numbers: mainNumbers,
+        cost: cost ? Number(cost) : undefined,
+        win_amount: winAmount ? Number(winAmount) : undefined,
+        status,
+        notes: notes.trim() || undefined,
+      });
+    } catch {
+      toast.error("Nie udało się zapisać wpisu.");
+      return;
+    }
     toast.success("Wpis zapisany");
     resetForm();
   };
@@ -74,6 +103,8 @@ export default function DrawsJournalPage() {
     setShowForm(false);
     setTitle("");
     setNumbers("");
+    setSpecial("");
+    setDay(warsawDate(new Date()));
     setCost("");
     setWinAmount("");
     setStatus("draft");
@@ -159,6 +190,29 @@ export default function DrawsJournalPage() {
                 className="w-full rounded border px-3 py-2 text-sm font-mono bg-background"
               />
             </div>
+            <label className="text-xs">
+              Liczby dodatkowe
+              <input
+                className="mt-1 w-full rounded border px-3 py-2 text-sm bg-background"
+                value={special}
+                onChange={(e) => setSpecial(e.target.value)}
+                placeholder="np. 2,8"
+              />
+            </label>
+            <label className="text-xs">
+              Data gry
+              <input
+                className="mt-1 w-full rounded border px-3 py-2 text-sm bg-background"
+                type="date"
+                value={day}
+                onChange={(e) => setDay(e.target.value)}
+              />
+            </label>
+            {linked && (
+              <p className="sm:col-span-2 text-sm">
+                Wpis połączony z kuponem #{linked.slice(0, 8)}. Zmiana gry lub liczb odłączy kupon.
+              </p>
+            )}
             <div>
               <label htmlFor="journal-cost" className="text-xs text-muted-foreground block mb-1">
                 Koszt (zł)
@@ -275,6 +329,11 @@ export default function DrawsJournalPage() {
                   ) : null}
                 </div>
                 <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                  {e.tags?.find((t) => typeof t === "string" && t.startsWith("ticket:")) && (
+                    <span>
+                      Kupon #{e.tags.find((t) => typeof t === "string" && t.startsWith("ticket:"))?.slice(7, 15)}
+                    </span>
+                  )}
                   {e.play_date && <span>{formatDate(e.play_date)}</span>}
                   {e.cost != null && e.cost > 0 && <span>Koszt: {e.cost.toFixed(2)} zł</span>}
                   {e.win_amount != null && e.win_amount > 0 && (

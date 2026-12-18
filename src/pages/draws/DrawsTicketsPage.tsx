@@ -1,3 +1,4 @@
+import { NameFavorite } from "@/components/draws/TicketTools";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -32,6 +33,7 @@ function toJournalUrl(set: GeneratedSetWithGame) {
   if (set.special_numbers.length) {
     params.set("special", set.special_numbers.join(","));
   }
+  params.set("ticket", set.id);
   return `/draws/journal?${params.toString()}`;
 }
 
@@ -144,7 +146,7 @@ export default function DrawsTicketsPage() {
                       ) : null}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Zapisano{" "}
+                      Kupon #{ticket.id.slice(0, 8)} · Zapisano{" "}
                       <time dateTime={ticket.created_at}>{formatDrawDateTime(new Date(ticket.created_at))}</time>
                     </p>
                   </div>
@@ -181,6 +183,7 @@ export default function DrawsTicketsPage() {
                     <BookOpen className="h-3.5 w-3.5" />
                     Zapisz w dzienniku
                   </button>
+                  <NameFavorite ticket={ticket} />
                   {canUseAi ? (
                     <button
                       type="button"

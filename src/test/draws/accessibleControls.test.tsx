@@ -61,7 +61,9 @@ vi.mock("@/features/domains/draws/hooks", () => {
       },
     }),
     useUserFavorites: () => ({ data: [{ id: "f", game_id: "g1", main_numbers: [2, 4], special_numbers: [] }] }),
-    useUserJournal: () => ({ data: [{ id: "j", title: "Środa", main_numbers: [1, 2], status: "draft" }] }),
+    useUserJournal: () => ({
+      data: [{ id: "j", created_at: "2026-01-01T12:00:00Z", title: "Środa", main_numbers: [1, 2], status: "draft" }],
+    }),
     useUserTransactions: () => ({ data: [{ id: "t", title: "Styczeń", category: "deposit", amount: 10 }] }),
     useDrawAiConsent: () => ({ consent: false }),
     useDrawAiExplanations: empty,
@@ -75,6 +77,7 @@ vi.mock("@/features/domains/draws/hooks", () => {
     useDrawStatistics: empty,
     useDrawSyncJobs: empty,
     useGeneratedSets: empty,
+    useTicketDraws: empty,
     useWalletSummary: () => ({}),
     useAddFavorite: idle,
     useCheckGaps: idle,
@@ -164,8 +167,12 @@ describe("Dostępność kontrolek losowań", () => {
     const trigger = screen.getByRole("button", { name: /Nowy wpis|Dodaj grę/ });
     await user.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
-    for (const label of [/^Tytuł/, /^Liczby/, /Koszt/, /Wygrana/, /^Status$/, /Notatka/]) {
+    for (const label of [/^Tytuł/, /^Liczby(?! dodatkowe)/, /Koszt/, /Wygrana/, /^Status$/, /Notatka/]) {
       expect(screen.getByLabelText(label)).toHaveAccessibleName(label);
+    }
+    if (Page === Journal) {
+      for (const name of ["Data gry", "Liczby dodatkowe"])
+        expect(screen.getByLabelText(name)).toHaveAccessibleName(name);
     }
     expect(screen.getByRole("combobox", { name: /Filtruj według statusu/ })).toBeVisible();
     expect(screen.getByRole("button", { name: /Usuń .*Środa/ })).toBeVisible();

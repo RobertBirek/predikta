@@ -470,6 +470,22 @@ describe("draws OpenAPI sync routes", () => {
     },
   );
 
+  it.each([true, false])("ponawia brak numeru bez przyjęcia pustej odpowiedzi (%s)", async (ready) => {
+    fetchLottoGenericPrizesMock.mockResolvedValue([]);
+    const group = {
+      drawDate: "2026-06-01T20:00:00Z",
+      results: [{ gameType: "Lotto", resultsJson: [1, 2, 3, 4, 5, 6] }],
+    };
+    fetchResults.mockResolvedValueOnce([group]).mockResolvedValueOnce(ready ? [{ ...group, drawSystemId: 7352 }] : []);
+    expect(await post("trigger-sync")).toMatchObject({
+      status: ready ? "completed" : "failed",
+      created: ready ? 1 : 0,
+    });
+    expect(fetchResults).toHaveBeenCalledTimes(2);
+    expect(state.syncJobs[0].logs_json).toMatchObject([{ retriedDay: "2026-06-01" }]);
+    if (!ready) expect(state.syncJobs[0].error_message).toContain("Brak identyfikatora");
+  });
+
   it("rejects ambiguous, untyped and invalid results before any write", async () => {
     const item = { gameType: "Lotto", resultsJson: [1, 2, 3, 4, 5, 6] };
     fetchResults.mockResolvedValue([

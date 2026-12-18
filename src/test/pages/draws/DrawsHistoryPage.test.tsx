@@ -44,6 +44,9 @@ describe("DrawsHistoryPage", () => {
           {
             id: "result-1",
             game_id: "game-1",
+            source_type: "api_sync",
+            source_ref: "lotto.pl:Lotto",
+            synced_at: "2026-06-26T01:15:00Z",
             draw_system_id: 42,
             draw_date: "2026-06-26T00:00:00Z",
             main_numbers: [1, 2, 3, 4, 5, 6],
@@ -83,6 +86,8 @@ describe("DrawsHistoryPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /26\.06\.2026/ }));
 
+    expect(screen.getByText("LOTTO OpenAPI")).toBeVisible();
+    expect(screen.getByText(/03:15/)).toBeVisible();
     // Czekamy na pojawienie się przycisku "Wyjaśnij AI" po rozwinięciu karty,
     // zamiast klikać od razu — eliminuje race condition pod obciążeniem.
     const explainButton = await screen.findByRole("button", { name: "Wyjaśnij AI" });

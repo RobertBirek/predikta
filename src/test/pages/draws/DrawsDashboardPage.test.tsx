@@ -22,6 +22,9 @@ vi.mock("@/features/domains/draws/hooks", () => ({
   useDrawGameInfos: () => mockUseDrawGameInfos(),
   useDrawJackpotSnapshots: (...args: unknown[]) => mockUseDrawJackpotSnapshots(...args),
   useDrawHighestWins: (...args: unknown[]) => mockUseDrawHighestWins(...args),
+  useUserJournal: () => ({ data: [] }),
+  useGeneratedSets: () => ({ data: [] }),
+  useTicketDraws: () => ({ data: [] }),
   useUserFavorites: () => mockUseUserFavorites(),
   useDeleteFavorite: () => mockUseDeleteFavorite(),
 }));

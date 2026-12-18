@@ -78,7 +78,7 @@ const RESULT_FIELDS =
   "id,game_id,draw_system_id,draw_date,main_numbers,special_numbers,synced_at,draw_result_reviews(reason)," +
   "draw_result_tiers(id,tier_code,tier_label,winners_count,prize_amount,currency,updated_at)";
 
-const RESULT_COLUMNS = RESULT_FIELDS + ",draw_games(name)";
+const RESULT_COLUMNS = RESULT_FIELDS + ",source_type,source_ref,draw_games(name)";
 // Starsze importy Eurojackpot zawierają też pola techniczne odpowiedzi.
 const PRIZE_METADATA = new Set(["drawSystemId", "degree", "countWinners", "prizesValues"]);
 
@@ -530,6 +530,7 @@ export function useCreateJournalEntry() {
       title: string;
       main_numbers: number[];
       special_numbers?: number[];
+      ticket_id?: string;
       play_date?: string;
       cost?: number;
       win_amount?: number;
@@ -537,6 +538,21 @@ export function useCreateJournalEntry() {
       notes?: string;
     }) => {
       const user = (await supabase.auth.getUser()).data.user;
+      if (entry.ticket_id) {
+        const { data: ticket, error: lookupError } = await fromDraws<SavedTicket>("generated_sets")
+          .select("main_numbers,special_numbers")
+          .eq("id", entry.ticket_id)
+          .eq("game_id", entry.game_id)
+          .eq("user_id", user!.id)
+          .single();
+        if (
+          lookupError ||
+          !ticket ||
+          ticket.main_numbers.join(",") !== entry.main_numbers.join(",") ||
+          ticket.special_numbers.join(",") !== (entry.special_numbers ?? []).join(",")
+        )
+          throw new Error("Zestaw nie pasuje do kuponu.");
+      }
       const { data, error } = await fromDraws<UserDrawJournalEntry>("user_draw_journal")
         .insert({
           game_id: entry.game_id,
@@ -549,7 +565,7 @@ export function useCreateJournalEntry() {
           win_amount: entry.win_amount ?? null,
           status: entry.status || "draft",
           notes: entry.notes || null,
-          tags: [],
+          tags: entry.ticket_id ? ["ticket:" + entry.ticket_id] : [],
         })
         .select()
         .single();
