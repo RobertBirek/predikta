@@ -273,6 +273,22 @@ export function useTicketHistory(ticket: GeneratedSet, latest: TicketDraw, page:
   });
 }
 
+export function useSetTicketAlert() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, minHits }: { id: string; minHits: number }) => {
+      // Czas włączenia nadaje PostgreSQL. Oba pola zmieniają się w jednym zapisie pod RLS.
+      const { data, error } = await fromDraws<{ id: string }>("generated_sets")
+        .update({ notify_min_hits: minHits || null, notify_from: minHits ? "now" : null })
+        .eq("id", id)
+        .select("id")
+        .single();
+      if (error || data?.id !== id) throw new Error("Nie udało się zmienić powiadomień.");
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["draws", "generated_sets"] }),
+  });
+}
+
 export function useDeleteGeneratedSet() {
   const qc = useQueryClient();
   return useMutation({

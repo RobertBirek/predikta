@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 
 const mockNavigate = vi.hoisted(() => vi.fn());
+const mockAlerts = vi.hoisted(() => vi.fn());
 const mockChecks = vi.hoisted(() => vi.fn());
 const mockHistory = vi.hoisted(() => vi.fn());
 const mockUseGeneratedSets = vi.hoisted(() => vi.fn());
@@ -21,6 +22,7 @@ vi.mock("react-router-dom", async () => {
 
 vi.mock("@/features/domains/draws/hooks", () => ({
   useGeneratedSets: (...args: unknown[]) => mockUseGeneratedSets(...args),
+  useSetTicketAlert: () => mockAlerts(),
   useTicketDraws: (...args: unknown[]) => mockChecks(...args),
   useTicketHistory: (...args: unknown[]) => mockHistory(...args),
   useDeleteGeneratedSet: () => mockUseDeleteGeneratedSet(),
@@ -62,6 +64,7 @@ const page = (
 describe("DrawsTicketsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAlerts.mockReturnValue({ mutate: vi.fn() });
     mockChecks.mockReturnValue({ data: [game] });
     mockHistory.mockReturnValue({ data: [] });
 
@@ -94,6 +97,34 @@ describe("DrawsTicketsPage", () => {
     mockUseDrawAiConsent.mockReturnValue({ consent: true, setConsent: vi.fn() });
     mockUseCreateDrawAiExplanation.mockReturnValue({ mutateAsync: vi.fn(async () => undefined), isPending: false });
     mockUseHasPermission.mockReturnValue({ allowed: true, loading: false });
+  });
+
+  it("wymaga wybrania progu i umożliwia wyłączenie powiadomień dla jednego kuponu", () => {
+    const mutate = vi.fn();
+    mockAlerts.mockReturnValue({ mutate });
+    const { rerender } = render(page);
+    const select = screen.getByRole("combobox", { name: "Powiadomienia o trafieniach" });
+    expect(select).toHaveValue("0");
+    expect(mutate).not.toHaveBeenCalled();
+    fireEvent.change(select, { target: { value: "3" } });
+    expect(mutate).toHaveBeenCalledWith({ id: "set-1", minHits: 3 });
+    const ticket = mockUseGeneratedSets().data[0];
+    mockUseGeneratedSets.mockReturnValue({ data: [{ ...ticket, notify_from: ticket.created_at, notify_min_hits: 3 }] });
+    rerender(
+      <MemoryRouter>
+        <DrawsTicketsPage />
+      </MemoryRouter>,
+    );
+    expect(select).toHaveValue("3");
+    fireEvent.change(select, { target: { value: "0" } });
+    expect(mutate).toHaveBeenLastCalledWith({ id: "set-1", minHits: 0 });
+  });
+
+  it("pokazuje błąd zapisu powiadomień i zachowuje poprzednią wartość", () => {
+    mockAlerts.mockReturnValue({ isError: true });
+    render(page);
+    expect(screen.getByRole("alert")).toHaveTextContent("Nie udało się zmienić powiadomień");
+    expect(screen.getByRole("combobox")).toHaveValue("0");
   });
 
   it("automatycznie porównuje osobne pule i linkuje do właściwej gry", () => {

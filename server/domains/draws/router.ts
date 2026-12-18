@@ -1,3 +1,4 @@
+import { syncTicketAlerts } from "./ticket-alerts";
 import {
   needsPrizes,
   prizeBatch,
@@ -1722,6 +1723,12 @@ async function syncDrawGame(params: {
       }
     }
 
+    // Błąd powiadomień nie powinien blokować synchronizacji wyników ani progów.
+    const alerts = await syncTicketAlerts(client, game).then(
+      () => "completed",
+      () => "retry",
+    );
+
     prizes.missing = candidates.length;
     const signal = AbortSignal.timeout(20_000);
     for (const { drawResultId, drawSystemId } of prizeBatch(candidates)) {
@@ -1768,6 +1775,7 @@ async function syncDrawGame(params: {
             skipped,
             date_from: start.toISOString(),
             date_to: end.toISOString(),
+            alerts,
             ...(!generic && { prizes }),
             errors: syncErrors.slice(0, 50),
           },

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useTicketHistory } from "@/features/domains/draws/hooks";
+import { useTicketHistory, useSetTicketAlert } from "@/features/domains/draws/hooks";
 import {
   afterSave,
   ticketMatch,
@@ -142,6 +142,47 @@ function EarlierDraws({ ticket, draws }: { ticket: GeneratedSet; draws: TicketDr
   );
 }
 
+function TicketAlert({ ticket, valid }: { ticket: GeneratedSet; valid: boolean }) {
+  const alert = useSetTicketAlert();
+  const minimum = ticket.notify_from ? (ticket.notify_min_hits ?? 0) : 0;
+  if (!valid && !minimum) return null;
+  return (
+    <div className="space-y-1">
+      <label className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        Powiadomienia o trafieniach
+        <select
+          className="min-h-10 max-w-full rounded-md border bg-background px-2"
+          disabled={alert.isPending}
+          value={minimum}
+          aria-describedby={"ticket-alert-" + ticket.id}
+          onChange={(event) => alert.mutate({ id: ticket.id, minHits: Number(event.target.value) })}
+        >
+          <option value={0}>Wyłączone</option>
+          {Array.from({ length: ticket.main_numbers.length }, (_, i) => (
+            <option key={i} value={i + 1} disabled={!valid}>
+              Minimum {i + 1} z {ticket.main_numbers.length} głównych
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-xs text-muted-foreground" id={"ticket-alert-" + ticket.id}>
+        {minimum > 0 && <span className="font-medium">Kupon {ticket.id.slice(0, 8).toUpperCase()}. </span>}W dzwonku
+        aplikacji, tylko dla kolejnych losowań. Jeden wpis dziennie z najlepszym wynikiem kuponu.
+      </p>
+      {alert.isPending && (
+        <p role="status" className="text-sm">
+          Zapisywanie…
+        </p>
+      )}
+      {alert.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          Nie udało się zmienić powiadomień. Spróbuj ponownie.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function TicketChecks({
   ticket,
   game,
@@ -189,6 +230,7 @@ export function TicketChecks({
             {draws.length > 1 && <EarlierDraws ticket={ticket} draws={draws} />}
           </div>
         ))}
+      <TicketAlert ticket={ticket} valid={!!valid} />
     </>
   );
 }

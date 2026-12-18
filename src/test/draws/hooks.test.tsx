@@ -246,3 +246,23 @@ it("pobiera wyniki dla widocznych gier, bez osobnego zapytania dla każdego kupo
   });
   expect(urls).toHaveLength(2);
 });
+
+it("ustawia próg i czas serwera razem, a po wyłączeniu czyści oba pola", async () => {
+  const bodies: unknown[] = [];
+  vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+    expect(new URL(input).searchParams.get("id")).toBe("eq.set-1");
+    expect(init.method).toBe("PATCH");
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({ id: "set-1" });
+  });
+  const { wrapper } = setup();
+  const { result } = renderHook(() => draws.useSetTicketAlert(), { wrapper });
+  await act(async () => {
+    await result.current.mutateAsync({ id: "set-1", minHits: 2 });
+    await result.current.mutateAsync({ id: "set-1", minHits: 0 });
+  });
+  expect(bodies).toEqual([
+    { notify_min_hits: 2, notify_from: "now" },
+    { notify_min_hits: null, notify_from: null },
+  ]);
+});

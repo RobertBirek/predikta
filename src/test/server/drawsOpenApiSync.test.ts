@@ -136,6 +136,19 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
   });
 
   const from = vi.fn((table: string) => {
+    if (table === "generated_sets") {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        gt: () => query,
+        lt: () => query,
+        order: () => query,
+        limit: () => query,
+        abortSignal: () => query,
+        throwOnError: async () => ({ data: [] }),
+      };
+      return query;
+    }
     if (table === "draw_games") {
       const queryState: { id?: string; activeOnly?: boolean } = {};
       const execList = async () => ({

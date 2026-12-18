@@ -126,6 +126,8 @@ export interface NumberFrequency {
 }
 
 export interface GeneratedSet {
+  notify_from?: string | null;
+  notify_min_hits?: number | null;
   id: string;
   game_id: string;
   user_id: string;
