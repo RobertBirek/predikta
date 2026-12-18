@@ -6,7 +6,8 @@ Zadanie produkcyjne CI wykonuje `release-verified.sh` pod blokadą Git po sprawd
 - `web` buduje obraz z plikami Vite. Przełącza je w działającym Nginx bez wywoływania API administracyjnego Caddy, wymiany kontenerów ani migracji.
 - `api` wymienia wyłącznie serwer Node. Szczegóły opisuje [procedura publikacji API](PREDIKTA_API_RELEASE.md).
 - `app` publikuje API i WWW ze wspólnym zatwierdzeniem. Obejmuje również zmiany współdzielonego pliku `calendar.ts`. Przed publikacją sprawdź [zgodność wersji i zasady odzyskiwania](PREDIKTA_API_RELEASE.md#zgodność-wersji).
-- `full` stosuje procedurę całego stosu. Zmiany modułu kopii zapasowych, zależności, migracji, konfiguracji Nginx i nieznanych ścieżek wymagają tego trybu. Zaplanuj możliwość przerwy w dostępności.
+- `expand-api` i `expand-app` dodają [opcjonalne kolumny](PREDIKTA_EXPAND_RELEASE.md) przed przełączeniem API.
+- `full` stosuje procedurę całego stosu. Zmiany modułu kopii zapasowych, zależności, pozostałych migracji, konfiguracji Nginx i nieznanych ścieżek wymagają tego trybu. Zaplanuj możliwość przerwy w dostępności.
 
 ## Co działa na produkcji
 

@@ -17,3 +17,4 @@ docker run --rm --pull=never --network none --user postgres --tmpfs /tmp:size=51
       -f /repo/src/test/sql/check-gaps.sql -f /repo/src/test/sql/statistics.sql \
       -f /repo/src/test/sql/privacy.sql
   '
+python3 -B scripts/test-expand.py "$image"

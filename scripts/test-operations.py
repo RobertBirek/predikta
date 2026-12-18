@@ -14,6 +14,7 @@ from backup_retention import candidates
 import draw_watch as watch
 import web_release as web
 import api_release as api
+import expand_release as expand
 
 
 class DrawWatch(unittest.TestCase):
@@ -252,6 +253,101 @@ class ApiRelease(unittest.TestCase):
                 api.recover([])
             cleanup.assert_called_with(stage, new, "candidate")
             self.assertEqual(replace.call_count, 1)
+
+
+class ExpandRelease(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.proof = self.root / "api.verified"
+        self.base = self.root / "20261217150000_initial.sql"
+        self.base.write_text("create table public.orders(id integer);")
+        self.proof.write_text(self.entry(self.base))
+        self.change = self.root / "20261218080000_expand_details.sql"
+        self.column = "ALTER TABLE public.orders ADD COLUMN details text;\n"
+
+    @staticmethod
+    def entry(path):
+        return f"{web.digest(path.read_bytes())}  supabase/migrations/{path.name}\n"
+
+    def test_scopes_require_api_and_refuse_fallback_to_full(self):
+        sql = "supabase/migrations/" + self.change.name
+        self.assertEqual(web.scope([sql]), "expand-api")
+        self.assertEqual(web.scope(["src/x.tsx", sql]), "expand-app")
+        self.assertEqual(web.scope([sql, "server/api.ts", "src/x.tsx"]), "expand-app")
+        for extra in ("deploy/compose.yaml", "package.json", "supabase/migrations/other.sql"):
+            with self.assertRaises(RuntimeError):
+                web.scope([sql, extra])
+            with self.assertRaises(RuntimeError):
+                web.scope([extra, sql])
+
+    def test_history_is_append_only(self):
+        expand.plan(self.root, self.proof, False)
+        with self.assertRaises(ValueError):
+            expand.plan(self.root, self.proof, True)
+        self.change.write_text(self.column)
+        with self.assertRaises(ValueError):
+            expand.plan(self.root, self.proof, False)
+        duplicate = self.root / "20261218080000_expand_second.sql"
+        duplicate.write_text(self.column)
+        with self.assertRaises(ValueError):
+            expand.plan(self.root, self.proof, True)
+        duplicate.unlink()
+        self.base.write_text("select 1;")
+        with self.assertRaises(ValueError):
+            expand.plan(self.root, self.proof, True)
+        self.base.unlink()
+        with self.assertRaises(ValueError):
+            expand.plan(self.root, self.proof, True)
+
+    def test_only_bounded_nullable_column_without_default(self):
+        for suffix in ("text default 'x';", "text not null;", "text; select 1;", "text;\\quit",
+                       "text, add column other text;", "private_type;", "text; -- comment"):
+            self.change.write_text("ALTER TABLE public.orders ADD COLUMN details " + suffix)
+            with self.assertRaises(ValueError):
+                expand.plan(self.root, self.proof, True)
+        for sql in ("DROP TABLE public.orders;", self.column.replace("public.", "auth."),
+                    self.column.replace("details", "x"*64), self.column.replace("details", '"details"')):
+            self.change.write_text(sql)
+            with self.assertRaises(ValueError):
+                expand.plan(self.root, self.proof, True)
+
+    def test_check_is_read_only_and_candidate_must_match(self):
+        with patch.object(expand, "ROOT", self.root), patch.object(expand.subprocess, "run") as sql:
+            expand.run("check", self.proof, ["compose"])
+            query = sql.call_args.kwargs["input"]
+            self.assertIn("begin read only;", query)
+            self.assertNotIn("alter table", query)
+            self.assertNotIn("notify", query)
+            self.change.write_text(self.column)
+            with self.assertRaises(ValueError):
+                expand.run("expand", self.proof, ["compose"], self.proof)
+            self.assertEqual(sql.call_count, 1)
+            candidate = self.root / "api.candidate"
+            candidate.write_text(self.proof.read_text() + self.entry(self.change))
+            expand.run("expand", self.proof, ["compose"], candidate)
+            self.assertIn('add column "details" text', sql.call_args.kwargs["input"])
+            self.assertIn("ON_ERROR_STOP=1", sql.call_args.args[0])
+
+    def test_busy_database_stops_before_alias_or_switch(self):
+        old, new = "a"*40, "b"*40
+        manifest = str(self.root / "release")
+        with patch.object(api, "JOURNAL", self.root / "api.pending"), \
+                patch.object(api, "exists", return_value=False), patch.object(api, "probe"), \
+                patch.object(api, "inside", side_effect=[api.SOURCE.read_bytes(), b"legacy"]), \
+                patch.object(api, "inspect", side_effect=["old", "new"]), \
+                patch.object(api, "image_id", return_value="old"), patch.object(api, "compose_api"), \
+                patch.object(api, "ready", return_value="ready"), patch.object(api, "output") as output, \
+                patch.object(api, "request", return_value=b"X-Predikta-Api-Contracts: 1"), \
+                patch.object(expand, "run", side_effect=RuntimeError("busy")) as apply, \
+                patch.object(api, "recover") as recovery, patch.object(api, "route") as route:
+            with self.assertRaisesRegex(RuntimeError, "busy"):
+                api.publish(["compose"], old, new, "old", "new", manifest, expansion="proof")
+            apply.assert_called_once_with("expand", "proof", ["compose"], manifest + ".candidate")
+            output.assert_not_called()
+            route.assert_not_called()
+            recovery.assert_called_once_with(["compose"])
 
 
 class AppRelease(unittest.TestCase):

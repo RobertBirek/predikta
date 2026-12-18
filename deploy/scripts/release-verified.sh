@@ -76,12 +76,19 @@ verify_images() {
   done
 }
 mode=$("${publisher[@]}" scope "$latest" "$sha")
-[[ $mode =~ ^(ops|web|api|app|full)$ ]]
+[[ $mode =~ ^(ops|web|api|app|expand-api|expand-app|full)$ ]]
 echo "Tryb wydania: $mode"
 if [[ $mode != full ]]; then
   evidence=$(proof_for "$active")
   verify_images "$active" "$evidence" "$web"
   node deploy/scripts/lib/restore-drill-bundle-verify.mjs
+  api_action=("$mode")
+  if [[ $mode == expand-* ]]; then
+    api_action+=("$evidence")
+    mode=${mode#expand-}
+  else
+    python3 -B deploy/scripts/lib/expand_release.py check "$evidence" "${compose[@]}"
+  fi
 fi
 if [[ $mode == ops ]]; then
   bash deploy/scripts/smoke-test.sh
@@ -99,6 +106,10 @@ if [[ $mode == api || $mode == app ]]; then
   ADMINCORE_API_IMAGE="$api_image" "${build[@]}" build admincore-api
   old_api_id=$(docker image inspect -f '{{.Id}}' "predikta-api:$active")
   api_id=$(docker image inspect -f '{{.Id}}' "$api_image")
+  # Historia w obrazie API musi odpowiadać plikom używanym przez migrator i backup.
+  (cd "$scratch"; sha256sum supabase/migrations/*.sql) > "$scratch/schema.sha256"
+  docker run --rm -i --network none --read-only --cap-drop ALL --entrypoint sha256sum "$api_id" \
+    --quiet -c - < "$scratch/schema.sha256"
   # Zadania działają na poprzednim obrazie. Współdzielone narzędzia muszą pozostać identyczne.
   for id in "$old_api_id" "$api_id"; do
     docker run --rm --network none --read-only --cap-drop ALL --entrypoint sha256sum "$id" \
@@ -124,6 +135,7 @@ if [[ $mode != full ]]; then
   # Jeden manifest i jeden punkt zatwierdzenia. Błąd nigdy nie uruchamia pełnego up.
   [[ $(git rev-parse HEAD) == "$sha" ]]
   verify_images "$active" "$evidence" "$web"
+  diff -qr supabase/migrations "$scratch/supabase/migrations"
   {
     if [[ $mode != api ]]; then
       printf 'admincore-web %s %s\n' "$old_web_id" "$web_ref"
@@ -143,8 +155,8 @@ if [[ $mode != full ]]; then
   } > "$manifest.candidate"
   case $mode in
     web) "${publisher[@]}" release "$active" "${web_args[@]}" "$manifest" ;;
-    api) "${api_publisher[@]}" publish "${api_args[@]}" "${compose[@]}" ;;
-    app) "${api_publisher[@]}" app "${api_args[@]}" "${web_args[@]}" "${compose[@]}" ;;
+    api) "${api_publisher[@]}" "${api_action[@]}" "${api_args[@]}" "${compose[@]}" ;;
+    app) "${api_publisher[@]}" "${api_action[@]}" "${api_args[@]}" "${web_args[@]}" "${compose[@]}" ;;
   esac
   echo "Zweryfikowano API ${api_image#*:}, WWW ${web_image#*:}"
   exit 0

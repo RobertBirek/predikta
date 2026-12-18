@@ -24,6 +24,7 @@ NEW_ROOT = b"  root /usr/share/nginx/current;"
 
 # Porównanie od ostatniego wydania API lub WWW.
 OPERATIONS = {
+    "deploy/scripts/lib/expand_release.py", "scripts/test-postgres.sh", "scripts/test-expand.py",
     ".github/workflows/ci.yml", "scripts/test-ci-root-owned.sh", "scripts/test-operations.py",
     "scripts/draw-repair/compare-history.py", "deploy/scripts/release-verified.sh",
     "deploy/scripts/lib/web_release.py", "deploy/scripts/lib/api_release.py", "deploy/scripts/check-stack-health.sh",
@@ -34,6 +35,12 @@ OPERATIONS = {
 
 
 def scope(paths, bootstrap=False):
+    paths = set(paths)
+    expansions = {p for p in paths if re.match(r"supabase/migrations/[0-9]+_expand_", p)}
+    if expansions:
+        other = scope(paths - expansions, bootstrap)
+        require(not bootstrap and other != "full", "Wydziel rozszerzenie schematu do osobnego wydania")
+        return "expand-app" if other in ("web", "app") else "expand-api"
     changes = set()
     for path in paths:
         if path in OPERATIONS or path.startswith(("docs/", "src/test/", "e2e/")):

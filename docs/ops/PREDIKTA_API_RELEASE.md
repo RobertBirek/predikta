@@ -2,7 +2,7 @@
 
 ## Zakres
 
-Zadanie produkcyjne CI wykonuje `release-verified.sh` pod blokadą Git. Porównanie zaczyna się od nowszej z dwóch wdrożonych rewizji API i WWW. Zmiany plików TypeScript w `server/` poza `server/backups/` kwalifikują się do trybu `api`. Mogą im towarzyszyć testy, dokumentacja i znane skrypty operacyjne. Łączne zmiany WWW i API oraz współdzielony plik `src/features/domains/draws/calendar.ts` wybierają tryb `app`. Migracje, zależności i konfiguracja kontenerów wymagają pełnej procedury.
+Zadanie produkcyjne CI wykonuje `release-verified.sh` pod blokadą Git. Porównanie zaczyna się od nowszej z dwóch wdrożonych rewizji API i WWW. Zmiany plików TypeScript w `server/` poza `server/backups/` kwalifikują się do trybu `api`. Mogą im towarzyszyć testy, dokumentacja i znane skrypty operacyjne. Łączne zmiany WWW i API oraz współdzielony plik `src/features/domains/draws/calendar.ts` wybierają tryb `app`. Dla opcjonalnych kolumn dostępna jest [procedura rozszerzenia schematu](PREDIKTA_EXPAND_RELEASE.md). Inne migracje, zależności i konfiguracja kontenerów wymagają pełnej procedury.
 
 Serwer musi działać na bieżącym schemacie i tolerować krótką równoległą pracę obu wersji. Różnice w narzędziach archiwizacji lub kontroli backupu zatrzymują wydanie. Nie uruchamiaj całego stosu w ramach naprawy błędu trybu API.
 

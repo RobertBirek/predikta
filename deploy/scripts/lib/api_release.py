@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 
+import expand_release
 import web_release as web
 from web_release import inside, output, require
 
@@ -208,7 +209,7 @@ def recover(compose):
     finish(stage, old, previous, frontend, False)
 
 
-def publish(compose, old, new, previous, candidate, manifest, www=None):
+def publish(compose, old, new, previous, candidate, manifest, www=None, expansion=None):
     stage = PREFIX + os.urandom(8).hex()
     require(not JOURNAL.exists() and not exists(stage) and not Path(manifest + ".verified").exists(),
             "Niezamknięte wydanie API")
@@ -233,6 +234,11 @@ def publish(compose, old, new, previous, candidate, manifest, www=None):
         instance = ready(stage, new)
         require(instance, "Brak identyfikatora procesu")
         web.compatible(request(stage, "health", True), contracts)
+        if expansion:
+            # Najpierw gotowość nowego procesu. Stary nadal obsługuje ruch podczas DDL.
+            expand_release.run("expand", expansion, compose, manifest + ".candidate")
+            ready(API, old)
+            ready(stage, new, instance)
         # Dopiero rozgrzana instancja może obsłużyć również klientów wewnętrznych (cron).
         output("docker", "network", "disconnect", NETWORK, stage)
         output("docker", "network", "connect", "--alias", SERVICE, NETWORK, stage)
@@ -265,11 +271,16 @@ if __name__ == "__main__":
 
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGHUP, interrupted)
-    if sys.argv[1] == "recover":
-        recover(sys.argv[2:])
-    elif sys.argv[1] == "app":
-        publish(sys.argv[12:], *sys.argv[2:7], www=sys.argv[7:12])
-    elif sys.argv[1] == "publish":
-        publish(sys.argv[7:], *sys.argv[2:7])
+    action, *args = sys.argv[1:]
+    proof = None
+    if action in ("expand-api", "expand-app"):
+        proof, *args = args
+        action = action.removeprefix("expand-")
+    if action == "recover":
+        recover(args)
+    elif action == "app":
+        publish(args[10:], *args[:5], www=args[5:10], expansion=proof)
+    elif action in ("publish", "api"):
+        publish(args[5:], *args[:5], expansion=proof)
     else:
         raise SystemExit("Nieznany tryb wdrożenia API")
