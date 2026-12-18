@@ -7,6 +7,7 @@ const mockReadLimitedJsonBody = vi.fn();
 const mockCreateClient = vi.fn();
 const fetchResults = vi.fn();
 const computeStats = vi.fn();
+const writePrizes = vi.fn();
 const fetchLottoGenericPrizesMock = vi.fn();
 const fetchLottoGameInfoMock = vi.fn();
 const fetchLottoGameJackpotMock = vi.fn();
@@ -59,7 +60,14 @@ vi.mock("../../../server/domains/draws/lotto-openapi", async () => {
 import { handleDrawsApiRequest } from "../../../server/domains/draws/router";
 
 type DrawGame = { id: string; key: string; name: string; is_active?: boolean; ui_order?: number };
-type DrawResult = { id: string; game_id: string; draw_system_id: number; draw_date: string; updated_at?: string };
+type DrawResult = {
+  draw_result_reviews?: { reason: string };
+  id: string;
+  game_id: string;
+  draw_system_id: number;
+  draw_date: string;
+  updated_at?: string;
+};
 type MockState = {
   snapshot?: { computed_at: string; total_draws: number; date_to: string };
   imports: Array<Record<string, unknown>>;
@@ -181,7 +189,8 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
             if (queryState.dateTo && result.draw_date >= queryState.dateTo) return false;
             return true;
           })
-          .slice(start, end),
+          .slice(start, end)
+          .map((r) => ({ ...r, draw_result_tiers: state.tiers.filter((t) => t.draw_result_id === r.id) })),
         error: null,
       });
 
@@ -226,7 +235,11 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
           );
           if (existing && options?.ignoreDuplicates)
             return { select: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) };
-          const row = { ...payload, id: existing?.id ?? "new-result", updated_at: new Date().toISOString() };
+          const row = {
+            ...payload,
+            id: existing?.id ?? "new-result-" + payload.draw_system_id,
+            updated_at: new Date().toISOString(),
+          };
           if (existing) Object.assign(existing, row);
           else state.results.push(row);
           return {
@@ -242,11 +255,18 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
 
     if (table === "draw_result_tiers") {
       return {
-        upsert: vi.fn(async (payload: Record<string, unknown>) => {
+        upsert: vi.fn(async (payload: Record<string, unknown>[]) => {
+          writePrizes(payload);
           if (state.failTables?.draw_result_tiers) {
             return { data: null, error: { message: state.failTables.draw_result_tiers } };
           }
-          state.tiers.push(payload);
+          for (const tier of payload) {
+            const previous = state.tiers.find(
+              (t) => t.draw_result_id === tier.draw_result_id && t.tier_code === tier.tier_code,
+            );
+            if (previous) Object.assign(previous, tier);
+            else state.tiers.push({ winners_count: null, prize_amount: null, ...tier });
+          }
           return { data: payload, error: null };
         }),
       };
@@ -689,6 +709,107 @@ describe("draws OpenAPI sync routes", () => {
     ]);
     expect(await post("sync-prizes")).toMatchObject({ http: 200 });
     expect(state.tiers).toMatchObject(prizesEmpty ? [] : [{ tier_code: "1", winners_count: 0, prize_amount: 31200 }]);
+  });
+
+  describe("bieżące wygrane", () => {
+    const fast = (id: number) => ({
+      drawSystemId: id,
+      drawDate: new Date(Date.UTC(2026, 5, 1, 10, id)).toISOString(),
+      results: [{ gameType: "Szybkie600", resultsJson: [1, 2, 3, 4, 5, 6] }],
+    });
+    const prizes = ({ drawSystemId }: { drawSystemId: number }) => [
+      {
+        drawSystemId,
+        gameType: "Szybkie600",
+        prizes: Object.fromEntries([1, 2, 3, 4, 5].map((i) => [i, { prize: 0, prizeValue: i * 10 }])),
+      },
+    ];
+    beforeEach(() => {
+      state.games[0].key = "szybkie_600";
+      state.results = [];
+      fetchResults.mockResolvedValue([fast(1)]);
+      fetchLottoSzybkie600PrizesMock.mockImplementation(prizes);
+    });
+
+    it("uzupełnia progi po pustej odpowiedzi, także dla niezmienionego wyniku", async () => {
+      fetchLottoSzybkie600PrizesMock.mockResolvedValueOnce([]);
+      expect(await post("trigger-sync")).toMatchObject({ status: "completed", created: 1 });
+      expect(state.syncJobs[0].logs_json).toMatchObject([{ prizes: { pending: 1, written: 0 } }]);
+      expect(await post("trigger-sync")).toMatchObject({ status: "completed", skipped: 1 });
+      expect(state.tiers).toHaveLength(5);
+      expect(writePrizes).toHaveBeenCalledTimes(1);
+      expect(await post("trigger-sync")).toMatchObject({ status: "completed", skipped: 1 });
+      expect(fetchLottoSzybkie600PrizesMock).toHaveBeenCalledTimes(2);
+      state.tiers.pop();
+      await post("trigger-sync");
+      expect(state.tiers).toHaveLength(5);
+      expect(writePrizes).toHaveBeenCalledTimes(2);
+    });
+
+    it("po korekcie liczb pobiera progi ponownie", async () => {
+      await post("trigger-sync");
+      const correction = fast(1);
+      correction.results[0].resultsJson[5] = 7;
+      fetchResults.mockResolvedValue([correction]);
+      expect(await post("trigger-sync")).toMatchObject({ status: "completed", updated: 1 });
+      expect(fetchLottoSzybkie600PrizesMock).toHaveBeenCalledTimes(2);
+      expect(state.tiers).toHaveLength(5);
+    });
+
+    it("ogranicza pracę na cykl i nadrabia starsze wyniki", async () => {
+      fetchResults.mockResolvedValue(Array.from({ length: 20 }, (_, i) => fast(i + 1)));
+      await post("trigger-sync");
+      expect(fetchLottoSzybkie600PrizesMock.mock.calls.map(([p]) => p.drawSystemId)).toEqual([
+        20, 19, 18, 17, 16, 15, 14, 13, 4, 3, 2, 1,
+      ]);
+      expect(state.syncJobs[0].logs_json).toMatchObject([{ prizes: { missing: 20, attempted: 12, written: 60 } }]);
+      await post("trigger-sync");
+      expect(fetchLottoSzybkie600PrizesMock).toHaveBeenCalledTimes(20);
+      expect(state.tiers).toHaveLength(100);
+    });
+
+    it("po awarii przerywa serię i przy kolejnym cyklu ponawia brakujące", async () => {
+      fetchResults.mockResolvedValue([fast(1), fast(2)]);
+      fetchLottoSzybkie600PrizesMock.mockRejectedValueOnce(new Error("network"));
+      expect(await post("trigger-sync")).toMatchObject({ status: "failed", created: 2 });
+      expect(fetchLottoSzybkie600PrizesMock).toHaveBeenCalledTimes(1);
+      expect(await post("trigger-sync")).toMatchObject({ status: "completed", skipped: 2 });
+      expect(state.tiers).toHaveLength(10);
+    });
+
+    it("nie zmienia wyników i progów w trakcie weryfikacji", async () => {
+      state.results = [
+        {
+          id: "hold",
+          game_id: "game-1",
+          draw_system_id: 1,
+          draw_date: fast(1).drawDate,
+          draw_result_reviews: { reason: "identity" },
+        },
+      ];
+      expect(await post("trigger-sync")).toMatchObject({ skipped: 1, updated: 0 });
+      expect(await post("sync-prizes")).toMatchObject({ totals: { results_skipped: 1 } });
+      expect(fetchLottoSzybkie600PrizesMock).not.toHaveBeenCalled();
+    });
+
+    it("Keno z liczbami wygranych nie czeka na brakujące w źródle kwoty", async () => {
+      state.games[0].key = "keno";
+      fetchResults.mockResolvedValue([
+        { ...fast(1), results: [{ gameType: "Keno", resultsJson: Array.from({ length: 20 }, (_, i) => i + 1) }] },
+      ]);
+      fetchLottoKenoPrizesMock.mockResolvedValue([
+        {
+          gameType: "Keno",
+          drawSystemId: 1,
+          prizes: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [i + 1, 0])),
+        },
+      ]);
+      await post("trigger-sync");
+      await post("trigger-sync");
+      expect(fetchLottoKenoPrizesMock).toHaveBeenCalledTimes(1);
+      expect(writePrizes).toHaveBeenCalledTimes(1);
+      expect(state.tiers).toHaveLength(40);
+    });
   });
 
   it("parses MultiMulti parallel prize map (tier -> winners count)", async () => {

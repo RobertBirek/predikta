@@ -196,6 +196,7 @@ describe("DrawsWinningsPage", () => {
   it("distinguishes zero winners, unknown amounts, missing data and review", () => {
     const base = {
       draw_date: "2026-06-26T22:15:00Z",
+      synced_at: "2026-06-26T22:20:00Z",
       game_id: "game-1",
       main_numbers: [1, 2],
       draw_games: { name: "Gra testowa" },
@@ -203,6 +204,7 @@ describe("DrawsWinningsPage", () => {
     const tier = {
       id: "t",
       tier_label: "Stopień 10",
+      updated_at: "2026-06-26T23:15:00Z",
       tier_code: "10",
       winners_count: 0,
       prize_amount: 100,
@@ -228,6 +230,8 @@ describe("DrawsWinningsPage", () => {
         <DrawsWinningsPage />
       </MemoryRouter>,
     );
+    expect(screen.getAllByText(/Ostatni zapis progów/)[0]).toHaveTextContent("01:15");
+    expect(screen.getAllByText(/Wynik pobrano/)[0]).toHaveTextContent("00:20");
     expect(screen.getByText("0 wygranych w dostępnych progach")).toBeVisible();
     expect(screen.getByText("Brak danych o kwotach")).toBeVisible();
     expect(screen.getByText("Brak danych o progach wygranych")).toBeVisible();

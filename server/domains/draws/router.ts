@@ -1,3 +1,11 @@
+import {
+  needsPrizes,
+  prizeBatch,
+  savePrizeTiers,
+  type PrizeCandidate,
+  type PrizeTierRow,
+  type StoredTier,
+} from "./prize-sync";
 import { warsawDate, warsawMidnight } from "../../../src/features/domains/draws/calendar";
 import { validPool, validResult } from "./validation";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -127,6 +135,8 @@ type DrawResultSyncRow = {
   special_numbers?: number[] | null;
   source_type?: string | null;
   source_ref?: string | null;
+  draw_result_tiers?: StoredTier[];
+  draw_result_reviews?: { reason: string } | null;
 };
 
 // ---- Handlers ----
@@ -455,6 +465,12 @@ async function handleCreateDrawAiExplanation(
     throw new ApiError(404, "resource_not_found", "Nie znaleziono gry dla wyjaśnienia AI.");
   }
 
+  if (kind === "result" && Array.isArray(source.draw_result_tiers)) {
+    // Starsze importy Eurojackpot zawierają pola techniczne wśród progów.
+    source.draw_result_tiers = source.draw_result_tiers.filter(
+      (tier) => !["drawSystemId", "degree", "countWinners", "prizesValues"].includes(tier.tier_code),
+    );
+  }
   const { prompt, messages } = buildDrawAiPrompt({ kind, game, source });
   const aiResult = await callAiRuntime(runtimeConfig, authToken, {
     action: "invoke",
@@ -898,13 +914,6 @@ type SyncGameResult = {
   error: string | null;
 };
 
-type PrizeTierRow = {
-  tierCode: string;
-  tierLabel: string;
-  winnersCount: number | null;
-  prizeAmount: number | null;
-};
-
 function normalizeNullableNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -937,6 +946,7 @@ async function fetchPrizeRowsForGameType(params: {
   drawSystemId: number;
   baseUrl: string;
   apiKey: string;
+  signal?: AbortSignal;
 }): Promise<PrizeTierRow[]> {
   const { gameType, drawSystemId } = params;
   let rows: LottoPrizeResponse[] | null;
@@ -974,28 +984,10 @@ async function syncPrizeRowsForResult(params: {
   drawSystemId: number;
   baseUrl: string;
   apiKey: string;
+  signal?: AbortSignal;
 }): Promise<number> {
   const tiers = await fetchPrizeRowsForGameType(params);
-
-  for (const tier of tiers) {
-    const { error } = await fromDraws(params.client, "draw_result_tiers").upsert(
-      {
-        draw_result_id: params.drawResultId,
-        tier_code: tier.tierCode,
-        tier_label: tier.tierLabel,
-        winners_count: tier.winnersCount,
-        prize_amount: tier.prizeAmount,
-        currency: "PLN",
-      },
-      { onConflict: "draw_result_id,tier_code" },
-    );
-
-    if (error) {
-      throw new ApiError(500, "validation_error", error.message ?? "Nie udało się zapisać stopni wygranych.");
-    }
-  }
-
-  return tiers.length;
+  return savePrizeTiers(params.client, params.drawResultId, tiers);
 }
 
 async function loadSyncGames(
@@ -1168,7 +1160,7 @@ async function handleSyncPrizes(
       const pageSize = 500;
       while (true) {
         const { data, error } = await fromDraws<DrawResultSyncRow[]>(client, "draw_results")
-          .select("id,draw_system_id,draw_date")
+          .select("id,draw_system_id,draw_date,draw_result_reviews(reason)")
           .eq("game_id", game.id)
           .gte("draw_date", warsawMidnight(effectiveDateFrom))
           .lt("draw_date", warsawMidnight(addUtcDays(effectiveDateTo, 1)))
@@ -1183,7 +1175,7 @@ async function handleSyncPrizes(
       totals.games_processed += 1;
 
       for (const result of results ?? []) {
-        if (typeof result.draw_system_id !== "number") {
+        if (result.draw_result_reviews || typeof result.draw_system_id !== "number") {
           totals.results_skipped += 1;
           continue;
         }
@@ -1602,7 +1594,10 @@ async function syncDrawGame(params: {
   let skipped = 0;
   let errorMessage: string | null = null;
   const syncErrors: string[] = [];
-  const prizeType = gameType as Exclude<typeof gameType, "EuroJackpot" | "MultiMulti" | "Keno" | "Szybkie600">;
+  const generic = supportsLottoGenericPrizes(gameType);
+  const candidates: PrizeCandidate[] = [];
+  const prizes = { missing: 0, attempted: 0, pending: 0, written: 0, failed: 0 };
+  const lookup = "id,main_numbers,special_numbers,draw_date,source_type,source_ref,draw_result_reviews(reason)";
 
   try {
     for (let cursor = start; cursor <= end; cursor = addUtcDays(cursor, 1)) {
@@ -1651,12 +1646,16 @@ async function syncDrawGame(params: {
           const specialNumbers = normalizeNumberArray(result.specialResults);
 
           const { data: existing, error: lookupError } = await fromDraws<DrawResultSyncRow>(client, "draw_results")
-            .select("id, main_numbers, special_numbers, draw_date, source_type, source_ref")
+            .select(generic ? lookup : lookup + ",draw_result_tiers(tier_code,winners_count,prize_amount)")
             .eq("game_id", gameId)
             .eq("draw_system_id", drawSystemId)
             .maybeSingle();
           if (lookupError) throw new Error("Nie udało się sprawdzić zapisanego wyniku.");
 
+          if (existing?.draw_result_reviews) {
+            skipped++;
+            continue;
+          }
           const payload = {
             game_id: gameId,
             draw_system_id: drawSystemId,
@@ -1678,14 +1677,14 @@ async function syncDrawGame(params: {
           };
 
           let resultId: string;
-          if (
+          const unchanged =
             existing &&
             Date.parse(existing.draw_date) === Date.parse(drawDate) &&
             isSameNumberArray(existing.main_numbers ?? [], mainNumbers) &&
             isSameNumberArray(existing.special_numbers ?? [], specialNumbers) &&
             existing.source_type === payload.source_type &&
-            existing.source_ref === payload.source_ref
-          ) {
+            existing.source_ref === payload.source_ref;
+          if (unchanged) {
             skipped++;
             resultId = existing.id;
           } else {
@@ -1699,11 +1698,15 @@ async function syncDrawGame(params: {
             else created++;
           }
 
-          if (supportsLottoGenericPrizes(gameType)) {
+          if (!generic) {
+            if (!unchanged || needsPrizes(gameType, existing.draw_result_tiers ?? [])) {
+              candidates.push({ drawResultId: resultId, drawSystemId, time: Date.parse(drawDate) });
+            }
+          } else {
             try {
               await syncPrizeRowsForResult({
                 client,
-                gameType: prizeType,
+                gameType,
                 drawResultId: resultId,
                 drawSystemId,
                 baseUrl,
@@ -1716,6 +1719,31 @@ async function syncDrawGame(params: {
             }
           }
         }
+      }
+    }
+
+    prizes.missing = candidates.length;
+    const signal = AbortSignal.timeout(20_000);
+    for (const { drawResultId, drawSystemId } of prizeBatch(candidates)) {
+      if (signal.aborted) break;
+      prizes.attempted++;
+      try {
+        const written = await syncPrizeRowsForResult({
+          client,
+          gameType,
+          drawResultId,
+          drawSystemId,
+          baseUrl,
+          apiKey,
+          signal,
+        });
+        if (!written) prizes.pending++;
+        prizes.written += written;
+      } catch (error) {
+        prizes.failed++;
+        syncErrors.push(`Nie udało się pobrać lub zapisać progów ${gameType} #${drawSystemId}.`);
+        // Nie ponawiaj całej serii po błędzie sieci, limitu API lub bazy.
+        if (!(error instanceof ApiError && error.status === 502)) break;
       }
     }
 
@@ -1740,6 +1768,7 @@ async function syncDrawGame(params: {
             skipped,
             date_from: start.toISOString(),
             date_to: end.toISOString(),
+            ...(!generic && { prizes }),
             errors: syncErrors.slice(0, 50),
           },
         ],
@@ -1767,6 +1796,7 @@ async function syncDrawGame(params: {
             skipped,
             date_from: start.toISOString(),
             date_to: end.toISOString(),
+            ...(!generic && { prizes }),
             errors: syncErrors.slice(0, 50),
             error: errorMessage,
           },

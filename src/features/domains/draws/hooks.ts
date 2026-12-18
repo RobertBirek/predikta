@@ -71,8 +71,8 @@ type SyncCurrentResponse = {
 const CATALOG_STALE_MS = 5 * 60_000;
 const RESULTS_STALE_MS = 60_000;
 const RESULT_FIELDS =
-  "id,game_id,draw_system_id,draw_date,main_numbers,special_numbers,draw_result_reviews(reason)," +
-  "draw_result_tiers(id,tier_code,tier_label,winners_count,prize_amount,currency)";
+  "id,game_id,draw_system_id,draw_date,main_numbers,special_numbers,synced_at,draw_result_reviews(reason)," +
+  "draw_result_tiers(id,tier_code,tier_label,winners_count,prize_amount,currency,updated_at)";
 
 const RESULT_COLUMNS = RESULT_FIELDS + ",draw_games(name)";
 // Starsze importy Eurojackpot zawierają też pola techniczne odpowiedzi.

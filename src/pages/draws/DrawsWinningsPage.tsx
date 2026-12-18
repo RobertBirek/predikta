@@ -47,6 +47,11 @@ function ResultTile({ result }: { result: DrawResult }) {
   const name = result.draw_games?.name;
   const draw = "#" + result.draw_system_id;
   const pending = result.draw_result_reviews;
+  const lastTierWrite = tiers.reduce((latest, tier) => {
+    const time = tier.updated_at ? Date.parse(tier.updated_at) : NaN;
+    return time > latest ? time : latest;
+  }, 0);
+  const recordedAt = lastTierWrite || Date.parse(result.synced_at ?? "");
   const amounts = tiers.filter((t) => t.prize_amount != null);
   const count = tiers.every((t) => t.winners_count != null)
     ? tiers.reduce((sum, t) => sum + (t.winners_count ?? 0), 0)
@@ -92,6 +97,12 @@ function ResultTile({ result }: { result: DrawResult }) {
           {amounts.length === 0 && <p className="text-muted-foreground">Brak danych o kwotach</p>}
           {amounts.length > 0 && amounts.length < tiers.length && <p>Brak kwot dla części progów</p>}
         </div>
+      )}
+      {Number.isFinite(recordedAt) && (
+        <p className="text-xs text-muted-foreground">
+          {lastTierWrite ? "Ostatni zapis progów" : "Wynik pobrano"}{" "}
+          <time dateTime={new Date(recordedAt).toISOString()}>{formatDrawDateTime(new Date(recordedAt))}</time>
+        </p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-x-3 border-t pt-1 text-sm">
         {tiers.length > 0 && (

@@ -75,7 +75,10 @@ describe("draws AI explanations route", () => {
           draw_date: "2026-06-26T00:00:00Z",
           main_numbers: [1, 2, 3, 4, 5, 6],
           special_numbers: [7],
-          draw_result_tiers: [],
+          draw_result_tiers: [
+            { tier_code: "prizesValues", prize_amount: 172548.5 },
+            { tier_code: "1", prize_amount: 57.5 },
+          ],
         },
         error: null,
       })),
@@ -165,6 +168,9 @@ describe("draws AI explanations route", () => {
 
     expect(handled).toBe(true);
     expect(res.statusCode).toBe(201);
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(JSON.stringify(sent.messages)).not.toContain("prizesValues");
+    expect(JSON.stringify(sent.messages)).toContain("57.5");
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining("/functions/v1/ai-runtime"),
       expect.objectContaining({
