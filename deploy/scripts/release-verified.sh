@@ -15,6 +15,8 @@ if [[ -f deploy/compose.override.yaml ]]; then
   compose+=(-f "$PWD/deploy/compose.override.yaml")
 fi
 mkdir -p .runtime/releases
+publisher=(python3 -B deploy/scripts/lib/web_release.py)
+"${publisher[@]}" recover
 manifest=".runtime/releases/$sha-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 active=$(sed -n 's/^ADMINCORE_GIT_SHA=//p' deploy/.env)
 [[ "$active" =~ ^[0-9a-f]{40}$ ]]
@@ -38,11 +40,16 @@ verify_images() {
     if [[ $name == web ]]; then ref="predikta-web:$frontend"; fi
     image=$(docker image inspect --format '{{.Id}}' "$ref")
     cid=$("${compose[@]}" ps -q "$service")
-    [[ $(docker inspect --format '{{.State.Running}} {{.Image}} {{.Config.Image}}' "$cid") == "true $image $ref" ]]
     grep -F "$ref" "$evidence" | grep -q "^$image "
+    if [[ $name == web && $evidence == *.verified ]]; then
+      [[ $(docker inspect --format '{{.Name}}' "$cid") == /predikta-admincore-web-1 ]]
+      "${publisher[@]}" verify "$ref" "$image" "$evidence"
+      continue
+    fi
+    [[ $(docker inspect --format '{{.State.Running}} {{.Image}} {{.Config.Image}}' "$cid") == "true $image $ref" ]]
   done
 }
-mode=$(python3 -B deploy/scripts/lib/web_release.py scope "$web" "$sha")
+mode=$("${publisher[@]}" scope "$web" "$sha")
 [[ $mode =~ ^(ops|web|full)$ ]]
 echo "Tryb wydania: $mode"
 if [[ $mode != full ]]; then
@@ -81,9 +88,8 @@ if [[ $mode == web ]]; then
     sha256sum supabase/migrations/*.sql
     if [[ -f deploy/compose.override.yaml ]]; then sha256sum deploy/compose.override.yaml; fi
   } > "$manifest.candidate"
-  python3 -B deploy/scripts/lib/web_release.py "$active" "$web_ref" "$ADMINCORE_WEB_IMAGE" \
-    "$previous_id" "$candidate_id" "${compose[@]}"
-  mv "$manifest.candidate" "$manifest.verified"
+  "${publisher[@]}" release "$active" "$web_ref" "$ADMINCORE_WEB_IMAGE" \
+    "$previous_id" "$candidate_id" "$evidence" "$manifest"
   echo "Zweryfikowano WWW $sha, API $active"
   exit 0
 fi

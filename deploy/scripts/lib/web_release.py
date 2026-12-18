@@ -1,5 +1,8 @@
 """Wymiana wyłącznie WWW Predikty. Uruchamiać pod blokadą release-verified.sh."""
+import hashlib
+import io
 import json
+import tarfile
 import os
 from pathlib import Path
 import re
@@ -7,15 +10,16 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
+from dataclasses import dataclass
 
-CADDY = "caddy"
 CANONICAL = "predikta-admincore-web-1"
-INTERNAL, PROXY = "predikta_internal", "proxy"
-SITES = ({"predikta.pl", "www.predikta.pl"}, {"preview.predikta.pl"})
-SERVERS = "/config/apps/http/servers"
-ROOT = "/usr/share/nginx/html"
+ROOT = "/usr/share/nginx"
+CONF = "/etc/nginx/conf.d/default.conf"
 ENV = Path("deploy/.env")
+NGINX = "deploy/nginx/default.conf"
+LINK = b"RUN ln -s html /usr/share/nginx/current\n"
+OLD_ROOT = b"  root /usr/share/nginx/html;"
+NEW_ROOT = b"  root /usr/share/nginx/current;"
 
 
 # Porównanie z wersją WWW uwzględnia kolejne wydania bez wymiany serwera.
@@ -29,7 +33,7 @@ OPERATIONS = {
 }
 
 
-def scope(paths):
+def scope(paths, bootstrap=False):
     mode = "ops"
     for path in paths:
         if path in OPERATIONS or path.startswith(("docs/", "src/test/", "e2e/")):
@@ -37,7 +41,7 @@ def scope(paths):
         # Ten moduł jest też kopiowany do obrazu API przez Dockerfile.api.
         if path == "src/features/domains/draws/calendar.ts":
             return "full"
-        if path.startswith(("src/", "public/")) or path in ("index.html", "Dockerfile.web"):
+        if path.startswith(("src/", "public/")) or path == "index.html" or (bootstrap and path in (NGINX, "Dockerfile.web")):
             mode = "web"
         else:
             return "full"
@@ -53,90 +57,169 @@ def output(*args, data=None, timeout=60):
     return subprocess.run(args, input=data, stdout=subprocess.PIPE, check=True, timeout=timeout).stdout
 
 
-def admin(path, target=None, etag=None):
-    cmd = ["docker", "exec", "-i", CADDY, "curl", "-fsSi", "--max-time", "25",
-           "http://localhost:2019" + path]
-    if target is not None:
-        require(etag and etag.startswith('"' + SERVERS + ' '), "Brak ETag konfiguracji")
-        cmd += ["-X", "PATCH", "-H", "Content-Type: application/json", "-H", "If-Match: " + etag,
-                "--data-binary", "@-"]
-        output(*cmd, data=json.dumps(target).encode())
-        return
-    headers, body = output(*cmd, data=b"").split(b"\r\n\r\n", 1)
-    match = re.search(rb'(?im)^etag: ("[^"\r\n]+")', headers)
-    require(match, "Caddy nie zwrócił ETag")
-    return json.loads(body), match[1].decode()
+def bootstrap_change(before, after, docker_before, docker_after):
+    # Wyjątek tylko dla pierwszego przejścia. Pozostałe zmiany serwera wymagają pełnego obrazu.
+    marker = b"COPY --from=builder /app/dist /usr/share/nginx/html\n"
+    return (before.count(OLD_ROOT) == 1 and before.replace(OLD_ROOT, NEW_ROOT) == after
+            and docker_before.count(marker) == 1 and LINK not in docker_before
+            and docker_before.replace(marker, marker + LINK) == docker_after)
 
 
-def upstreams(node, path):
-    if isinstance(node, list):
-        for i, child in enumerate(node):
-            yield from upstreams(child, f"{path}/{i}")
-    elif isinstance(node, dict):
-        if node.get("handler") == "reverse_proxy":
-            pool = node.get("upstreams", [])
-            require(len(pool) == 1 and set(pool[0]) == {"dial"}, "Niejednoznaczny upstream")
-            yield path + "/upstreams/0/dial", pool[0]["dial"]
-        for key in ("handle", "routes"):
-            yield from upstreams(node.get(key), path + "/" + key)
+def classify(old, new):
+    diff = output("git", "diff", "--no-renames", "--name-only", "-z", old, new, "--")
+    paths = {os.fsdecode(p) for p in diff.split(b"\0") if p}
+    first = {NGINX, "Dockerfile.web"} <= paths and bootstrap_change(*(
+        output("git", "show", rev + ":" + path)
+        for path in (NGINX, "Dockerfile.web") for rev in (old, new)))
+    return scope(paths, first)
 
 
-def routes(servers):
-    found = {}
-    for server, config in servers.items():
-        for i, route in enumerate(config.get("routes", [])):
-            match = route.get("match", [])
-            if len(match) != 1 or set(match[0]) != {"host"}:
+def inside(cid, *args, data=None):
+    return output("docker", "exec", "-i", cid, *args, data=data or b"")
+
+
+def identity():
+    state = output("docker", "inspect", "-f", "{{.State.Running}} {{.Id}} {{.Image}}", CANONICAL)
+    running, cid, image = state.decode().split()
+    require(running == "true", "Nginx nie działa")
+    return cid, image
+
+
+def revision(ref):
+    require(re.fullmatch("predikta-web:[a-f0-9]{40}", ref), "Nieprawidłowy tag WWW")
+    return ref.split(":")[1]
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+@dataclass
+class Site:
+    files: dict
+    assets: set
+    config: bytes
+
+    def __post_init__(self):
+        match = re.search(rb'src="/(assets/index-[\w-]+\.js)"', self.files["index.html"])
+        require(match and self.assets and self.assets <= self.files.keys(), "Niepełny obraz WWW")
+        self.entry = match[1].decode()
+        require(self.entry in self.assets and self.files[self.entry], "Brak skryptu startowego")
+
+    def keeps(self, old):
+        require(all(self.files.get(f) == old.files[f] for f in old.assets),
+                "Brak lub zmiana zasobów poprzedniej wersji")
+
+    def archive(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            for name, data in self.files.items():
+                member = tarfile.TarInfo(name)
+                member.size = len(data)
+                member.mode = 0o644
+                tar.addfile(member, io.BytesIO(data))
+        return buf.getvalue()
+
+    def verify(self, cid, folder):
+        actual = inside(cid, "sh", "-ec", """
+            cd "$1"
+            test -z "$(find . ! -type f ! -type d -print)"
+            find . -type f -print0 | xargs -0 sha256sum
+        """, "verify", ROOT + "/" + folder)
+        expected = [digest(data) + "  ./" + name for name, data in self.files.items()]
+        require(sorted(actual.decode().splitlines()) == sorted(expected), "Niezgodne pliki WWW")
+
+
+def read_site(image):
+    raw = output("docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+                 "--entrypoint", "tar", image, "-cf", "-", "-C", "/", CONF[1:], "opt/web-assets.txt",
+                 ROOT[1:] + "/html", timeout=120)
+    files = {}
+    prefix = ROOT[1:] + "/html/"
+    with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+        config = tar.extractfile(CONF[1:]).read()
+        assets = set(tar.extractfile("opt/web-assets.txt").read().decode().splitlines())
+        for member in tar:
+            if member.isdir() or not member.name.startswith(prefix):
                 continue
-            for site, hosts in enumerate(SITES):
-                if set(match[0]["host"]) == hosts:
-                    require(re.fullmatch(r"[a-zA-Z0-9_-]+", server), "Nieprawidłowa nazwa serwera")
-                    pools = list(upstreams(route, f"{SERVERS}/{server}/routes/{i}"))
-                    require(site not in found and len(pools) == 1, "Niejednoznaczna trasa WWW")
-                    found[site] = pools[0]
-    require(len(found) == len(SITES), "Nie znaleziono wszystkich tras Predikty")
-    return [found[i] for i in range(len(SITES))]
+            name = member.name[len(prefix):]
+            require(member.isfile() and name not in files and not name.startswith("/")
+                    and not set(name.split("/")) & {"", ".", ".."}
+                    and not re.search(r"[\\\x00-\x1f]", name), "Nieprawidłowa ścieżka WWW")
+            files[name] = tar.extractfile(member).read()
+    return Site(files, assets, config)
 
 
-def switch(source, target):
-    # ETag całego drzewa chroni również przed zmianą kolejności tras między GET a PATCH.
-    for i in range(len(SITES) + 1):
-        servers, tag = admin(SERVERS)
-        current = routes(servers)
-        require(all(addr in (source, target) for _, addr in current), "Obca zmiana trasy WWW")
-        pending = [path for path, addr in current if addr != target]
-        if not pending:
-            return
-        require(i < len(SITES), "Nie udało się potwierdzić przełączenia")
-        admin(pending[0], target, tag)
+def active(cid):
+    target = inside(cid, "sh", "-ec", """
+        cd /usr/share/nginx
+        if test -L current; then readlink current; else test ! -e current; echo html; fi
+    """).decode().strip()
+    require(target == "html" or re.fullmatch("release-[a-f0-9]{40}", target), "Obcy katalog WWW")
+    return target
 
 
-def image_id(ref):
-    return output("docker", "image", "inspect", "-f", "{{.Id}}", ref).decode().strip()
+def verified(ref, image, evidence):
+    cid, runtime = identity()
+    folder = active(cid)
+    if folder == "html":
+        require(image == runtime, "Niezgodny obraz bazowy")
+    else:
+        require(folder == "release-" + revision(ref), "Inny aktywny katalog")
+        proof = Path(evidence).with_suffix(".runtime")
+        require(proof.read_text().strip() == runtime and
+                f"{digest(proof.read_bytes())}  {proof}" in Path(evidence).read_text().splitlines(),
+                "Brak potwierdzenia obrazu Nginx")
+    site = read_site(image)
+    site.verify(cid, folder)
+    config = inside(cid, "cat", CONF)
+    require(config == site.config or (folder == "html" and config == site.config.replace(OLD_ROOT, NEW_ROOT)),
+            "Niezgodna konfiguracja Nginx")
+    return cid, runtime, folder, site
 
 
-def check_image(name, expected):
-    actual = output("docker", "inspect", "-f", "{{.State.Running}} {{.Image}}", name)
-    require(actual.strip() == f"true {expected}".encode(), "Niezgodny obraz WWW")
+def prepare(cid, config):
+    # Jednorazowe przejście starszego kontenera. Dowiązanie początkowo wskazuje te same pliki.
+    current = inside(cid, "cat", CONF)
+    require(config.count(NEW_ROOT) == 1 and config == Path(NGINX).read_bytes(), "Niezgodny root Nginx")
+    if current == config:
+        inside(cid, "test", "-L", ROOT + "/current")
+        return
+    require(current.count(OLD_ROOT) == 1 and current.replace(OLD_ROOT, NEW_ROOT) == config
+            and active(cid) == "html", "Zmiana Nginx wymaga pełnego wdrożenia")
+    inside(cid, "sh", "-ec", """
+        cd /usr/share/nginx
+        test -L current || ln -s html current
+        conf=/etc/nginx/conf.d/default.conf
+        cp "$conf" "$conf.previous"
+        trap 'mv -f "$conf.previous" "$conf"' EXIT
+        cat > "$conf.next"
+        mv -f "$conf.next" "$conf"
+        nginx -t
+        nginx -s reload
+        trap - EXIT
+        rm "$conf.previous"
+    """, data=config)
 
 
-def fetch(host, path):
-    if host:
-        return output("docker", "exec", CADDY, "curl", "-fsS", "--max-time", "12",
-                      "-H", "Host: predikta.pl", "http://" + host + path)
-    return output("curl", "-fsS", "--max-time", "15", "https://predikta.pl" + path)
+def switch(cid, folder):
+    require(folder == "html" or re.fullmatch("release-[a-f0-9]{40}", folder), "Nieprawidłowy cel")
+    inside(cid, "sh", "-ec", """
+        cd /usr/share/nginx
+        test -f "$1/index.html"
+        ln -s "$1" "$2"
+        mv -Tf "$2" current
+    """, "switch", folder, ".next-" + os.urandom(8).hex())
+    require(active(cid) == folder, "Błąd przełączenia WWW")
 
 
-def probe(host, api, index):
-    require(fetch(host, "/") == index, "Niezgodny index.html")
-    entry = re.search(rb'src="(/assets/index-[\w-]+\.js)"', index)
-    require(entry and fetch(host, entry[1].decode()), "Brak skryptu startowego")
-    status = json.loads(fetch(host, "/api/health"))
-    require(status.get("status") == "ok" and status.get("commit") == api, "Niezgodna wersja API")
-
-
-def document(name):
-    return output("docker", "exec", name, "cat", ROOT + "/index.html")
+def probe(site, api):
+    def fetch(path):
+        return output("curl", "-fsS", "--max-time", "15", "https://predikta.pl/" + path)
+    require(fetch("") == site.files["index.html"], "Niezgodny index.html")
+    require(fetch(site.entry) == site.files[site.entry], "Niezgodny skrypt startowy")
+    health = json.loads(fetch("api/health"))
+    require(health.get("status") == "ok" and health.get("commit") == api, "Niezgodna wersja API")
 
 
 def save_web_image(old, new):
@@ -158,83 +241,99 @@ def save_web_image(old, new):
             Path(tmp.name).unlink(missing_ok=True)
 
 
-def replace(compose, ref, expected, index, api):
-    require(image_id(ref) == expected, "Zmieniła się etykieta obrazu")
-    subprocess.run([*compose, "up", "-d", "--no-deps", "--no-build", "--pull", "never",
-                    "--wait", "--wait-timeout", "120", "admincore-web"],
-                   env={**os.environ, "ADMINCORE_WEB_IMAGE": ref}, check=True, timeout=210)
-    check_image(CANONICAL, expected)
-    probe(CANONICAL, api, index)
+PENDING = Path(".runtime/releases/web.pending")
 
 
-def publish(compose, api, old, new, previous_id, candidate_id, shadow):
-    stable, temporary = CANONICAL + ":80", shadow + ":80"
-    check_image(CANONICAL, previous_id)
-    check_image(shadow, candidate_id)
-    before, after = document(CANONICAL), document(shadow)
-    for attempt in range(5):
-        try:
-            probe(shadow, api, after)
-            break
-        except subprocess.CalledProcessError:
-            if attempt == 4:
-                raise
-            time.sleep(2)
-    probe(None, api, before)
-    switch(stable, stable)
-    replacing = False
+def tagged(ref):
+    revision(ref)
+    return output("docker", "image", "inspect", "-f", "{{.Id}}", ref).decode().strip()
+
+
+def restore(record):
+    cid, old, new, previous, manifest, api = record
+    target = "release-" + revision(new)
+    require(previous in ("html", "release-" + revision(old)), "Obcy katalog przy wycofaniu")
+    require(identity()[0] == cid and active(cid) in (previous, target), "Konflikt przy wycofaniu")
+    if Path(manifest + ".verified").exists():
+        require(active(cid) == target, "Konflikt potwierdzonego wydania")
+    else:
+        print("Przywracanie poprzedniej wersji WWW", flush=True)
+        if active(cid) != previous:
+            switch(cid, previous)
+        if ("ADMINCORE_WEB_IMAGE=" + new) in ENV.read_text().splitlines():
+            save_web_image(new, old)
+        require(("ADMINCORE_WEB_IMAGE=" + old) in ENV.read_text().splitlines(), "Konflikt wersji WWW")
+        site = read_site(tagged(old))
+        site.verify(cid, previous)
+        probe(site, api)
+    PENDING.unlink()
+
+
+def publish(cid, old, new, previous, manifest, api, site):
+    record = (cid, old, new, previous, manifest, api)
+    target = "release-" + revision(new)
+    require(not PENDING.exists() and not Path(manifest + ".verified").exists(), "Niezamknięte wydanie")
+    pending = PENDING.with_suffix(".tmp")
+    pending.write_text(json.dumps(record))
+    os.replace(pending, PENDING)
     try:
-        switch(stable, temporary)
-        probe(None, api, after)
-        replacing = True
-        replace(compose, new, candidate_id, after, api)
-        switch(temporary, stable)
-        probe(None, api, after)
+        switch(cid, target)
+        probe(site, api)
         subprocess.run(["bash", "deploy/scripts/smoke-test.sh"], check=True, timeout=180)
+        require(identity()[0] == cid and active(cid) == target, "Zmiana kontenera podczas publikacji")
+        site.verify(cid, target)
         save_web_image(old, new)
+        os.replace(manifest + ".candidate", manifest + ".verified")
     except BaseException:
-        print("Wycofywanie WWW", flush=True)
-        if replacing:
-            switch(stable, temporary)
-            replace(compose, old, previous_id, before, api)
-        switch(temporary, stable)
-        probe(None, api, before)
+        restore(record)
         raise
+    PENDING.unlink()
 
 
-def release(compose, api, old, new, previous_id, candidate_id):
-    shadow = "predikta-web-stage-" + os.urandom(8).hex()
-    print("Kontener przejściowy:", shadow, flush=True)
-    cid = output("docker", "create", "--name", shadow, "--network", INTERNAL,
-                 "--restart", "unless-stopped", "--cap-drop", "ALL", "--cap-add", "CHOWN",
-                 "--cap-add", "SETUID", "--cap-add", "SETGID", "--security-opt", "no-new-privileges",
-                 candidate_id).decode().strip()
-    published = False
-    try:
-        output("docker", "network", "connect", PROXY, cid)
-        output("docker", "start", cid)
-        publish(compose, api, old, new, previous_id, candidate_id, shadow)
-        published = True
-    finally:
-        # Gdy zawiodło przywrócenie trasy, nie odcinaj ruchu od działającego kontenera.
-        try:
-            if published or all(addr == CANONICAL + ":80" for _, addr in routes(admin(SERVERS)[0])):
-                output("docker", "rm", "-f", cid)
-            else:
-                print("Pozostawiono kontener obsługujący ruch:", shadow, flush=True)
-        except Exception:
-            print("::warning::Sprawdź kontener przejściowy " + shadow, flush=True)
+def release(api, old, new, old_id, new_id, evidence, manifest):
+    require(old != new and tagged(old) == old_id and tagged(new) == new_id, "Zmiana etykiety obrazu")
+    cid, runtime, previous, before = verified(old, old_id, evidence)
+    after = read_site(new_id)
+    after.keeps(before)
+    probe(before, api)
+    prepare(cid, after.config)
+    target = "release-" + revision(new)
+    # Sprzątamy wyłącznie katalogi wcześniejszych wydań, z zachowaniem aktywnego i bazowego.
+    inside(cid, "sh", "-ec", """
+        cd /usr/share/nginx
+        test "$(readlink current)" = "$1"
+        for item in release-*; do
+            test "$item" != "$1" || continue
+            echo "$item" | grep -Eq '^release-[a-f0-9]{40}$' || continue
+            rm -rf -- "$item"
+        done
+        mkdir -m 755 "$2"
+        tar -xf - -C "$2"
+    """, "stage", previous, target, data=after.archive())
+    after.verify(cid, target)
+    proof = Path(manifest + ".runtime")
+    proof.write_text(runtime + "\n")
+    with open(manifest + ".candidate", "a") as out:
+        out.write(f"{digest(proof.read_bytes())}  {proof}\n")
+    require(tagged(new) == new_id and active(cid) == previous, "Konflikt przed przełączeniem")
+    publish(cid, old, new, previous, manifest, api, after)
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "scope":
-        diff = output("git", "diff", "--no-renames", "--name-only", "-z", *sys.argv[2:4], "--")
-        print(scope(os.fsdecode(path) for path in diff.split(b"\0") if path))
-        sys.exit(0)
-
     def interrupted(*_):
         raise SystemExit(143)
 
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGHUP, interrupted)
-    release(sys.argv[6:], *sys.argv[1:6])
+    command, *args = sys.argv[1:]
+    if command == "scope":
+        print(classify(*args))
+    elif command == "recover":
+        if PENDING.exists():
+            restore(json.loads(PENDING.read_text()))
+    elif command == "verify":
+        verified(*args)
+    elif command == "release":
+        release(*args)
+    else:
+        raise SystemExit("Nieznany tryb publikacji")

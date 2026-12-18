@@ -86,28 +86,48 @@ class WebRelease(unittest.TestCase):
     def test_scope_and_mixed_changes(self):
         ops = ["src/test/a.ts", "e2e/example.spec.ts", "deploy/scripts/lib/web_release.py"]
         self.assertEqual(web.scope(ops), "ops")
-        self.assertEqual(web.scope(ops + ["src/pages/draws/page.tsx", "Dockerfile.web"]), "web")
+        self.assertEqual(web.scope(ops + ["src/pages/draws/page.tsx", "index.html"]), "web")
         for shared in ("src/features/domains/draws/calendar.ts", "server/api.ts", "package.json",
                        "supabase/migrations/test.sql", "deploy/compose.yaml", "unknown"):
             self.assertEqual(web.scope(["src/x.tsx", shared]), "full")
 
-    def test_routing_is_scoped_and_rejects_ambiguous_routes(self):
-        def route(hosts, upstream):
-            return {"match": [{"host": list(hosts)}], "handle": [
-                {"handler": "reverse_proxy", "upstreams": [{"dial": upstream}]}]}
+    def test_only_exact_nginx_migration_is_web(self):
+        old = web.OLD_ROOT
+        after = web.NEW_ROOT
+        docker = b"COPY --from=builder /app/dist /usr/share/nginx/html\n"
+        self.assertTrue(web.bootstrap_change(old, after, docker, docker + web.LINK))
+        self.assertFalse(web.bootstrap_change(old, after + b"bad", docker, docker + web.LINK))
+        self.assertFalse(web.bootstrap_change(old, after, docker, docker + web.LINK + b"bad"))
+        for path in (web.NGINX, "Dockerfile.web"):
+            self.assertEqual(web.scope([path]), "full")
+        self.assertEqual(web.scope([web.NGINX, "Dockerfile.web"], True), "web")
 
-        routes = [route(["other.test"], "other"), route(web.SITES[1], "b"), route(web.SITES[0], "a")]
-        servers = {"srv0": {"routes": routes}}
-        found = web.routes(servers)
-        self.assertEqual([addr for _, addr in found], ["a", "b"])
-        self.assertIn("/routes/2/", found[0][0])
-        routes.append(routes[-1])
+    @staticmethod
+    def site():
+        files = {"index.html": b'<script src="/assets/index-test.js"></script>',
+                 "assets/index-test.js": b"app", "assets/history.js": b"history"}
+        return web.Site(files, {"assets/index-test.js", "assets/history.js"}, b"conf")
+
+    def test_previous_lazy_modules_must_be_byte_identical(self):
+        prev, candidate = self.site(), self.site()
+        candidate.keeps(prev)
+        candidate.files["assets/history.js"] = b"different"
         with self.assertRaises(RuntimeError):
-            web.routes(servers)
-        routes.pop()
-        routes[-1]["match"][0]["host"].append("other.test")
+            candidate.keeps(prev)
+        del candidate.files["assets/history.js"]
         with self.assertRaises(RuntimeError):
-            web.routes(servers)
+            candidate.keeps(prev)
+
+    def test_checks_every_file_before_switch(self):
+        site = self.site()
+        expected = "".join(f"{web.digest(data)}  ./{name}\n" for name, data in site.files.items()).encode()
+        with patch.object(web, "inside", return_value=expected) as run:
+            site.verify("cid", "html")
+            run.return_value += b"extra\n"
+            with self.assertRaises(RuntimeError):
+                site.verify("cid", "html")
+            with self.assertRaises(RuntimeError):
+                web.switch("cid", "../html")
 
     def test_configuration_update_is_limited_to_web(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(web, "ENV", Path(tmp) / ".env"):
@@ -117,32 +137,34 @@ class WebRelease(unittest.TestCase):
                 web.save_web_image("old", "stale")
             self.assertEqual(web.ENV.read_bytes(), b"ADMINCORE_WEB_IMAGE=new\nADMINCORE_GIT_SHA=api\n")
 
-    @patch.object(web, "save_web_image")
-    @patch.object(web, "check_image")
-    @patch.object(web, "document", side_effect=[b"old", b"new"])
-    @patch.object(web, "probe")
-    @patch.object(web, "switch")
-    @patch.object(web, "replace")
-    def test_failed_switch_restores_previous_image(self, replace, switch, probe, document, check, save):
-        replace.side_effect = [RuntimeError("health"), None]
-        with self.assertRaisesRegex(RuntimeError, "health"):
-            web.publish([], "api", "old", "new", "old_id", "new_id", "stage")
-        self.assertEqual([call.args[1] for call in replace.call_args_list], ["new", "old"])
-        switch.assert_called_with("stage:80", web.CANONICAL + ":80")
-        probe.assert_called_with(None, "api", b"old")
-        save.assert_not_called()
+    def test_smoke_failure_and_interrupted_release_restore_files_and_image(self):
+        old, new = ("predikta-web:" + c * 40 for c in "ab")
+        target = "release-" + "b" * 40
+        site = self.site()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(web, "ENV", Path(tmp) / ".env"), \
+                patch.object(web, "PENDING", Path(tmp) / "web.pending"), \
+                patch.object(web, "identity", return_value=("cid", "base")), \
+                patch.object(web, "active", return_value=target), patch.object(web, "switch") as switch, \
+                patch.object(web, "tagged"), patch.object(web, "read_site", return_value=site), \
+                patch.object(site, "verify"), patch.object(web, "probe"), \
+                patch.object(web.subprocess, "run", side_effect=RuntimeError("smoke")):
+            web.ENV.write_text("ADMINCORE_WEB_IMAGE=" + old + "\n")
+            record = ("cid", old, new, "html", tmp + "/proof", "api")
+            with self.assertRaisesRegex(RuntimeError, "smoke"):
+                web.publish(*record, site)
+            self.assertEqual([call.args[1] for call in switch.call_args_list], [target, "html"])
+            self.assertFalse(web.PENDING.exists())
+            web.PENDING.touch()
+            web.save_web_image(old, new)
+            web.restore(record)
+            self.assertEqual(web.ENV.read_text(), "ADMINCORE_WEB_IMAGE=" + old + "\n")
+            self.assertFalse(web.PENDING.exists())
 
-    @patch.object(web, "probe")
-    @patch.object(web, "check_image")
-    @patch.object(web, "image_id", return_value="candidate")
-    @patch.object(web.subprocess, "run")
-    def test_compose_targets_only_web(self, run, image, check, probe):
-        web.replace(["docker", "compose"], "tag", "candidate", b"index", "api")
-        command = run.call_args.args[0]
-        self.assertIn("--no-deps", command)
-        self.assertIn("--wait", command)
-        self.assertEqual(command[-1], "admincore-web")
-        self.assertNotIn("db", command)
+    def test_recovery_rejects_replaced_container(self):
+        with patch.object(web, "identity", return_value=("other", "base")), patch.object(web, "switch") as swap:
+            with self.assertRaisesRegex(RuntimeError, "Konflikt"):
+                web.restore(("cid", "predikta-web:" + "a"*40, "predikta-web:" + "b"*40, "html", "proof", "api"))
+            swap.assert_not_called()
 
 
 if __name__ == "__main__":
