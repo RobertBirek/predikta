@@ -95,3 +95,73 @@ it.skipIf(process.env.PREDIKTA_TEST_DIRECT_REST !== "1" || !isIntegrationAvailab
     }
   },
 );
+
+it.skipIf(process.env.PREDIKTA_TEST_DIRECT_REST !== "1" || !isIntegrationAvailable())(
+  "przypisuje progi do właściwego losowania i sumuje kwoty również za limitem REST",
+  async () => {
+    const { fetchTicketDraws, fetchTicketHistory, fetchTicketSummary } = await import("@/features/domains/draws/hooks");
+    const client = getServiceClient();
+    const { data: game } = await client.from("draw_games").select("*").eq("key", "lotto").single().throwOnError();
+    const start = Date.now() - 2000 * 60000;
+    const rows = Array.from({ length: 1002 }, (_, i) => ({
+      id: crypto.randomUUID(),
+      game_id: game.id,
+      draw_system_id: 930000000 + i,
+      draw_date: new Date(start + i * 60000).toISOString(),
+      main_numbers: i % 500 === 1 ? [1, 2, 3, 7, 8, 9] : [1, 2, 7, 8, 9, 10],
+      special_numbers: [],
+      dedupe_key: crypto.randomUUID(),
+    }));
+    const ticket = {
+      id: "test",
+      user_id: "test",
+      game_id: game.id,
+      main_numbers: [1, 2, 3, 4, 5, 6],
+      special_numbers: [],
+      generation_mode: "random",
+      filters_json: {},
+      ai_used: false,
+      disclaimer_shown: true,
+      comparison_group_id: null,
+      created_at: rows[0].draw_date,
+      updated_at: rows[0].draw_date,
+    };
+    await client.from("draw_results").insert(rows).throwOnError();
+    try {
+      const latest = rows[1001];
+      for (const [index, amount] of [
+        [1, 10.1],
+        [501, 12.2],
+        [1001, 15.3],
+      ]) {
+        await savePrizeTiers(client, rows[index].id, [
+          { tierCode: "4", tierLabel: "Stopień 4", winnersCount: 27, prizeAmount: amount },
+          { tierCode: "2", tierLabel: "Stopień 2", winnersCount: 1, prizeAmount: 500 },
+          { tierCode: "1", tierLabel: "Stopień 1", winnersCount: 0, prizeAmount: 0 },
+        ]);
+      }
+      const [current] = await fetchTicketDraws([game.id]);
+      expect(current.draw_results).toHaveLength(7);
+      expect(current.draw_results[0].draw_result_tiers).toHaveLength(2);
+      expect(current.draw_results[1].draw_result_tiers).toEqual([]);
+      const older = await fetchTicketHistory(game.id, ticket.created_at, latest.draw_date, 99);
+      expect(older[4].draw_result_tiers).toEqual(
+        expect.arrayContaining([expect.objectContaining({ prize_amount: 12.2 })]),
+      );
+      const summary = () => fetchTicketSummary(ticket, game, latest, new AbortController().signal);
+      expect(await summary()).toEqual({ total: 1001, priced: 3, unknown: 0, cents: 3760 });
+      await client.from("draw_result_reviews").insert({ result_id: rows[501].id, reason: "tiers" }).throwOnError();
+      expect(await summary()).toEqual({ total: 1001, priced: 2, unknown: 1, cents: 2540 });
+    } finally {
+      for (let i = 0; i < rows.length; i += 100)
+        await client
+          .from("draw_results")
+          .delete()
+          .in(
+            "id",
+            rows.slice(i, i + 100).map((row) => row.id),
+          )
+          .throwOnError();
+    }
+  },
+);

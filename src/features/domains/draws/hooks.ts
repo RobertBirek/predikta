@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { summarizePrizes, ticketPrize } from "./ticketPrizes";
 import { TICKET_HISTORY_SIZE, type TicketDraw, type TicketGame } from "./ticketChecks";
 import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -42,6 +43,7 @@ type DrawsQuery<T = unknown> = PromiseLike<DrawsQueryResponse<T>> & {
   lt: (column: string, value: unknown) => DrawsQuery<T>;
   lte: (column: string, value: unknown) => DrawsQuery<T>;
   not: (column: string, operator: string, value: unknown) => DrawsQuery<T>;
+  abortSignal: (signal: AbortSignal) => DrawsQuery<T>;
   single: () => Promise<DrawsQueryResponse<T>>;
   maybeSingle: () => Promise<DrawsQueryResponse<T>>;
 };
@@ -206,7 +208,8 @@ export function useGeneratedSets(limit = 20, offset = 0) {
 }
 
 const TICKET_DRAW_FIELDS =
-  "id,game_id,draw_date,draw_system_id,main_numbers,special_numbers,draw_result_reviews(reason)";
+  "id,game_id,draw_date,draw_system_id,main_numbers,special_numbers,draw_result_reviews(reason)," +
+  "draw_result_tiers(tier_code,prize_amount,currency)";
 type GameWithResults = TicketGame & { draw_results: TicketDraw[] };
 
 // Jedno zapytanie dla wszystkich widocznych kuponów, bez przesyłania ich liczb.
@@ -221,6 +224,7 @@ export async function fetchTicketDraws(gameIds: string[]) {
     )
     .in("id", gameIds)
     .lte("draw_results.draw_date", "now")
+    .gt("draw_results.draw_result_tiers.prize_amount", 0)
     .order("draw_date", order)
     .order("id", order)
     .limit(TICKET_HISTORY_SIZE + 2, { referencedTable: "draw_results" });
@@ -248,6 +252,7 @@ export async function fetchTicketHistory(gameId: string, saved: string, latest: 
     .eq("game_id", gameId)
     .gt("draw_date", saved)
     .lte("draw_date", latest)
+    .gt("draw_result_tiers.prize_amount", 0)
     .order("draw_date", { ascending: false })
     .order("id", { ascending: false })
     .range(start, start + TICKET_HISTORY_SIZE);
@@ -270,6 +275,64 @@ export function useTicketHistory(ticket: GeneratedSet, latest: TicketDraw, page:
     ],
     queryFn: () => fetchTicketHistory(ticket.game_id, ticket.created_at, latest.draw_date, page),
     refetchInterval: RESULTS_STALE_MS,
+  });
+}
+
+// Podsumowanie od zapisu. Czytamy kolejne strony tylko na żądanie, bez zapisu liczb w kluczu zapytania.
+export async function fetchTicketSummary(
+  ticket: GeneratedSet,
+  game: TicketGame,
+  latest: TicketDraw,
+  signal: AbortSignal,
+) {
+  let summary = summarizePrizes(ticket, game, []);
+  let total: number | undefined;
+  let offset = 0;
+  do {
+    const { data, error, count } = await fromDraws<TicketDraw[]>("draw_results")
+      .select(TICKET_DRAW_FIELDS, { count: "exact" })
+      .eq("game_id", game.id)
+      .gt("draw_date", ticket.created_at)
+      .lte("draw_date", latest.draw_date)
+      .gt("draw_result_tiers.prize_amount", 0)
+      .order("draw_date", { ascending: false })
+      .order("id", { ascending: false })
+      .range(offset, offset + 499)
+      .abortSignal(signal);
+    if (error) throw error;
+    if (
+      !data?.length ||
+      count == null ||
+      (offset === 0 && data[0].id !== latest.id) ||
+      (total != null && total !== count)
+    )
+      throw new Error("Historia losowań zmieniła się podczas pobierania.");
+    total = count;
+    summary = summarizePrizes(ticket, game, data, summary);
+    offset += data.length;
+  } while (offset < total);
+  if (summary.total !== total) throw new Error("Niepełna historia losowań.");
+  return summary;
+}
+
+export function useTicketSummary(ticket: GeneratedSet, game: TicketGame, draws: TicketDraw[], enabled: boolean) {
+  const latest = draws[0];
+  return useQuery({
+    queryKey: [
+      "draws",
+      "results",
+      "ticket-summary",
+      ticket.id,
+      ticket.updated_at,
+      game.id,
+      latest.id,
+      latest.draw_date,
+      // Uzupełnienie progów może zmienić sumę bez zmiany numeru ostatniego losowania.
+      draws.map((draw) => ticketPrize(ticket, game, draw)),
+    ],
+    queryFn: ({ signal }) => fetchTicketSummary(ticket, game, latest, signal),
+    enabled,
+    retry: 1,
   });
 }
 

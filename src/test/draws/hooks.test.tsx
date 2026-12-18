@@ -240,7 +240,9 @@ it("pobiera wyniki dla widocznych gier, bez osobnego zapytania dla każdego kupo
   expect(urls[0].searchParams.get("id")).toBe("in.(a,b)");
   expect(urls[0].searchParams.get("draw_results.limit")).toBe("7");
   expect(urls[0].searchParams.get("draw_results.draw_date")).toBe("lte.now");
-  expect(urls[0].searchParams.get("select")).not.toMatch(/raw_payload|draw_result_tiers|user_id/);
+  expect(urls[0].searchParams.get("select")).not.toMatch(/raw_payload|winners_count|user_id/);
+  expect(urls[0].searchParams.get("select")).toContain("draw_result_tiers(tier_code,prize_amount,currency)");
+  expect(urls[0].searchParams.get("draw_results.draw_result_tiers.prize_amount")).toBe("gt.0");
   await act(async () => {
     await draws.invalidateDrawImport(client);
   });

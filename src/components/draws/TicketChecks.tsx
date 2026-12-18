@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TicketAmount, TicketSummary } from "./TicketAmounts";
 import { Link } from "react-router-dom";
 import { ChevronDown, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -59,7 +60,7 @@ function Picks({ numbers, hits, label }: { numbers: number[]; hits: number[]; la
   );
 }
 
-function EarlierDraws({ ticket, draws }: { ticket: GeneratedSet; draws: TicketDraw[] }) {
+function EarlierDraws({ ticket, game, draws }: { ticket: GeneratedSet; game: TicketGame; draws: TicketDraw[] }) {
   // Po przejściu na starsze strony nowy wynik nie powinien przesuwać czytanej listy.
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
@@ -112,7 +113,10 @@ function EarlierDraws({ ticket, draws }: { ticket: GeneratedSet; draws: TicketDr
               {previous.map((draw) => (
                 <li className="flex flex-wrap items-center justify-between gap-x-3 py-1" key={draw.id}>
                   <DrawLink draw={draw} />
-                  <span className="tabular-nums">{score(ticket, ticketMatch(ticket, draw))}</span>
+                  <div className="flex flex-wrap gap-x-3">
+                    <span className="tabular-nums">{score(ticket, ticketMatch(ticket, draw))}</span>
+                    <TicketAmount ticket={ticket} game={game} draw={draw} />
+                  </div>
                 </li>
               ))}
             </ul>
@@ -225,9 +229,13 @@ export function TicketChecks({
                 <span className="text-muted-foreground">Ostatnie losowanie</span>
                 <DrawLink draw={latest} />
               </div>
-              <strong className="tabular-nums">{score(ticket, match)}</strong>
+              <div className="flex flex-wrap items-baseline gap-x-3">
+                <strong className="tabular-nums">{score(ticket, match)}</strong>
+                <TicketAmount ticket={ticket} game={game} draw={latest} />
+              </div>
             </div>
-            {draws.length > 1 && <EarlierDraws ticket={ticket} draws={draws} />}
+            <TicketSummary ticket={ticket} game={game} draws={draws} />
+            {draws.length > 1 && <EarlierDraws ticket={ticket} game={game} draws={draws} />}
           </div>
         ))}
       <TicketAlert ticket={ticket} valid={!!valid} />

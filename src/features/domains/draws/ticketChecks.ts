@@ -1,4 +1,4 @@
-import type { DrawGame, DrawResult, GeneratedSet } from "./types";
+import type { DrawGame, DrawResult, DrawResultTier, GeneratedSet } from "./types";
 import { ticketLimits } from "./utils";
 
 export type TicketGame = Pick<
@@ -17,7 +17,9 @@ export type TicketGame = Pick<
 export type TicketDraw = Pick<
   DrawResult,
   "id" | "game_id" | "draw_date" | "draw_system_id" | "main_numbers" | "special_numbers" | "draw_result_reviews"
->;
+> & {
+  draw_result_tiers?: Pick<DrawResultTier, "tier_code" | "prize_amount" | "currency">[];
+};
 export const TICKET_HISTORY_SIZE = 5;
 
 function inRange(numbers: number[], min: number | null, max: number | null) {
@@ -28,10 +30,16 @@ function inRange(numbers: number[], min: number | null, max: number | null) {
 }
 
 export function validTicket(ticket: GeneratedSet, game: TicketGame) {
+  return Number.isFinite(Date.parse(ticket.created_at)) && validTicketNumbers(ticket, game);
+}
+
+export function validTicketNumbers(
+  ticket: Pick<GeneratedSet, "game_id" | "main_numbers" | "special_numbers">,
+  game: TicketGame,
+) {
   const { min, max } = ticketLimits(game);
   return (
     ticket.game_id === game.id &&
-    Number.isFinite(Date.parse(ticket.created_at)) &&
     ticket.main_numbers.length >= min &&
     ticket.main_numbers.length <= max &&
     ticket.special_numbers.length === game.special_numbers_count &&

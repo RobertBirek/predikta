@@ -24,6 +24,7 @@ vi.mock("@/features/domains/draws/hooks", () => ({
   useGeneratedSets: (...args: unknown[]) => mockUseGeneratedSets(...args),
   useSetTicketAlert: () => mockAlerts(),
   useTicketDraws: (...args: unknown[]) => mockChecks(...args),
+  useTicketSummary: () => ({}),
   useTicketHistory: (...args: unknown[]) => mockHistory(...args),
   useDeleteGeneratedSet: () => mockUseDeleteGeneratedSet(),
   useDrawAiConsent: () => mockUseDrawAiConsent(),
@@ -125,6 +126,52 @@ describe("DrawsTicketsPage", () => {
     render(page);
     expect(screen.getByRole("alert")).toHaveTextContent("Nie udało się zmienić powiadomień");
     expect(screen.getByRole("combobox")).toHaveValue("0");
+  });
+
+  it("przelicza kwoty i niepełną sumę po uzupełnieniu progów", () => {
+    const ticket = mockUseGeneratedSets().data[0];
+    mockUseGeneratedSets.mockReturnValue({ data: [{ ...ticket, special_numbers: [] }] });
+    const result = {
+      ...draw,
+      main_numbers: [1, 2, 3, 7, 8, 9],
+      special_numbers: [],
+      draw_result_tiers: [{ tier_code: "4", currency: "PLN", prize_amount: 35 }],
+    };
+    const update = (amount: number | null) =>
+      mockChecks.mockReturnValue({
+        data: [
+          {
+            ...game,
+            key: "lotto",
+            special_numbers_count: 0,
+            draw_results: [
+              result,
+              {
+                ...result,
+                id: "older",
+                draw_system_id: 9,
+                draw_date: "2026-06-26T21:00:00Z",
+                draw_result_tiers: [{ tier_code: "4", currency: "PLN", prize_amount: amount }],
+              },
+            ],
+          },
+        ],
+      });
+    update(null);
+    const { rerender } = render(page);
+    expect(screen.getByText(/35,00/)).toBeVisible();
+    fireEvent.click(screen.getByText("Poprzednie losowania"));
+    expect(screen.getByText(/Brak kwoty/)).toBeVisible();
+    fireEvent.click(screen.getByText("Podsumowanie od zapisu"));
+    expect(screen.getByText(/Suma jest niepełna/)).toBeVisible();
+    update(25.15);
+    rerender(
+      <MemoryRouter>
+        <DrawsTicketsPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/60,15/)).toBeVisible();
+    expect(screen.queryByText(/Suma jest niepełna/)).toBeNull();
   });
 
   it("automatycznie porównuje osobne pule i linkuje do właściwej gry", () => {

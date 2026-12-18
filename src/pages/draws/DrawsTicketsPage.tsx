@@ -85,7 +85,7 @@ export default function DrawsTicketsPage() {
     <div className="space-y-4">
       <PageHeader
         title="Moje kupony"
-        description="Porównujemy liczby z losowaniami tej samej gry po zapisaniu kuponu. Widok odświeża się co minutę. Trafienia nie potwierdzają wygranej."
+        description="Co minutę sprawdzamy losowania od zapisu kuponu. Kwoty z tabel dotyczą jednego zestawu przy podstawowej stawce. Nie potwierdzają udziału ani wypłaty i nie zmieniają bilansu."
       />
       {!sets.isError && checks.isError && (
         <p role="alert">
