@@ -361,7 +361,7 @@ describe("DrawsTicketsPage", () => {
     expect(mockNavigate).toHaveBeenNthCalledWith(1, "/draws/generator?game_id=game-1&numbers=1,2,3,4,5,6&special=7");
     expect(mockNavigate).toHaveBeenNthCalledWith(
       2,
-      "/draws/journal?game_id=game-1&numbers=1%2C2%2C3%2C4%2C5%2C6&special=7&ticket=set-1",
+      "/draws/plays?game_id=game-1&numbers=1%2C2%2C3%2C4%2C5%2C6&special=7&ticket=set-1",
     );
   });
 

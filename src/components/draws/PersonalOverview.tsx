@@ -66,7 +66,7 @@ export function PersonalOverview() {
             )}
           </>
         )}
-        <Link className="inline-block underline" to="/draws/journal">
+        <Link className="inline-block underline" to="/draws/plays">
           Otwórz dziennik
         </Link>
       </div>

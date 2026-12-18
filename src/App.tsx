@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate, useLocation } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -135,6 +135,11 @@ const DrawsSync = lazy(() => import("@/pages/draws/DrawsSyncPage"));
 const DrawsSettings = lazy(() => import("@/pages/admin/draws/DrawsSettingsPage"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 
+function JournalRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: "/draws/plays", search }} replace />;
+}
+
 const App = () => (
   <AuthProvider>
     <BrandingProvider>
@@ -215,7 +220,7 @@ const App = () => (
                           <Route path="/draws/ai" element={<DrawsAi />} />
                           <Route path="/draws/favorites" element={<DrawsFavorites />} />
                           <Route path="/draws/tickets" element={<DrawsTickets />} />
-                          <Route path="/draws/journal" element={<Navigate to="/draws/plays" replace />} />
+                          <Route path="/draws/journal" element={<JournalRedirect />} />
                           <Route path="/draws/plays" element={<DrawsMyPlays />} />
                           <Route path="/draws/analytics-lab" element={<DrawsAnalyticsLab />} />
                           <Route path="/draws/catalog" element={<DrawsCatalog />} />

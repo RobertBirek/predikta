@@ -82,6 +82,16 @@ export default function DrawsMyPlaysPage() {
 
   const [title, setTitle] = useState("");
   const [numbers, setNumbers] = useState(prefillNumbers ?? "");
+  const [special, setSpecial] = useState(searchParams.get("special") ?? "");
+  const ticketId = searchParams.get("ticket");
+  const linked =
+    entryGame === prefillGameId &&
+    numbers === prefillNumbers &&
+    special === (searchParams.get("special") ?? "") &&
+    ticketId &&
+    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(ticketId)
+      ? ticketId
+      : undefined;
   const [cost, setCost] = useState("");
   const [winAmount, setWinAmount] = useState("");
   const [status, setStatus] = useState<JournalEntryStatus>("draft");
@@ -96,9 +106,11 @@ export default function DrawsMyPlaysPage() {
 
   const handleCreateEntry = async () => {
     if (!entryGame || !title.trim() || !numbers.trim() || !playDate || createEntry.isPending) return;
+    const extra = special.trim() ? special.split(",").map((n) => Number(n.trim())) : [];
     const mainNumbers = numbers.split(",").map((n) => Number(n.trim()));
     if (
-      mainNumbers.some((n) => !Number.isSafeInteger(n) || n < 1) ||
+      new Set(extra).size !== extra.length ||
+      [...extra, ...mainNumbers].some((n) => !Number.isSafeInteger(n) || n < 1) ||
       new Set(mainNumbers).size !== mainNumbers.length
     ) {
       toast.error("Podaj różne dodatnie liczby całkowite oddzielone przecinkami.");
@@ -109,6 +121,8 @@ export default function DrawsMyPlaysPage() {
         game_id: entryGame,
         title: title.trim(),
         main_numbers: mainNumbers,
+        special_numbers: extra,
+        ticket_id: linked,
         play_date: warsawMidnight(new Date(playDate)),
         cost: cost ? Number(cost) : undefined,
         win_amount: winAmount ? Number(winAmount) : undefined,
@@ -154,6 +168,7 @@ export default function DrawsMyPlaysPage() {
     setTitle("");
     setPlayDate(today);
     setNumbers("");
+    setSpecial("");
     setCost("");
     setWinAmount("");
     setStatus("draft");
@@ -338,13 +353,14 @@ export default function DrawsMyPlaysPage() {
               gameNames.get(e.game_id) ?? "",
               e.title,
               e.main_numbers.join(" "),
+              e.special_numbers?.join(" ") ?? "",
               e.cost?.toFixed(2) ?? "",
               e.win_amount?.toFixed(2) ?? "",
               e.status,
             ]);
             exportToCSV(
               `moje-gry-${today}.csv`,
-              ["Data", "Gra", "Tytuł", "Liczby", "Koszt", "Wygrana", "Status"],
+              ["Data", "Gra", "Tytuł", "Liczby", "Dodatkowe", "Koszt", "Wygrana", "Status"],
               rows,
             );
             toast.success("Dane wyeksportowane");
@@ -525,6 +541,15 @@ export default function DrawsMyPlaysPage() {
                   className="w-full rounded border px-3 py-2 text-sm font-mono bg-background"
                 />
               </div>
+              <label className="text-xs text-muted-foreground">
+                Dodatkowe liczby
+                <input
+                  value={special}
+                  onChange={(e) => setSpecial(e.target.value)}
+                  placeholder="np. 2,8"
+                  className="mt-1 w-full rounded border px-3 py-2 text-sm font-mono bg-background text-foreground"
+                />
+              </label>
               <div>
                 <label htmlFor="play-cost" className="text-xs text-muted-foreground block mb-1">
                   Koszt (zł)
@@ -596,6 +621,11 @@ export default function DrawsMyPlaysPage() {
                 />
               </div>
             </div>
+            {linked && (
+              <p className="text-sm">
+                Wpis połączony z kuponem #{linked.slice(0, 8)}. Zmiana gry lub liczb odłączy kupon.
+              </p>
+            )}
             <button
               type="submit"
               disabled={createEntry.isPending || !entryGame || !playDate || !title.trim() || !numbers.trim()}
@@ -658,6 +688,11 @@ export default function DrawsMyPlaysPage() {
                       ) : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-muted-foreground">
+                      {e.tags
+                        ?.filter((t) => typeof t === "string" && /^ticket:[a-f0-9-]{36}$/i.test(t))
+                        .map((tag) => (
+                          <span key={tag}>Kupon #{tag.slice(7, 15)}</span>
+                        ))}
                       <span>{e.play_date ? formatDate(e.play_date) : "Brak daty"}</span>
                       {e.cost != null && e.cost > 0 && <span>Koszt: {formatCurrency(e.cost)}</span>}
                       {e.win_amount != null && e.win_amount > 0 && (

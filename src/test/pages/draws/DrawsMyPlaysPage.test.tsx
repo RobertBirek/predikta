@@ -73,6 +73,26 @@ describe("DrawsMyPlaysPage", () => {
     mockUseDeleteUserTransaction.mockReturnValue({ mutateAsync: vi.fn(), isPending: false });
   });
 
+  it.each([true, false])("wpis z kuponu zachowuje powiązanie tylko przy zgodnych liczbach (%s)", async (same) => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    const mutateAsync = vi.fn().mockResolvedValue({});
+    mockUseCreateJournalEntry.mockReturnValue({ mutateAsync });
+    render(
+      <MemoryRouter initialEntries={["/draws/plays?game_id=game-1&numbers=1,2,3,4,5,6&special=7&ticket=" + id]}>
+        <DrawsMyPlaysPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByLabelText("Dodatkowe liczby")).toHaveValue("7");
+    fireEvent.change(screen.getByLabelText(/^Tytuł/), { target: { value: "Wpis" } });
+    if (!same) fireEvent.change(screen.getByLabelText("Dodatkowe liczby"), { target: { value: "8" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz grę" }));
+    await waitFor(() =>
+      expect(mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ ticket_id: same ? id : undefined, special_numbers: [same ? 7 : 8] }),
+      ),
+    );
+  });
+
   it("renders wallet summary and journal entries", () => {
     render(
       <MemoryRouter>

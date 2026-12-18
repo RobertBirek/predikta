@@ -34,7 +34,7 @@ function toJournalUrl(set: GeneratedSetWithGame) {
     params.set("special", set.special_numbers.join(","));
   }
   params.set("ticket", set.id);
-  return `/draws/journal?${params.toString()}`;
+  return `/draws/plays?${params.toString()}`;
 }
 
 const generationModes = new Map([
