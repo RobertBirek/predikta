@@ -76,7 +76,7 @@ verify_images() {
   done
 }
 mode=$("${publisher[@]}" scope "$latest" "$sha")
-[[ $mode =~ ^(ops|web|api|full)$ ]]
+[[ $mode =~ ^(ops|web|api|app|full)$ ]]
 echo "Tryb wydania: $mode"
 if [[ $mode != full ]]; then
   evidence=$(proof_for "$active")
@@ -92,56 +92,64 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 (umask 022; git archive "$sha" | tar -xf - -C "$scratch")
 build=(docker compose --env-file "$PWD/deploy/.env" -f "$scratch/deploy/compose.yaml")
-if [[ $mode == api ]]; then
-  candidate="predikta-api:$sha"
-  ADMINCORE_API_IMAGE="$candidate" "${build[@]}" build admincore-api
-  [[ $(git rev-parse HEAD) == "$sha" ]]
-  verify_images "$active" "$evidence" "$web"
-  previous_id=$(docker image inspect -f '{{.Id}}' "predikta-api:$active")
-  candidate_id=$(docker image inspect -f '{{.Id}}' "$candidate")
+api_image="predikta-api:$active"
+web_image=$web_ref
+if [[ $mode == api || $mode == app ]]; then
+  api_image="predikta-api:$sha"
+  ADMINCORE_API_IMAGE="$api_image" "${build[@]}" build admincore-api
+  old_api_id=$(docker image inspect -f '{{.Id}}' "predikta-api:$active")
+  api_id=$(docker image inspect -f '{{.Id}}' "$api_image")
   # Zadania działają na poprzednim obrazie. Współdzielone narzędzia muszą pozostać identyczne.
-  for id in "$previous_id" "$candidate_id"; do
+  for id in "$old_api_id" "$api_id"; do
     docker run --rm --network none --read-only --cap-drop ALL --entrypoint sha256sum "$id" \
       /app/backup-archive-crypto.js /app/backup-health.sh > "$scratch/${id}.sha256"
   done
-  cmp "$scratch/$previous_id.sha256" "$scratch/$candidate_id.sha256"
-  printf 'admincore-api %s predikta-api:%s\n' "$previous_id" "$active" > "$manifest.previous"
-  {
-    echo "$sha"
-    docker image inspect --format '{{.Id}} {{json .RepoTags}}' "$web_ref" "$candidate" "$functions_ref"
-    sha256sum supabase/migrations/*.sql
-    if [[ -f deploy/compose.override.yaml ]]; then sha256sum deploy/compose.override.yaml; fi
-  } > "$manifest.candidate"
-  "${api_publisher[@]}" publish "$active" "$sha" "$previous_id" "$candidate_id" "$manifest" "${compose[@]}"
-  echo "Zweryfikowano API $sha, WWW $web"
-  exit 0
+  cmp "$scratch/$old_api_id.sha256" "$scratch/$api_id.sha256"
 fi
-export ADMINCORE_WEB_IMAGE="predikta-web:$sha"
-if [[ $mode == web ]]; then
-  # Każda awaria tej ścieżki kończy wydanie. Nigdy nie przechodź awaryjnie do pełnego up.
-  previous_id=$(docker image inspect -f '{{.Id}}' "$web_ref")
+if [[ $mode == web || $mode == app ]]; then
+  web_image="predikta-web:$sha"
+  web_proof=$(proof_for "$web")
+  old_web_id=$(docker image inspect -f '{{.Id}}' "$web_ref")
   [[ ! -e "$scratch/previous-assets" ]]
   mkdir -m 755 "$scratch/previous-assets"
-  docker run --rm --network none --read-only --cap-drop ALL --entrypoint sh "$previous_id" -ec '
+  docker run --rm --network none --read-only --cap-drop ALL --entrypoint sh "$old_web_id" -ec '
     cd /usr/share/nginx/html
     if test -f /opt/web-assets.txt; then tar -cf - -T /opt/web-assets.txt; else tar -cf - assets; fi
   ' | (umask 022; tar -xf - --strip-components=1 --no-same-owner -C "$scratch/previous-assets")
-  "${build[@]}" build admincore-web
+  ADMINCORE_WEB_IMAGE="$web_image" "${build[@]}" build admincore-web
+  web_id=$(docker image inspect -f '{{.Id}}' "$web_image")
+  web_args=("$web_ref" "$web_image" "$old_web_id" "$web_id" "$web_proof")
+fi
+if [[ $mode != full ]]; then
+  # Jeden manifest i jeden punkt zatwierdzenia. Błąd nigdy nie uruchamia pełnego up.
   [[ $(git rev-parse HEAD) == "$sha" ]]
   verify_images "$active" "$evidence" "$web"
-  candidate_id=$(docker image inspect -f '{{.Id}}' "$ADMINCORE_WEB_IMAGE")
-  printf 'admincore-web %s %s\n' "$previous_id" "$web_ref" > "$manifest.previous"
+  {
+    if [[ $mode != api ]]; then
+      printf 'admincore-web %s %s\n' "$old_web_id" "$web_ref"
+      [[ $(docker image inspect -f '{{.Id}}' "$web_image") == "$web_id" ]]
+    fi
+    if [[ $mode != web ]]; then
+      printf 'admincore-api %s predikta-api:%s\n' "$old_api_id" "$active"
+      [[ $(docker image inspect -f '{{.Id}}' "$api_image") == "$api_id" ]]
+      api_args=("$active" "$sha" "$old_api_id" "$api_id" "$manifest")
+    fi
+  } > "$manifest.previous"
   {
     echo "$sha"
-    docker image inspect --format '{{.Id}} {{json .RepoTags}}' "$ADMINCORE_WEB_IMAGE" "predikta-api:$active" "$functions_ref"
+    docker image inspect --format '{{.Id}} {{json .RepoTags}}' "$web_image" "$api_image" "$functions_ref"
     sha256sum supabase/migrations/*.sql
     if [[ -f deploy/compose.override.yaml ]]; then sha256sum deploy/compose.override.yaml; fi
   } > "$manifest.candidate"
-  "${publisher[@]}" release "$active" "$web_ref" "$ADMINCORE_WEB_IMAGE" \
-    "$previous_id" "$candidate_id" "$evidence" "$manifest"
-  echo "Zweryfikowano WWW $sha, API $active"
+  case $mode in
+    web) "${publisher[@]}" release "$active" "${web_args[@]}" "$manifest" ;;
+    api) "${api_publisher[@]}" publish "${api_args[@]}" "${compose[@]}" ;;
+    app) "${api_publisher[@]}" app "${api_args[@]}" "${web_args[@]}" "${compose[@]}" ;;
+  esac
+  echo "Zweryfikowano API ${api_image#*:}, WWW ${web_image#*:}"
   exit 0
 fi
+export ADMINCORE_WEB_IMAGE="predikta-web:$sha"
 export ADMINCORE_GIT_SHA="$sha"
 export ADMINCORE_API_IMAGE="predikta-api:$sha" ADMINCORE_FUNCTIONS_IMAGE="predikta-functions:$sha"
 "${build[@]}" build admincore-web admincore-api functions

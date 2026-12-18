@@ -1,4 +1,4 @@
-"""Publikacja samego API pod blokadą release-verified.sh."""
+"""Publikacja API samodzielnie lub z WWW pod blokadą release-verified.sh."""
 import json
 import os
 from pathlib import Path
@@ -6,9 +6,9 @@ import re
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 
+import web_release as web
 from web_release import inside, output, require
 
 WEB = "predikta-admincore-web-1"
@@ -127,24 +127,11 @@ def drain(name):
     raise RuntimeError("API nadal obsługuje żądania lub zadania")
 
 
-def settings(old, new):
-    require(ENV.is_file() and not ENV.is_symlink(), "Nieprawidłowa konfiguracja")
-    before = data = ENV.read_bytes()
-    for key, src, dest in (("ADMINCORE_API_IMAGE", tag(old), tag(new)), ("ADMINCORE_GIT_SHA", old, new)):
-        pattern = rb"^" + key.encode() + rb"=(.*)$"
-        require(re.findall(pattern, data, re.M) == [src.encode()], "Konflikt konfiguracji " + key)
-        data = re.sub(pattern, (key + "=" + dest).encode(), data, flags=re.M)
-    with tempfile.NamedTemporaryFile(dir=ENV.parent, delete=False) as tmp:
-        try:
-            meta = ENV.stat()
-            os.fchown(tmp.fileno(), meta.st_uid, meta.st_gid)
-            tmp.write(data)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-            require(ENV.read_bytes() == before, "Konflikt zapisu konfiguracji")
-            os.replace(tmp.name, ENV)
-        finally:
-            Path(tmp.name).unlink(missing_ok=True)
+def settings(old, new, frontend=None):
+    changes = [("ADMINCORE_API_IMAGE", tag(old), tag(new)), ("ADMINCORE_GIT_SHA", old, new)]
+    if frontend:
+        changes.append(("ADMINCORE_WEB_IMAGE", *frontend))
+    web.save_settings(ENV, changes)
 
 
 def compose_api(compose, sha, expected, *args):
@@ -170,19 +157,44 @@ def cleanup(stage, sha, expected):
             output("docker", "stop", "-t", "90", stage, timeout=110)
         output("docker", "rm", stage)
     route(stage, SERVICE, sha, instance)
+
+
+def finish(stage, sha, expected, frontend, committed):
+    cleanup(stage, sha, expected)
+    if frontend:
+        record, old_id, new_id = frontend
+        cid, old, new, previous, manifest, _ = record
+        ref, image, target = (new, new_id, "release-" + sha) if committed else (old, old_id, previous)
+        lines = ENV.read_text().splitlines()
+        for setting in ("ADMINCORE_WEB_IMAGE=" + ref, "ADMINCORE_API_IMAGE=" + tag(sha), "ADMINCORE_GIT_SHA=" + sha):
+            require(setting in lines, "Konflikt konfiguracji wydania")
+        require(web.tagged(ref) == image and web.identity()[0] == cid, "Konflikt obrazu WWW")
+        site = web.read_site(image)
+        web.check_current(cid, target, site)
+        web.probe(site, sha)
     JOURNAL.unlink()
 
 
 def recover(compose):
     if not JOURNAL.exists():
         return
-    stage, old, new, previous, candidate, manifest = json.loads(JOURNAL.read_text())
+    saved = json.loads(JOURNAL.read_text())
+    # Dzienniki sprzed wprowadzenia wspólnych wydań zawierają sześć pól.
+    require(len(saved) in (6, 7), "Nieprawidłowy dziennik API")
+    stage, old, new, previous, candidate, manifest = saved[:6]
+    frontend = saved[6] if len(saved) == 7 else None
+    if frontend:
+        record, old_id, new_id = frontend
+        require(record[4:] == [manifest, old] and web.revision(record[2]) == new, "Konflikt dziennika WWW")
     require(re.fullmatch(PREFIX + "[a-f0-9]{16}", stage), "Nieznana instancja tymczasowa")
     if exists(stage):
         require(inspect(stage, "{{.Image}}") == candidate, "Obca instancja tymczasowa")
     if Path(manifest + ".verified").exists():
-        cleanup(stage, new, candidate)
+        finish(stage, new, candidate, frontend, True)
         return
+    if frontend:
+        require(web.tagged(record[1]) == old_id, "Konflikt poprzedniego obrazu WWW")
+        web.rollback_site(record)
     print("Przywracanie poprzedniej wersji API", flush=True)
     if not exists(API) or inspect(API, "{{.Image}} {{.State.Running}}") != previous + " true":
         if exists(stage) and inspect(stage, "{{.State.Running}}") == "true":
@@ -192,25 +204,35 @@ def recover(compose):
             drain(API)
         replace(compose, old, previous)
     if ("ADMINCORE_GIT_SHA=" + new) in ENV.read_text().splitlines():
-        settings(new, old)
-    cleanup(stage, old, previous)
+        settings(new, old, (record[2], record[1]) if frontend else None)
+    finish(stage, old, previous, frontend, False)
 
 
-def publish(compose, old, new, previous, candidate, manifest):
+def publish(compose, old, new, previous, candidate, manifest, www=None):
     stage = PREFIX + os.urandom(8).hex()
     require(not JOURNAL.exists() and not exists(stage) and not Path(manifest + ".verified").exists(),
             "Niezamknięte wydanie API")
     require(inside(WEB, "cat", CONF) == SOURCE.read_bytes(), "Konflikt konfiguracji Nginx")
     require(inspect(API, "{{.Image}}") == previous and image_id(old) == previous, "Konflikt obrazu API")
     require(probe(API, old) == probe(None, old), "Niezgodna trasa produkcyjna")
+    frontend = None
+    if www:
+        old_ref, new_ref, old_id, new_id, evidence = www
+        require(web.revision(new_ref) == new, "Różne wersje kandydata")
+        record, before, after, contracts = web.stage_site(old, *www, manifest)
+        frontend = (record, old_id, new_id)
+    else:
+        html = inside(WEB, "cat", web.ROOT + "/current/index.html")
+        contracts = {web.contract(html, legacy=True)}
     pending = JOURNAL.with_suffix(".tmp")
-    pending.write_text(json.dumps([stage, old, new, previous, candidate, manifest]))
+    pending.write_text(json.dumps([stage, old, new, previous, candidate, manifest, frontend]))
     os.replace(pending, JOURNAL)
     try:
         compose_api(compose, new, candidate, "run", "-d", "--no-deps", "--pull", "never", "--name", stage)
         require(inspect(stage, "{{.Image}}") == candidate, "Nieprawidłowa instancja tymczasowa")
         instance = ready(stage, new)
         require(instance, "Brak identyfikatora procesu")
+        web.compatible(request(stage, "health", True), contracts)
         # Dopiero rozgrzana instancja może obsłużyć również klientów wewnętrznych (cron).
         output("docker", "network", "disconnect", NETWORK, stage)
         output("docker", "network", "connect", "--alias", SERVICE, NETWORK, stage)
@@ -221,13 +243,20 @@ def publish(compose, old, new, previous, candidate, manifest):
         primary = replace(compose, new, candidate)
         require(primary and primary != instance, "Nie potwierdzono nowego procesu API")
         route(stage, API, new, primary)
-        subprocess.run(["bash", "deploy/scripts/smoke-test.sh"], check=True, timeout=180)
-        settings(old, new)
+        web.compatible(request(None, "health", True), contracts)
+        if frontend:
+            web.probe(before, new)
+            require(web.tagged(new_ref) == new_id and web.active(record[0]) == record[3],
+                    "Konflikt przed aktywacją WWW")
+            web.activate(record[0], new_ref, new, after)
+        else:
+            subprocess.run(["bash", "deploy/scripts/smoke-test.sh"], check=True, timeout=180)
+        settings(old, new, (old_ref, new_ref) if frontend else None)
         os.replace(manifest + ".candidate", manifest + ".verified")
     except BaseException:
         recover(compose)
         raise
-    cleanup(stage, new, candidate)
+    finish(stage, new, candidate, frontend, True)
 
 
 if __name__ == "__main__":
@@ -238,6 +267,8 @@ if __name__ == "__main__":
     signal.signal(signal.SIGHUP, interrupted)
     if sys.argv[1] == "recover":
         recover(sys.argv[2:])
+    elif sys.argv[1] == "app":
+        publish(sys.argv[12:], *sys.argv[2:7], www=sys.argv[7:12])
     elif sys.argv[1] == "publish":
         publish(sys.argv[7:], *sys.argv[2:7])
     else:

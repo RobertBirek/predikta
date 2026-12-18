@@ -5,7 +5,8 @@ Zadanie produkcyjne CI wykonuje `release-verified.sh` pod blokadą Git po sprawd
 - `ops` sprawdza istniejące obrazy, zawartość WWW i działanie usług.
 - `web` buduje obraz z plikami Vite. Przełącza je w działającym Nginx bez wywoływania API administracyjnego Caddy, wymiany kontenerów ani migracji.
 - `api` wymienia wyłącznie serwer Node. Szczegóły opisuje [procedura publikacji API](PREDIKTA_API_RELEASE.md).
-- `full` stosuje procedurę całego stosu. Łączne zmiany API i WWW, zmiany modułu kopii zapasowych, współdzielonego pliku calendar.ts, zależności, migracji, konfiguracji Nginx i nieznanych ścieżek wymagają tego trybu. Zaplanuj możliwość przerwy w dostępności.
+- `app` publikuje API i WWW ze wspólnym zatwierdzeniem. Obejmuje również zmiany współdzielonego pliku `calendar.ts`. Przed publikacją sprawdź [zgodność wersji i zasady odzyskiwania](PREDIKTA_API_RELEASE.md#zgodność-wersji).
+- `full` stosuje procedurę całego stosu. Zmiany modułu kopii zapasowych, zależności, migracji, konfiguracji Nginx i nieznanych ścieżek wymagają tego trybu. Zaplanuj możliwość przerwy w dostępności.
 
 ## Co działa na produkcji
 
@@ -27,4 +28,4 @@ python3 -B deploy/scripts/lib/web_release.py verify "$ref" "$(docker image inspe
 bash deploy/scripts/smoke-test.sh
 ```
 
-Błąd po przełączeniu przywraca poprzedni katalog i ustawienie obrazu. Po nagłym przerwaniu procesu pierwsze kolejne uruchomienie procedury pod blokadą sprawdza `.runtime/releases/web.pending` i kończy odzyskiwanie. Jeśli zmienił się kontener lub wykryto obce zmiany, sprawdź identyfikatory, aktywne dowiązanie, plik `.previous` i ostatni manifest. Zachowaj oba obrazy i dziennik do rozwiązania konfliktu. Unikaj pełnego `compose up` jako sposobu naprawy samego WWW.
+W trybie `web` błąd przed zatwierdzeniem przywraca poprzedni katalog i ustawienie obrazu. Po nagłym przerwaniu procesu pierwsze kolejne uruchomienie procedury pod blokadą sprawdza `.runtime/releases/web.pending` i kończy odzyskiwanie. Jeśli zmienił się kontener lub wykryto obce zmiany, sprawdź identyfikatory, aktywne dowiązanie, plik `.previous` i ostatni manifest. Zachowaj oba obrazy i dziennik do rozwiązania konfliktu. Unikaj pełnego `compose up` jako sposobu naprawy samego WWW.

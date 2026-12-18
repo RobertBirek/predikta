@@ -15,6 +15,7 @@ it("HEAD identyfikuje proces API, a GET zachowuje dotychczasowe dane stanu", asy
     const head = await fetch(url, { method: "HEAD" });
     const instance = head.headers.get("x-predikta-instance");
     expect(head.status).toBe(200);
+    expect(head.headers.get("x-predikta-api-contracts")).toBe("1");
     expect(head.headers.get("cache-control")).toBe("no-store");
     expect(instance).toMatch(/^[a-f0-9-]{36}$/);
     expect(await head.text()).toBe("");

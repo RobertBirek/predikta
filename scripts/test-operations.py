@@ -1,6 +1,7 @@
 """Testy bez sieci, danych produkcyjnych i dostępu do Dockera."""
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import json
 import subprocess
 import sys
 import tempfile
@@ -88,7 +89,7 @@ class WebRelease(unittest.TestCase):
         ops = ["src/test/a.ts", "e2e/example.spec.ts", "deploy/scripts/lib/web_release.py"]
         self.assertEqual(web.scope(ops), "ops")
         self.assertEqual(web.scope(ops + ["src/pages/draws/page.tsx", "index.html"]), "web")
-        for shared in ("src/features/domains/draws/calendar.ts", "server/api.ts", "package.json",
+        for shared in ("package.json",
                        "supabase/migrations/test.sql", "deploy/compose.yaml", "unknown"):
             self.assertEqual(web.scope(["src/x.tsx", shared]), "full")
 
@@ -174,7 +175,7 @@ class ApiRelease(unittest.TestCase):
                  "src/test/server/health.test.ts"]
         self.assertEqual(web.scope(paths), "api")
         self.assertEqual(web.scope(reversed(paths)), "api")
-        for extra in ("src/ui.tsx", "server/backups/archive-crypto-cli.ts", "deploy/compose.yaml",
+        for extra in ("server/backups/archive-crypto-cli.ts", "deploy/compose.yaml",
                       "supabase/migrations/test.sql", "Dockerfile.api", "package.json"):
             self.assertEqual(web.scope(paths + [extra]), "full")
             self.assertEqual(web.scope([extra] + paths), "full")
@@ -232,7 +233,6 @@ class ApiRelease(unittest.TestCase):
     @patch.object(api, "ready")
     @patch.object(api, "exists", return_value=True)
     def test_recovery_restores_old_before_confirmation(self, exists, ready, route, drain, replace, cleanup):
-        import json
         with tempfile.TemporaryDirectory() as tmp, patch.object(api, "JOURNAL", Path(tmp) / "pending"), \
                 patch.object(api, "ENV", Path(tmp) / ".env"):
             manifest = tmp + "/proof"
@@ -245,11 +245,86 @@ class ApiRelease(unittest.TestCase):
             replace.assert_called_once_with([], old, "original")
             cleanup.assert_called_once_with(stage, old, "original")
             self.assertIn(old, api.ENV.read_text())
+            self.assertFalse(api.JOURNAL.exists())
+            api.JOURNAL.write_text(json.dumps((stage, old, new, "original", "candidate", manifest)))
             Path(manifest + ".verified").touch()
             with patch.object(api, "inspect", return_value="candidate"):
                 api.recover([])
             cleanup.assert_called_with(stage, new, "candidate")
             self.assertEqual(replace.call_count, 1)
+
+
+class AppRelease(unittest.TestCase):
+    def test_both_images_and_shared_calendar(self):
+        for paths in (["index.html", "server/health/router.ts", "docs/ops/check.md"],
+                      ["src/features/domains/draws/calendar.ts"],
+                      ["src/x.tsx", "server/x.ts", "public/x.js", "server/y.ts"]):
+            self.assertEqual(web.scope(paths), "app")
+            self.assertEqual(web.scope(reversed(paths)), "app")
+            for path in ("supabase/migrations/test.sql", "server/backups/cli.ts", "package-lock.json",
+                         "deploy/compose.yaml", "Dockerfile.api", "unknown"):
+                self.assertEqual(web.scope(paths + [path]), "full")
+                self.assertEqual(web.scope([path] + paths), "full")
+            self.assertEqual(web.scope(paths + [web.NGINX, "Dockerfile.web"], True), "full")
+
+    def test_compatibility_in_both_directions(self):
+        first = web.contract(b"<html>", legacy=True)
+        second = web.contract(b'<meta name="predikta-api-contract" content="2" />')
+        web.compatible(b"", {first}, legacy=True)
+        web.compatible(b"HTTP/2 200\r\nX-Predikta-Api-Contracts: 1, 2\r\n", {first, second})
+        for headers in (b"", b"X-Predikta-Api-Contracts: 1", b"x-predikta-api-contracts: 2",
+                        b"X-Predikta-Api-Contracts: 1, 2\nX-Predikta-Api-Contracts: 2"):
+            with self.assertRaises(RuntimeError):
+                web.compatible(headers, {first, second}, legacy=True)
+        with self.assertRaises(RuntimeError):
+            web.compatible(b"", {first})
+        for html in (b"<html>", b'<meta name="predikta-api-contract" content="1" />'*2):
+            with self.assertRaises(RuntimeError):
+                web.contract(html)
+
+    def test_conflicting_frontend_aborts_entire_config_change(self):
+        old, new = "a"*40, "b"*40
+        with tempfile.TemporaryDirectory() as tmp, patch.object(api, "ENV", Path(tmp) / ".env"):
+            original = f"ADMINCORE_GIT_SHA={old}\nADMINCORE_API_IMAGE=predikta-api:{old}\nADMINCORE_WEB_IMAGE=old\n"
+            api.ENV.write_text(original)
+            with self.assertRaisesRegex(RuntimeError, "ADMINCORE_WEB_IMAGE"):
+                api.settings(old, new, ("other", "new"))
+            self.assertEqual(original, api.ENV.read_text())
+
+    def test_interruption_before_or_after_single_commit_point(self):
+        old, new = "a"*40, "b"*40
+        before, after = "predikta-web:" + "c"*40, "predikta-web:" + new
+        stage = api.PREFIX + "1"*16
+        for committed in (False, True):
+            with tempfile.TemporaryDirectory() as tmp, patch.object(api, "ENV", Path(tmp) / ".env"), \
+                    patch.object(api, "JOURNAL", Path(tmp) / "pending"), patch.object(api, "cleanup"), \
+                    patch.object(api, "exists", return_value=False), patch.object(api, "replace") as replace, \
+                    patch.object(web, "tagged", return_value="web2" if committed else "web1"), \
+                    patch.object(web, "identity", return_value=("cid", "image")), patch.object(web, "read_site"), \
+                    patch.object(web, "check_current") as check, patch.object(web, "probe") as probe, \
+                    patch.object(web, "rollback_site") as rollback:
+                manifest = tmp + "/proof"
+                record = ["cid", before, after, "release-" + "c"*40, manifest, old]
+                original = f"ADMINCORE_GIT_SHA={old}\nADMINCORE_API_IMAGE=predikta-api:{old}\nADMINCORE_WEB_IMAGE={before}\n"
+                api.ENV.write_text(original)
+                api.settings(old, new, (before, after))
+                updated = api.ENV.read_text()
+                self.assertEqual(updated.count(new), 3)
+                api.JOURNAL.write_text(json.dumps([stage, old, new, "api1", "api2", manifest, [record, "web1", "web2"]]))
+                if committed:
+                    Path(manifest + ".verified").touch()
+                api.recover([])
+                api.recover([])
+                self.assertEqual(api.ENV.read_text(), updated if committed else original)
+                self.assertFalse(api.JOURNAL.exists())
+                self.assertEqual(check.call_args.args[1], "release-" + new if committed else record[3])
+                self.assertEqual(probe.call_args.args[1], new if committed else old)
+                if committed:
+                    rollback.assert_not_called()
+                    replace.assert_not_called()
+                else:
+                    rollback.assert_called_once_with(record)
+                    replace.assert_called_once_with([], old, "api1")
 
 
 if __name__ == "__main__":

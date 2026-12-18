@@ -43,6 +43,7 @@ export async function handleHealthApiRequest(req: IncomingMessage, res: ServerRe
   res.setHeader("Cache-Control", "no-store");
   if (req.method === "HEAD") {
     res.setHeader("X-Predikta-Instance", instance);
+    res.setHeader("X-Predikta-Api-Contracts", "1");
     res.end();
     return true;
   }

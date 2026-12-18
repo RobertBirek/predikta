@@ -2,11 +2,24 @@
 
 ## Zakres
 
-Zadanie produkcyjne CI wykonuje `release-verified.sh` pod blokadą Git. Porównanie zaczyna się od nowszej z dwóch wdrożonych rewizji API i WWW. Zmiany plików TypeScript w `server/` poza `server/backups/` kwalifikują się do trybu `api`. Mogą im towarzyszyć testy, dokumentacja i znane skrypty operacyjne. Łączne zmiany WWW i API, migracje, zależności, współdzielony kalendarz i konfiguracja kontenerów nadal wymagają pełnej procedury.
+Zadanie produkcyjne CI wykonuje `release-verified.sh` pod blokadą Git. Porównanie zaczyna się od nowszej z dwóch wdrożonych rewizji API i WWW. Zmiany plików TypeScript w `server/` poza `server/backups/` kwalifikują się do trybu `api`. Mogą im towarzyszyć testy, dokumentacja i znane skrypty operacyjne. Łączne zmiany WWW i API oraz współdzielony plik `src/features/domains/draws/calendar.ts` wybierają tryb `app`. Migracje, zależności i konfiguracja kontenerów wymagają pełnej procedury.
 
 Serwer musi działać na bieżącym schemacie i tolerować krótką równoległą pracę obu wersji. Różnice w narzędziach archiwizacji lub kontroli backupu zatrzymują wydanie. Nie uruchamiaj całego stosu w ramach naprawy błędu trybu API.
 
-## Przełączenie
+## Zgodność wersji
+
+W `index.html` pole `predikta-api-contract` wskazuje numer kontraktu wymaganego przez interfejs. Nagłówek `X-Predikta-Api-Contracts` odpowiedzi `HEAD /api/health` wymienia obsługiwane numery oddzielone przecinkami. Starsza para bez obu deklaracji oznacza wersję 1. Nowy obraz musi zawierać deklarację.
+
+Przed zmianą kontraktu najpierw wydaj API obsługujące oba numery, np. `1, 2`. Dopiero w kolejnym wydaniu zmień wymaganie WWW na `2`. Zachowaj obsługę starej wersji dla otwartych kart i na czas ewentualnego wycofania. Deklaracje trzeba potwierdzić testami zachowania endpointów.
+
+## Wspólne wydanie
+
+1. Tryb `app` buduje oba obrazy i przygotowuje pliki WWW w osobnym katalogu. Zapisuje poprzednie obrazy w jednym pliku `.previous`. Każdy obraz ma własny punkt odniesienia, nawet jeśli WWW i API były wydane oddzielnie.
+2. Przed przełączeniem sprawdza obsługę obu interfejsów przez dotychczasowe i tymczasowe API. Po wymianie API sprawdza stary interfejs z nowym serwerem, przełącza katalog WWW i wykonuje testy kontrolne.
+3. Zapisuje oba obrazy i SHA jednym zastąpieniem pliku konfiguracji. Zmiana nazwy wspólnego manifestu z `.candidate` na `.verified` zatwierdza wydanie. Do tej chwili błąd cofa najpierw WWW, następnie API i ustawienia.
+4. Odzyskiwanie korzysta tylko z `api.pending`. Po zatwierdzeniu kończy sprzątanie i sprawdza obie wersje bez ponownego przełączania plików. Przy błędzie zachowaj dziennik do kolejnego uruchomienia pod blokadą.
+
+## Przełączenie samego API
 
 1. Zweryfikuj obrazy względem manifestów. Zbuduj wyłącznie `admincore-api`. Sprawdź dotychczasowe API, konfigurację Nginx oraz gotowość bootstrap.
 2. Uruchom instancję tymczasową przez Compose bez zależności i bez publikacji portów. Po sprawdzeniu wersji dodaj jej alias `admincore-api` w sieci wewnętrznej dla zadań cyklicznych.

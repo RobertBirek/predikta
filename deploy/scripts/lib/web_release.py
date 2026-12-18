@@ -1,4 +1,4 @@
-"""Wymiana wyłącznie WWW Predikty. Uruchamiać pod blokadą release-verified.sh."""
+"""Publikacja WWW Predikty. Uruchamiać pod blokadą release-verified.sh."""
 import hashlib
 import io
 import json
@@ -34,23 +34,22 @@ OPERATIONS = {
 
 
 def scope(paths, bootstrap=False):
-    mode = "ops"
+    changes = set()
     for path in paths:
         if path in OPERATIONS or path.startswith(("docs/", "src/test/", "e2e/")):
             continue
         # Ten moduł jest też kopiowany do obrazu API przez Dockerfile.api.
         if path == "src/features/domains/draws/calendar.ts":
-            return "full"
-        if path.startswith(("src/", "public/")) or path == "index.html" or (bootstrap and path in (NGINX, "Dockerfile.web")):
-            change = "web"
+            changes.update(("web", "api"))
+        elif path.startswith(("src/", "public/")) or path == "index.html" or (bootstrap and path in (NGINX, "Dockerfile.web")):
+            changes.add("web")
         elif path.startswith("server/") and path.endswith(".ts") and not path.startswith("server/backups/"):
-            change = "api"
+            changes.add("api")
         else:
             return "full"
-        if mode not in ("ops", change):
-            return "full"
-        mode = change
-    return mode
+    if len(changes) == 2:
+        return "full" if bootstrap else "app"
+    return changes.pop() if changes else "ops"
 
 
 def require(ok, message):
@@ -227,21 +226,44 @@ def probe(site, api):
     require(health.get("status") == "ok" and health.get("commit") == api, "Niezgodna wersja API")
 
 
+def contract(html, legacy=False):
+    key = b'predikta-api-contract'
+    if legacy and key not in html:
+        return b"1"
+    match = re.search(rb'<meta name="predikta-api-contract" content="([1-9][0-9]*)"\s*/?>', html)
+    require(match and html.count(key) == 1, "Nieprawidłowa deklaracja kontraktu WWW")
+    return match[1]
+
+
+def compatible(headers, required, legacy=False):
+    values = re.findall(rb"(?im)^x-predikta-api-contracts: ([^\r\n]*)\r?$", headers)
+    if legacy and not values:
+        values = [b"1"]
+    require(len(values) == 1 and re.fullmatch(rb"[1-9][0-9]*(?:, *[1-9][0-9]*)*", values[0]),
+            "Brak poprawnej listy kontraktów API")
+    require(required <= set(values[0].replace(b" ", b"").split(b",")), "Niezgodne kontrakty WWW i API")
+
+
 def save_web_image(old, new):
-    require(ENV.is_file() and not ENV.is_symlink(), "Nieprawidłowy plik konfiguracji")
-    before = ENV.read_bytes()
-    after, count = re.subn(rb"^ADMINCORE_WEB_IMAGE=" + re.escape(old.encode()) + rb"$",
-                           b"ADMINCORE_WEB_IMAGE=" + new.encode(), before, flags=re.M)
-    require(count == 1, "Zmiana konfiguracji WWW w trakcie publikacji")
-    meta = ENV.stat()
-    with tempfile.NamedTemporaryFile(dir=ENV.parent, delete=False) as tmp:
+    save_settings(ENV, [("ADMINCORE_WEB_IMAGE", old, new)])
+
+
+def save_settings(path, changes):
+    require(path.is_file() and not path.is_symlink(), "Nieprawidłowy plik konfiguracji")
+    before = after = path.read_bytes()
+    for key, src, dest in changes:
+        pattern = rb"^" + key.encode() + rb"=(.*)$"
+        require(re.findall(pattern, after, re.M) == [src.encode()], "Konflikt konfiguracji " + key)
+        after = re.sub(pattern, (key + "=" + dest).encode(), after, flags=re.M)
+    meta = path.stat()
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         try:
             os.fchown(tmp.fileno(), meta.st_uid, meta.st_gid)
             tmp.write(after)
             tmp.flush()
             os.fsync(tmp.fileno())
-            require(ENV.read_bytes() == before, "Konflikt zapisu konfiguracji")
-            os.replace(tmp.name, ENV)
+            require(path.read_bytes() == before, "Konflikt zapisu konfiguracji")
+            os.replace(tmp.name, path)
         finally:
             Path(tmp.name).unlink(missing_ok=True)
 
@@ -254,39 +276,54 @@ def tagged(ref):
     return output("docker", "image", "inspect", "-f", "{{.Id}}", ref).decode().strip()
 
 
-def restore(record):
+def check_current(cid, folder, site):
+    require(identity()[0] == cid and active(cid) == folder, "Zmiana kontenera podczas publikacji")
+    site.verify(cid, folder)
+
+
+def rollback_site(record):
     cid, old, new, previous, manifest, api = record
     target = "release-" + revision(new)
     require(previous in ("html", "release-" + revision(old)), "Obcy katalog przy wycofaniu")
     require(identity()[0] == cid and active(cid) in (previous, target), "Konflikt przy wycofaniu")
+    print("Przywracanie poprzedniej wersji WWW", flush=True)
+    site = read_site(tagged(old))
+    site.verify(cid, previous)
+    if active(cid) != previous:
+        switch(cid, previous)
+    return site
+
+
+def restore(record):
+    cid, old, new, previous, manifest, api = record
     if Path(manifest + ".verified").exists():
-        require(active(cid) == target, "Konflikt potwierdzonego wydania")
+        require(identity()[0] == cid and active(cid) == "release-" + revision(new),
+                "Konflikt potwierdzonego wydania")
     else:
-        print("Przywracanie poprzedniej wersji WWW", flush=True)
-        if active(cid) != previous:
-            switch(cid, previous)
+        site = rollback_site(record)
         if ("ADMINCORE_WEB_IMAGE=" + new) in ENV.read_text().splitlines():
             save_web_image(new, old)
         require(("ADMINCORE_WEB_IMAGE=" + old) in ENV.read_text().splitlines(), "Konflikt wersji WWW")
-        site = read_site(tagged(old))
-        site.verify(cid, previous)
         probe(site, api)
     PENDING.unlink()
 
 
+def activate(cid, new, api, site):
+    target = "release-" + revision(new)
+    switch(cid, target)
+    probe(site, api)
+    subprocess.run(["bash", "deploy/scripts/smoke-test.sh"], check=True, timeout=180)
+    check_current(cid, target, site)
+
+
 def publish(cid, old, new, previous, manifest, api, site):
     record = (cid, old, new, previous, manifest, api)
-    target = "release-" + revision(new)
     require(not PENDING.exists() and not Path(manifest + ".verified").exists(), "Niezamknięte wydanie")
     pending = PENDING.with_suffix(".tmp")
     pending.write_text(json.dumps(record))
     os.replace(pending, PENDING)
     try:
-        switch(cid, target)
-        probe(site, api)
-        subprocess.run(["bash", "deploy/scripts/smoke-test.sh"], check=True, timeout=180)
-        require(identity()[0] == cid and active(cid) == target, "Zmiana kontenera podczas publikacji")
-        site.verify(cid, target)
+        activate(cid, new, api, site)
         save_web_image(old, new)
         os.replace(manifest + ".candidate", manifest + ".verified")
     except BaseException:
@@ -295,12 +332,16 @@ def publish(cid, old, new, previous, manifest, api, site):
     PENDING.unlink()
 
 
-def release(api, old, new, old_id, new_id, evidence, manifest):
+def stage_site(api, old, new, old_id, new_id, evidence, manifest):
+    require(not PENDING.exists() and not Path(manifest + ".verified").exists(), "Niezamknięte wydanie")
     require(old != new and tagged(old) == old_id and tagged(new) == new_id, "Zmiana etykiety obrazu")
     cid, runtime, previous, before = verified(old, old_id, evidence)
     after = read_site(new_id)
     after.keeps(before)
+    contracts = {contract(before.files["index.html"], legacy=True), contract(after.files["index.html"])}
     probe(before, api)
+    headers = output("curl", "-fsSI", "--max-time", "15", "https://predikta.pl/api/health")
+    compatible(headers, contracts, legacy=b"predikta-api-contract" not in before.files["index.html"])
     prepare(cid, after.config)
     target = "release-" + revision(new)
     # Sprzątamy wyłącznie katalogi wcześniejszych wydań, z zachowaniem aktywnego i bazowego.
@@ -321,7 +362,12 @@ def release(api, old, new, old_id, new_id, evidence, manifest):
     with open(manifest + ".candidate", "a") as out:
         out.write(f"{digest(proof.read_bytes())}  {proof}\n")
     require(tagged(new) == new_id and active(cid) == previous, "Konflikt przed przełączeniem")
-    publish(cid, old, new, previous, manifest, api, after)
+    return (cid, old, new, previous, manifest, api), before, after, contracts
+
+
+def release(api, old, new, old_id, new_id, evidence, manifest):
+    record, _, after, _ = stage_site(api, old, new, old_id, new_id, evidence, manifest)
+    publish(*record, after)
 
 
 if __name__ == "__main__":
