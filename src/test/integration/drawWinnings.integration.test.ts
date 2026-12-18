@@ -57,3 +57,41 @@ it.skipIf(process.env.PREDIKTA_TEST_DIRECT_REST !== "1" || !isIntegrationAvailab
     }
   },
 );
+
+it.skipIf(process.env.PREDIKTA_TEST_DIRECT_REST !== "1" || !isIntegrationAvailable())(
+  "historia kuponu rozdziela gry, pomija przyszłość i ogranicza strony do czasu po zapisie",
+  async () => {
+    const { fetchTicketDraws, fetchTicketHistory } = await import("@/features/domains/draws/hooks");
+    const client = getServiceClient();
+    const { data: games } = await client.from("draw_games").select("id").order("name").limit(2).throwOnError();
+    const now = Date.now();
+    const rows = Array.from({ length: 11 }, (_, i) => ({
+      id: crypto.randomUUID(),
+      game_id: games[i === 10 ? 1 : 0].id,
+      draw_system_id: 920000000 + i,
+      draw_date: new Date(now + (i === 10 ? -1 : 1 - i * 2) * 60_000).toISOString(),
+      main_numbers: [1, 2, 3, 4, 5, 6],
+      special_numbers: [7],
+      dedupe_key: crypto.randomUUID(),
+    }));
+    await client.from("draw_results").insert(rows).throwOnError();
+    try {
+      const both = await fetchTicketDraws(games.map((g) => g.id));
+      const first = both.find((g) => g.id === games[0].id)!;
+      expect(first.draw_results.map((d) => d.id)).toEqual(rows.slice(1, 8).map((d) => d.id));
+      expect(both.find((g) => g.id === games[1].id)?.draw_results[0].id).toBe(rows[10].id);
+      const older = (page: number) => fetchTicketHistory(first.id, rows[9].draw_date, rows[1].draw_date, page);
+      expect((await older(0)).map((d) => d.id)).toEqual(rows.slice(2, 8).map((d) => d.id));
+      expect((await older(1)).map((d) => d.id)).toEqual(rows.slice(7, 9).map((d) => d.id));
+    } finally {
+      await client
+        .from("draw_results")
+        .delete()
+        .in(
+          "id",
+          rows.map((r) => r.id),
+        )
+        .throwOnError();
+    }
+  },
+);

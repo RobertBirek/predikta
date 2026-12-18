@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TICKET_HISTORY_SIZE, type TicketDraw, type TicketGame } from "./ticketChecks";
 import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type {
@@ -36,6 +37,7 @@ type DrawsQuery<T = unknown> = PromiseLike<DrawsQueryResponse<T>> & {
   limit: (count: number, options?: { referencedTable: string }) => DrawsQuery<T>;
   eq: (column: string, value: unknown) => DrawsQuery<T>;
   in: (column: string, values: string[]) => DrawsQuery<T>;
+  gt: (column: string, value: unknown) => DrawsQuery<T>;
   gte: (column: string, value: unknown) => DrawsQuery<T>;
   lt: (column: string, value: unknown) => DrawsQuery<T>;
   lte: (column: string, value: unknown) => DrawsQuery<T>;
@@ -188,17 +190,86 @@ export function useDrawStatistics(gameId: string | null) {
 }
 
 // ---- Generated Sets ----
-export function useGeneratedSets(limit = 20) {
+export function useGeneratedSets(limit = 20, offset = 0) {
   return useQuery({
-    queryKey: ["draws", "generated_sets", limit],
+    queryKey: ["draws", "generated_sets", limit, offset],
     queryFn: async () => {
       const { data, error } = await fromDraws<GeneratedSet[]>("generated_sets")
         .select("*")
         .order("created_at", { ascending: false })
-        .limit(limit);
+        .order("id", { ascending: false })
+        .range(offset, offset + limit - 1);
       if (error) throw error;
       return data ?? [];
     },
+  });
+}
+
+const TICKET_DRAW_FIELDS =
+  "id,game_id,draw_date,draw_system_id,main_numbers,special_numbers,draw_result_reviews(reason)";
+type GameWithResults = TicketGame & { draw_results: TicketDraw[] };
+
+// Jedno zapytanie dla wszystkich widocznych kuponów, bez przesyłania ich liczb.
+export async function fetchTicketDraws(gameIds: string[]) {
+  const order = { ascending: false, referencedTable: "draw_results" };
+  const { data, error } = await fromDraws<GameWithResults[]>("draw_games")
+    .select(
+      "id,key,name,main_numbers_count,main_numbers_count_min,main_numbers_min,main_numbers_max," +
+        "special_numbers_count,special_numbers_min,special_numbers_max,draw_results(" +
+        TICKET_DRAW_FIELDS +
+        ")",
+    )
+    .in("id", gameIds)
+    .lte("draw_results.draw_date", "now")
+    .order("draw_date", order)
+    .order("id", order)
+    .limit(TICKET_HISTORY_SIZE + 2, { referencedTable: "draw_results" });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export function useTicketDraws(ids: string[]) {
+  const gameIds = [...new Set(ids)].sort();
+  return useQuery({
+    queryKey: ["draws", "results", "tickets", gameIds],
+    queryFn: () => fetchTicketDraws(gameIds),
+    enabled: gameIds.length > 0,
+    refetchInterval: RESULTS_STALE_MS,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export async function fetchTicketHistory(gameId: string, saved: string, latest: string, page: number) {
+  // Najnowszy wynik jest widoczny nad historią. Zakotwiczenie chroni przed
+  // przesunięciem strony po opublikowaniu następnego losowania.
+  const start = 1 + page * TICKET_HISTORY_SIZE;
+  const { data, error } = await fromDraws<TicketDraw[]>("draw_results")
+    .select(TICKET_DRAW_FIELDS)
+    .eq("game_id", gameId)
+    .gt("draw_date", saved)
+    .lte("draw_date", latest)
+    .order("draw_date", { ascending: false })
+    .order("id", { ascending: false })
+    .range(start, start + TICKET_HISTORY_SIZE);
+  if (error) throw error;
+  return data ?? [];
+}
+
+export function useTicketHistory(ticket: GeneratedSet, latest: TicketDraw, page: number, enabled: boolean) {
+  return useQuery({
+    enabled,
+    queryKey: [
+      "draws",
+      "results",
+      "ticket-history",
+      ticket.game_id,
+      ticket.created_at,
+      latest.id,
+      latest.draw_date,
+      page,
+    ],
+    queryFn: () => fetchTicketHistory(ticket.game_id, ticket.created_at, latest.draw_date, page),
+    refetchInterval: RESULTS_STALE_MS,
   });
 }
 

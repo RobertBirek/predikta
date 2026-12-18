@@ -221,3 +221,28 @@ it("pobiera jedno losowanie na grę i pomija metadane oraz niezweryfikowane kwot
     { id: "b", draw_result_tiers: [] },
   ]);
 });
+
+it("pobiera wyniki dla widocznych gier, bez osobnego zapytania dla każdego kuponu", async () => {
+  const urls: URL[] = [];
+  vi.stubGlobal("fetch", async (input: string) => {
+    urls.push(new URL(input));
+    return Response.json([]);
+  });
+  const { wrapper, client } = setup();
+  const { result, rerender } = renderHook((ids: string[]) => draws.useTicketDraws(ids), {
+    wrapper,
+    initialProps: [] as string[],
+  });
+  expect(urls).toHaveLength(0);
+  rerender(["b", "a", "b"]);
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(urls).toHaveLength(1);
+  expect(urls[0].searchParams.get("id")).toBe("in.(a,b)");
+  expect(urls[0].searchParams.get("draw_results.limit")).toBe("7");
+  expect(urls[0].searchParams.get("draw_results.draw_date")).toBe("lte.now");
+  expect(urls[0].searchParams.get("select")).not.toMatch(/raw_payload|draw_result_tiers|user_id/);
+  await act(async () => {
+    await draws.invalidateDrawImport(client);
+  });
+  expect(urls).toHaveLength(2);
+});

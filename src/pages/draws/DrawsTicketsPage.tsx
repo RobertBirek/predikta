@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { TicketChecks } from "@/components/draws/TicketChecks";
+import { Button } from "@/components/ui/button";
+import { formatDrawDateTime } from "@/features/domains/draws/utils";
 import { Checkbox } from "@/components/ui/checkbox";
 import { BookOpen, Dices, Sparkles, Trash2 } from "lucide-react";
 import {
@@ -8,6 +11,7 @@ import {
   useDeleteGeneratedSet,
   useDrawAiConsent,
   useGeneratedSets,
+  useTicketDraws,
 } from "@/features/domains/draws/hooks";
 import type { GeneratedSet } from "@/features/domains/draws/types";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
@@ -18,11 +22,7 @@ import { useHasPermission } from "@/hooks/useHasPermission";
 
 type GeneratedSetWithGame = GeneratedSet & { draw_games?: { name: string } };
 
-function formatNumbers(set: GeneratedSetWithGame) {
-  const main = set.main_numbers?.join(", ") ?? "";
-  const special = set.special_numbers?.length ? ` | ${set.special_numbers.join(", ")}` : "";
-  return `${main}${special}`;
-}
+const PAGE_SIZE = 10;
 
 function toJournalUrl(set: GeneratedSetWithGame) {
   const params = new URLSearchParams();
@@ -34,13 +34,23 @@ function toJournalUrl(set: GeneratedSetWithGame) {
   return `/draws/journal?${params.toString()}`;
 }
 
-function formatMode(mode: string) {
-  return mode === "random" ? "losowy" : mode;
-}
+const generationModes = new Map([
+  ["random", "losowy"],
+  ["hot", "najczęstsze liczby"],
+  ["cold", "najrzadsze liczby"],
+  ["balanced", "zrównoważony"],
+  ["pro", "Pro"],
+  ["anti-popular", "Anti-popular"],
+  ["wheel", "seria"],
+]);
 
 export default function DrawsTicketsPage() {
   const navigate = useNavigate();
-  const { data: tickets, isLoading } = useGeneratedSets(50);
+  const [page, setPage] = useState(0);
+  const sets = useGeneratedSets(PAGE_SIZE + 1, page * PAGE_SIZE);
+  const tickets = sets.data?.slice(0, PAGE_SIZE) ?? [];
+  const checks = useTicketDraws(tickets.map((ticket) => ticket.game_id));
+  const hasNext = (sets.data?.length ?? 0) > PAGE_SIZE;
   const { consent, setConsent } = useDrawAiConsent();
   const { allowed: canUseAi, loading: aiPermissionLoading } = useHasPermission("ai.runtime.invoke");
   const createExplanation = useCreateDrawAiExplanation();
@@ -49,9 +59,14 @@ export default function DrawsTicketsPage() {
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
-    await deleteGeneratedSet.mutateAsync(deleteTarget.id);
-    toast.success("Usunięto kupon");
-    setDeleteTarget(null);
+    try {
+      await deleteGeneratedSet.mutateAsync(deleteTarget.id);
+      if (page && tickets.length === 1 && !hasNext) setPage(page - 1);
+      toast.success("Usunięto kupon");
+      setDeleteTarget(null);
+    } catch {
+      toast.error("Nie udało się usunąć kuponu.");
+    }
   };
 
   const handleExplain = async (ticketId: string) => {
@@ -64,28 +79,46 @@ export default function DrawsTicketsPage() {
     }
   };
 
-  if (isLoading) return <LoadingState title="Ładowanie kuponów" />;
+  if (sets.isLoading) return <LoadingState title="Ładowanie kuponów" />;
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Moje kupony" description="Lista zapisanych zestawów z generatora." />
+      <PageHeader
+        title="Moje kupony"
+        description="Porównujemy liczby z losowaniami tej samej gry po zapisaniu kuponu. Widok odświeża się co minutę. Trafienia nie potwierdzają wygranej."
+      />
+      {!sets.isError && checks.isError && (
+        <p role="alert">
+          Nie udało się sprawdzić wyników.{" "}
+          <button className="underline" onClick={() => void checks.refetch()}>
+            Spróbuj ponownie
+          </button>
+        </p>
+      )}
 
       {aiPermissionLoading ? null : canUseAi ? (
         <div className="rounded-xl border p-4 space-y-3">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-muted-foreground" />
-            <h3 className="font-medium">AI dla kuponów</h3>
+            <h2 className="font-medium">AI dla kuponów</h2>
           </div>
           <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
             <Checkbox checked={consent} onCheckedChange={(checked) => setConsent(checked === true)} />
             <span className="leading-6 text-muted-foreground">
-              Zgadzam się na wysłanie zapisanego kuponu do providera AI w celu przygotowania wyjaśnienia.
+              Zgadzam się na wysłanie zapisanego kuponu do dostawcy AI w celu przygotowania wyjaśnienia.
             </span>
           </label>
         </div>
       ) : null}
 
-      {!tickets?.length ? (
+      {sets.isError ? (
+        <p role="alert">
+          Nie udało się pobrać kuponów.{" "}
+          <button className="underline" onClick={() => void sets.refetch()}>
+            Spróbuj ponownie
+          </button>
+        </p>
+      ) : !tickets.length ? (
         <EmptyState
           title="Brak zapisanych kuponów"
           description="Wygeneruj zestaw, a potem zapisz go jako kupon, żeby pojawił się tutaj."
@@ -93,68 +126,86 @@ export default function DrawsTicketsPage() {
         />
       ) : (
         <div className="grid gap-3">
-          {tickets.map((ticket: GeneratedSetWithGame) => (
-            <div key={ticket.id} className="rounded-xl border bg-card p-4 space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-medium">{ticket.draw_games?.name || "Gra"}</span>
-                    <span className="text-xs rounded-full border px-2 py-0.5 text-muted-foreground">
-                      {formatMode(ticket.generation_mode)}
-                    </span>
-                    {ticket.ai_used ? (
-                      <span className="text-xs rounded-full border px-2 py-0.5 text-muted-foreground">AI</span>
-                    ) : null}
+          {tickets.map((ticket: GeneratedSetWithGame) => {
+            const game = checks.data?.find((g) => g.id === ticket.game_id);
+            return (
+              <article key={ticket.id} className="rounded-xl border bg-card p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="font-semibold">{game?.name ?? ticket.draw_games?.name ?? "Kupon"}</h2>
+                      <span className="text-xs rounded-full border px-2 py-0.5 text-muted-foreground">
+                        {generationModes.get(ticket.generation_mode) ?? ticket.generation_mode}
+                      </span>
+                      {ticket.ai_used ? (
+                        <span className="text-xs rounded-full border px-2 py-0.5 text-muted-foreground">AI</span>
+                      ) : null}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Zapisano{" "}
+                      <time dateTime={ticket.created_at}>{formatDrawDateTime(new Date(ticket.created_at))}</time>
+                    </p>
                   </div>
-                  <div className="font-mono text-sm text-muted-foreground">{formatNumbers(ticket)}</div>
-                </div>
 
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(ticket)}
-                  className="text-muted-foreground hover:text-red-500"
-                  aria-label={`Usuń kupon ${ticket.id}`}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate(
-                      `/draws/generator?game_id=${ticket.game_id}&numbers=${ticket.main_numbers.join(",")}${ticket.special_numbers.length ? `&special=${ticket.special_numbers.join(",")}` : ""}`,
-                    )
-                  }
-                  className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
-                >
-                  <Dices className="h-3.5 w-3.5" />
-                  Użyj w generatorze
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate(toJournalUrl(ticket))}
-                  className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
-                >
-                  <BookOpen className="h-3.5 w-3.5" />
-                  Zapisz w dzienniku
-                </button>
-                {canUseAi ? (
                   <button
                     type="button"
-                    onClick={() => handleExplain(ticket.id)}
-                    disabled={!consent || createExplanation.isPending}
-                    className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={() => setDeleteTarget(ticket)}
+                    className="grid size-10 shrink-0 place-items-center text-muted-foreground hover:text-red-500"
+                    aria-label={`Usuń kupon ${ticket.id}`}
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    {createExplanation.isPending ? "Generowanie..." : "Wyjaśnij AI"}
+                    <Trash2 className="h-4 w-4" />
                   </button>
-                ) : null}
-              </div>
-            </div>
-          ))}
+                </div>
+
+                <TicketChecks ticket={ticket} game={game} loading={checks.isLoading} failed={checks.isError} />
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(
+                        `/draws/generator?game_id=${ticket.game_id}&numbers=${ticket.main_numbers.join(",")}${ticket.special_numbers.length ? `&special=${ticket.special_numbers.join(",")}` : ""}`,
+                      )
+                    }
+                    className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+                  >
+                    <Dices className="h-3.5 w-3.5" />
+                    Użyj w generatorze
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(toJournalUrl(ticket))}
+                    className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Zapisz w dzienniku
+                  </button>
+                  {canUseAi ? (
+                    <button
+                      type="button"
+                      onClick={() => handleExplain(ticket.id)}
+                      disabled={!consent || createExplanation.isPending}
+                      className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {createExplanation.isPending ? "Generowanie..." : "Wyjaśnij AI"}
+                    </button>
+                  ) : null}
+                </div>
+              </article>
+            );
+          })}
         </div>
+      )}
+      {(page > 0 || hasNext) && (
+        <nav aria-label="Strony kuponów" className="flex flex-wrap items-center justify-between gap-2">
+          <Button size="sm" variant="outline" disabled={!page} onClick={() => setPage(page - 1)}>
+            Nowsze kupony
+          </Button>
+          <span className="text-sm">Strona {page + 1}</span>
+          <Button size="sm" variant="outline" disabled={!hasNext} onClick={() => setPage(page + 1)}>
+            Starsze kupony
+          </Button>
+        </nav>
       )}
 
       <ConfirmDialog

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 
 const mockNavigate = vi.hoisted(() => vi.fn());
+const mockChecks = vi.hoisted(() => vi.fn());
+const mockHistory = vi.hoisted(() => vi.fn());
 const mockUseGeneratedSets = vi.hoisted(() => vi.fn());
 const mockUseDeleteGeneratedSet = vi.hoisted(() => vi.fn());
 const mockUseDrawAiConsent = vi.hoisted(() => vi.fn());
@@ -18,7 +20,9 @@ vi.mock("react-router-dom", async () => {
 });
 
 vi.mock("@/features/domains/draws/hooks", () => ({
-  useGeneratedSets: () => mockUseGeneratedSets(),
+  useGeneratedSets: (...args: unknown[]) => mockUseGeneratedSets(...args),
+  useTicketDraws: (...args: unknown[]) => mockChecks(...args),
+  useTicketHistory: (...args: unknown[]) => mockHistory(...args),
   useDeleteGeneratedSet: () => mockUseDeleteGeneratedSet(),
   useDrawAiConsent: () => mockUseDrawAiConsent(),
   useCreateDrawAiExplanation: () => mockUseCreateDrawAiExplanation(),
@@ -30,9 +34,36 @@ vi.mock("@/hooks/useHasPermission", () => ({
 
 import DrawsTicketsPage from "@/pages/draws/DrawsTicketsPage";
 
+const draw = {
+  id: "draw-10",
+  game_id: "game-1",
+  draw_system_id: 10,
+  draw_date: "2026-06-27T20:00:00Z",
+  main_numbers: [1, 3, 7, 10, 11, 12],
+  special_numbers: [2],
+};
+const game = {
+  id: "game-1",
+  key: "test",
+  name: "Gra testowa",
+  main_numbers_count: 6,
+  main_numbers_min: 1,
+  main_numbers_max: 49,
+  special_numbers_count: 1,
+  special_numbers_min: 1,
+  special_numbers_max: 10,
+  draw_results: [draw],
+};
+const page = (
+  <MemoryRouter>
+    <DrawsTicketsPage />
+  </MemoryRouter>
+);
 describe("DrawsTicketsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockChecks.mockReturnValue({ data: [game] });
+    mockHistory.mockReturnValue({ data: [] });
 
     mockUseGeneratedSets.mockReturnValue({
       data: [
@@ -63,6 +94,140 @@ describe("DrawsTicketsPage", () => {
     mockUseDrawAiConsent.mockReturnValue({ consent: true, setConsent: vi.fn() });
     mockUseCreateDrawAiExplanation.mockReturnValue({ mutateAsync: vi.fn(async () => undefined), isPending: false });
     mockUseHasPermission.mockReturnValue({ allowed: true, loading: false });
+  });
+
+  it("automatycznie porównuje osobne pule i linkuje do właściwej gry", () => {
+    render(page);
+    expect(screen.getByText("Główne 2 z 6 · Dodatkowe 0 z 1")).toBeVisible();
+    expect(screen.getAllByText("Trafiono")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: /#10/ })).toHaveAttribute("href", "/draws/history?game_id=game-1&draw=10");
+    expect(mockUseCreateDrawAiExplanation.mock.results[0].value.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("nie przypisuje losowania z innej gry ani sprzed zapisu lub z tej samej chwili", () => {
+    mockChecks.mockReturnValue({
+      data: [
+        {
+          ...game,
+          draw_results: [
+            { ...draw, game_id: "other" },
+            { ...draw, draw_date: "2026-06-26T02:00:00+02:00" },
+            { ...draw, draw_date: "2026-06-25T23:59:59Z" },
+          ],
+        },
+      ],
+    });
+    render(page);
+    expect(screen.getByText(/Czekamy na pierwszy wynik/)).toBeVisible();
+    expect(screen.queryByText(/Główne /)).toBeNull();
+  });
+
+  it("po weryfikacji odświeża trafienia, także gdy czekają jeszcze progi", () => {
+    mockChecks.mockReturnValue({
+      data: [{ ...game, draw_results: [{ ...draw, draw_result_reviews: { reason: "identity" } }] }],
+    });
+    const { rerender } = render(page);
+    expect(screen.getByText("Wynik w trakcie weryfikacji")).toBeVisible();
+    expect(screen.queryByText("Trafiono")).toBeNull();
+    mockChecks.mockReturnValue({
+      data: [{ ...game, draw_results: [{ ...draw, special_numbers: [7], draw_result_reviews: { reason: "tiers" } }] }],
+    });
+    rerender(
+      <MemoryRouter>
+        <DrawsTicketsPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Główne 2 z 6 · Dodatkowe 1 z 1")).toBeVisible();
+  });
+
+  it("porównuje pojedynczy typ w Multi Multi z pełnym wynikiem", () => {
+    const ticket = mockUseGeneratedSets().data[0];
+    mockUseGeneratedSets.mockReturnValue({ data: [{ ...ticket, main_numbers: [19], special_numbers: [] }] });
+    mockChecks.mockReturnValue({
+      data: [
+        {
+          ...game,
+          key: "multi_multi",
+          main_numbers_count: 20,
+          main_numbers_max: 80,
+          special_numbers_count: 0,
+          draw_results: [{ ...draw, main_numbers: Array.from({ length: 20 }, (_, i) => i + 1), special_numbers: [19] }],
+        },
+      ],
+    });
+    render(page);
+    expect(screen.getByText("Trafienia 1 z 1")).toBeVisible();
+    expect(screen.getAllByText("Trafiono")).toHaveLength(1);
+  });
+
+  it.each([{ main_numbers: [1, 1, 2, 3, 4, 5] }, { main_numbers: [0, 1, 2, 3, 4, 5] }, { main_numbers: [1, 2, 3] }])(
+    "nie wylicza trafień dla niepoprawnego zestawu %j",
+    ({ main_numbers }) => {
+      const ticket = mockUseGeneratedSets().data[0];
+      mockUseGeneratedSets.mockReturnValue({ data: [{ ...ticket, main_numbers }] });
+      render(page);
+      expect(screen.getByText(/Nie można sprawdzić/)).toBeVisible();
+      expect(screen.queryByText("Trafiono")).toBeNull();
+    },
+  );
+
+  it("udostępnia także kupony po pierwszych 50 i wraca po usunięciu ostatniego", async () => {
+    const ticket = mockUseGeneratedSets().data[0];
+    const all = Array.from({ length: 51 }, (_, i) => ({ ...ticket, id: "ticket-" + i }));
+    mockUseGeneratedSets.mockImplementation((limit, offset) => ({ data: all.slice(offset, offset + limit) }));
+    render(page);
+    for (let i = 0; i < 5; i++) fireEvent.click(screen.getByText("Starsze kupony"));
+    expect(mockUseGeneratedSets).toHaveBeenLastCalledWith(11, 50);
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.getByText("Starsze kupony")).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("Usuń kupon ticket-50"));
+    fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
+    expect(await screen.findByText("Strona 5")).toBeVisible();
+    expect(mockUseGeneratedSets).toHaveBeenLastCalledWith(11, 40);
+  });
+
+  it("pokazuje wcześniejsze losowania i obsługuje stronicowanie", () => {
+    const draws = Array.from({ length: 7 }, (_, i) => ({ ...draw, id: String(i), draw_system_id: 10 - i }));
+    mockChecks.mockReturnValue({ data: [{ ...game, draw_results: draws }] });
+    mockHistory.mockReturnValue({ data: [draws[6]] });
+    const { rerender } = render(page);
+    fireEvent.click(screen.getByRole("button", { name: "Poprzednie losowania" }));
+    expect(screen.getAllByRole("link")).toHaveLength(6);
+    fireEvent.click(screen.getByRole("button", { name: "Starsze" }));
+    expect(mockHistory).toHaveBeenLastCalledWith(expect.objectContaining({ id: "set-1" }), draws[0], 1, true);
+    expect(screen.getByRole("link", { name: /#4/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Starsze" })).toBeDisabled();
+
+    const latest = { ...draw, id: "new", draw_system_id: 11, draw_date: "2026-06-28T20:00:00Z" };
+    mockChecks.mockReturnValue({ data: [{ ...game, draw_results: [latest, ...draws] }] });
+    rerender(
+      <MemoryRouter>
+        <DrawsTicketsPage />
+      </MemoryRouter>,
+    );
+    expect(mockHistory).toHaveBeenLastCalledWith(expect.objectContaining({ id: "set-1" }), draws[0], 1, true);
+    expect(screen.getByRole("link", { name: /#11/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: /#4/ })).toBeVisible();
+    fireEvent.click(screen.getByText("Pokaż aktualną historię"));
+    expect(screen.getByRole("link", { name: /#10/ })).toBeVisible();
+    expect(screen.queryByRole("link", { name: /#4/ })).toBeNull();
+  });
+
+  it("błąd wyników nie udaje zera trafień i pozwala ponowić pobranie", () => {
+    const refetch = vi.fn();
+    mockChecks.mockReturnValue({ data: [game], isError: true, refetch });
+    render(page);
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.queryByText(/Główne /)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Spróbuj ponownie" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it("nie pokazuje pustej listy po błędzie pobierania kuponów", () => {
+    mockUseGeneratedSets.mockReturnValue({ isError: true, refetch: vi.fn() });
+    render(page);
+    expect(screen.getByRole("alert")).toHaveTextContent("Nie udało się pobrać kuponów");
+    expect(screen.queryByText("Brak zapisanych kuponów")).toBeNull();
   });
 
   it("opens the ticket in generator and journal", () => {
