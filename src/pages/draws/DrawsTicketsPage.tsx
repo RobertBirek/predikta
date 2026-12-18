@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { TicketComparison } from "@/components/draws/TicketComparison";
 import { TicketChecks } from "@/components/draws/TicketChecks";
 import { Button } from "@/components/ui/button";
 import { formatDrawDateTime } from "@/features/domains/draws/utils";
@@ -87,6 +88,7 @@ export default function DrawsTicketsPage() {
         title="Moje kupony"
         description="Co minutę sprawdzamy losowania od zapisu kuponu. Kwoty z tabel dotyczą jednego zestawu przy podstawowej stawce. Nie potwierdzają udziału ani wypłaty i nie zmieniają bilansu."
       />
+      {!sets.isError && tickets.length > 0 && <TicketComparison owner={tickets[0].user_id} />}
       {!sets.isError && checks.isError && (
         <p role="alert">
           Nie udało się sprawdzić wyników.{" "}

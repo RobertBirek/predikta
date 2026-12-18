@@ -20,6 +20,7 @@ export type TicketDraw = Pick<
 > & {
   draw_result_tiers?: Pick<DrawResultTier, "tier_code" | "prize_amount" | "currency">[];
 };
+export type SavedTicket = Pick<GeneratedSet, "id" | "game_id" | "created_at" | "main_numbers" | "special_numbers">;
 export const TICKET_HISTORY_SIZE = 5;
 
 function inRange(numbers: number[], min: number | null, max: number | null) {
@@ -29,7 +30,7 @@ function inRange(numbers: number[], min: number | null, max: number | null) {
   );
 }
 
-export function validTicket(ticket: GeneratedSet, game: TicketGame) {
+export function validTicket(ticket: SavedTicket, game: TicketGame) {
   return Number.isFinite(Date.parse(ticket.created_at)) && validTicketNumbers(ticket, game);
 }
 
@@ -48,11 +49,11 @@ export function validTicketNumbers(
   );
 }
 
-export function afterSave(ticket: GeneratedSet, draw: TicketDraw) {
+export function afterSave(ticket: SavedTicket, draw: TicketDraw) {
   return ticket.game_id === draw.game_id && Date.parse(draw.draw_date) > Date.parse(ticket.created_at);
 }
 
-export function ticketMatch(ticket: GeneratedSet, draw: TicketDraw) {
+export function ticketMatch(ticket: SavedTicket, draw: TicketDraw) {
   if (!afterSave(ticket, draw) || (draw.draw_result_reviews && draw.draw_result_reviews.reason !== "tiers"))
     return null;
   return {

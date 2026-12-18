@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { summarizePrizes, ticketPrize } from "./ticketPrizes";
-import { TICKET_HISTORY_SIZE, type TicketDraw, type TicketGame } from "./ticketChecks";
+import { TICKET_HISTORY_SIZE, type SavedTicket, type TicketDraw, type TicketGame } from "./ticketChecks";
 import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type {
@@ -207,29 +207,73 @@ export function useGeneratedSets(limit = 20, offset = 0) {
   });
 }
 
-const TICKET_DRAW_FIELDS =
-  "id,game_id,draw_date,draw_system_id,main_numbers,special_numbers,draw_result_reviews(reason)," +
-  "draw_result_tiers(tier_code,prize_amount,currency)";
+const HIT_FIELDS = "id,game_id,draw_date,draw_system_id,main_numbers,special_numbers,draw_result_reviews(reason)";
+const TICKET_DRAW_FIELDS = HIT_FIELDS + ",draw_result_tiers(tier_code,prize_amount,currency)";
 type GameWithResults = TicketGame & { draw_results: TicketDraw[] };
 
-// Jedno zapytanie dla wszystkich widocznych kuponów, bez przesyłania ich liczb.
-export async function fetchTicketDraws(gameIds: string[]) {
+function recentDraws(gameIds: string[], fields: string, limit: number) {
   const order = { ascending: false, referencedTable: "draw_results" };
-  const { data, error } = await fromDraws<GameWithResults[]>("draw_games")
+  return fromDraws<GameWithResults[]>("draw_games")
     .select(
       "id,key,name,main_numbers_count,main_numbers_count_min,main_numbers_min,main_numbers_max," +
         "special_numbers_count,special_numbers_min,special_numbers_max,draw_results(" +
-        TICKET_DRAW_FIELDS +
+        fields +
         ")",
     )
     .in("id", gameIds)
     .lte("draw_results.draw_date", "now")
-    .gt("draw_results.draw_result_tiers.prize_amount", 0)
     .order("draw_date", order)
     .order("id", order)
-    .limit(TICKET_HISTORY_SIZE + 2, { referencedTable: "draw_results" });
+    .limit(limit, { referencedTable: "draw_results" });
+}
+
+export async function fetchTicketDraws(gameIds: string[]) {
+  const { data, error } = await recentDraws(gameIds, TICKET_DRAW_FIELDS, TICKET_HISTORY_SIZE + 2).gt(
+    "draw_results.draw_result_tiers.prize_amount",
+    0,
+  );
   if (error) throw error;
   return data ?? [];
+}
+
+export const COMPARISON_WINDOWS = [20, 50, 100] as const;
+
+export async function fetchTicketComparison(owner: string, signal: AbortSignal) {
+  const tickets: SavedTicket[] = [];
+  let total: number | undefined;
+  do {
+    const { data, count, error } = await fromDraws<SavedTicket[]>("generated_sets")
+      .select("id,game_id,created_at,main_numbers,special_numbers", { count: "exact" })
+      .eq("user_id", owner)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(tickets.length, tickets.length + 499)
+      .abortSignal(signal);
+    if (error) throw error;
+    if (!data || count == null || (total != null && count !== total) || (!data.length && count > 0))
+      throw new Error("Lista kuponów zmieniła się podczas pobierania.");
+    total = count;
+    tickets.push(...data);
+  } while (tickets.length < total);
+  if (tickets.length !== total || new Set(tickets.map((t) => t.id)).size !== total)
+    throw new Error("Niespójna lista kuponów.");
+  if (!tickets.length) return { tickets, games: [] };
+  const ids = [...new Set(tickets.map((t) => t.game_id))];
+  const { data, error } = await recentDraws(ids, HIT_FIELDS, Math.max(...COMPARISON_WINDOWS)).abortSignal(signal);
+  if (error) throw error;
+  if (!data || data.length !== ids.length) throw new Error("Brak danych o grze.");
+  return { tickets, games: data };
+}
+
+export function useTicketComparison(owner: string) {
+  return useQuery({
+    queryKey: ["draws", "generated_sets", "comparison", owner],
+    queryFn: ({ signal }) => fetchTicketComparison(owner, signal),
+    enabled: !!owner,
+    retry: 1,
+    gcTime: 0,
+    refetchInterval: RESULTS_STALE_MS,
+  });
 }
 
 export function useTicketDraws(ids: string[]) {

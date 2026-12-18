@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 
 const mockNavigate = vi.hoisted(() => vi.fn());
 const mockAlerts = vi.hoisted(() => vi.fn());
+const mockReport = vi.hoisted(() => vi.fn());
 const mockChecks = vi.hoisted(() => vi.fn());
 const mockHistory = vi.hoisted(() => vi.fn());
 const mockUseGeneratedSets = vi.hoisted(() => vi.fn());
@@ -23,6 +24,8 @@ vi.mock("react-router-dom", async () => {
 vi.mock("@/features/domains/draws/hooks", () => ({
   useGeneratedSets: (...args: unknown[]) => mockUseGeneratedSets(...args),
   useSetTicketAlert: () => mockAlerts(),
+  useTicketComparison: (owner: string) => mockReport(owner),
+  COMPARISON_WINDOWS: [20, 50, 100],
   useTicketDraws: (...args: unknown[]) => mockChecks(...args),
   useTicketSummary: () => ({}),
   useTicketHistory: (...args: unknown[]) => mockHistory(...args),
@@ -98,6 +101,39 @@ describe("DrawsTicketsPage", () => {
     mockUseDrawAiConsent.mockReturnValue({ consent: true, setConsent: vi.fn() });
     mockUseCreateDrawAiExplanation.mockReturnValue({ mutateAsync: vi.fn(async () => undefined), isPending: false });
     mockUseHasPermission.mockReturnValue({ allowed: true, loading: false });
+  });
+
+  it("otwiera statystyki na żądanie i pozwala porównać zestawy poza bieżącą stroną", () => {
+    const ticket = mockUseGeneratedSets().data[0];
+    const other = { ...game, name: "Druga gra", id: "game-2", draw_results: [] };
+    const tickets = [
+      ...Array.from({ length: 11 }, (_, i) => ({ ...ticket, id: "t" + i })),
+      { ...ticket, game_id: other.id, id: "other" },
+    ];
+    mockReport.mockReturnValue({ data: { tickets, games: [game, other] } });
+    render(page);
+    expect(mockReport).not.toHaveBeenCalled();
+    const open = screen.getByRole("button", { name: "Statystyki trafień" });
+    fireEvent.click(open);
+    expect(mockReport).toHaveBeenCalledWith("user-1");
+    expect(screen.getByRole("button", { name: /Gra testowa.*11 z 11/ })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Starsze" }));
+    expect(screen.getByText("6–10 z 11")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Druga gra/ }));
+    expect(screen.getByText(/Brak potwierdzonych wyników/)).toBeVisible();
+    expect(screen.queryByText("6–10 z 11")).toBeNull();
+    fireEvent.click(open);
+    expect(screen.queryByText("Porównanie kuponów")).toBeNull();
+  });
+
+  it("nie zastępuje błędu statystyk zerami i pozwala ponowić pobranie", () => {
+    const refetch = vi.fn();
+    mockReport.mockReturnValue({ isError: true, refetch });
+    render(page);
+    fireEvent.click(screen.getByRole("button", { name: "Statystyki trafień" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Nie udało się porównać");
+    fireEvent.click(screen.getByText("Spróbuj ponownie"));
+    expect(refetch).toHaveBeenCalledOnce();
   });
 
   it("wymaga wybrania progu i umożliwia wyłączenie powiadomień dla jednego kuponu", () => {

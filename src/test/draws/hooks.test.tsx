@@ -268,3 +268,44 @@ it("ustawia próg i czas serwera razem, a po wyłączeniu czyści oba pola", asy
     { notify_min_hits: null, notify_from: null },
   ]);
 });
+
+it("pobiera wszystkie strony własnych kuponów i jeden wspólny zbiór wyników bez stawek", async () => {
+  const urls: URL[] = [];
+  vi.stubGlobal("fetch", async (input: string) => {
+    const u = new URL(input);
+    urls.push(u);
+    if (u.pathname.endsWith("/draw_games")) return Response.json([{ id: "a" }, { id: "b" }]);
+    const start = Number(u.searchParams.get("offset"));
+    const count = start === 0 ? 500 : 1;
+    return Response.json(
+      Array.from({ length: count }, (_, i) => ({ id: "ticket-" + (start + i), game_id: start ? "b" : "a" })),
+      { headers: { "content-range": start + "-" + (start + count - 1) + "/501" } },
+    );
+  });
+  const result = await draws.fetchTicketComparison("own", new AbortController().signal);
+  expect(result.tickets).toHaveLength(501);
+  expect(urls).toHaveLength(3);
+  for (const u of urls.slice(0, 2)) {
+    expect(u.searchParams.get("user_id")).toBe("eq.own");
+    expect(u.searchParams.get("order")).toBe("created_at.desc,id.desc");
+    expect(u.searchParams.get("select")).toBe("id,game_id,created_at,main_numbers,special_numbers");
+  }
+  const q = urls[2].searchParams;
+  expect(q.get("id")).toBe("in.(a,b)");
+  expect(q.get("draw_results.limit")).toBe("100");
+  expect(q.get("draw_results.draw_date")).toBe("lte.now");
+  expect(q.get("draw_results.order")).toBe("draw_date.desc,id.desc");
+  expect(q.get("select")).not.toMatch(/raw_payload|tiers|user_id/);
+});
+
+it.each(["duplicate", "changed", "empty"])("odrzuca niekompletną listę kuponów (%s)", async (problem) => {
+  let i = 0;
+  vi.stubGlobal("fetch", async () => {
+    i++;
+    return Response.json(i === 2 && problem === "empty" ? [] : [{ id: problem === "duplicate" ? "a" : String(i) }], {
+      headers: { "content-range": "0-0/" + (problem === "changed" && i === 2 ? 3 : 2) },
+    });
+  });
+  await expect(draws.fetchTicketComparison("own", new AbortController().signal)).rejects.toThrow(/kuponów/);
+  expect(i).toBe(2);
+});
