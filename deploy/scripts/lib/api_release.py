@@ -1,0 +1,244 @@
+"""Publikacja samego API pod blokadą release-verified.sh."""
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+from web_release import inside, output, require
+
+WEB = "predikta-admincore-web-1"
+API = "predikta-admincore-api-1"
+DB = "predikta-db-1"
+NETWORK = "predikta_internal"
+CONF = "/etc/nginx/conf.d/default.conf"
+SOURCE = Path("deploy/nginx/default.conf")
+ENV = Path("deploy/.env")
+JOURNAL = Path(".runtime/releases/api.pending")
+READY = "ready"
+BASE = "https://predikta.pl"
+SERVICE = "admincore-api"
+PREFIX = "predikta-api-stage-"
+
+
+def tag(sha):
+    require(re.fullmatch("[a-f0-9]{40}", sha), "Nieprawidłowa wersja API")
+    return "predikta-api:" + sha
+
+
+def image_id(sha):
+    return output("docker", "image", "inspect", "-f", "{{.Id}}", tag(sha)).decode().strip()
+
+
+def inspect(name, fmt):
+    return output("docker", "inspect", "-f", fmt, name).decode().strip()
+
+
+def exists(name):
+    return bool(output("docker", "ps", "-aq", "--filter", "name=^/" + name + "$").strip())
+
+
+def config(source, host):
+    require(host in (SERVICE, API) or re.fullmatch(PREFIX + "[a-f0-9]{16}", host), "Obcy upstream API")
+    origin = b"proxy_pass http://admincore-api:8787;"
+    require(source.count(origin) == 6, "Nieoczekiwany układ tras API")
+    return source.replace(origin, f"proxy_pass http://{host}:8787;".encode())
+
+
+def request(host, path, head=False):
+    args = ["curl", "-fsS", "--max-time", "10"]
+    if head:
+        args.append("-I")
+    if host:
+        return inside(host, *args, "http://127.0.0.1:8787/api/" + path)
+    return output(*args, BASE + "/api/" + path)
+
+
+def probe(host, sha):
+    health = json.loads(request(host, "health"))
+    require(health.get("status") == "ok" and health.get("commit") == sha, "Niewłaściwa wersja API")
+    require(json.loads(request(host, "bootstrap/status")).get("status") == READY, "API niegotowe")
+    match = re.search(rb"(?im)^x-predikta-instance: ([a-f0-9-]{36})\r?$", request(host, "health", True))
+    return match[1] if match else None
+
+
+def ready(host, sha, expected=None):
+    for attempt in range(25):
+        try:
+            instance = probe(host, sha)
+            require(expected is None or instance == expected, "Niewłaściwa instancja API")
+            return instance
+        except (RuntimeError, ValueError, subprocess.SubprocessError):
+            if attempt == 24:
+                raise
+            time.sleep(1)
+
+
+def route(stage, host, sha, instance):
+    source = SOURCE.read_bytes()
+    before = inside(WEB, "cat", CONF)
+    require(before in [config(source, name) for name in (SERVICE, stage, API)], "Konflikt konfiguracji Nginx")
+    after = config(source, host)
+    # Po odtworzeniu kontenera jego adres IP może być inny nawet przy tej samej nazwie.
+    inside(WEB, "sh", "-ec", """
+        conf=/etc/nginx/conf.d/default.conf
+        cp "$conf" "$conf.api-previous"
+        trap 'mv -f "$conf.api-previous" "$conf"' EXIT
+        cat > "$conf.api-next"
+        mv -f "$conf.api-next" "$conf"
+        nginx -t
+        nginx -s reload
+        trap - EXIT
+        rm "$conf.api-previous"
+    """, data=after)
+    ready(None, sha, instance)
+
+
+def jobs_since(start):
+    require(re.fullmatch(r"[0-9T.:Z-]{20,35}", start), "Nieprawidłowy czas uruchomienia")
+    sql = f"""
+        select exists (
+          select 1 from public.migration_jobs where status='running'
+          union all select 1 from public.restore_jobs where status in ('running','queued')
+          union all select 1 from public.draw_sync_jobs where status='running'
+            and created_at >= '{start}'::timestamptz - interval '5 seconds'
+        )"""
+    answer = output("docker", "exec", "-e", "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=5000",
+                    DB, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres", "-c", sql)
+    require(answer.strip() in (b"t", b"f"), "Brak statusu zadań API")
+    return answer.strip() == b"t"
+
+
+def drain(name):
+    start = inspect(name, "{{.State.StartedAt}}")
+    quiet = 0
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        busy = inside(name, "awk", '$2 ~ /:2253$/ && $4 != "0A" && $4 != "06" {n++} END {print n+0}',
+                      "/proc/net/tcp", "/proc/net/tcp6")
+        quiet = quiet + 1 if busy.strip() == b"0" and not jobs_since(start) else 0
+        if quiet >= 2:
+            return
+        time.sleep(1)
+    raise RuntimeError("API nadal obsługuje żądania lub zadania")
+
+
+def settings(old, new):
+    require(ENV.is_file() and not ENV.is_symlink(), "Nieprawidłowa konfiguracja")
+    before = data = ENV.read_bytes()
+    for key, src, dest in (("ADMINCORE_API_IMAGE", tag(old), tag(new)), ("ADMINCORE_GIT_SHA", old, new)):
+        pattern = rb"^" + key.encode() + rb"=(.*)$"
+        require(re.findall(pattern, data, re.M) == [src.encode()], "Konflikt konfiguracji " + key)
+        data = re.sub(pattern, (key + "=" + dest).encode(), data, flags=re.M)
+    with tempfile.NamedTemporaryFile(dir=ENV.parent, delete=False) as tmp:
+        try:
+            meta = ENV.stat()
+            os.fchown(tmp.fileno(), meta.st_uid, meta.st_gid)
+            tmp.write(data)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            require(ENV.read_bytes() == before, "Konflikt zapisu konfiguracji")
+            os.replace(tmp.name, ENV)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+def compose_api(compose, sha, expected, *args):
+    require(image_id(sha) == expected, "Zmiana obrazu API")
+    env = {**os.environ, "ADMINCORE_API_IMAGE": tag(sha), "ADMINCORE_GIT_SHA": sha}
+    subprocess.run([*compose, *args, SERVICE], check=True, env=env, timeout=330)
+
+
+def replace(compose, sha, expected):
+    compose_api(compose, sha, expected, "up", "-d", "--no-deps", "--no-build", "--pull", "never",
+                "--timeout", "90", "--wait", "--wait-timeout", "180")
+    require(inspect(API, "{{.Image}}") == expected, "Niewłaściwy obraz API")
+    return ready(API, sha)
+
+
+def cleanup(stage, sha, expected):
+    require(inspect(API, "{{.Image}}") == expected, "Niezgodny obraz przy zamykaniu wydania")
+    instance = ready(API, sha)
+    route(stage, API, sha, instance)
+    if exists(stage):
+        if inspect(stage, "{{.State.Running}}") == "true":
+            drain(stage)
+            output("docker", "stop", "-t", "90", stage, timeout=110)
+        output("docker", "rm", stage)
+    route(stage, SERVICE, sha, instance)
+    JOURNAL.unlink()
+
+
+def recover(compose):
+    if not JOURNAL.exists():
+        return
+    stage, old, new, previous, candidate, manifest = json.loads(JOURNAL.read_text())
+    require(re.fullmatch(PREFIX + "[a-f0-9]{16}", stage), "Nieznana instancja tymczasowa")
+    if exists(stage):
+        require(inspect(stage, "{{.Image}}") == candidate, "Obca instancja tymczasowa")
+    if Path(manifest + ".verified").exists():
+        cleanup(stage, new, candidate)
+        return
+    print("Przywracanie poprzedniej wersji API", flush=True)
+    if not exists(API) or inspect(API, "{{.Image}} {{.State.Running}}") != previous + " true":
+        if exists(stage) and inspect(stage, "{{.State.Running}}") == "true":
+            route(stage, stage, new, ready(stage, new))
+        if exists(API) and inspect(API, "{{.State.Running}}") == "true":
+            require(inspect(API, "{{.Image}}") == candidate, "Obcy kontener API")
+            drain(API)
+        replace(compose, old, previous)
+    if ("ADMINCORE_GIT_SHA=" + new) in ENV.read_text().splitlines():
+        settings(new, old)
+    cleanup(stage, old, previous)
+
+
+def publish(compose, old, new, previous, candidate, manifest):
+    stage = PREFIX + os.urandom(8).hex()
+    require(not JOURNAL.exists() and not exists(stage) and not Path(manifest + ".verified").exists(),
+            "Niezamknięte wydanie API")
+    require(inside(WEB, "cat", CONF) == SOURCE.read_bytes(), "Konflikt konfiguracji Nginx")
+    require(inspect(API, "{{.Image}}") == previous and image_id(old) == previous, "Konflikt obrazu API")
+    require(probe(API, old) == probe(None, old), "Niezgodna trasa produkcyjna")
+    pending = JOURNAL.with_suffix(".tmp")
+    pending.write_text(json.dumps([stage, old, new, previous, candidate, manifest]))
+    os.replace(pending, JOURNAL)
+    try:
+        compose_api(compose, new, candidate, "run", "-d", "--no-deps", "--pull", "never", "--name", stage)
+        require(inspect(stage, "{{.Image}}") == candidate, "Nieprawidłowa instancja tymczasowa")
+        instance = ready(stage, new)
+        require(instance, "Brak identyfikatora procesu")
+        # Dopiero rozgrzana instancja może obsłużyć również klientów wewnętrznych (cron).
+        output("docker", "network", "disconnect", NETWORK, stage)
+        output("docker", "network", "connect", "--alias", SERVICE, NETWORK, stage)
+        output("docker", "update", "--restart", "unless-stopped", stage)
+        ready(stage, new, instance)
+        route(stage, stage, new, instance)
+        drain(API)
+        primary = replace(compose, new, candidate)
+        require(primary and primary != instance, "Nie potwierdzono nowego procesu API")
+        route(stage, API, new, primary)
+        subprocess.run(["bash", "deploy/scripts/smoke-test.sh"], check=True, timeout=180)
+        settings(old, new)
+        os.replace(manifest + ".candidate", manifest + ".verified")
+    except BaseException:
+        recover(compose)
+        raise
+    cleanup(stage, new, candidate)
+
+
+if __name__ == "__main__":
+    def interrupted(*_):
+        raise SystemExit(143)
+
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGHUP, interrupted)
+    if sys.argv[1] == "recover":
+        recover(sys.argv[2:])
+    elif sys.argv[1] == "publish":
+        publish(sys.argv[7:], *sys.argv[2:7])
+    else:
+        raise SystemExit("Nieznany tryb wdrożenia API")

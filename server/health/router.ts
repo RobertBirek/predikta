@@ -1,6 +1,10 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { applyCorsHeaders } from "../bootstrap/cors";
+
+// Rozróżnia procesy tej samej wersji podczas przełączania ruchu. Bez adresów ani nazw hostów.
+const instance = randomUUID();
 
 function normalizePath(req: IncomingMessage): string {
   const url = req.url ?? "/";
@@ -36,7 +40,9 @@ export async function handleHealthApiRequest(req: IncomingMessage, res: ServerRe
   res.statusCode = 200;
   res.setHeader("Content-Type", "application/json");
 
+  res.setHeader("Cache-Control", "no-store");
   if (req.method === "HEAD") {
+    res.setHeader("X-Predikta-Instance", instance);
     res.end();
     return true;
   }

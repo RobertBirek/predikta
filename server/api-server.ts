@@ -16,3 +16,10 @@ const server = createServer(async (req, res) => {
 server.listen(port, () => {
   console.log(`Bootstrap API listening on port ${port}`);
 });
+
+// Compose daje serwerowi czas na dokończenie rozpoczętych żądań.
+process.once("SIGTERM", () => {
+  server.close(() => {
+    process.exitCode = 0;
+  });
+});

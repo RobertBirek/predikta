@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy/scripts/lib
 from backup_retention import candidates
 import draw_watch as watch
 import web_release as web
+import api_release as api
 
 
 class DrawWatch(unittest.TestCase):
@@ -165,6 +166,90 @@ class WebRelease(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Konflikt"):
                 web.restore(("cid", "predikta-web:" + "a"*40, "predikta-web:" + "b"*40, "html", "proof", "api"))
             swap.assert_not_called()
+
+
+class ApiRelease(unittest.TestCase):
+    def test_api_classification_is_independent_of_path_order(self):
+        paths = ["server/api-server.ts", "server/health/router.ts", "deploy/scripts/lib/api_release.py",
+                 "src/test/server/health.test.ts"]
+        self.assertEqual(web.scope(paths), "api")
+        self.assertEqual(web.scope(reversed(paths)), "api")
+        for extra in ("src/ui.tsx", "server/backups/archive-crypto-cli.ts", "deploy/compose.yaml",
+                      "supabase/migrations/test.sql", "Dockerfile.api", "package.json"):
+            self.assertEqual(web.scope(paths + [extra]), "full")
+            self.assertEqual(web.scope([extra] + paths), "full")
+
+    def test_only_api_targets_change(self):
+        source = (Path(__file__).resolve().parents[1] / api.SOURCE).read_bytes()
+        stage = api.PREFIX + "a"*16
+        updated = api.config(source, stage)
+        self.assertEqual(updated.count(stage.encode()), 6)
+        self.assertEqual(updated.replace(stage.encode(), b"admincore-api"), source)
+        with self.assertRaises(RuntimeError):
+            api.config(source, "other")
+        with self.assertRaises(RuntimeError):
+            api.config(updated, stage)
+
+    def test_only_api_settings_change_and_stale_release_is_refused(self):
+        old, new = "a"*40, "b"*40
+        with tempfile.TemporaryDirectory() as tmp, patch.object(api, "ENV", Path(tmp) / ".env"):
+            original = f"ADMINCORE_GIT_SHA={old}\nADMINCORE_API_IMAGE=predikta-api:{old}\nADMINCORE_WEB_IMAGE=old\n"
+            api.ENV.write_text(original)
+            api.settings(old, new)
+            self.assertEqual(api.ENV.read_text(), original.replace(old, new))
+            with self.assertRaises(RuntimeError):
+                api.settings(old, new)
+            api.settings(new, old)
+            self.assertEqual(api.ENV.read_text(), original)
+
+    @patch.object(api.time, "sleep")
+    @patch.object(api, "jobs_since", side_effect=[True, False, False])
+    @patch.object(api, "inside", side_effect=[b"1", b"0", b"0", b"0"])
+    @patch.object(api, "inspect", return_value="start")
+    def test_drain_waits_for_connections_and_background_jobs(self, inspect, inside, jobs, sleep):
+        api.drain(api.API)
+        self.assertEqual(inside.call_count, 4)
+        self.assertEqual(jobs.call_count, 3)
+        self.assertEqual(sleep.call_count, 3)
+
+    @patch.object(api, "ready", return_value="process")
+    @patch.object(api, "inspect", return_value="image")
+    @patch.object(api, "image_id", return_value="image")
+    @patch.object(api.subprocess, "run")
+    def test_only_api_is_recreated(self, run, image, inspect, ready):
+        api.replace(["docker", "compose"], "a"*40, "image")
+        cmd = run.call_args.args[0]
+        self.assertIn("--no-deps", cmd)
+        self.assertIn("--no-build", cmd)
+        self.assertIn("--wait", cmd)
+        self.assertEqual(cmd[-1], "admincore-api")
+        self.assertNotIn("db", cmd)
+
+    @patch.object(api, "cleanup")
+    @patch.object(api, "replace")
+    @patch.object(api, "drain")
+    @patch.object(api, "route")
+    @patch.object(api, "ready")
+    @patch.object(api, "exists", return_value=True)
+    def test_recovery_restores_old_before_confirmation(self, exists, ready, route, drain, replace, cleanup):
+        import json
+        with tempfile.TemporaryDirectory() as tmp, patch.object(api, "JOURNAL", Path(tmp) / "pending"), \
+                patch.object(api, "ENV", Path(tmp) / ".env"):
+            manifest = tmp + "/proof"
+            old, new = "a"*40, "b"*40
+            stage = api.PREFIX + "1"*16
+            api.ENV.write_text(f"ADMINCORE_GIT_SHA={new}\nADMINCORE_API_IMAGE=predikta-api:{new}\n")
+            api.JOURNAL.write_text(json.dumps((stage, old, new, "original", "candidate", manifest)))
+            with patch.object(api, "inspect", side_effect=["candidate", "candidate true", "true", "true", "candidate"]):
+                api.recover([])
+            replace.assert_called_once_with([], old, "original")
+            cleanup.assert_called_once_with(stage, old, "original")
+            self.assertIn(old, api.ENV.read_text())
+            Path(manifest + ".verified").touch()
+            with patch.object(api, "inspect", return_value="candidate"):
+                api.recover([])
+            cleanup.assert_called_with(stage, new, "candidate")
+            self.assertEqual(replace.call_count, 1)
 
 
 if __name__ == "__main__":

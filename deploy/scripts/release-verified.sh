@@ -16,6 +16,8 @@ if [[ -f deploy/compose.override.yaml ]]; then
 fi
 mkdir -p .runtime/releases
 publisher=(python3 -B deploy/scripts/lib/web_release.py)
+api_publisher=(python3 -B deploy/scripts/lib/api_release.py)
+"${api_publisher[@]}" recover "${compose[@]}"
 "${publisher[@]}" recover
 manifest=".runtime/releases/$sha-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 active=$(sed -n 's/^ADMINCORE_GIT_SHA=//p' deploy/.env)
@@ -24,37 +26,60 @@ git merge-base --is-ancestor "$active" "$sha"
 web_ref=$(sed -n 's/^ADMINCORE_WEB_IMAGE=//p' deploy/.env)
 [[ "$web_ref" =~ ^predikta-web:([0-9a-f]{40})$ ]]
 web=${BASH_REMATCH[1]}
-git merge-base --is-ancestor "$active" "$web"
 git merge-base --is-ancestor "$web" "$sha"
+[[ $(sed -n 's/^ADMINCORE_API_IMAGE=//p' deploy/.env) == "predikta-api:$active" ]]
+functions_ref=$(sed -n 's/^ADMINCORE_FUNCTIONS_IMAGE=//p' deploy/.env)
+[[ "$functions_ref" =~ ^predikta-functions:([0-9a-f]{40})$ ]]
+# Funkcje i procesy cykliczne pozostają przy obrazach ostatniego pełnego wydania.
+workers=${BASH_REMATCH[1]}
+git merge-base --is-ancestor "$workers" "$active"
+git merge-base --is-ancestor "$workers" "$web"
+latest=$web
+if ! git merge-base --is-ancestor "$active" "$web"; then
+  git merge-base --is-ancestor "$web" "$active"
+  latest=$active
+fi
+
+proof_for() {
+  local proof
+  proof=$(find .runtime/releases -maxdepth 1 -type f -name "$1-*.verified" | sort | tail -1)
+  [[ -n "$proof" && $(head -1 "$proof") == "$1" ]] || return 1
+  echo "$proof"
+}
 
 services=(admincore-web admincore-api functions backup-nightly draws-sync-day draws-sync-eve draws-sync-fast draws-sync-nightly)
 verify_images() {
-  local revision=$1 evidence=$2 frontend=${3:-$1} service name ref image cid
+  local revision=$1 evidence=$2 frontend=${3:-$1} service ref image cid proof
+  local worker_proof=$evidence web_proof=$evidence worker_revision=$revision
+  if [[ $evidence == *.verified ]]; then
+    worker_proof=$(proof_for "$workers")
+    worker_revision=$workers
+    web_proof=$(proof_for "$frontend")
+  fi
   for service in "${services[@]}"; do
+    proof=$worker_proof
     case $service in
-      admincore-web) name=web ;;
-      functions) name=functions ;;
-      *) name=api ;;
+      admincore-web) ref="predikta-web:$frontend"; proof=$web_proof ;;
+      admincore-api) ref="predikta-api:$revision"; proof=$evidence ;;
+      functions) ref="predikta-functions:$worker_revision" ;;
+      *) ref="predikta-api:$worker_revision" ;;
     esac
-    ref="predikta-$name:$revision"
-    if [[ $name == web ]]; then ref="predikta-web:$frontend"; fi
     image=$(docker image inspect --format '{{.Id}}' "$ref")
     cid=$("${compose[@]}" ps -q "$service")
-    grep -F "$ref" "$evidence" | grep -q "^$image "
-    if [[ $name == web && $evidence == *.verified ]]; then
+    grep -F "$ref" "$proof" | grep -q "^$image "
+    if [[ $service == admincore-web && $evidence == *.verified ]]; then
       [[ $(docker inspect --format '{{.Name}}' "$cid") == /predikta-admincore-web-1 ]]
-      "${publisher[@]}" verify "$ref" "$image" "$evidence"
+      "${publisher[@]}" verify "$ref" "$image" "$proof"
       continue
     fi
     [[ $(docker inspect --format '{{.State.Running}} {{.Image}} {{.Config.Image}}' "$cid") == "true $image $ref" ]]
   done
 }
-mode=$("${publisher[@]}" scope "$web" "$sha")
-[[ $mode =~ ^(ops|web|full)$ ]]
+mode=$("${publisher[@]}" scope "$latest" "$sha")
+[[ $mode =~ ^(ops|web|api|full)$ ]]
 echo "Tryb wydania: $mode"
 if [[ $mode != full ]]; then
-  evidence=$(find .runtime/releases -maxdepth 1 -type f -name "$web-*.verified" | sort | tail -1)
-  [[ -n "$evidence" && $(head -1 "$evidence") == "$web" ]]
+  evidence=$(proof_for "$active")
   verify_images "$active" "$evidence" "$web"
   node deploy/scripts/lib/restore-drill-bundle-verify.mjs
 fi
@@ -66,8 +91,32 @@ fi
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 (umask 022; git archive "$sha" | tar -xf - -C "$scratch")
-export ADMINCORE_WEB_IMAGE="predikta-web:$sha"
 build=(docker compose --env-file "$PWD/deploy/.env" -f "$scratch/deploy/compose.yaml")
+if [[ $mode == api ]]; then
+  candidate="predikta-api:$sha"
+  ADMINCORE_API_IMAGE="$candidate" "${build[@]}" build admincore-api
+  [[ $(git rev-parse HEAD) == "$sha" ]]
+  verify_images "$active" "$evidence" "$web"
+  previous_id=$(docker image inspect -f '{{.Id}}' "predikta-api:$active")
+  candidate_id=$(docker image inspect -f '{{.Id}}' "$candidate")
+  # Zadania działają na poprzednim obrazie. Współdzielone narzędzia muszą pozostać identyczne.
+  for id in "$previous_id" "$candidate_id"; do
+    docker run --rm --network none --read-only --cap-drop ALL --entrypoint sha256sum "$id" \
+      /app/backup-archive-crypto.js /app/backup-health.sh > "$scratch/${id}.sha256"
+  done
+  cmp "$scratch/$previous_id.sha256" "$scratch/$candidate_id.sha256"
+  printf 'admincore-api %s predikta-api:%s\n' "$previous_id" "$active" > "$manifest.previous"
+  {
+    echo "$sha"
+    docker image inspect --format '{{.Id}} {{json .RepoTags}}' "$web_ref" "$candidate" "$functions_ref"
+    sha256sum supabase/migrations/*.sql
+    if [[ -f deploy/compose.override.yaml ]]; then sha256sum deploy/compose.override.yaml; fi
+  } > "$manifest.candidate"
+  "${api_publisher[@]}" publish "$active" "$sha" "$previous_id" "$candidate_id" "$manifest" "${compose[@]}"
+  echo "Zweryfikowano API $sha, WWW $web"
+  exit 0
+fi
+export ADMINCORE_WEB_IMAGE="predikta-web:$sha"
 if [[ $mode == web ]]; then
   # Każda awaria tej ścieżki kończy wydanie. Nigdy nie przechodź awaryjnie do pełnego up.
   previous_id=$(docker image inspect -f '{{.Id}}' "$web_ref")
@@ -84,7 +133,7 @@ if [[ $mode == web ]]; then
   printf 'admincore-web %s %s\n' "$previous_id" "$web_ref" > "$manifest.previous"
   {
     echo "$sha"
-    docker image inspect --format '{{.Id}} {{json .RepoTags}}' "$ADMINCORE_WEB_IMAGE" "predikta-api:$active" "predikta-functions:$active"
+    docker image inspect --format '{{.Id}} {{json .RepoTags}}' "$ADMINCORE_WEB_IMAGE" "predikta-api:$active" "$functions_ref"
     sha256sum supabase/migrations/*.sql
     if [[ -f deploy/compose.override.yaml ]]; then sha256sum deploy/compose.override.yaml; fi
   } > "$manifest.candidate"

@@ -1,10 +1,11 @@
 # Publikacja interfejsu Predikty
 
-Zadanie produkcyjne CI wykonuje `release-verified.sh` pod blokadą Git po sprawdzeniu SHA. Porównaj kandydata z wersją plików WWW poleceniem `python3 -B deploy/scripts/lib/web_release.py scope SHA_WWW SHA_KANDYDATA`.
+Zadanie produkcyjne CI wykonuje `release-verified.sh` pod blokadą Git po sprawdzeniu SHA. Porównaj kandydata z nowszą z dwóch rewizji (API i WWW) poleceniem `python3 -B deploy/scripts/lib/web_release.py scope SHA_OSTATNIEGO_WYDANIA SHA_KANDYDATA`.
 
 - `ops` sprawdza istniejące obrazy, zawartość WWW i działanie usług.
 - `web` buduje obraz z plikami Vite. Przełącza je w działającym Nginx bez wywoływania API administracyjnego Caddy, wymiany kontenerów ani migracji.
-- `full` stosuje procedurę całego stosu. Zmiany API, współdzielonego pliku calendar.ts, zależności, migracji, konfiguracji Nginx i nieznanych ścieżek wymagają tego trybu. Zaplanuj możliwość przerwy w dostępności.
+- `api` wymienia wyłącznie serwer Node. Szczegóły opisuje [procedura publikacji API](PREDIKTA_API_RELEASE.md).
+- `full` stosuje procedurę całego stosu. Łączne zmiany API i WWW, zmiany modułu kopii zapasowych, współdzielonego pliku calendar.ts, zależności, migracji, konfiguracji Nginx i nieznanych ścieżek wymagają tego trybu. Zaplanuj możliwość przerwy w dostępności.
 
 ## Co działa na produkcji
 

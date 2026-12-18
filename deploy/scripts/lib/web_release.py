@@ -22,11 +22,11 @@ OLD_ROOT = b"  root /usr/share/nginx/html;"
 NEW_ROOT = b"  root /usr/share/nginx/current;"
 
 
-# Porównanie z wersją WWW uwzględnia kolejne wydania bez wymiany serwera.
+# Porównanie od ostatniego wydania API lub WWW.
 OPERATIONS = {
     ".github/workflows/ci.yml", "scripts/test-ci-root-owned.sh", "scripts/test-operations.py",
     "scripts/draw-repair/compare-history.py", "deploy/scripts/release-verified.sh",
-    "deploy/scripts/lib/web_release.py", "deploy/scripts/check-stack-health.sh",
+    "deploy/scripts/lib/web_release.py", "deploy/scripts/lib/api_release.py", "deploy/scripts/check-stack-health.sh",
     "deploy/scripts/lib/draw_watch.py", "deploy/scripts/backup-cron.sh",
     "deploy/scripts/sync-draws-cron.sh", "deploy/scripts/s3-backup-sync.mjs",
     "deploy/scripts/lib/backup_retention.py", "deploy/scripts/lib/restore-drill-bundle.manifest.json",
@@ -42,9 +42,14 @@ def scope(paths, bootstrap=False):
         if path == "src/features/domains/draws/calendar.ts":
             return "full"
         if path.startswith(("src/", "public/")) or path == "index.html" or (bootstrap and path in (NGINX, "Dockerfile.web")):
-            mode = "web"
+            change = "web"
+        elif path.startswith("server/") and path.endswith(".ts") and not path.startswith("server/backups/"):
+            change = "api"
         else:
             return "full"
+        if mode not in ("ops", change):
+            return "full"
+        mode = change
     return mode
 
 
