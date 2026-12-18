@@ -1,0 +1,49 @@
+import { expect, it, vi } from "vitest";
+import { getServiceClient, isIntegrationAvailable } from "./supabaseFixture";
+
+vi.mock("@/integrations/supabase/client", () => ({ supabase: getServiceClient() }));
+
+it.skipIf(process.env.PREDIKTA_TEST_DIRECT_REST !== "1" || !isIntegrationAvailable())(
+  "PostgREST ogranicza osadzone losowania osobno dla każdej gry",
+  async () => {
+    const { fetchLatestDrawPerGame } = await import("@/features/domains/draws/hooks");
+    const client = getServiceClient();
+    const { data: games } = await client.from("draw_games").select("id").order("name").limit(2).throwOnError();
+    const rows = [0, 0, 1].map((game, i) => ({
+      id: crypto.randomUUID(),
+      game_id: games[game].id,
+      draw_system_id: 910000000 + i,
+      draw_date: "2099-01-0" + (3 - i) + "T12:00:00Z",
+      main_numbers: [1, 2, 3, 4, 5, 6],
+      dedupe_key: crypto.randomUUID(),
+    }));
+    await client.from("draw_results").insert(rows).throwOnError();
+    try {
+      await client
+        .from("draw_result_tiers")
+        .insert({
+          draw_result_id: rows[2].id,
+          tier_code: "1",
+          tier_label: "Stopień 1",
+          winners_count: 2,
+          prize_amount: 15,
+        })
+        .throwOnError();
+      const { data } = await fetchLatestDrawPerGame();
+      const selected = data.filter((draw) => games.some((game) => game.id === draw.game_id));
+      expect(selected).toMatchObject([
+        { id: rows[0].id, draw_result_tiers: [] },
+        { id: rows[2].id, draw_result_tiers: [{ winners_count: 2, prize_amount: 15 }] },
+      ]);
+    } finally {
+      await client
+        .from("draw_results")
+        .delete()
+        .in(
+          "id",
+          rows.map((row) => row.id),
+        )
+        .throwOnError();
+    }
+  },
+);

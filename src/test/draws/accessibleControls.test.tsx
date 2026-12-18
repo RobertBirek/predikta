@@ -46,6 +46,7 @@ vi.mock("@/features/domains/draws/hooks", () => {
         },
       ],
     }),
+    useLatestDrawPerGame: () => ({ data: { data: [] } }),
     useDrawResults: () => ({
       data: {
         data: [

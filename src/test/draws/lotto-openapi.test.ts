@@ -336,7 +336,7 @@ describe("lotto-openapi helpers", () => {
       drawSystemId: 104,
     });
 
-    expect(eurojackpot).toMatchObject({ gameType: "EuroJackpot" });
+    expect(eurojackpot).toMatchObject([{ gameType: "EuroJackpot" }]);
     expect(multiMulti).toMatchObject([{ gameType: "MultiMulti" }]);
     expect(keno).toMatchObject([{ gameType: "Keno" }]);
     expect(szybkie600).toMatchObject([{ gameType: "Szybkie600" }]);

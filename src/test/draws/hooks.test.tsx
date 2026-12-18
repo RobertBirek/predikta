@@ -194,3 +194,30 @@ it("zachowuje jawne zera kwot w zapytaniu zapisu gry", async () => {
   });
   expect(JSON.parse(String(request.mock.calls[0][1].body))).toMatchObject({ cost: 0, win_amount: 0 });
 });
+
+it("pobiera jedno losowanie na grę i pomija metadane oraz niezweryfikowane kwoty", async () => {
+  const urls: URL[] = [];
+  const draw_result_tiers = ["1", "drawSystemId", "degree", "countWinners", "prizesValues"].map((tier_code) => ({
+    tier_code,
+  }));
+  vi.stubGlobal("fetch", async (input: string) => {
+    urls.push(new URL(input));
+    return Response.json([
+      { name: "Eurojackpot", draw_results: [{ id: "a", draw_result_tiers }] },
+      { name: "Keno", draw_results: [{ id: "b", draw_result_reviews: { reason: "identity" }, draw_result_tiers }] },
+      { name: "Lotto", draw_results: [] },
+    ]);
+  });
+  const { wrapper } = setup();
+  const { result } = renderHook(() => draws.useLatestDrawPerGame(), { wrapper });
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(urls).toHaveLength(1);
+  expect(urls[0].pathname).toMatch(/\/draw_games$/);
+  expect(urls[0].searchParams.get("draw_results.limit")).toBe("1");
+  expect(urls[0].searchParams.get("draw_results.order")).toBe("draw_date.desc,id.desc");
+  expect(urls[0].searchParams.get("select")).not.toContain("raw_payload");
+  expect(result.current.data?.data).toMatchObject([
+    { id: "a", draw_games: { name: "Eurojackpot" }, draw_result_tiers: [{ tier_code: "1" }] },
+    { id: "b", draw_result_tiers: [] },
+  ]);
+});

@@ -33,7 +33,7 @@ type DrawsQuery<T = unknown> = PromiseLike<DrawsQueryResponse<T>> & {
   delete: (options?: Record<string, unknown>) => DrawsQuery<T>;
   order: (column: string, options?: Record<string, unknown>) => DrawsQuery<T>;
   range: (from: number, to: number) => DrawsQuery<T>;
-  limit: (count: number) => DrawsQuery<T>;
+  limit: (count: number, options?: { referencedTable: string }) => DrawsQuery<T>;
   eq: (column: string, value: unknown) => DrawsQuery<T>;
   in: (column: string, values: string[]) => DrawsQuery<T>;
   gte: (column: string, value: unknown) => DrawsQuery<T>;
@@ -70,9 +70,13 @@ type SyncCurrentResponse = {
 
 const CATALOG_STALE_MS = 5 * 60_000;
 const RESULTS_STALE_MS = 60_000;
-const RESULT_COLUMNS =
-  "id,game_id,draw_system_id,draw_date,main_numbers,special_numbers,draw_games(name),draw_result_reviews(reason)," +
+const RESULT_FIELDS =
+  "id,game_id,draw_system_id,draw_date,main_numbers,special_numbers,draw_result_reviews(reason)," +
   "draw_result_tiers(id,tier_code,tier_label,winners_count,prize_amount,currency)";
+
+const RESULT_COLUMNS = RESULT_FIELDS + ",draw_games(name)";
+// Starsze importy Eurojackpot zawierają też pola techniczne odpowiedzi.
+const PRIZE_METADATA = new Set(["drawSystemId", "degree", "countWinners", "prizesValues"]);
 
 type WithoutPayload<T> = Omit<T, "raw_payload">;
 
@@ -92,10 +96,40 @@ export function useDrawGames() {
 function reviewedResults<T extends DrawResult>(rows: T[], includePending = false) {
   return rows
     .filter((r) => includePending || !r.draw_result_reviews || r.draw_result_reviews.reason === "tiers")
-    .map((r) => (r.draw_result_reviews ? { ...r, draw_result_tiers: [] } : r));
+    .map((r) => ({
+      ...r,
+      draw_result_tiers: r.draw_result_reviews
+        ? []
+        : r.draw_result_tiers?.filter((tier) => !PRIZE_METADATA.has(tier.tier_code)),
+    }));
 }
 
 // ---- Results ----
+export async function fetchLatestDrawPerGame() {
+  type GameWithDraws = { name: string; draw_results: DrawResult[] };
+  const order = { ascending: false, referencedTable: "draw_results" };
+  const { data, error } = await fromDraws<GameWithDraws[]>("draw_games")
+    .select("name,draw_results(" + RESULT_FIELDS + ")")
+    .order("name")
+    .order("draw_date", order)
+    .order("id", order)
+    .limit(1, { referencedTable: "draw_results" });
+  if (error) throw error;
+  const rows = (data ?? []).flatMap(({ name, draw_results }) =>
+    draw_results.map((result) => ({ ...result, draw_games: { name } })),
+  );
+  return { data: reviewedResults(rows, true) };
+}
+
+export function useLatestDrawPerGame(enabled = true) {
+  return useQuery({
+    queryKey: ["draws", "results", "latest-per-game"],
+    queryFn: fetchLatestDrawPerGame,
+    staleTime: RESULTS_STALE_MS,
+    enabled,
+  });
+}
+
 export function useDrawResults(
   gameId?: string | null,
   limit = 50,

@@ -25,6 +25,7 @@ import {
   getLottoApiGameType,
   supportsLottoGenericPrizes,
   type LottoApiGameType,
+  type LottoPrizeResponse,
 } from "./lotto-openapi";
 
 const ROUTE_PREFIX = "/api/draws";
@@ -912,75 +913,23 @@ function createTierLabel(tierCode: string): string {
   return /^\d+$/.test(tierCode) ? `Stopień ${tierCode}` : tierCode;
 }
 
-function extractPrizeTierRows(value: unknown, fallbackTierCode?: string): PrizeTierRow[] {
-  if (!value || typeof value !== "object") {
-    // Format map równoległych (MultiMulti/Keno): { "1": liczba_wygranych, ... }
-    // — wartość liczbowa z kluczem stopnia to liczba wygranych (bez kwoty).
-    if (typeof value === "number" && fallbackTierCode) {
-      return [
-        {
-          tierCode: fallbackTierCode,
-          tierLabel: createTierLabel(fallbackTierCode),
-          winnersCount: value,
-          prizeAmount: null,
-        },
-      ];
-    }
-    return [];
-  }
-
-  if (Array.isArray(value)) {
-    return value.flatMap((entry) => extractPrizeTierRows(entry, fallbackTierCode));
-  }
-
-  const record = value as Record<string, unknown>;
-  const prizeAmount = normalizeNullableNumber(record.prizeValue ?? record.amountFixed ?? record.amount ?? record.value);
-  const winnersCount = normalizeNullableNumber(record.prize ?? record.winnersCount ?? record.winners ?? record.count);
-
-  if ((prizeAmount !== null || winnersCount !== null) && fallbackTierCode) {
-    return [
-      {
-        tierCode: fallbackTierCode,
-        tierLabel: createTierLabel(fallbackTierCode),
-        winnersCount,
-        prizeAmount,
-      },
-    ];
-  }
-
-  return Object.entries(record).flatMap(([key, nestedValue]) => extractPrizeTierRows(nestedValue, key));
-}
-
-/**
- * MultiMulti i Keno zwracają `prizes` jako mapę stopień → liczba wygranych
- * (liczby, nie obiekty), a `prizesValues` (jeśli obecne) jako mapę stopień → kwota.
- */
-function extractParallelPrizeTierRows(payload: unknown): PrizeTierRow[] {
-  const entries = Array.isArray(payload) ? payload : [];
-  const rows: PrizeTierRow[] = [];
-
-  for (const entry of entries) {
-    if (!entry || typeof entry !== "object") continue;
-    const record = entry as Record<string, unknown>;
-    if (!record.prizes || typeof record.prizes !== "object") continue;
-
-    const prizes = record.prizes as Record<string, unknown>;
-    const values =
-      record.prizesValues && typeof record.prizesValues === "object"
-        ? (record.prizesValues as Record<string, unknown>)
-        : null;
-
-    for (const [tierCode, winners] of Object.entries(prizes)) {
-      rows.push({
-        tierCode,
-        tierLabel: createTierLabel(tierCode),
-        winnersCount: normalizeNullableNumber(winners),
-        prizeAmount: values ? normalizeNullableNumber(values[tierCode]) : null,
-      });
-    }
-  }
-
-  return rows;
+// Tylko mapa prizes z właściwego losowania. Pola countriesPrizes i metadane
+// odpowiedzi Eurojackpot nie są stopniami wygranych.
+function parsePrizeMap(prizes: unknown, values: unknown, parallel: boolean): PrizeTierRow[] {
+  if (!prizes || typeof prizes !== "object" || Array.isArray(prizes)) return [];
+  const amounts = values && typeof values === "object" ? (values as Record<string, unknown>) : {};
+  return Object.entries(prizes).flatMap(([tierCode, prize]) => {
+    if (!/^(?:[0-9]+|jackpot)$/i.test(tierCode)) return [];
+    const row = prize && typeof prize === "object" ? (prize as Record<string, unknown>) : {};
+    const winnersCount = normalizeNullableNumber(
+      typeof prize === "number" ? prize : (row.prize ?? row.winnersCount ?? row.winners ?? row.count),
+    );
+    const prizeAmount = normalizeNullableNumber(
+      parallel ? amounts[tierCode] : (row.prizeValue ?? row.amountFixed ?? row.amount ?? row.value),
+    );
+    if (winnersCount === null && prizeAmount === null) return [];
+    return [{ tierCode, tierLabel: createTierLabel(tierCode), winnersCount, prizeAmount }];
+  });
 }
 
 async function fetchPrizeRowsForGameType(params: {
@@ -989,61 +938,33 @@ async function fetchPrizeRowsForGameType(params: {
   baseUrl: string;
   apiKey: string;
 }): Promise<PrizeTierRow[]> {
-  if (supportsLottoGenericPrizes(params.gameType)) {
-    const prizes = await fetchLottoGenericPrizes({
-      baseUrl: params.baseUrl,
-      apiKey: params.apiKey,
-      drawType: params.gameType as Exclude<LottoApiGameType, "EuroJackpot" | "MultiMulti" | "Keno" | "Szybkie600">,
-      drawSystemId: params.drawSystemId,
-    });
-
-    if (!prizes?.length) return [];
-    const matching = prizes.filter(
-      (row) => row.gameType === params.gameType && row.drawSystemId === params.drawSystemId,
-    );
-    if (matching.length !== 1) {
-      throw new ApiError(502, "validation_error", "Brak jednoznacznego dopasowania progów do gry i losowania.");
-    }
-    return Object.entries(matching[0].prizes ?? {}).flatMap(([code, value]) => extractPrizeTierRows(value, code));
+  const { gameType, drawSystemId } = params;
+  let rows: LottoPrizeResponse[] | null;
+  switch (gameType) {
+    case "EuroJackpot":
+      rows = await fetchLottoEurojackpotPrizes(params);
+      break;
+    case "MultiMulti":
+      rows = await fetchLottoMultiMultiPrizes(params);
+      break;
+    case "Keno":
+      rows = await fetchLottoKenoPrizes(params);
+      break;
+    case "Szybkie600":
+      rows = await fetchLottoSzybkie600Prizes(params);
+      break;
+    default:
+      if (!supportsLottoGenericPrizes(gameType)) return [];
+      rows = await fetchLottoGenericPrizes({ ...params, drawType: gameType });
   }
-
-  if (params.gameType === "EuroJackpot") {
-    const payload = await fetchLottoEurojackpotPrizes({
-      baseUrl: params.baseUrl,
-      apiKey: params.apiKey,
-      drawSystemId: params.drawSystemId,
-    });
-    return extractPrizeTierRows(payload?.prizes ?? payload);
+  if (!rows?.length) return [];
+  const matches = rows.filter((row) => row.gameType === gameType && row.drawSystemId === drawSystemId);
+  if (matches.length !== 1) {
+    throw new ApiError(502, "validation_error", "Brak jednoznacznego dopasowania progów do gry i losowania.");
   }
-
-  if (params.gameType === "MultiMulti") {
-    const payload = await fetchLottoMultiMultiPrizes({
-      baseUrl: params.baseUrl,
-      apiKey: params.apiKey,
-      drawSystemId: params.drawSystemId,
-    });
-    return extractParallelPrizeTierRows(payload);
-  }
-
-  if (params.gameType === "Keno") {
-    const payload = await fetchLottoKenoPrizes({
-      baseUrl: params.baseUrl,
-      apiKey: params.apiKey,
-      drawSystemId: params.drawSystemId,
-    });
-    return extractParallelPrizeTierRows(payload);
-  }
-
-  if (params.gameType === "Szybkie600") {
-    const payload = await fetchLottoSzybkie600Prizes({
-      baseUrl: params.baseUrl,
-      apiKey: params.apiKey,
-      drawSystemId: params.drawSystemId,
-    });
-    return extractPrizeTierRows(payload?.map((entry) => entry.prizes ?? entry));
-  }
-
-  return [];
+  const [match] = matches;
+  if (match.prizesEmpty) return [];
+  return parsePrizeMap(match.prizes, match.prizesValues, gameType === "MultiMulti" || gameType === "Keno");
 }
 
 async function syncPrizeRowsForResult(params: {

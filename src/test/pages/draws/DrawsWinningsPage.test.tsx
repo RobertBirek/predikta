@@ -11,6 +11,7 @@ const mockUseDrawHighestWins = vi.hoisted(() => vi.fn());
 vi.mock("@/features/domains/draws/hooks", () => ({
   useDrawGames: () => mockUseDrawGames(),
   useDrawGameInfos: () => mockUseDrawGameInfos(),
+  useLatestDrawPerGame: () => mockUseDrawResults(null),
   useDrawResults: (...args: unknown[]) => mockUseDrawResults(...args),
   useDrawJackpotSnapshots: (...args: unknown[]) => mockUseDrawJackpotSnapshots(...args),
   useDrawHighestWins: (...args: unknown[]) => mockUseDrawHighestWins(...args),
@@ -138,7 +139,7 @@ describe("DrawsWinningsPage", () => {
     }));
   });
 
-  it("renders prize summary and jackpot badge", () => {
+  it("shows the summary and only labels explicitly provided by the source", () => {
     render(
       <MemoryRouter>
         <DrawsWinningsPage />
@@ -148,6 +149,13 @@ describe("DrawsWinningsPage", () => {
     expect(screen.getByText("Losowania z wygraną")).toBeInTheDocument();
     expect(screen.getByText("Losowania z wygraną").nextElementSibling).toHaveTextContent("2");
     expect(screen.getByText(/5[\s\u00a0]009[\s\u00a0]600,00[\s\u00a0]zł/)).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "Progi wygranych Gra testowa #1" });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "Historia losowania Gra testowa #1" })).toHaveAttribute(
+      "href",
+      "/draws/history?game_id=game-1&draw=1",
+    );
     expect(screen.getAllByText("Jackpot").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Gra testowa").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Druga gra").length).toBeGreaterThan(0);
@@ -176,12 +184,74 @@ describe("DrawsWinningsPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Gra testowa" }));
 
-    expect(screen.getByText("Aktualna kumulacja")).toBeInTheDocument();
+    expect(screen.getByText("Ostatnia kumulacja")).toBeInTheDocument();
     expect(screen.getAllByText(/12\s?000\s?000,00\s?zł/).length).toBeGreaterThan(0);
     expect(screen.getByText("Najwyższa wygrana")).toBeInTheDocument();
     expect(screen.getByText("Warszawa")).toBeInTheDocument();
     expect(screen.getByText("Cena i losowania")).toBeInTheDocument();
     expect(screen.getByText("3 zł za zakład")).toBeInTheDocument();
     expect(screen.getByText("Wypłaty według dostępnych progów")).toBeInTheDocument();
+  });
+
+  it("distinguishes zero winners, unknown amounts, missing data and review", () => {
+    const base = {
+      draw_date: "2026-06-26T22:15:00Z",
+      game_id: "game-1",
+      main_numbers: [1, 2],
+      draw_games: { name: "Gra testowa" },
+    };
+    const tier = {
+      id: "t",
+      tier_label: "Stopień 10",
+      tier_code: "10",
+      winners_count: 0,
+      prize_amount: 100,
+      currency: "PLN",
+    };
+    mockUseDrawResults.mockReturnValue({
+      data: {
+        data: [
+          { ...base, id: "a", draw_system_id: 3, draw_result_tiers: [tier] },
+          {
+            ...base,
+            id: "b",
+            draw_system_id: 4,
+            draw_result_tiers: [{ ...tier, winners_count: 2, prize_amount: null }],
+          },
+          { ...base, id: "c", draw_system_id: 5, draw_result_tiers: [] },
+          { ...base, id: "d", draw_system_id: 6, draw_result_tiers: [], draw_result_reviews: { reason: "tiers" } },
+        ],
+      },
+    });
+    render(
+      <MemoryRouter initialEntries={["/?game_id=game-1"]}>
+        <DrawsWinningsPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("0 wygranych w dostępnych progach")).toBeVisible();
+    expect(screen.getByText("Brak danych o kwotach")).toBeVisible();
+    expect(screen.getByText("Brak danych o progach wygranych")).toBeVisible();
+    expect(screen.getByText("Progi w trakcie weryfikacji")).toBeVisible();
+    expect(screen.getByText("Co najmniej 1")).toBeVisible();
+    expect(screen.getByText("Niepełne dane")).toBeVisible();
+    expect(screen.getByText("Pełne dane w PLN dla 1 z 4 losowań")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Progi wygranych Gra testowa #4" }));
+    expect(screen.getByRole("cell", { name: "2" })).toBeVisible();
+    expect(screen.getByRole("cell", { name: "—" })).toBeVisible();
+    expect(screen.queryByText("Jackpot")).toBeNull();
+    expect(screen.queryByText("Brak wygranych")).toBeNull();
+  });
+
+  it("allows retry after a failed overview query", () => {
+    const refetch = vi.fn();
+    mockUseDrawResults.mockReturnValue({ isError: true, refetch });
+    render(
+      <MemoryRouter>
+        <DrawsWinningsPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("alert")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Spróbuj ponownie" }));
+    expect(refetch).toHaveBeenCalledOnce();
   });
 });

@@ -12,7 +12,9 @@ const fetchLottoGameInfoMock = vi.fn();
 const fetchLottoGameJackpotMock = vi.fn();
 const fetchLottoHighestWinsMock = vi.fn();
 const fetchLottoMultiMultiPrizesMock = vi.fn();
+const fetchLottoEurojackpotPrizesMock = vi.fn();
 const fetchLottoKenoPrizesMock = vi.fn();
+const fetchLottoSzybkie600PrizesMock = vi.fn();
 
 vi.mock("../../../server/api/body", () => ({
   readLimitedJsonBody: (...args: unknown[]) => mockReadLimitedJsonBody(...args),
@@ -48,6 +50,8 @@ vi.mock("../../../server/domains/draws/lotto-openapi", async () => {
     fetchLottoGameJackpot: (...args: unknown[]) => fetchLottoGameJackpotMock(...args),
     fetchLottoHighestWins: (...args: unknown[]) => fetchLottoHighestWinsMock(...args),
     fetchLottoMultiMultiPrizes: (...args: unknown[]) => fetchLottoMultiMultiPrizesMock(...args),
+    fetchLottoEurojackpotPrizes: (...args: unknown[]) => fetchLottoEurojackpotPrizesMock(...args),
+    fetchLottoSzybkie600Prizes: (...args: unknown[]) => fetchLottoSzybkie600PrizesMock(...args),
     fetchLottoKenoPrizes: (...args: unknown[]) => fetchLottoKenoPrizesMock(...args),
   };
 });
@@ -625,6 +629,68 @@ describe("draws OpenAPI sync routes", () => {
     expect(JSON.parse(getBody())).toMatchObject({ code: "validation_error" });
   });
 
+  describe("Eurojackpot", () => {
+    const row = {
+      gameType: "EuroJackpot",
+      drawSystemId: 730,
+      prizes: { 1: { prize: 0, prizeValue: 0 }, 2: { prize: 1, prizeValue: 2131931.6 }, degree: 2 },
+      countriesPrizes: [{ degree: 2, countWinners: 3, prizesValues: 172548.5 }],
+    };
+
+    beforeEach(() => {
+      state.games[0].key = "eurojackpot";
+      state.results = [{ id: "euro", game_id: "game-1", draw_system_id: 730, draw_date: "2026-06-01T18:00:00Z" }];
+    });
+
+    it("imports only the draw's prize map and preserves zeroes", async () => {
+      fetchLottoEurojackpotPrizesMock.mockResolvedValue([row]);
+      expect(await post("sync-prizes")).toMatchObject({ http: 200, totals: { tier_rows_upserted: 2 } });
+      expect(state.tiers).toMatchObject([
+        { draw_result_id: "euro", tier_code: "1", winners_count: 0, prize_amount: 0 },
+        { draw_result_id: "euro", tier_code: "2", winners_count: 1, prize_amount: 2131931.6 },
+      ]);
+    });
+
+    it.each([
+      { rows: [{ ...row, drawSystemId: 731 }] },
+      { rows: [{ ...row, gameType: "Lotto" }] },
+      { rows: [row, row] },
+    ])("rejects mismatched or duplicate prize rows ($#)", async ({ rows }) => {
+      fetchLottoEurojackpotPrizesMock.mockResolvedValue(rows);
+      expect(await post("sync-prizes")).toMatchObject({ http: 502 });
+      expect(state.tiers).toEqual([]);
+    });
+  });
+
+  it("pairs Keno winners with amounts by tier code, including zero", async () => {
+    state.games[0].key = "keno";
+    state.results = [{ id: "keno", game_id: "game-1", draw_system_id: 22, draw_date: "2026-06-01T18:00:00Z" }];
+    fetchLottoKenoPrizesMock.mockResolvedValue([
+      { gameType: "Keno", drawSystemId: 22, prizes: { 1: 0, 3: 7 }, prizesValues: { 1: 0, 2: 99, 3: 15 } },
+    ]);
+    expect(await post("sync-prizes")).toMatchObject({ http: 200 });
+    expect(state.tiers).toMatchObject([
+      { tier_code: "1", winners_count: 0, prize_amount: 0 },
+      { tier_code: "3", winners_count: 7, prize_amount: 15 },
+    ]);
+  });
+
+  it.each([true, false])("respects prizesEmpty=%s and ignores bonus metadata in Szybkie 600", async (prizesEmpty) => {
+    state.games[0].key = "szybkie_600";
+    state.results = [{ id: "fast", game_id: "game-1", draw_system_id: 33, draw_date: "2026-06-01T18:00:00Z" }];
+    fetchLottoSzybkie600PrizesMock.mockResolvedValue([
+      {
+        gameType: "Szybkie600",
+        drawSystemId: 33,
+        prizesEmpty,
+        prizes: { 1: { prize: 0, prizeValue: 31200 } },
+        bonus: 2,
+      },
+    ]);
+    expect(await post("sync-prizes")).toMatchObject({ http: 200 });
+    expect(state.tiers).toMatchObject(prizesEmpty ? [] : [{ tier_code: "1", winners_count: 0, prize_amount: 31200 }]);
+  });
+
   it("parses MultiMulti parallel prize map (tier -> winners count)", async () => {
     state.games.push({ id: "game-3", key: "multi_multi", name: "Multi Multi", is_active: true, ui_order: 4 });
     state.results.push({
@@ -634,7 +700,7 @@ describe("draws OpenAPI sync routes", () => {
       draw_date: new Date(Date.now() - 86_400_000).toISOString(),
     });
     fetchLottoMultiMultiPrizesMock.mockResolvedValue([
-      { prizes: { "1": 45, "2": 60 }, prizesValues: null, drawSystemId: 301 },
+      { gameType: "MultiMulti", prizes: { "1": 45, "2": 60 }, prizesValues: null, drawSystemId: 301 },
     ]);
 
     const req = createJsonRequest(

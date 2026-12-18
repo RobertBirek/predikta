@@ -85,29 +85,19 @@ export type LottoHighestWinsResponse = {
   [key: string]: unknown;
 };
 
-export type LottoEurojackpotPrizeResponse = {
+export type LottoPrizeResponse = {
   gameType?: string;
+  drawSystemId?: number;
+  prizesEmpty?: boolean;
   prizes?: unknown;
+  prizesValues?: unknown;
   [key: string]: unknown;
 };
 
-export type LottoMultiMultiPrizeResponse = {
-  gameType?: string;
-  prizes?: unknown;
-  [key: string]: unknown;
-};
-
-export type LottoKenoPrizeResponse = {
-  gameType?: string;
-  prizes?: unknown;
-  [key: string]: unknown;
-};
-
-export type LottoSzybkie600PrizeResponse = {
-  gameType?: string;
-  prizes?: unknown;
-  [key: string]: unknown;
-};
+export type LottoEurojackpotPrizeResponse = LottoPrizeResponse;
+export type LottoMultiMultiPrizeResponse = LottoPrizeResponse;
+export type LottoKenoPrizeResponse = LottoPrizeResponse;
+export type LottoSzybkie600PrizeResponse = LottoPrizeResponse;
 
 function normalizeNullableArray<T>(data: T | T[] | null): T[] | null {
   if (!data) {
@@ -398,12 +388,13 @@ export async function fetchLottoEurojackpotPrizes(params: {
   apiKey: string;
   drawSystemId: number;
   signal?: AbortSignal;
-}): Promise<LottoEurojackpotPrizeResponse | null> {
-  return requestJsonWithRetry<LottoEurojackpotPrizeResponse>(
+}): Promise<LottoEurojackpotPrizeResponse[] | null> {
+  const data = await requestJsonWithRetry<LottoEurojackpotPrizeResponse | LottoEurojackpotPrizeResponse[]>(
     buildLottoSpecialPrizesUrl(params.baseUrl, "eurojackpot", params.drawSystemId),
     params.apiKey,
     params.signal,
   );
+  return normalizeNullableArray(data);
 }
 
 export async function fetchLottoMultiMultiPrizes(params: {
