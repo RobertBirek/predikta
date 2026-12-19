@@ -1,3 +1,4 @@
+import {ScopeSelect} from "./ChatRouting";
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -31,6 +32,7 @@ export function RegisterModelDialog({ open, onOpenChange, defaultCategory }: Reg
   const [displayName, setDisplayName] = useState('');
   const [nameEdited, setNameEdited] = useState(false);
   const [notes, setNotes] = useState('');
+  const [scope,setScope]=useState("all");
   const [paramsText, setParamsText] = useState('');
   const [isEnabled, setIsEnabled] = useState(true);
   const [showAllModels, setShowAllModels] = useState(false);
@@ -68,7 +70,7 @@ export function RegisterModelDialog({ open, onOpenChange, defaultCategory }: Reg
     setDisplayName('');
     setNameEdited(false);
     setNotes('');
-    setParamsText('');
+    setScope('all');setParamsText('');
     setIsEnabled(true);
     setShowAllModels(false);
     setError(null);
@@ -86,7 +88,7 @@ export function RegisterModelDialog({ open, onOpenChange, defaultCategory }: Reg
         source_model_id: modelId,
         display_name: displayName.trim(),
         notes: notes.trim() || null,
-        params,
+        params: category==="chat"?{...params,predikta_scope:scope}:params,
         is_enabled: isEnabled,
       });
     },
@@ -172,6 +174,7 @@ export function RegisterModelDialog({ open, onOpenChange, defaultCategory }: Reg
                 ))}
               </SelectContent>
             </Select>
+            {providerId&&<label className="block mt-2 text-xs">Identyfikator modelu lub wdrożenia (ręcznie)<Input value={modelId} onChange={e=>{setModelId(e.target.value.trim());if(!nameEdited)setDisplayName(buildAutoName(providerId,e.target.value.trim()))}}/></label>}
             {providerId && (
               <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
                 <input
@@ -194,6 +197,7 @@ export function RegisterModelDialog({ open, onOpenChange, defaultCategory }: Reg
             />
           </SettingsField>
 
+          {category==="chat"&&<ScopeSelect value={scope} onChange={setScope}/>}
           <SettingsField id="rm-params" label="Parametry (JSON)" hint="Opcjonalne nadpisania, np. {&quot;temperature&quot;: 0.2, &quot;max_output_tokens&quot;: 2048}">
             <Textarea id="rm-params" value={paramsText} onChange={(e) => setParamsText(e.target.value)} rows={3} className="font-mono text-xs" placeholder="{}" />
           </SettingsField>

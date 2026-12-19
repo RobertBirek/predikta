@@ -1,3 +1,4 @@
+import {invokeChat,applies,ContentBlocked} from "../_shared/chat.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { z } from "https://deno.land/x/zod@v3.23.8/mod.ts";
 import { corsPreflight, jsonResponse } from "../_shared/cors.ts";
@@ -56,10 +57,6 @@ async function requirePermission(serviceClient: ServiceClient, userId: string, p
   if (error || !data) throw new AuthError("Forbidden — brak uprawnienia: " + permission, 403);
 }
 
-function normalizeApiBase(base: string): string {
-  return base.replace(/\/+$/, "").replace(/\/v1(beta)?$/i, "");
-}
-
 function providerNeedsSecret(providerType: string): boolean {
   return !["local_runtime", "custom"].includes(providerType);
 }
@@ -77,62 +74,17 @@ async function getBudgetState(serviceClient: ServiceClient, providerId: string):
       .eq("period", "monthly")
       .maybeSingle(),
     serviceClient
-      .from("ai_provider_usage_totals")
+      .from("ai_monthly_provider_cost")
       .select("cost_pln")
       .eq("provider_id", providerId)
       .maybeSingle(),
   ]);
 
+  if(budgetRes.error||usageRes.error)throw Error("budget_unavailable");
   return {
     budgetPln: Number(budgetRes.data?.budget_amount_pln ?? 0),
     usedPln: Number(usageRes.data?.cost_pln ?? 0),
     hardLimit: Boolean(budgetRes.data?.hard_limit_enabled),
-  };
-}
-
-async function invokeOpenAiCompatible(args: {
-  provider: ProviderRuntime;
-  apiKey: string | null;
-  modelId: string;
-  messages: Array<{ role: string; content: string }>;
-  params: Record<string, unknown>;
-}): Promise<{ output: string; usage: { input_tokens: number; output_tokens: number; requests: number } }> {
-  const defaultBase = args.provider.provider_type === "openai_native"
-    ? "https://api.openai.com"
-    : args.provider.base_url;
-  if (!defaultBase) throw new Error("missing_base_url");
-
-  const base = normalizeApiBase(defaultBase);
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (args.apiKey) headers.Authorization = `Bearer ${args.apiKey}`;
-
-  const res = await fetch(`${base}/v1/chat/completions`, {
-    method: "POST",
-    headers,
-    signal: AbortSignal.timeout(30_000),
-    body: JSON.stringify({
-      model: args.modelId,
-      messages: args.messages,
-      ...args.params,
-    }),
-  });
-
-  const body = await res.json().catch(() => ({})) as {
-    choices?: Array<{ message?: { content?: string } }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
-    error?: { message?: string };
-  };
-  if (!res.ok) {
-    throw new Error(body.error?.message ?? `HTTP ${res.status}: ${res.statusText}`);
-  }
-
-  return {
-    output: body.choices?.[0]?.message?.content ?? "",
-    usage: {
-      input_tokens: Number(body.usage?.prompt_tokens ?? 0),
-      output_tokens: Number(body.usage?.completion_tokens ?? 0),
-      requests: 1,
-    },
   };
 }
 
@@ -170,7 +122,7 @@ async function handleInvoke(serviceClient: ServiceClient, userId: string, input:
   } as never);
   if (modelsError) return jsonResponse({ error: modelsError.message }, 500);
 
-  const models = (activeModels ?? []) as ActiveModel[];
+  const models = ((activeModels ?? []) as ActiveModel[]).filter(m=>applies(m.params,input.metadata));
   if (models.length === 0) {
     return jsonResponse({ error: "Brak aktywnego modelu dla sekcji", error_code: "no_active_model" }, 404);
   }
@@ -181,7 +133,7 @@ async function handleInvoke(serviceClient: ServiceClient, userId: string, input:
   for (const model of models) {
     const { data: provider } = await serviceClient
       .from("ai_providers")
-      .select("id, name, provider_type, base_url, default_currency, is_enabled, status, config")
+      .select("id, name, provider_type, base_url, azure_deployment_name, default_currency, is_enabled, status, config")
       .eq("id", model.provider_id)
       .maybeSingle();
 
@@ -207,17 +159,18 @@ async function handleInvoke(serviceClient: ServiceClient, userId: string, input:
       continue;
     }
 
+    let result;
     try {
-      if (!["openai_native", "openai_compatible", "local_runtime", "custom"].includes(providerRuntime.provider_type)) {
-        throw new Error(`unsupported_runtime_provider:${providerRuntime.provider_type}`);
-      }
-      const result = await invokeOpenAiCompatible({
-        provider: providerRuntime,
-        apiKey,
-        modelId: model.model_id,
-        messages,
-        params: { ...model.params, ...input.params },
-      });
+      result=await invokeChat({provider:providerRuntime,apiKey,modelId:model.model_id,messages,params:{...model.params,...input.params}});
+    } catch(err) {
+      if(err instanceof ContentBlocked)return jsonResponse({success:false,error:"Odpowiedź zablokowana przez dostawcę."},422);
+      const message=err instanceof Error && /^HTTP [0-9]{3}$/.test(err.message)?err.message:"provider_unavailable";
+      trace.push({provider_id:model.provider_id,model_id:model.model_id,error:message});
+      await serviceClient.from("ai_providers").update({status:"degraded",last_connection_error:message}).eq("id",model.provider_id);
+      continue;
+    }
+    // Po otrzymaniu odpowiedzi nie wysyłaj tego samego pytania do kolejnego dostawcy.
+    try {
       const usageId = await recordUsage(serviceClient, {
         providerId: model.provider_id,
         modelId: model.model_id,
@@ -236,10 +189,8 @@ async function handleInvoke(serviceClient: ServiceClient, userId: string, input:
         usage_id: usageId,
         trace,
       });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      trace.push({ provider_id: model.provider_id, model_id: model.model_id, error: message });
-      await serviceClient.from("ai_providers").update({ status: "degraded", last_connection_error: message }).eq("id", model.provider_id);
+    } catch {
+      return jsonResponse({success:false,error:"Nie udało się zarejestrować użycia modelu."},500);
     }
   }
 
@@ -263,10 +214,10 @@ serve(async (req: Request) => {
       return jsonResponse({ error: "Walidacja nieudana", details: parsed.error.issues }, 400);
     }
 
-    return handleInvoke(serviceClient, userId, parsed.data);
+    return await handleInvoke(serviceClient, userId, parsed.data);
   } catch (err) {
     if (err instanceof AuthError) return jsonResponse({ error: err.message }, err.status);
-    const message = err instanceof Error ? err.message : "Wewnętrzny błąd serwera";
+    const message = "Wewnętrzny błąd serwera";
     return jsonResponse({ error: message }, 500);
   }
 });

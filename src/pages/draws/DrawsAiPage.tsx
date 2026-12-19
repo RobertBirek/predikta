@@ -127,7 +127,7 @@ export default function DrawsAiPage() {
             <Checkbox checked={consent} onCheckedChange={(checked) => setConsent(checked === true)} />
             <span className="leading-6 text-muted-foreground">
               Wyrażam zgodę na wysyłkę kontekstu wybranego wyniku lub zapisanego zestawu do providera AI w celu
-              wygenerowania wyjaśnienia edukacyjnego.
+              wygenerowania wyjaśnienia edukacyjnego. W razie błędu dane mogą trafić także do zapasowego dostawcy AI.
             </span>
           </label>
         </div>

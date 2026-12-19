@@ -1,3 +1,4 @@
+import {ScopeSelect} from "./ChatRouting";
 import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -29,6 +30,7 @@ export function ModelParamsDialog({ open, onOpenChange, model }: ModelParamsDial
   const queryClient = useQueryClient();
   const [displayName, setDisplayName] = useState('');
   const [notes, setNotes] = useState('');
+  const [scope,setScope]=useState("all");
   const [paramsText, setParamsText] = useState('');
   const [isEnabled, setIsEnabled] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +39,9 @@ export function ModelParamsDialog({ open, onOpenChange, model }: ModelParamsDial
     if (model) {
       setDisplayName(model.display_name ?? '');
       setNotes(model.notes ?? '');
-      setParamsText(model.params && Object.keys(model.params).length ? JSON.stringify(model.params, null, 2) : '');
+      const {predikta_scope,...remaining}=model.params??{};
+      setScope(String(predikta_scope??"all"));
+      setParamsText(Object.keys(remaining).length ? JSON.stringify(remaining, null, 2) : '');
       setIsEnabled(model.is_enabled);
       setError(null);
     }
@@ -63,7 +67,7 @@ export function ModelParamsDialog({ open, onOpenChange, model }: ModelParamsDial
         source_model_id: model!.source_model_id,
         display_name: displayName.trim(),
         notes: notes.trim() || null,
-        params,
+        params: model!.category==="chat"?{...params,predikta_scope:scope}:params,
         is_enabled: isEnabled,
       });
     },
@@ -129,6 +133,7 @@ export function ModelParamsDialog({ open, onOpenChange, model }: ModelParamsDial
             <Input id="mp-display" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
           </SettingsField>
 
+          {model.category==="chat"&&<ScopeSelect value={scope} onChange={setScope}/>}
           <SettingsField id="mp-params" label="Parametry (JSON)">
             <Textarea id="mp-params" value={paramsText} onChange={(e) => setParamsText(e.target.value)} rows={4} className="font-mono text-xs" placeholder="{}" />
           </SettingsField>

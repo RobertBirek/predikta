@@ -120,6 +120,7 @@ export type AiProviderPricing = {
   id: string;
   provider_id: string;
   model_id: string;
+  valid_to?: string | null;
   unit_type: PricingUnitType;
   price: number;
   currency: string;

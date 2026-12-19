@@ -1,3 +1,4 @@
+import {chatBase} from "../_shared/chat.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { z } from "https://deno.land/x/zod@v3.23.8/mod.ts";
 import { corsPreflight, jsonResponse } from "../_shared/cors.ts";
@@ -129,7 +130,7 @@ async function enrichProviderRows(
       .eq("period", "monthly")
       .in("provider_id", ids),
     serviceClient
-      .from("ai_provider_usage_totals")
+      .from("ai_monthly_provider_cost")
       .select("provider_id, cost_pln")
       .in("provider_id", ids),
   ]);
@@ -251,19 +252,12 @@ function categorizeModel(m: NormalizedModel): string[] {
   return cats;
 }
 
-// Strip trailing slashes and a trailing /v1 (or /v1beta) segment so adapters can
-// append their own versioned path regardless of whether the admin included it in
-// base_url (e.g. "https://api.openai.com/v1" must not become ".../v1/v1/models").
-function normalizeApiBase(base: string): string {
-  return base.replace(/\/+$/, "").replace(/\/v1(beta)?$/i, "");
-}
-
 // OpenAI-compatible: /v1/models endpoint
 async function openaiTestConnection(cfg: ProviderConfig): Promise<ConnectionResult> {
-  const base = normalizeApiBase(cfg.base_url ?? "https://api.openai.com");
+  const base = chatBase(cfg);
   const start = Date.now();
   try {
-    const res = await fetch(`${base}/v1/models`, {
+    const res = await fetch(`${base}/v1/models`, { redirect:"error",
       headers: { Authorization: `Bearer ${cfg.api_key ?? ""}` },
       signal: AbortSignal.timeout(10_000),
     });
@@ -282,8 +276,8 @@ async function openaiTestConnection(cfg: ProviderConfig): Promise<ConnectionResu
 }
 
 async function openaiListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
-  const base = normalizeApiBase(cfg.base_url ?? "https://api.openai.com");
-  const res = await fetch(`${base}/v1/models`, {
+  const base = chatBase(cfg);
+  const res = await fetch(`${base}/v1/models`, { redirect:"error",
     headers: { Authorization: `Bearer ${cfg.api_key ?? ""}` },
     signal: AbortSignal.timeout(15_000),
   });
@@ -305,10 +299,10 @@ async function openaiListModels(cfg: ProviderConfig): Promise<NormalizedModel[]>
 
 // Anthropic: /v1/models endpoint
 async function anthropicTestConnection(cfg: ProviderConfig): Promise<ConnectionResult> {
-  const base = normalizeApiBase(cfg.base_url ?? "https://api.anthropic.com");
+  const base = chatBase(cfg);
   const start = Date.now();
   try {
-    const res = await fetch(`${base}/v1/models`, {
+    const res = await fetch(`${base}/v1/models`, { redirect:"error",
       headers: { "x-api-key": cfg.api_key ?? "", "anthropic-version": "2023-06-01" },
       signal: AbortSignal.timeout(10_000),
     });
@@ -327,8 +321,8 @@ async function anthropicTestConnection(cfg: ProviderConfig): Promise<ConnectionR
 }
 
 async function anthropicListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
-  const base = normalizeApiBase(cfg.base_url ?? "https://api.anthropic.com");
-  const res = await fetch(`${base}/v1/models`, {
+  const base = chatBase(cfg);
+  const res = await fetch(`${base}/v1/models`, { redirect:"error",
     headers: { "x-api-key": cfg.api_key ?? "", "anthropic-version": "2023-06-01" },
     signal: AbortSignal.timeout(15_000),
   });
@@ -350,10 +344,11 @@ async function anthropicListModels(cfg: ProviderConfig): Promise<NormalizedModel
 
 // Google: /v1/models endpoint
 async function googleTestConnection(cfg: ProviderConfig): Promise<ConnectionResult> {
-  const base = normalizeApiBase(cfg.base_url ?? "https://generativelanguage.googleapis.com");
+  const base = chatBase(cfg);
   const start = Date.now();
   try {
-    const res = await fetch(`${base}/v1/models?key=${cfg.api_key ?? ""}`, {
+    const res = await fetch(`${base}/v1beta/models?pageSize=1000`, { redirect:"error",
+      headers: {"x-goog-api-key":cfg.api_key??""},
       signal: AbortSignal.timeout(10_000),
     });
     const latency_ms = Date.now() - start;
@@ -371,8 +366,9 @@ async function googleTestConnection(cfg: ProviderConfig): Promise<ConnectionResu
 }
 
 async function googleListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
-  const base = normalizeApiBase(cfg.base_url ?? "https://generativelanguage.googleapis.com");
-  const res = await fetch(`${base}/v1/models?key=${cfg.api_key ?? ""}`, {
+  const base = chatBase(cfg);
+  const res = await fetch(`${base}/v1beta/models?pageSize=1000`, { redirect:"error",
+      headers: {"x-goog-api-key":cfg.api_key??""},
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
@@ -399,16 +395,16 @@ async function localRuntimeTestConnection(cfg: ProviderConfig): Promise<Connecti
   if (!cfg.base_url) {
     return { success: false, status: "degraded", latency_ms: null, error_code: "missing_base_url", error_message: "base_url jest wymagany dla local_runtime" };
   }
-  const base = normalizeApiBase(cfg.base_url);
+  const base = chatBase(cfg);
   const start = Date.now();
   try {
     // Try /v1/models first, fall back to /health
-    const res = await fetch(`${base}/v1/models`, { signal: AbortSignal.timeout(5_000) });
+    const res = await fetch(`${base}/v1/models`, { redirect:"error", signal: AbortSignal.timeout(5_000) });
     const latency_ms = Date.now() - start;
-    if (res.ok || res.status === 405) {
+    if (res.ok) {
       return { success: true, status: "connected", latency_ms };
     }
-    const res2 = await fetch(`${base}/health`, { signal: AbortSignal.timeout(5_000) });
+    const res2 = await fetch(`${base}/health`, { redirect:"error", signal: AbortSignal.timeout(5_000) });
     return { success: res2.ok, status: res2.ok ? "connected" : "degraded", latency_ms: Date.now() - start };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -418,9 +414,9 @@ async function localRuntimeTestConnection(cfg: ProviderConfig): Promise<Connecti
 
 async function localRuntimeListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
   if (!cfg.base_url) return [];
-  const base = normalizeApiBase(cfg.base_url);
+  const base = chatBase(cfg);
   try {
-    const res = await fetch(`${base}/v1/models`, { signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(`${base}/v1/models`, { redirect:"error", signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return [];
     const json = await res.json() as { data?: Array<{ id: string }> };
     return (json.data ?? []).map((m) => ({
@@ -445,10 +441,10 @@ async function azureTestConnection(cfg: ProviderConfig): Promise<ConnectionResul
   if (!cfg.base_url) {
     return { success: false, status: "degraded", latency_ms: null, error_code: "missing_base_url", error_message: "base_url jest wymagany dla Azure OpenAI" };
   }
-  const base = cfg.base_url.replace(/\/$/, "");
+  const base = chatBase(cfg);
   const start = Date.now();
   try {
-    const res = await fetch(`${base}/openai/deployments?api-version=2024-02-01`, {
+    const res = await fetch(`${base}/openai/v1/models`, { redirect:"error",
       headers: { "api-key": cfg.api_key ?? "" },
       signal: AbortSignal.timeout(10_000),
     });
@@ -468,24 +464,25 @@ async function azureTestConnection(cfg: ProviderConfig): Promise<ConnectionResul
 
 async function azureListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
   if (!cfg.base_url) return [];
-  const base = cfg.base_url.replace(/\/$/, "");
-  const res = await fetch(`${base}/openai/deployments?api-version=2024-02-01`, {
+  const base = chatBase(cfg);
+  const res = await fetch(`${base}/openai/v1/models`, { redirect:"error",
     headers: { "api-key": cfg.api_key ?? "" },
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-  const json = await res.json() as { value?: Array<{ id?: string; model?: string; provisioningState?: string }> };
-  return (json.value ?? []).map((d) => ({
-    model_id: d.id ?? d.model ?? "unknown",
-    display_name: d.id ?? d.model ?? "unknown",
-    lifecycle_status: d.provisioningState === "Succeeded" ? "active" : "unavailable",
+  const json = await res.json() as {data?:Array<{id:string}>};
+  const value=cfg.azure_deployment_name?[{id:cfg.azure_deployment_name}]:json.data??[];
+  return value.map((d) => ({
+    model_id: d.id,
+    display_name: d.id,
+    lifecycle_status: "active",
     modalities: ["text"],
     capabilities: {},
     context_window: null,
     max_output_tokens: null,
     supports_tools: true,
     supports_json: true,
-    supports_vision: (d.model ?? "").includes("gpt-4"),
+    supports_vision: d.id.includes("gpt-4"),
   }));
 }
 
@@ -794,6 +791,7 @@ async function handleCreateProvider(
 ) {
   await requirePermission(serviceClient, userId, "ai.providers.manage");
   const { api_key, ...providerData } = input;
+  try {chatBase(providerData)}catch{return jsonResponse({error:"Podaj prawidłowy adres HTTPS dostawcy."},400)}
   const { data, error } = await serviceClient
     .from("ai_providers")
     .insert({ ...providerData, created_by: userId })
@@ -827,6 +825,7 @@ async function handleUpdateProvider(
 ) {
   await requirePermission(serviceClient, userId, "ai.providers.manage");
   const { provider_id, ...updates } = input;
+  if(updates.base_url)try{chatBase({provider_type:"custom",base_url:updates.base_url})}catch{return jsonResponse({error:"Nieprawidłowy adres dostawcy."},400)}
   const { error } = await serviceClient.from("ai_providers").update(updates).eq("id", provider_id);
   if (error) return jsonResponse({ error: error.message }, 500);
   if ("config" in updates || "default_currency" in updates) {
@@ -908,7 +907,7 @@ async function handleTestConnection(
   const { provider_id } = input;
   const { data: provider, error: fetchError } = await serviceClient
     .from("ai_providers")
-    .select("provider_type, base_url, region")
+    .select("provider_type, base_url, azure_deployment_name, region")
     .eq("id", provider_id)
     .maybeSingle();
   if (fetchError || !provider) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
@@ -948,6 +947,7 @@ async function handleTestConnection(
   const cfg: ProviderConfig = {
     provider_type: provider.provider_type,
     base_url: provider.base_url,
+    azure_deployment_name: provider.azure_deployment_name,
     api_key: apiKey,
     region: provider.region,
   };
@@ -983,7 +983,7 @@ async function handleSyncModels(
   const { provider_id } = input;
   const { data: provider, error: fetchError } = await serviceClient
     .from("ai_providers")
-    .select("provider_type, base_url, region, name")
+    .select("provider_type, base_url, azure_deployment_name, region, name")
     .eq("id", provider_id)
     .maybeSingle();
   if (fetchError || !provider) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
@@ -996,6 +996,7 @@ async function handleSyncModels(
   const cfg: ProviderConfig = {
     provider_type: provider.provider_type,
     base_url: provider.base_url,
+    azure_deployment_name: provider.azure_deployment_name,
     api_key: (apiKeyResult as string | null) ?? null,
     region: provider.region,
   };
@@ -1024,6 +1025,10 @@ async function handleSyncModels(
 
   // Batch upsert — replaces N+1 loop. Categorize each model so the picker can
   // filter by section.
+  if(!models.length){
+    await finishSyncJob(serviceClient,jobId,"failed",{},"empty_catalog","Brak modeli w odpowiedzi");
+    return jsonResponse({success:false,error:"Brak modeli w odpowiedzi dostawcy."},422);
+  }
   const { error: upsertError } = await serviceClient
     .from("ai_provider_models")
     .upsert(
@@ -1197,7 +1202,7 @@ async function handleSyncFxRates(
     await writeAudit(serviceClient, userId, "fx_rates.synced", null, { success: false, error_code: "upsert_error" });
     return jsonResponse({ success: false, error_code: "upsert_error", rates_updated: 0 });
   }
-  const upserted = Array.isArray(upsertData) ? upsertData.length : nbpData.rates.length;
+  const upserted = Array.isArray(upsertData) ? (upsertData as unknown[]).length : nbpData.rates.length;
 
   const result = { success: true, rates_updated: upserted, source: "NBP", rate_date: nbpData.date };
   await finishSyncJob(serviceClient, jobId, "success", result);
@@ -1364,7 +1369,7 @@ async function handleGetUsageSummary(
     return jsonResponse({ events: data ?? [], by_provider: [], by_model: [], ranged: true });
   }
   const [byProvider, byModel] = await Promise.all([
-    serviceClient.from("ai_provider_usage_totals").select("*"),
+    serviceClient.from("ai_monthly_provider_cost").select("*"),
     serviceClient.from("ai_model_usage_totals").select("*"),
   ]);
   if (byProvider.error) return jsonResponse({ error: byProvider.error.message }, 500);

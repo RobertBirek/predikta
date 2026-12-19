@@ -388,7 +388,9 @@ export async function testAiProviderConnection(providerId: string): Promise<Conn
 }
 
 export async function syncAiProviderModels(providerId: string): Promise<Record<string, unknown>> {
-  return invokeAiProviders({ action: "sync_models", provider_id: providerId });
+  const result=await invokeAiProviders({ action: "sync_models", provider_id: providerId });
+  if(result.success===false)throw new Error("Nie udało się pobrać modeli. Sprawdź połączenie z dostawcą.");
+  return result;
 }
 
 export async function syncAiProviderPricing(providerId: string): Promise<Record<string, unknown>> {

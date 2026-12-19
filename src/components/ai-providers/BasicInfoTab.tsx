@@ -1,3 +1,4 @@
+import {presets} from "@/features/ai-providers/routing";
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
@@ -20,6 +21,11 @@ type BasicInfoTabProps = {
 export function BasicInfoTab({ form, errors, isEdit, helpText, onSet }: BasicInfoTabProps) {
   return (
     <SettingsSection title="Dane podstawowe" description="Identyfikacja providera w systemie.">
+      {!isEdit&&<div className="space-y-2"><h3 className="font-semibold">Wybierz dostawcę</h3>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{presets.map(([name,type,url])=><button type="button" className="border rounded-lg p-2 text-sm text-left hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/10" key={name} aria-pressed={form.name===name&&form.provider_type===type} onClick={()=>{
+        onSet("name",name);onSet("provider_type",type);onSet("base_url",url);onSet("api_key_new","");onSet("deployment_name","");onSet("region","");onSet("extra_headers","");
+      }}>{name}</button>)}</div>
+      <p className="text-xs text-muted-foreground">Wybór uzupełnia typ i adres oraz czyści poprzedni klucz. W zakładce Połączenie podaj klucz. Azure i Ollama wymagają własnego adresu HTTPS dostępnego z serwera.</p></div>}
       <SettingsField id="prv-name" label="Nazwa wewnętrzna" hint="Wyświetlana w panelu administracyjnym." error={errors.name}>
         <Input id="prv-name" value={form.name} onChange={(e) => onSet('name', e.target.value)} />
       </SettingsField>

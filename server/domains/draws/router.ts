@@ -2166,7 +2166,12 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
         if (body.check_model === true) {
           await assertDrawsPermission(serviceClient, userId, "ai.runtime.invoke");
           const models = await serviceClient.rpc("get_active_models", { p_category: "chat" });
-          enabled = !models.error && Array.isArray(models.data) && models.data.length > 0;
+          enabled =
+            !models.error &&
+            Array.isArray(models.data) &&
+            models.data.some((m: { params?: { predikta_scope?: string } }) =>
+              ["all", "period_report"].includes(m.params?.predikta_scope || "all"),
+            );
         }
         writeJson(req, res, 200, { report, enabled });
         return true;

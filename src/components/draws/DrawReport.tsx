@@ -229,7 +229,7 @@ function ReportBody({ gameId, days, ai }: { gameId: string; days: number; ai: bo
                 onChange={(e) => setConsent(e.target.checked)}
               />
               Zgadzam się na przekazanie dostawcy AI pytania, maksymalnie trzech poprzednich pytań do AI i statystyk gry
-              w celu wyjaśnienia raportu. Limit wynosi 6 pytań na minutę. Nie wpisuj danych osobowych.
+              w celu wyjaśnienia raportu. W razie błędu te same dane mogą trafić do zapasowego dostawcy AI. Limit wynosi 6 pytań na minutę. Nie wpisuj danych osobowych.
             </label>
           ))}
         <div className="flex flex-wrap gap-2">

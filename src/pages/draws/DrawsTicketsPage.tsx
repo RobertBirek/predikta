@@ -111,7 +111,7 @@ export default function DrawsTicketsPage() {
           <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
             <Checkbox checked={consent} onCheckedChange={(checked) => setConsent(checked === true)} />
             <span className="leading-6 text-muted-foreground">
-              Zgadzam się na wysłanie zapisanego kuponu do dostawcy AI w celu przygotowania wyjaśnienia.
+              Zgadzam się na wysłanie zapisanego kuponu do dostawcy AI w celu przygotowania wyjaśnienia. W razie błędu dane mogą trafić także do zapasowego dostawcy AI.
             </span>
           </label>
         </div>

@@ -42,7 +42,7 @@ function ExplainResult({ result }: { result: DrawResult }) {
     <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
       <label className="flex flex-1 items-start gap-2 text-sm text-muted-foreground">
         <Checkbox className="mt-0.5" checked={consent} onCheckedChange={(v) => setConsent(v === true)} />
-        Zgadzam się na wysłanie tego wyniku do dostawcy AI w celu uzyskania wyjaśnienia.
+        Zgadzam się na wysłanie tego wyniku do dostawcy AI w celu uzyskania wyjaśnienia. W razie błędu dane mogą trafić także do zapasowego dostawcy AI.
       </label>
       <Button
         variant="outline"

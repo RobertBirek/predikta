@@ -90,9 +90,10 @@ export function useAiProviderForm() {
   const validate = (): Record<string, string> => {
     const next: Record<string, string> = {};
     if (!form.name.trim()) next.name = "Nazwa wewnętrzna jest wymagana";
+    if(!form.base_url.trim()&&["azure_openai","local_runtime","custom","openai_compatible"].includes(form.provider_type))next.base_url="Podaj adres HTTPS dostawcy.";
     if (form.base_url.trim()) {
-      if (!isSafeOutboundHttpUrl(form.base_url))
-        next.base_url = "Base URL musi być publicznym adresem http(s), bez hostów lokalnych/prywatnych";
+      if (!isSafeOutboundHttpUrl(form.base_url)||!form.base_url.startsWith("https://"))
+        next.base_url = "Base URL musi być publicznym adresem HTTPS, bez hostów lokalnych/prywatnych";
     }
     if (isAzure && !form.deployment_name.trim())
       next.deployment_name = "Dla Azure OpenAI wymagana jest nazwa deploymentu";
@@ -165,7 +166,7 @@ export function useAiProviderForm() {
           notify.success("Zapisano zmiany providera.");
         }
       } else {
-        await createAiProvider({
+        const created=await createAiProvider({
           name: form.name,
           description: form.description,
           provider_type: form.provider_type,
@@ -181,7 +182,15 @@ export function useAiProviderForm() {
           default_currency: form.default_currency,
           config,
         });
-        notify.success("Utworzono providera.");
+        notify.success("Dodano dostawcę.");
+        if(form.is_enabled&&form.provider_type!=="custom"&&form.sync_models&&canSync){
+          try{
+            if(canTest&&!(await testAiProviderConnection(created.id)).success)throw Error();
+            const result=await syncAiProviderModels(created.id);
+            if(result.success===false)throw Error();
+            notify.success("Pobrano modele. Przypisz je w zakładce Modele AI.");
+          }catch{notify.error("Dostawca zapisany. Sprawdź połączenie i ponów synchronizację w jego ustawieniach.");}
+        }
       }
       navigate("/admin/settings/ai");
     } catch (e: unknown) {

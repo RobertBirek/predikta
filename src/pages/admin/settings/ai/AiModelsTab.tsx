@@ -1,3 +1,5 @@
+import {ChatRouting} from "./components/ChatRouting";
+import {scopes} from "@/features/ai-providers/routing";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, ChevronUp, ChevronDown, Pencil, Trash2, Layers } from "lucide-react";
@@ -159,7 +161,7 @@ export default function AiModelsTab() {
     <div>
       <PageHeader
         title="Modele AI"
-        description="Przypisz modele dodanych providerów do sekcji funkcjonalnych. W każdej sekcji pierwszy włączony model jest podstawowy, kolejne to fallback."
+        description="Przypisz modele dodanych providerów do sekcji funkcjonalnych. W czacie wybór zależy od zastosowania i kolejności włączonych modeli."
         showBreadcrumbs={false}
         actions={
           canManage && (
@@ -170,6 +172,7 @@ export default function AiModelsTab() {
         }
       />
 
+      {total>0&&<ChatRouting models={byCategory.get("chat")??[]} providers={providersData?.data??[]}/>}
       {total === 0 ? (
         <EmptyState
           icon={<Layers className="h-8 w-8" />}
@@ -235,7 +238,7 @@ export default function AiModelsTab() {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <span className="truncate font-medium">{m.display_name || m.source_model_id}</span>
-                            {m.id === primaryId ? (
+                            {category==="chat"?<Badge variant="secondary">{scopes[String(m.params?.predikta_scope??"all")]}</Badge>:m.id === primaryId ? (
                               <Badge>Podstawowy</Badge>
                             ) : m.is_enabled ? (
                               <Badge variant="secondary">Fallback</Badge>
