@@ -1,4 +1,4 @@
-import {invokeChat,applies,ContentBlocked,outputLimit,type TokenUsage} from "../_shared/chat.ts";
+import {invokeChat,strategyDestination,applies,ContentBlocked,outputLimit,type TokenUsage} from "../_shared/chat.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { z } from "https://deno.land/x/zod@v3.23.8/mod.ts";
 import { corsPreflight, jsonResponse } from "../_shared/cors.ts";
@@ -88,7 +88,7 @@ async function getBudgetState(serviceClient: ServiceClient, providerId: string):
   };
 }
 
-const features = new Set(["result","generated_set","period_report","dream_numbers","seo","section","translation"]);
+const features = new Set(["result","generated_set","period_report","strategy_report","dream_numbers","seo","section","translation"]);
 async function handleInvoke(serviceClient: ServiceClient, userId: string, input: z.infer<typeof invokeSchema>) {
   await requirePermission(serviceClient, userId, "ai.runtime.invoke");
 
@@ -124,6 +124,7 @@ async function handleInvoke(serviceClient: ServiceClient, userId: string, input:
       continue;
     }
 
+    if (feature === "strategy_report" && !strategyDestination(provider as ProviderRuntime)) continue;
     const budget = await getBudgetState(serviceClient, model.provider_id);
     if (budget.hardLimit && budget.budgetPln > 0 && budget.usedPln >= budget.budgetPln) {
       await serviceClient.from("ai_providers").update({ status: "quota_exceeded" }).eq("id", model.provider_id);

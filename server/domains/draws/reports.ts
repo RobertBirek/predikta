@@ -1,3 +1,4 @@
+import { compareHalves } from "../../../src/features/domains/draws/halves";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "../../backups/errors";
 import { validResult } from "./validation";
@@ -92,6 +93,7 @@ export function modelContext(report: ReturnType<typeof summarizePeriod>, questio
   const matches = valid ? trials.filter((t) => numbers.every((n) => t.numbers.includes(n))) : [];
   return {
     report: summary,
+    halves: /połow|stars[z]|nowsz|zmieni|zmian/i.test(question) ? compareHalves(trials, report.counts.length) : null,
     previous: history,
     question,
     cooccurrence: valid ? { numbers, count: matches.length, last: matches[0]?.date ?? null } : null,

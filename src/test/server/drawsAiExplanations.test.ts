@@ -125,6 +125,7 @@ describe("draws AI explanations route", () => {
     };
 
     serviceRpcMock = vi.fn(async (fn: string) => {
+      if (fn === "claim_rate_limit") return { data: [{ allowed: true }], error: null };
       if (fn === "has_permission") return { data: true, error: null };
       if (fn === "log_audit_event_as") return { data: null, error: null };
       throw new Error(`Unexpected rpc: ${fn}`);
@@ -158,6 +159,24 @@ describe("draws AI explanations route", () => {
           usage: { input_tokens: 10, output_tokens: 20, requests: 1 },
         }),
     });
+  });
+
+  it.each([true, false])("strategy report requires one-time consent (%s)", async (consent) => {
+    const req = createReq({
+      days: 7, topic: "comparison", consent_given: consent,
+      stats: [{ name: "Pro", size: 6, checks: 10, sets: 2, mean: 1.1, baseline: 0.73, peak: 2 }],
+    });
+    req.url = "/api/draws/ai/strategies";
+    mockReadLimitedJsonBody.mockImplementationOnce(async (input) => input.body);
+    const { res } = createRes();
+    await handleDrawsApiRequest(req, res);
+    expect(res.statusCode).toBe(consent ? 200 : 400);
+    expect(fetchMock).toHaveBeenCalledTimes(consent ? 1 : 0);
+    if (consent) {
+      const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(sent.metadata).toEqual({ module: "draws", source_kind: "strategy_report" });
+      expect(JSON.stringify(sent)).not.toContain("user-1");
+    }
   });
 
   it("invokes ai-runtime and stores the explanation", async () => {

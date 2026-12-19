@@ -1,3 +1,5 @@
+import { PersonalAssistant } from "./PersonalAssistant";
+import type { TicketGame } from "@/features/domains/draws/ticketChecks";
 import { LabBench } from "./LabBench";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -7,7 +9,7 @@ import { localAnswer, type PeriodReport } from "@/features/domains/draws/localRe
 
 type Message = { question: string; answer: string; external: boolean };
 const time = (s: string) => formatDrawDateTime(new Date(s));
-export function DrawReport({ gameId, ai = false }: { gameId: string; ai?: boolean }) {
+export function DrawReport({ gameId, ai = false, game }: { gameId: string; ai?: boolean; game?: TicketGame }) {
   const [days, setDays] = useState(30);
   return (
     <section className="space-y-3 rounded-xl border bg-card p-4 text-sm">
@@ -26,11 +28,11 @@ export function DrawReport({ gameId, ai = false }: { gameId: string; ai?: boolea
           </select>
         </label>
       </div>
-      <ReportBody key={gameId + ":" + days} days={days} gameId={gameId} ai={ai} />
+      <ReportBody key={gameId + ":" + days} days={days} gameId={gameId} ai={ai} game={game} />
     </section>
   );
 }
-function ReportBody({ gameId, days, ai }: { gameId: string; days: number; ai: boolean }) {
+function ReportBody({ gameId, days, ai, game }: { gameId: string; days: number; ai: boolean; game?: TicketGame }) {
   const [report, setReport] = useState<PeriodReport>();
   const [enabled, setEnabled] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -112,6 +114,9 @@ function ReportBody({ gameId, days, ai }: { gameId: string; days: number; ai: bo
         próbie · {report.skipped}.
       </p>
       <p className="rounded-lg bg-muted p-3">{localAnswer(report, "Podsumowanie")}</p>
+      {ai && game?.id === gameId && report.trials?.length ? (
+        <PersonalAssistant days={days} game={game} trials={report.trials} />
+      ) : null}
       {report.trials?.length ? (
         <LabBench gameId={gameId} name={report.name} max={report.counts.length} rows={report.trials} />
       ) : null}
@@ -157,6 +162,7 @@ function ReportBody({ gameId, days, ai }: { gameId: string; days: number; ai: bo
       </div>
       <div className="flex flex-wrap gap-2">
         {[
+          "Porównaj starszą i nowszą połowę próby.",
           "Jak często 3 i 7 występowały razem?",
           "Które liczby były najrzadsze?",
           ...(ai && enabled ? ["Podsumuj próbę i wyjaśnij ograniczenia raportu."] : []),
@@ -229,7 +235,8 @@ function ReportBody({ gameId, days, ai }: { gameId: string; days: number; ai: bo
                 onChange={(e) => setConsent(e.target.checked)}
               />
               Zgadzam się na przekazanie dostawcy AI pytania, maksymalnie trzech poprzednich pytań do AI i statystyk gry
-              w celu wyjaśnienia raportu. W razie błędu te same dane mogą trafić do zapasowego dostawcy AI. Limit wynosi 6 pytań na minutę. Nie wpisuj danych osobowych.
+              w celu wyjaśnienia raportu. W razie błędu te same dane mogą trafić do zapasowego dostawcy AI. Limit wynosi
+              6 pytań na minutę. Nie wpisuj danych osobowych.
             </label>
           ))}
         <div className="flex flex-wrap gap-2">

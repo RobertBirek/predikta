@@ -20,6 +20,13 @@ export function chatBase(p: Config) {
   const base = url.href.replace(/\/+$/, "").replace(/\/v1(beta)?$/i, "");
   return p.provider_type === "azure_openai" ? base.replace(/\/openai$/i, "") : base;
 }
+export function strategyDestination(provider:Config) {
+  try {
+    return provider.provider_type === "openai_compatible" && chatBase(provider) === "https://api.deepseek.com";
+  } catch {
+    return false;
+  }
+}
 export function applies(params: Record<string, unknown> | null, metadata: Record<string, unknown>) {
   const scope = params?.predikta_scope;
   if (!scope || scope === "all") return true;

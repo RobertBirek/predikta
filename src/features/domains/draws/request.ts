@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 
 export async function drawsRequest<T>(
-  path: "reviews" | "report" | "ai/question",
+  path: "reviews" | "report" | "ai/question" | "ai/strategies",
   body?: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<T> {
@@ -17,7 +17,14 @@ export async function drawsRequest<T>(
   if (!response.ok) {
     if (response.status === 403) throw new Error("Brak uprawnień do tej operacji.");
     if (response.status === 409) throw new Error("Zgłoszenie wymaga ponownego sprawdzenia. Odśwież dane.");
-    if (response.status === 429) throw new Error("Osiągnięto limit zapytań. Spróbuj za minutę.");
+    if (response.status === 429) {
+      const problem = await response.json().catch(() => null);
+      if (problem?.code === "quota_exceeded" || problem?.error_code === "quota_exceeded")
+        throw new Error("Brak dostępnego budżetu AI na to pytanie.");
+      throw new Error("Osiągnięto limit zapytań. Spróbuj za minutę.");
+    }
+    if (path === "ai/strategies")
+      throw new Error("Nie udało się pobrać interpretacji DeepSeek. Analiza lokalna pozostaje dostępna.");
     if (response.status === 404 && path === "report") throw new Error("Brak danych dla tej gry w wybranym okresie.");
     throw new Error(
       path === "ai/question"

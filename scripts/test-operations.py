@@ -354,6 +354,7 @@ class AppRelease(unittest.TestCase):
     def test_both_images_and_shared_calendar(self):
         for paths in (["index.html", "server/health/router.ts", "docs/ops/check.md"],
                       ["src/features/domains/draws/calendar.ts"],
+                      ["src/features/domains/draws/halves.ts"],
                       ["src/x.tsx", "server/x.ts", "public/x.js", "server/y.ts"]):
             self.assertEqual(web.scope(paths), "app")
             self.assertEqual(web.scope(reversed(paths)), "app")

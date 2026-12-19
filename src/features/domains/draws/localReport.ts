@@ -1,3 +1,4 @@
+import { compareHalves } from "./halves";
 export type PeriodReport = {
   name: string;
   days: number;
@@ -13,6 +14,18 @@ export function localAnswer(report: PeriodReport, query: string) {
   const q = query.toLocaleLowerCase("pl-PL");
   if (/przewid|progno|wygra|padn|obstaw|typowa|typuj|zagra|szans|następn|jutro|wybrać/.test(q))
     return "Historia nie wskazuje przyszłych wyników ani liczb do gry.";
+  if (/połow|stars[z]|nowsz|zmieni|zmian/i.test(q)) {
+    const halves = compareHalves(report.trials ?? [], report.counts.length);
+    if (!halves) return "Potrzeba co najmniej dwóch losowań.";
+    const changes = halves.changes.filter((c) => c.change !== 0).slice(0, 5);
+    return (
+      `Porównanie po ${halves.size} losowań w każdej części. ${halves.skipped ? "Pominięto środkowe losowanie. " : ""}` +
+      (changes.length
+        ? "Największe zmiany liczby wystąpień od starszej do nowszej części (do 5 liczb).\n" +
+          changes.map((c) => `Liczba ${c.number} · ${c.older} → ${c.newer}`).join("\n")
+        : "W obu częściach liczby wystąpiły równie często.")
+    );
+  }
   const ids = q.match(/\d+/g)?.map(Number);
   if (ids) {
     if (ids.length > 5 || ids.some((i) => i < 1 || i > report.counts.length))

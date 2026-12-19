@@ -13,6 +13,7 @@ export const presets: [string, AiProviderType, string][] = [
 ];
 export const scopes: Record<string, string> = {
   all: "Wszystkie rozmowy",
+  strategy_report: "Statystyki kuponów (DeepSeek)",
   period_report: "Raporty losowań",
   result: "Wyjaśnienia wyników",
   generated_set: "Wyjaśnienia kuponów",

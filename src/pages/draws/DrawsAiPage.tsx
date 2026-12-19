@@ -114,7 +114,7 @@ export default function DrawsAiPage() {
     <div className="space-y-4">
       <PageHeader
         title="AI dla losowań"
-        description="Wybierz grę, aby otworzyć raport i zadać pytanie o historyczne wyniki."
+        description="Wybierz grę, aby sprawdzić własne kupony, porównać strategie i zapytać o historyczne wyniki."
       />
 
       <div className="grid gap-3 md:grid-cols-[1.2fr_0.8fr]">
@@ -178,7 +178,7 @@ export default function DrawsAiPage() {
         ))}
       </div>
 
-      {selectedGame && <DrawReport key={selectedGame.id} gameId={selectedGame.id} ai />}
+      {selectedGame && <DrawReport key={selectedGame.id} gameId={selectedGame.id} game={selectedGame} ai />}
       <p className="text-xs text-muted-foreground">
         Predikta to narzędzie analityczne i edukacyjne. Generator liczb (w tym generator AI) służy wyłącznie celom
         rozrywkowym. Wyniki gier liczbowych są losowe — żadne narzędzie statystyczne ani AI nie jest w stanie ich
