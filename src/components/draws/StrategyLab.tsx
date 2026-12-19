@@ -1,3 +1,4 @@
+import { RoundComparison } from "./RoundComparison";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -30,15 +31,16 @@ export function StrategyLab({ gameId }: { gameId: string }) {
 }
 function Bench({ data }: { data: LabData }) {
   const { config, history, live } = data;
-  const [forward, setForward] = useState(false);
+  const [view, setView] = useState(0);
+  const forward = view === 1;
   const [limit, setLimit] = useState(100);
   const [text, setText] = useState("");
   const [selected, select] = useState("Losowy");
   const { allowed } = useHasPermission("ai.runtime.invoke");
   const pending = live.find((r) => !r.draw);
   const rounds = useMemo(
-    () => (forward ? live.filter((r) => r.draw).slice(0, limit) : simulate(config, history, limit)),
-    [forward, live, history, config, limit],
+    () => (view === 2 ? [] : forward ? live.filter((r) => r.draw).slice(0, limit) : simulate(config, history, limit)),
+    [view, forward, live, history, config, limit],
   );
   const ranking = useMemo(
     () =>
@@ -88,14 +90,14 @@ function Bench({ data }: { data: LabData }) {
         </label>
       </header>
       <div className="flex flex-wrap gap-2">
-        {["Symulacja historyczna", "Kupony wirtualne"].map((label, i) => (
+        {["Symulacja historyczna", "Kupony wirtualne", "Porównaj rundy"].map((label, i) => (
           <Button
             type="button"
             key={label}
-            aria-pressed={forward === !!i}
-            variant={forward === !!i ? "default" : "outline"}
+            aria-pressed={view === i}
+            variant={view === i ? "default" : "outline"}
             onClick={() => {
-              setForward(!!i);
+              setView(i);
               select("Losowy");
             }}
           >
@@ -103,119 +105,127 @@ function Bench({ data }: { data: LabData }) {
           </Button>
         ))}
       </div>
-      {forward ? (
-        <div className="space-y-2 rounded-lg bg-muted p-3">
-          <p>
-            Po synchronizacji każda runda otrzymuje pierwszy dostępny, potwierdzony wynik późniejszy niż zapis. Kolejna
-            runda powstaje po rozliczeniu poprzedniej. Przy kilku losowaniach między synchronizacjami próba obejmuje
-            tylko jedno z nich.
-          </p>
-          {pending ? (
-            <details>
-              <summary className="cursor-pointer font-medium">Oczekująca runda · zapis {time(pending.saved)}</summary>
-              {Object.entries(pending.picks).map(([name, numbers]) => (
-                <p key={name} className="mt-1">
-                  {name} · {numbers.join(", ")}
-                </p>
-              ))}
-            </details>
-          ) : (
-            <p>Brak oczekującej rundy. Sprawdź po synchronizacji wyników.</p>
-          )}
-        </div>
+      {view === 2 ? (
+        <RoundComparison data={data} limit={limit} />
       ) : (
         <>
-          <p>
-            Dla każdego wyniku odtwarzamy zestawy z 30 wcześniejszych potwierdzonych losowań. Powtórzenie testu na tych
-            samych danych daje ten sam wynik.
-          </p>
-          <label className="block">
-            Własny stały zestaw do symulacji (opcjonalnie)
-            <input
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              maxLength={100}
-              className="mt-1 w-full rounded-md border bg-background p-2"
-              placeholder={`Wpisz ${config.size} różnych liczb od 1 do ${config.pool}`}
-            />
-          </label>
-          {text.trim() && (
+          {forward ? (
+            <div className="space-y-2 rounded-lg bg-muted p-3">
+              <p>
+                Po synchronizacji każda runda otrzymuje pierwszy dostępny, potwierdzony wynik późniejszy niż zapis.
+                Kolejna runda powstaje po rozliczeniu poprzedniej. Przy kilku losowaniach między synchronizacjami próba
+                obejmuje tylko jedno z nich.
+              </p>
+              {pending ? (
+                <details>
+                  <summary className="cursor-pointer font-medium">
+                    Oczekująca runda · zapis {time(pending.saved)}
+                  </summary>
+                  {Object.entries(pending.picks).map(([name, numbers]) => (
+                    <p key={name} className="mt-1">
+                      {name} · {numbers.join(", ")}
+                    </p>
+                  ))}
+                </details>
+              ) : (
+                <p>Brak oczekującej rundy. Sprawdź po synchronizacji wyników.</p>
+              )}
+            </div>
+          ) : (
+            <>
+              <p>
+                Dla każdego wyniku odtwarzamy zestawy z 30 wcześniejszych potwierdzonych losowań. Powtórzenie testu na
+                tych samych danych daje ten sam wynik.
+              </p>
+              <label className="block">
+                Własny stały zestaw do symulacji (opcjonalnie)
+                <input
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  maxLength={100}
+                  className="mt-1 w-full rounded-md border bg-background p-2"
+                  placeholder={`Wpisz ${config.size} różnych liczb od 1 do ${config.pool}`}
+                />
+              </label>
+              {text.trim() && (
+                <p role="status">
+                  {ranking.some((r) => r.name === "Własny")
+                    ? "Zestaw wybrano po fakcie. Jego wynik może być obciążony znajomością historii."
+                    : `Podaj ${config.size} różnych liczb od 1 do ${config.pool}, oddzielonych spacjami lub przecinkami.`}
+                </p>
+              )}
+            </>
+          )}
+          <details>
+            <summary className="cursor-pointer font-medium">Jak powstają zestawy?</summary>
+            <p className="mt-2">
+              Losowy korzysta z całej puli. Najczęstsze i najrzadsze wybierają skrajne miejsca w rankingu częstości, a
+              zrównoważony łączy oba końce. Pro sprawdza parzystość, sumę i ciągi liczb. Po 100 nieudanych próbach
+              korzysta z zestawu losowego. Anti-popular losuje powyżej 31, jeśli wystarcza liczb. Remisy rozstrzyga
+              powtarzalne losowanie.
+            </p>
+          </details>
+          {active ? (
+            <>
+              <div className="grid gap-3 rounded-lg bg-muted p-3 sm:grid-cols-3">
+                <div>
+                  Rozliczone rundy<strong className="block text-xl">{active.checks}</strong>
+                </div>
+                <div>
+                  Oczekiwana średnia losowa<strong className="block text-xl">{decimal(active.baseline)}</strong>
+                </div>
+                <div className="text-xs">
+                  Od {time(active.results[active.checks - 1].date)}
+                  <br />
+                  do {time(active.results[0].date)}
+                </div>
+              </div>
+              <h4 className="font-semibold">Ranking według średniej trafień</h4>
+              <div className="overflow-x-auto">
+                <table className="w-full text-right tabular-nums">
+                  <thead>
+                    <tr>
+                      <th className="text-left">Tryb</th>
+                      <th>Średnia</th>
+                      <th>Różnica¹</th>
+                      <th>Maks.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ranking.map((r) => (
+                      <tr key={r.name} className={r === active ? "border-t bg-primary/10" : "border-t"}>
+                        <td className="text-left">
+                          <button
+                            className="py-3 px-1 text-left underline underline-offset-4"
+                            aria-pressed={r === active}
+                            onClick={() => select(r.name)}
+                          >
+                            {r.name}
+                          </button>
+                        </td>
+                        <td>{decimal(r.mean)}</td>
+                        <td>{decimal(r.mean - r.baseline)}</td>
+                        <td>{r.peak}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                ¹ Różnica względem oczekiwanej średniej losowej, a nie pojedynczej serii. Rozbieżności w tej próbie nie
+                świadczą o przewadze. Historia nie przewiduje przyszłych losowań.
+              </p>
+              <Trend series={active} />
+              {allowed && <StrategyInsight key={mode + JSON.stringify(stats)} stats={stats} experiment={mode} />}
+            </>
+          ) : (
             <p role="status">
-              {ranking.some((r) => r.name === "Własny")
-                ? "Zestaw wybrano po fakcie. Jego wynik może być obciążony znajomością historii."
-                : `Podaj ${config.size} różnych liczb od 1 do ${config.pool}, oddzielonych spacjami lub przecinkami.`}
+              {forward
+                ? "Pierwszy wynik pojawi się po rozliczeniu rundy."
+                : "Do symulacji potrzebujemy co najmniej 31 potwierdzonych wyników."}
             </p>
           )}
         </>
-      )}
-      <details>
-        <summary className="cursor-pointer font-medium">Jak powstają zestawy?</summary>
-        <p className="mt-2">
-          Losowy korzysta z całej puli. Najczęstsze i najrzadsze wybierają skrajne miejsca w rankingu częstości, a
-          zrównoważony łączy oba końce. Pro sprawdza parzystość, sumę i ciągi liczb. Po 100 nieudanych próbach korzysta
-          z zestawu losowego. Anti-popular losuje powyżej 31, jeśli wystarcza liczb. Remisy rozstrzyga powtarzalne
-          losowanie.
-        </p>
-      </details>
-      {active ? (
-        <>
-          <div className="grid gap-3 rounded-lg bg-muted p-3 sm:grid-cols-3">
-            <div>
-              Rozliczone rundy<strong className="block text-xl">{active.checks}</strong>
-            </div>
-            <div>
-              Oczekiwana średnia losowa<strong className="block text-xl">{decimal(active.baseline)}</strong>
-            </div>
-            <div className="text-xs">
-              Od {time(active.results[active.checks - 1].date)}
-              <br />
-              do {time(active.results[0].date)}
-            </div>
-          </div>
-          <h4 className="font-semibold">Ranking według średniej trafień</h4>
-          <div className="overflow-x-auto">
-            <table className="w-full text-right tabular-nums">
-              <thead>
-                <tr>
-                  <th className="text-left">Tryb</th>
-                  <th>Średnia</th>
-                  <th>Różnica¹</th>
-                  <th>Maks.</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ranking.map((r) => (
-                  <tr key={r.name} className={r === active ? "border-t bg-primary/10" : "border-t"}>
-                    <td className="text-left">
-                      <button
-                        className="py-3 px-1 text-left underline underline-offset-4"
-                        aria-pressed={r === active}
-                        onClick={() => select(r.name)}
-                      >
-                        {r.name}
-                      </button>
-                    </td>
-                    <td>{decimal(r.mean)}</td>
-                    <td>{decimal(r.mean - r.baseline)}</td>
-                    <td>{r.peak}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            ¹ Różnica względem oczekiwanej średniej losowej, a nie pojedynczej serii. Rozbieżności w tej próbie nie
-            świadczą o przewadze. Historia nie przewiduje przyszłych losowań.
-          </p>
-          <Trend series={active} />
-          {allowed && <StrategyInsight key={mode + JSON.stringify(stats)} stats={stats} experiment={mode} />}
-        </>
-      ) : (
-        <p role="status">
-          {forward
-            ? "Pierwszy wynik pojawi się po rozliczeniu rundy."
-            : "Do symulacji potrzebujemy co najmniej 31 potwierdzonych wyników."}
-        </p>
       )}
     </section>
   );
