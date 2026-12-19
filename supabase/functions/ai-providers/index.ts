@@ -1356,30 +1356,12 @@ async function handleGetUsageSummary(
   input: z.infer<typeof actionSchemas.get_usage_summary>,
 ) {
   await requirePermission(serviceClient, userId, "ai.usage.read");
-  // Date-range filtering aggregates from the raw ledger; the unbounded case uses
-  // the precomputed rollup views for speed.
-  if (input.from || input.to) {
-    let q = serviceClient
-      .from("ai_model_usage")
-      .select("provider_id, model_id, category, input_tokens, output_tokens, cached_input_tokens, requests, credits_used, cost_pln, cost_native, occurred_at");
-    if (input.from) q = q.gte("occurred_at", input.from);
-    if (input.to) q = q.lte("occurred_at", input.to);
-    const { data, error } = await q;
-    if (error) return jsonResponse({ error: error.message }, 500);
-    return jsonResponse({ events: data ?? [], by_provider: [], by_model: [], ranged: true });
-  }
-  const [byProvider, byModel] = await Promise.all([
-    serviceClient.from("ai_monthly_provider_cost").select("*"),
-    serviceClient.from("ai_model_usage_totals").select("*"),
-  ]);
-  if (byProvider.error) return jsonResponse({ error: byProvider.error.message }, 500);
-  if (byModel.error) return jsonResponse({ error: byModel.error.message }, 500);
-  return jsonResponse({
-    by_provider: byProvider.data ?? [],
-    by_model: byModel.data ?? [],
-    events: [],
-    ranged: false,
-  });
+  const { data, error } = await serviceClient.rpc("ai_activity" as never, {
+    p_from: input.from ?? null, p_to: input.to ?? null,
+  } as never);
+  if (error) return jsonResponse({ error: error.message }, 500);
+  const summary = data as unknown as { events: unknown[]; history: unknown[] };
+  return jsonResponse({ ...summary, by_model: summary.events, ranged: true });
 }
 
 async function handleSyncUsage(

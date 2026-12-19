@@ -159,3 +159,29 @@ begin
 end $$;
 rollback;
 \echo Calendar and permissions OK
+
+-- Parallel requests share one budget across models and settle exactly once.
+begin;
+insert into public.ai_providers(id,name,provider_type,default_currency)
+values('00000000-0000-4000-8000-000000000099','AI budget test','openai_compatible','PLN');
+insert into public.ai_provider_budgets(provider_id,period,budget_amount_pln,hard_limit_enabled)
+values('00000000-0000-4000-8000-000000000099','monthly',1,true);
+insert into public.ai_model_pricing(provider_id,model_id,unit_type,price,currency)
+select '00000000-0000-4000-8000-000000000099',m,u,v,'PLN' from (values('a'),('b')) models(m)
+cross join (values('input_token',100),('cached_input_token',10),('output_token',200)) price(u,v);
+set local role service_role;
+do $$
+declare pid uuid:='00000000-0000-4000-8000-000000000099'; attempt uuid; usage uuid;
+begin
+ assert not has_function_privilege('authenticated','public.reserve_ai_attempt(uuid,text,text,text,int,int)','execute');
+ attempt:=(reserve_ai_attempt(pid,'a','seo',null,2000,2000)->>'id')::uuid;
+ assert attempt is not null;
+ assert reserve_ai_attempt(pid,'b','seo',null,2000,2000)->>'error'='quota_exceeded';
+ usage:=finish_ai_attempt(attempt,'chat','ok',1000,500,500);
+ assert usage=finish_ai_attempt(attempt,'chat','ok',1000,500,500);
+ assert (select cost_pln=0.155 and cached_input_tokens=500 from ai_model_usage where id=usage);
+ assert reserve_ai_attempt(pid,'b','seo','error',2000,2000) ? 'id';
+ assert reserve_ai_attempt(pid,'c','seo',null,2000,2000)->>'error'='pricing_missing';
+ assert jsonb_array_length(ai_activity(null,null)->'events')>0;
+end $$;
+rollback;

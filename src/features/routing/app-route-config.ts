@@ -340,6 +340,7 @@ export const APP_EXTENSION_ROUTES: AppExtensionRouteMeta[] = [
   },
   {
     path: "/draws/dream",
+    requiredPermissions: ["ai.runtime.invoke"],
     label: "Sennik liczb",
     icon: Sparkles,
     section: "user",

@@ -1,3 +1,4 @@
+import { ActivitySummary } from './components/ActivitySummary';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -54,7 +55,7 @@ export default function AiUsageTab() {
   const days = RANGE_DAYS[range];
   const fromIso = days ? new Date(Date.now() - days * 86400000).toISOString() : undefined;
 
-  const { data: usage, isLoading } = useQuery({
+  const { data: usage, isLoading, isError } = useQuery({
     queryKey: ['ai-usage-summary', range],
     queryFn: () => getUsageSummary(fromIso ? { from: fromIso } : undefined),
   });
@@ -107,6 +108,7 @@ export default function AiUsageTab() {
     { input: 0, output: 0, pln: 0 },
   ), [providerTotals]);
 
+  if (isError) return <p role="alert">Nie udało się pobrać zużycia AI. Sprawdź uprawnienia i ponów próbę.</p>;
   if (isLoading) {
     return (<><PageHeader title="Zużycie" description="Tokeny, kredyty i koszty modeli AI — wszystko przeliczane na PLN." showBreadcrumbs={false} /><LoadingState /></>);
   }
@@ -123,7 +125,7 @@ export default function AiUsageTab() {
     <div className="space-y-4">
       <PageHeader
         title="Zużycie"
-        description="Tokeny, kredyty i koszty modeli AI — sumowane per provider i przeliczane na PLN."
+        description="Koszty szacowane według zapisanych stawek i kursów. Budżet dotyczy bieżącego miesiąca."
         showBreadcrumbs={false}
         actions={
           <Select value={range} onValueChange={setRange}>
@@ -144,6 +146,7 @@ export default function AiUsageTab() {
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm font-normal text-muted-foreground">Koszt łącznie</CardTitle></CardHeader><CardContent className="text-2xl font-semibold tabular-nums">{formatPln(grand.pln)}</CardContent></Card>
       </div>
 
+      {usage && <ActivitySummary usage={usage} />}
       {providerRows.length === 0 ? (
         <EmptyState
           icon={<BarChart3 className="h-8 w-8" />}
@@ -179,7 +182,7 @@ export default function AiUsageTab() {
                     <AccordionContent>
                       {r.provider && r.provider.budget_monthly_pln > 0 && (
                         <div className="mb-3 max-w-xs">
-                          <BudgetUsageBar used={r.cost_pln} budget={r.provider.budget_monthly_pln} threshold={r.provider.budget_warning_threshold} currency="PLN" />
+                          <BudgetUsageBar used={r.provider.budget_used_pln} budget={r.provider.budget_monthly_pln} threshold={r.provider.budget_warning_threshold} currency="PLN" />
                         </div>
                       )}
                       <Table>

@@ -26,6 +26,19 @@ export function applies(params: Record<string, unknown> | null, metadata: Record
   const feature = metadata.module === "draws" ? metadata.source_kind : metadata.source;
   return scope === feature;
 }
+export function outputLimit(params: Record<string, unknown>) {
+  const max = Math.min(
+    8192,
+    Math.max(1, Number(params.max_tokens ?? params.max_output_tokens ?? params.max_completion_tokens) || 1024),
+  );
+  return Math.floor(max);
+}
+export type TokenUsage = {
+  input_tokens: number;
+  output_tokens: number;
+  cached_input_tokens?: number;
+  requests: number;
+};
 export class ContentBlocked extends Error {}
 export async function invokeChat(args: {
   provider: Config;
@@ -33,6 +46,7 @@ export async function invokeChat(args: {
   modelId: string;
   messages: Msg[];
   params: Record<string, unknown>;
+  onUsage?: (usage: TokenUsage) => void;
 }) {
   const { provider, modelId, messages, params } = args;
   const base = chatBase(provider),
@@ -43,10 +57,7 @@ export async function invokeChat(args: {
     .map((m) => m.content)
     .join("\n");
   const turns = messages.filter((m) => m.role !== "system");
-  const max = Math.min(
-    8192,
-    Math.max(1, Number(params.max_tokens ?? params.max_output_tokens ?? params.max_completion_tokens) || 1024),
-  );
+  const max = outputLimit(params);
   const temp = typeof params.temperature === "number" ? params.temperature : undefined;
   let path = "/v1/chat/completions",
     data: Record<string, unknown>;
@@ -97,6 +108,25 @@ export async function invokeChat(args: {
     body: JSON.stringify(data),
   });
   const body = await res.json().catch(() => null);
+  const raw = body?.usage ?? body?.usageMetadata ?? {};
+  const cached = Number(
+    raw.prompt_cache_hit_tokens ??
+      raw.prompt_tokens_details?.cached_tokens ??
+      raw.cachedContentTokenCount ??
+      raw.cache_read_input_tokens ??
+      0,
+  );
+  const usage: TokenUsage = {
+    input_tokens:
+      Number(raw.input_tokens ?? raw.prompt_tokens ?? raw.promptTokenCount ?? 0) +
+      (kind === "anthropic_native" ? cached + Number(raw.cache_creation_input_tokens ?? 0) : 0),
+    output_tokens: Number(
+      raw.output_tokens ?? raw.completion_tokens ?? (raw.candidatesTokenCount ?? 0) + (raw.thoughtsTokenCount ?? 0),
+    ),
+    ...(cached > 0 ? { cached_input_tokens: cached } : {}),
+    requests: 1,
+  };
+  args.onUsage?.(usage);
   const candidate = body?.candidates?.[0],
     choice = body?.choices?.[0];
   if (
@@ -117,17 +147,5 @@ export async function invokeChat(args: {
         .join("\n")
     : choice?.message?.content;
   if (typeof output !== "string" || !output.trim()) throw Error("empty_response");
-  const usage = body.usage ?? body.usageMetadata ?? {};
-  return {
-    output: output.trim(),
-    usage: {
-      input_tokens: Number(usage.input_tokens ?? usage.prompt_tokens ?? usage.promptTokenCount ?? 0),
-      output_tokens: Number(
-        usage.output_tokens ??
-          usage.completion_tokens ??
-          (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
-      ),
-      requests: 1,
-    },
-  };
+  return { output: output.trim(), usage };
 }

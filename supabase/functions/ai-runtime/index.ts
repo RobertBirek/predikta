@@ -1,4 +1,4 @@
-import {invokeChat,applies,ContentBlocked} from "../_shared/chat.ts";
+import {invokeChat,applies,ContentBlocked,outputLimit,type TokenUsage} from "../_shared/chat.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { z } from "https://deno.land/x/zod@v3.23.8/mod.ts";
 import { corsPreflight, jsonResponse } from "../_shared/cors.ts";
@@ -88,35 +88,15 @@ async function getBudgetState(serviceClient: ServiceClient, providerId: string):
   };
 }
 
-async function recordUsage(serviceClient: ServiceClient, args: {
-  providerId: string;
-  modelId: string;
-  category: string;
-  usage: { input_tokens: number; output_tokens: number; requests: number };
-  externalRef?: string;
-}): Promise<string | null> {
-  const { data, error } = await serviceClient.rpc("record_ai_model_usage" as never, {
-    p_provider_id: args.providerId,
-    p_model_id: args.modelId,
-    p_category: args.category,
-    p_input_tokens: args.usage.input_tokens,
-    p_output_tokens: args.usage.output_tokens,
-    p_cached_input_tokens: 0,
-    p_requests: args.usage.requests,
-    p_credits_used: 0,
-    p_cost_native: null,
-    p_currency: null,
-    p_source: "ingestion",
-    p_external_ref: args.externalRef ?? null,
-    p_occurred_at: new Date().toISOString(),
-  } as never);
-  if (error) throw new Error(error.message);
-  return data as unknown as string | null;
-}
-
+const features = new Set(["result","generated_set","period_report","dream_numbers","seo","section","translation"]);
 async function handleInvoke(serviceClient: ServiceClient, userId: string, input: z.infer<typeof invokeSchema>) {
   await requirePermission(serviceClient, userId, "ai.runtime.invoke");
 
+  const {data: limits,error: limitError}=await serviceClient.rpc("claim_rate_limit" as never,{
+    _bucket:"ai.chat",_key:userId,_window_seconds:60,_max_requests:12
+  } as never);
+  if(limitError || !Array.isArray(limits) || !limits.length) throw Error("rate_limit_unavailable");
+  if(!(limits[0] as {allowed:boolean}).allowed) return jsonResponse({error:"Limit zapytań AI. Spróbuj za minutę."},429);
   const { data: activeModels, error: modelsError } = await serviceClient.rpc("get_active_models" as never, {
     p_category: input.category,
   } as never);
@@ -130,6 +110,8 @@ async function handleInvoke(serviceClient: ServiceClient, userId: string, input:
   const messages = input.messages ?? [{ role: "user", content: input.input ?? "" }];
   const trace: Array<Record<string, unknown>> = [];
 
+  const source = String(input.metadata.module==="draws"?input.metadata.source_kind:input.metadata.source);
+  const feature=features.has(source)?source:"other";
   for (const model of models) {
     const { data: provider } = await serviceClient
       .from("ai_providers")
@@ -159,25 +141,41 @@ async function handleInvoke(serviceClient: ServiceClient, userId: string, input:
       continue;
     }
 
-    let result;
-    try {
-      result=await invokeChat({provider:providerRuntime,apiKey,modelId:model.model_id,messages,params:{...model.params,...input.params}});
-    } catch(err) {
-      if(err instanceof ContentBlocked)return jsonResponse({success:false,error:"Odpowiedź zablokowana przez dostawcę."},422);
-      const message=err instanceof Error && /^HTTP [0-9]{3}$/.test(err.message)?err.message:"provider_unavailable";
-      trace.push({provider_id:model.provider_id,model_id:model.model_id,error:message});
-      await serviceClient.from("ai_providers").update({status:"degraded",last_connection_error:message}).eq("id",model.provider_id);
+    const params={...model.params,...input.params};
+    const last=trace.at(-1);
+    const {data: reservation,error: reserveError}=await serviceClient.rpc("reserve_ai_attempt" as never,{
+      p_provider:model.provider_id,p_model:model.model_id,p_feature:feature,
+      p_reason:last?.error ?? last?.skipped ?? null,
+      p_bytes:new TextEncoder().encode(JSON.stringify({messages,params})).length+128,
+      p_max:outputLimit(params)
+    } as never);
+    const hold=reservation as {id?:string;error?:string}|null;
+    if(reserveError||!hold)throw Error("reservation_failed");
+    if(!hold.id){
+      trace.push({provider_id:model.provider_id,model_id:model.model_id,skipped:hold.error});
       continue;
     }
-    // Po otrzymaniu odpowiedzi nie wysyłaj tego samego pytania do kolejnego dostawcy.
+    let tokens:TokenUsage={input_tokens:0,output_tokens:0,requests:1};
+    let result;
+    let failure="";
     try {
-      const usageId = await recordUsage(serviceClient, {
-        providerId: model.provider_id,
-        modelId: model.model_id,
-        category: input.category,
-        usage: result.usage,
-        externalRef: input.idempotency_key,
-      });
+      result=await invokeChat({provider:providerRuntime,apiKey,modelId:model.model_id,messages,params,onUsage:u=>{tokens=u;}});
+    } catch(err) {
+      failure=err instanceof ContentBlocked?"blocked":err instanceof Error && /^HTTP [0-9]{3}$/.test(err.message)?err.message:"provider_unavailable";
+    }
+    // finish_ai_attempt settles the hold through record_ai_model_usage in one transaction.
+    const {data:usageId,error:settleError}=await serviceClient.rpc("finish_ai_attempt" as never,{
+      p_id:hold.id,p_category:input.category,p_outcome:failure||"ok",
+      p_input:tokens.input_tokens,p_cached:tokens.cached_input_tokens??0,p_output:tokens.output_tokens
+    } as never);
+    if(settleError)return jsonResponse({error:"Nie udało się zarejestrować użycia modelu."},500);
+    if(failure==="blocked")return jsonResponse({success:false,error:"Odpowiedź zablokowana przez dostawcę."},422);
+    if(!result){
+      trace.push({provider_id:model.provider_id,model_id:model.model_id,error:failure});
+      await serviceClient.from("ai_providers").update({status:"degraded",last_connection_error:failure}).eq("id",model.provider_id);
+      continue;
+    }
+    try {
       await serviceClient.from("ai_providers").update({ status: "connected" }).eq("id", model.provider_id);
       return jsonResponse({
         success: true,
@@ -194,6 +192,8 @@ async function handleInvoke(serviceClient: ServiceClient, userId: string, input:
     }
   }
 
+  if(trace.some(t=>t.skipped==="quota_exceeded")) return jsonResponse({error:"Brak wolnych środków w miesięcznym budżecie AI na to zapytanie.",error_code:"quota_exceeded"},429);
+  if(trace.some(t=>t.skipped==="pricing_missing")) return jsonResponse({error:"Brak cennika lub kursu waluty dla limitu AI.",error_code:"pricing_missing"},503);
   return jsonResponse({ success: false, error: "Wszystkie modele fallback zawiodły", error_code: "all_models_failed", trace }, 502);
 }
 

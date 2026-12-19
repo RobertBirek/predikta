@@ -458,6 +458,7 @@ export async function getUsageSummary(range?: { from?: string; to?: string }): P
   by_provider: ProviderUsageTotals[];
   by_model: ModelUsageTotals[];
   events: Array<Record<string, unknown>>;
+  history: Array<{started_at:string;feature:string;model_id:string;fallback_reason:string|null;outcome:string}>;
   ranged: boolean;
 }> {
   const result = await invokeAiProviders({ action: "get_usage_summary", ...(range ?? {}) });
@@ -465,6 +466,7 @@ export async function getUsageSummary(range?: { from?: string; to?: string }): P
     by_provider: (result.by_provider as ProviderUsageTotals[]) ?? [],
     by_model: (result.by_model as ModelUsageTotals[]) ?? [],
     events: (result.events as Array<Record<string, unknown>>) ?? [],
+    history: Array.isArray(result.history) ? result.history : [],
     ranged: Boolean(result.ranged),
   };
 }

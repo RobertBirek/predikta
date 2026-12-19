@@ -70,3 +70,17 @@ it("porównuje zapisane ceny i nie traktuje braku danych jako zera", () => {
   expect(estimate(prices, "x", 1000, 500)).toEqual({ amount: 0.002, currency: "USD" });
   expect(estimate(prices.slice(0, 1), "x", 1000, 500)).toBeNull();
 });
+
+it("captures cache usage before rejecting an empty response", async () => {
+  const onUsage = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({ usage: { prompt_tokens: 120, prompt_cache_hit_tokens: 80, completion_tokens: 10 }, choices: [] }),
+    ),
+  );
+  await expect(invokeChat({ ...args, provider: { provider_type: "openai_native" }, onUsage })).rejects.toThrow(
+    "empty_response",
+  );
+  expect(onUsage).toHaveBeenCalledWith({ input_tokens: 120, cached_input_tokens: 80, output_tokens: 10, requests: 1 });
+});

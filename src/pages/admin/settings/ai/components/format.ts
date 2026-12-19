@@ -1,5 +1,5 @@
 const numberFmt = new Intl.NumberFormat('pl-PL');
-const plnFmt = new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN' });
+const plnFmt = new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN', maximumFractionDigits: 6 });
 
 export function formatTokens(value: number): string {
   return numberFmt.format(Math.round(value || 0));

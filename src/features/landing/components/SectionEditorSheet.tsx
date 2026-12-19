@@ -1,4 +1,6 @@
-import { useState, useEffect } from "react";
+import { useHasPermission } from "@/hooks/useHasPermission";
+import { adminChat, textFields, parseFields } from "@/features/ai-providers/adminChat";
+import { useState, useEffect, useRef } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -39,6 +41,7 @@ type SectionEditorSheetProps = {
 };
 
 export default function SectionEditorSheet({ section, open, onOpenChange, onSave }: SectionEditorSheetProps) {
+  const { allowed: canInvoke } = useHasPermission("ai.runtime.invoke");
   const [content, setContent] = useState<Record<string, unknown>>({});
   const [isPublished, setIsPublished] = useState(true);
   const [customCss, setCustomCss] = useState("");
@@ -55,6 +58,10 @@ export default function SectionEditorSheet({ section, open, onOpenChange, onSave
   const [aiGenerating, setAiGenerating] = useState(false);
   const [savingBlock, setSavingBlock] = useState(false);
 
+  const revision = useRef(0);
+  useEffect(() => {
+    revision.current++;
+  }, [open, section, content]);
   const sectionType = section ? getSectionType(section.section_type) : undefined;
 
   useEffect(() => {
@@ -96,32 +103,23 @@ export default function SectionEditorSheet({ section, open, onOpenChange, onSave
 
   const handleAiGenerate = async () => {
     if (!section || !sectionType) return;
+    const start = revision.current;
     setAiGenerating(true);
     try {
-      const schemaList = Object.entries(sectionType.schema)
-        .map(([k, v]) => `${k} (${v.type}, ${v.label})`)
-        .join(", ");
-      const { data, error } = await supabase.functions
-        .invoke("ai-runtime", {
-          body: {
-            messages: [
-              {
-                role: "user",
-                content: `Wygeneruj zawartość JSON dla sekcji "${sectionType.label}" typu "${section.section_type}". Schema: ${schemaList}. Odpowiedz tylko JSON-em.`,
-              },
-            ],
-          },
-        })
-        .catch(() => ({ data: null, error: new Error("AI runtime niedostępny") }));
-      if (error || !data) {
-        notify.error("Nie udało się wygenerować treści. Skonfiguruj provider AI w ustawieniach.");
-        return;
-      }
-      const generated = typeof data === "string" ? JSON.parse(data) : data;
+      const keys = textFields(sectionType.schema);
+      if (!keys.length) throw new Error("Ta sekcja nie ma pól tekstowych.");
+      const fields = Object.fromEntries(keys.map((k) => [k, sectionType.schema[k].label]));
+      const output = await adminChat(
+        "section",
+        `Napisz po polsku teksty sekcji ${sectionType.label} dla Predikty. Bez obietnic wygranej. Zwróć tylko JSON, zastąp wszystkie etykiety tekstami bez HTML, zachowaj klucze. ${JSON.stringify(fields)}`,
+      );
+      if (start !== revision.current)
+        throw new Error("Sekcja zmieniła się w trakcie generowania. Zachowano bieżącą treść.");
+      const generated = parseFields(output, keys);
       setContent((prev) => ({ ...prev, ...generated }));
       notify.success("Treść wygenerowana przez AI");
-    } catch {
-      notify.error("Błąd generowania treści AI");
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : "Błąd generowania treści AI");
     } finally {
       setAiGenerating(false);
     }
@@ -148,28 +146,27 @@ export default function SectionEditorSheet({ section, open, onOpenChange, onSave
 
   const handleGenerateTranslation = async (lang: string) => {
     if (!section || !sectionType) return;
+    const start = revision.current;
+    setAiGenerating(true);
     try {
-      const currentLang = "pl";
-      const currentContent = JSON.stringify(content);
-      const { data } = await supabase.functions
-        .invoke("ai-runtime", {
-          body: {
-            messages: [
-              {
-                role: "user",
-                content: `Przetłumacz poniższą zawartość sekcji z ${currentLang} na ${lang}. Odpowiedz tylko JSON-em, zachowaj klucze.\n\n${currentContent}`,
-              },
-            ],
-          },
-        })
-        .catch(() => ({ data: null }));
-      if (data) {
-        const parsed = typeof data === "string" ? JSON.parse(data) : data;
-        setTranslations((prev) => ({ ...prev, [lang]: { ...prev[lang], ...parsed } }));
-        notify.success(`Tłumaczenie na ${lang.toUpperCase()} wygenerowane`);
-      }
-    } catch {
-      notify.error("Błąd tłumaczenia");
+      const keys = textFields(sectionType.schema).filter(
+        (k) => typeof content[k] === "string" && String(content[k]).trim(),
+      );
+      if (!keys.length) throw new Error("Brak tekstu do tłumaczenia.");
+      const fields = Object.fromEntries(keys.map((k) => [k, content[k]]));
+      const output = await adminChat(
+        "translation",
+        `Przetłumacz wartości z polskiego na ${lang}. Zachowaj wszystkie klucze, zwróć tylko JSON bez HTML. ${JSON.stringify(fields)}`,
+      );
+      if (start !== revision.current)
+        throw new Error("Sekcja zmieniła się w trakcie generowania. Zachowano bieżącą treść.");
+      const parsed = parseFields(output, keys);
+      setTranslations((prev) => ({ ...prev, [lang]: { ...prev[lang], ...parsed } }));
+      notify.success(`Tłumaczenie na ${lang.toUpperCase()} wygenerowane`);
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : "Błąd tłumaczenia");
+    } finally {
+      setAiGenerating(false);
     }
   };
 
@@ -322,7 +319,7 @@ export default function SectionEditorSheet({ section, open, onOpenChange, onSave
               variant="outline"
               size="sm"
               onClick={handleAiGenerate}
-              disabled={aiGenerating}
+              disabled={aiGenerating || !canInvoke}
               className="flex-1"
             >
               <Sparkles className="mr-2 h-4 w-4" /> {aiGenerating ? "Generowanie..." : "Generuj treść AI"}
@@ -361,6 +358,7 @@ export default function SectionEditorSheet({ section, open, onOpenChange, onSave
                 type="button"
                 variant="outline"
                 size="sm"
+                disabled={aiGenerating || !canInvoke}
                 onClick={() => handleGenerateTranslation(translateLang)}
               >
                 <Sparkles className="mr-2 h-4 w-4" /> Tłumacz AI

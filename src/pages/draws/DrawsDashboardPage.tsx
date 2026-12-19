@@ -1,3 +1,4 @@
+import { useHasPermission } from "@/hooks/useHasPermission";
 import { PlayerWatch } from "@/components/draws/PlayerWatch";
 import { PersonalOverview } from "@/components/draws/PersonalOverview";
 import { useEffect, useMemo, useState } from "react";
@@ -99,6 +100,8 @@ function NumberBall({
 }
 
 export default function DrawsDashboardPage() {
+  const { allowed: canInvoke } = useHasPermission("ai.runtime.invoke");
+
   const { data: games, isLoading: gamesLoading } = useDrawGames();
   const { gameId, setGameId } = useDrawFilters();
 
@@ -230,7 +233,7 @@ export default function DrawsDashboardPage() {
     ...analysisLinks,
     { to: "/draws/generator", icon: Dices, label: "Generator" },
     { to: "/draws/tickets", icon: Star, label: "Moje kupony" },
-    { to: "/draws/ai", icon: Sparkles, label: "AI" },
+    ...(canInvoke ? [{ to: "/draws/ai", icon: Sparkles, label: "AI" }] : []),
   ];
 
   function QuickLinks() {
