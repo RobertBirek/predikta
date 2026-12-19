@@ -169,6 +169,10 @@ describe("draws AI explanations route", () => {
     expect(handled).toBe(true);
     expect(res.statusCode).toBe(201);
     const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(sent.messages[0].role).toBe("system");
+    expect(sent.messages[0].content).toContain(new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Warsaw" }));
+    // Każde kolejne płatne wyjaśnienie tego samego wyniku musi mieć oddzielny wpis kosztu.
+    expect(sent.idempotency_key).toBeUndefined();
     expect(JSON.stringify(sent.messages)).not.toContain("prizesValues");
     expect(JSON.stringify(sent.messages)).toContain("57.5");
     expect(fetchMock).toHaveBeenCalledWith(

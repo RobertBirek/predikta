@@ -332,8 +332,14 @@ type DrawAiExplanationSourceKind = "result" | "generated_set";
 async function callAiRuntime(
   runtimeConfig: BootstrapRuntimeConfig,
   token: string,
-  body: Record<string, unknown>,
+  body: Record<string, unknown> & { messages: Array<{ role: string; content: string }> },
 ): Promise<Record<string, unknown>> {
+  const today = warsawDate(new Date());
+  const messages = body.messages.map((message) =>
+    message.role === "system"
+      ? { ...message, content: `Dzisiejsza data w Polsce (Europe/Warsaw) to ${today}.\n${message.content}` }
+      : message,
+  );
   const endpoint = `${serverSupabaseUrl(runtimeConfig).replace(/\/+$/, "")}/functions/v1/ai-runtime`;
   const response = await fetch(endpoint, {
     method: "POST",
@@ -342,7 +348,7 @@ async function callAiRuntime(
       apikey: runtimeConfig.anon_key,
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, messages }),
   });
 
   const raw = await response.text();
@@ -487,7 +493,6 @@ async function handleCreateDrawAiExplanation(
       source_id: sourceId,
       game_id: game.id,
     },
-    idempotency_key: `draws-ai:${userId}:${kind}:${sourceId}`,
   });
 
   const explanation = typeof aiResult.output === "string" ? aiResult.output : "";
