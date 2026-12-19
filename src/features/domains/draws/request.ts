@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 
 export async function drawsRequest<T>(
-  path: "lab-reports" | "lab" | "reviews" | "report" | "ai/question" | "ai/strategies",
+  path: "lab-wallet" | "lab-reports" | "lab" | "reviews" | "report" | "ai/question" | "ai/strategies",
   body?: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<T> {

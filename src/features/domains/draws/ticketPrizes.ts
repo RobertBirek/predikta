@@ -6,7 +6,7 @@ import {
   type TicketDraw,
   type TicketGame,
 } from "./ticketChecks";
-import type { GeneratedSet } from "./types";
+import type { SavedTicket } from "./ticketChecks";
 
 // Kolejność stopni z tabel gier dla jednego zapisanego zestawu (stawka podstawowa).
 // W Eurojackpot kolejność nie wynika z sumy trafionych liczb.
@@ -34,7 +34,7 @@ export type TicketPrize =
   | { status: "review" }
   | { status: "unsupported" };
 
-export function ticketPrize(ticket: GeneratedSet, game: TicketGame, draw: TicketDraw): TicketPrize {
+export function ticketPrize(ticket: SavedTicket, game: TicketGame, draw: TicketDraw): TicketPrize {
   const table = tiers.get(game.key);
   if (!table) return { status: "unsupported" };
   const match = ticketMatch(ticket, draw);
@@ -52,7 +52,7 @@ export function ticketPrize(ticket: GeneratedSet, game: TicketGame, draw: Ticket
 }
 
 export function summarizePrizes(
-  ticket: GeneratedSet,
+  ticket: SavedTicket,
   game: TicketGame,
   draws: TicketDraw[],
   previous = { total: 0, priced: 0, unknown: 0, cents: 0 },

@@ -209,14 +209,7 @@ export function formatDrawDateTime(date: Date | null, timeZone = "Europe/Warsaw"
   return date.toLocaleString("pl-PL", { dateStyle: "medium", timeStyle: "short", timeZone });
 }
 
-export function ticketLimits(game: {
-  key: string;
-  main_numbers_count: number;
-  main_numbers_count_min?: number | null;
-}) {
-  if (game.key === "keno" || game.key === "multi_multi") return { min: 1, max: 10 };
-  return { min: game.main_numbers_count_min ?? game.main_numbers_count, max: game.main_numbers_count };
-}
+export { ticketLimits } from "./ticketLimits";
 
 // Limit pracy jest stały. Każdy kolejny zestaw zaczyna się za poprzednim.
 export function generateWheel(poolSize: number, pickSize: number, limit: number): number[][] {

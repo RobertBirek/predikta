@@ -1,3 +1,4 @@
+import { wallet } from "./wallet";
 import { activeSyncJobs } from "./maintenance";
 import { advanceLab, laboratory } from "./experiment";
 import { strategyMessages } from "./strategy";
@@ -2182,14 +2183,14 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
       return true;
     }
 
-    if (req.method === "POST" && route === "/lab") {
+    if (req.method === "POST" && (route === "/lab" || route === "/lab-wallet")) {
       const body = await readLimitedJsonBody(req, 1024);
       const limit = await claimRateLimit(serviceClient, {
         bucket: "draws.lab", key: userId, maxRequests: 20, windowSeconds: 60,
       });
       if (!limit.allowed) throw new ApiError(429, "rate_limited", "Odczekaj minutę.");
       res.setHeader("Cache-Control", "private, no-store");
-      writeJson(req, res, 200, await laboratory(serviceClient, body.game_id));
+      writeJson(req, res, 200, await (route === "/lab-wallet" ? wallet : laboratory)(serviceClient, body.game_id));
       return true;
     }
 

@@ -1,3 +1,4 @@
+import { LabWallet } from "./LabWallet";
 import { RoundComparison } from "./RoundComparison";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -27,9 +28,9 @@ export function StrategyLab({ gameId }: { gameId: string }) {
       </p>
     );
   if (!query.data) return <p role="status">Przygotowuję eksperyment…</p>;
-  return <Bench data={query.data} />;
+  return <Bench key={gameId} gameId={gameId} data={query.data} />;
 }
-function Bench({ data }: { data: LabData }) {
+function Bench({ data, gameId }: { data: LabData; gameId: string }) {
   const { config, history, live } = data;
   const [view, setView] = useState(0);
   const forward = view === 1;
@@ -39,7 +40,7 @@ function Bench({ data }: { data: LabData }) {
   const { allowed } = useHasPermission("ai.runtime.invoke");
   const pending = live.find((r) => !r.draw);
   const rounds = useMemo(
-    () => (view === 2 ? [] : forward ? live.filter((r) => r.draw).slice(0, limit) : simulate(config, history, limit)),
+    () => (view >= 2 ? [] : forward ? live.filter((r) => r.draw).slice(0, limit) : simulate(config, history, limit)),
     [view, forward, live, history, config, limit],
   );
   const ranking = useMemo(
@@ -76,21 +77,23 @@ function Bench({ data }: { data: LabData }) {
             Liczby główne · {config.size} z {config.pool} · bez stawek i wypłat
           </p>
         </div>
-        <label>
-          Ostatnie rundy{" "}
-          <select
-            value={limit}
-            className="rounded-md border bg-background p-2"
-            onChange={(e) => setLimit(Number(e.target.value))}
-          >
-            {[30, 100, 500].map((n) => (
-              <option key={n}>{n}</option>
-            ))}
-          </select>
-        </label>
+        {view !== 3 && (
+          <label>
+            Ostatnie rundy{" "}
+            <select
+              value={limit}
+              className="rounded-md border bg-background p-2"
+              onChange={(e) => setLimit(Number(e.target.value))}
+            >
+              {[30, 100, 500].map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+        )}
       </header>
       <div className="flex flex-wrap gap-2">
-        {["Symulacja historyczna", "Kupony wirtualne", "Porównaj rundy"].map((label, i) => (
+        {["Symulacja historyczna", "Kupony wirtualne", "Porównaj rundy", "Ranking i portfel"].map((label, i) => (
           <Button
             type="button"
             key={label}
@@ -105,7 +108,9 @@ function Bench({ data }: { data: LabData }) {
           </Button>
         ))}
       </div>
-      {view === 2 ? (
+      {view === 3 ? (
+        <LabWallet gameId={gameId} />
+      ) : view === 2 ? (
         <RoundComparison data={data} limit={limit} />
       ) : (
         <>

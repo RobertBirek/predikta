@@ -1,5 +1,5 @@
 import type { DrawGame, DrawResult, DrawResultTier, GeneratedSet } from "./types";
-import { ticketLimits } from "./utils";
+import { ticketLimits } from "./ticketLimits";
 
 export type TicketGame = Pick<
   DrawGame,
