@@ -1,3 +1,4 @@
+import { StrategyLab } from "@/components/draws/StrategyLab";
 import { DrawReport } from "@/components/draws/DrawReport";
 import { PeriodAnalysis } from "@/components/draws/PeriodAnalysis";
 import { useEffect, useMemo, useState } from "react";
@@ -237,6 +238,7 @@ export default function DrawsAnalyticsLabPage() {
       ) : (
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="w-full justify-start overflow-x-auto">
+            <TabsTrigger value="strategies">Laboratorium strategii</TabsTrigger>
             <TabsTrigger value="randomness">
               <Sigma className="h-3.5 w-3.5 mr-1.5" />
               Testy losowości
@@ -269,6 +271,9 @@ export default function DrawsAnalyticsLabPage() {
             </TabsTrigger>
           </TabsList>
 
+          <TabsContent value="strategies" className="mt-2">
+            {game && <StrategyLab key={game.id} gameId={game.id}/>}
+          </TabsContent>
           {/* Randomness tests */}
           <TabsContent value="randomness" className="space-y-4 mt-2">
             {chi2 && (

@@ -187,7 +187,15 @@ function Results({ owner, game, trials, days }: Props & { owner: string }) {
   );
 }
 
-function StrategyInsight({ stats, days }: { stats: ReturnType<typeof strategySummary>; days: number }) {
+export function StrategyInsight({
+  stats,
+  days,
+  experiment,
+}: {
+  stats: ReturnType<typeof strategySummary>;
+  days?: number;
+  experiment?: "history" | "live";
+}) {
   const [consent, setConsent] = useState(false);
   const [topic, setTopic] = useState("comparison");
   const [busy, setBusy] = useState(false);
@@ -202,6 +210,7 @@ function StrategyInsight({ stats, days }: { stats: ReturnType<typeof strategySum
     try {
       const result = await drawsRequest<{ answer: string }>("ai/strategies", {
         days,
+        experiment,
         stats,
         topic,
         consent_given: true,
@@ -242,8 +251,9 @@ function StrategyInsight({ stats, days }: { stats: ReturnType<typeof strategySum
           onChange={(e) => setConsent(e.target.checked)}
         />
         <span>
-          Zgadzam się na jednorazowe wysłanie do DeepSeek wybranego tematu, długości okresu ({days} dni) i statystyk z
-          kart powyżej. Liczby z kuponów, daty zapisu i pytania lokalne pozostają w Predikcie.
+          Zgadzam się na jednorazowe wysłanie do DeepSeek wybranego tematu,{" "}
+          {experiment ? "rodzaju eksperymentu" : `długości okresu (${days} dni)`} i statystyk zbiorczych powyżej. Liczby
+          z kuponów, daty zapisu i pytania lokalne pozostają w Predikcie.
         </span>
       </label>
       <Button type="button" disabled={!consent || busy} onClick={() => void explain()}>

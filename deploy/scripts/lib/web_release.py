@@ -46,7 +46,7 @@ def scope(paths, bootstrap=False):
         if path in OPERATIONS or path.startswith(("docs/", "src/test/", "e2e/")):
             continue
         # Te moduły są też kopiowane do obrazu API przez Dockerfile.api.
-        if path in ("src/features/domains/draws/calendar.ts", "src/features/domains/draws/halves.ts"):
+        if path in ("src/features/domains/draws/calendar.ts", "src/features/domains/draws/halves.ts", "src/features/domains/draws/experiment.ts"):
             changes.update(("web", "api"))
         elif path.startswith(("src/", "public/")) or path == "index.html" or (bootstrap and path in (NGINX, "Dockerfile.web")):
             changes.add("web")

@@ -185,3 +185,25 @@ begin
  assert jsonb_array_length(ai_activity(null,null)->'events')>0;
 end $$;
 rollback;
+
+begin;
+set local role service_role;
+do $$
+declare game uuid:=(select id from draw_games where key='lotto'); stamp timestamptz;
+begin
+ assert not has_table_privilege('authenticated','public.draw_lab_rounds','insert');
+ assert not has_function_privilege('anon','public.advance_draw_lab(uuid,timestamptz,jsonb)','execute');
+ insert into draw_results(game_id,draw_system_id,draw_date,main_numbers,dedupe_key)
+ values(game,900000005,now()-interval '2 hours','{1,2,3,4,5,6}','lab-start');
+ assert advance_draw_lab(game,now()-interval '2 hours','{"Pro":[1,2,3,4,5,6]}')='started';
+ assert advance_draw_lab(game,now()-interval '2 hours','{}')='waiting';
+ update draw_lab_rounds set saved_at=now()-interval '1 hour' where game_id=game returning saved_at into stamp;
+ insert into draw_results(game_id,draw_system_id,draw_date,main_numbers,dedupe_key) values
+ (game,900000006,stamp,'{1,2,3,4,5,6}','lab-equal'),
+ (game,900000007,stamp+interval '1 minute','{1,2,3,4,5,6}','lab-first'),
+ (game,900000008,stamp+interval '2 minutes','{1,2,3,4,5,6}','lab-last');
+ assert advance_draw_lab(game,stamp+interval '2 minutes','{}')='settled';
+ assert (select count(*)=1 from draw_lab_rounds where game_id=game and result_id is null);
+ assert (select d.dedupe_key='lab-first' and r.picks?'Pro' from draw_lab_rounds r join draw_results d on d.id=r.result_id where r.game_id=game);
+end $$;
+rollback;

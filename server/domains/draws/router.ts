@@ -1,3 +1,4 @@
+import { advanceLab, laboratory } from "./experiment";
 import { strategyMessages } from "./strategy";
 import { claimRateLimit } from "../../lib/rateLimit";
 import { decideReview, reviewQueue } from "./reviews";
@@ -1772,6 +1773,7 @@ async function syncDrawGame(params: {
       () => "retry",
     );
 
+    const experiment = await advanceLab(client, gameId).catch(() => "retry");
     prizes.missing = candidates.length;
     const signal = AbortSignal.timeout(20_000);
     for (const { drawResultId, drawSystemId } of prizeBatch(candidates)) {
@@ -1819,6 +1821,7 @@ async function syncDrawGame(params: {
             date_from: start.toISOString(),
             date_to: end.toISOString(),
             alerts,
+            experiment,
             ...(!generic && { prizes }),
             retriedDay,
             errors: syncErrors.slice(0, 50),
@@ -2151,6 +2154,17 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
         ? await decideReview(serviceClient, userId, await readLimitedJsonBody(req, 2048))
         : await reviewQueue(serviceClient);
       writeJson(req, res, 200, result);
+      return true;
+    }
+
+    if (req.method === "POST" && route === "/lab") {
+      const body = await readLimitedJsonBody(req, 1024);
+      const limit = await claimRateLimit(serviceClient, {
+        bucket: "draws.lab", key: userId, maxRequests: 20, windowSeconds: 60,
+      });
+      if (!limit.allowed) throw new ApiError(429, "rate_limited", "Odczekaj minutę.");
+      res.setHeader("Cache-Control", "private, no-store");
+      writeJson(req, res, 200, await laboratory(serviceClient, body.game_id));
       return true;
     }
 
