@@ -1,3 +1,4 @@
+import {dailyMessages,type Snapshot} from "../_shared/labDaily.ts";
 import {invokeChat,strategyDestination,applies,ContentBlocked,outputLimit,type TokenUsage} from "../_shared/chat.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { z } from "https://deno.land/x/zod@v3.23.8/mod.ts";
@@ -89,11 +90,12 @@ async function getBudgetState(serviceClient: ServiceClient, providerId: string):
 }
 
 const features = new Set(["result","generated_set","period_report","strategy_report","dream_numbers","seo","section","translation"]);
-async function handleInvoke(serviceClient: ServiceClient, userId: string, input: z.infer<typeof invokeSchema>) {
-  await requirePermission(serviceClient, userId, "ai.runtime.invoke");
+async function handleInvoke(serviceClient: ServiceClient, userId: string | null, input: z.infer<typeof invokeSchema>) {
+  const daily=userId===null;
+  if (!daily) await requirePermission(serviceClient, userId, "ai.runtime.invoke");
 
   const {data: limits,error: limitError}=await serviceClient.rpc("claim_rate_limit" as never,{
-    _bucket:"ai.chat",_key:userId,_window_seconds:60,_max_requests:12
+    _bucket:"ai.chat",_key:userId??"lab_daily",_window_seconds:60,_max_requests:12
   } as never);
   if(limitError || !Array.isArray(limits) || !limits.length) throw Error("rate_limit_unavailable");
   if(!(limits[0] as {allowed:boolean}).allowed) return jsonResponse({error:"Limit zapytań AI. Spróbuj za minutę."},429);
@@ -103,6 +105,11 @@ async function handleInvoke(serviceClient: ServiceClient, userId: string, input:
   if (modelsError) return jsonResponse({ error: modelsError.message }, 500);
 
   const models = ((activeModels ?? []) as ActiveModel[]).filter(m=>applies(m.params,input.metadata));
+  if(daily){
+    const order=["deepseek-v4-pro","deepseek-flash"];
+    const chosen=order.flatMap(id=>models.filter(m=>m.model_id===id).slice(0,1));
+    models.splice(0,models.length,...chosen);
+  }
   if (models.length === 0) {
     return jsonResponse({ error: "Brak aktywnego modelu dla sekcji", error_code: "no_active_model" }, 404);
   }
@@ -144,7 +151,7 @@ async function handleInvoke(serviceClient: ServiceClient, userId: string, input:
 
     const params={...model.params,...input.params};
     const last=trace.at(-1);
-    const {data: reservation,error: reserveError}=await serviceClient.rpc("reserve_ai_attempt" as never,{
+    const {data: reservation,error: reserveError}=await serviceClient.rpc((daily?"reserve_lab_attempt":"reserve_ai_attempt") as never,{
       p_provider:model.provider_id,p_model:model.model_id,p_feature:feature,
       p_reason:last?.error ?? last?.skipped ?? null,
       p_bytes:new TextEncoder().encode(JSON.stringify({messages,params})).length+128,
@@ -198,6 +205,35 @@ async function handleInvoke(serviceClient: ServiceClient, userId: string, input:
   return jsonResponse({ success: false, error: "Wszystkie modele fallback zawiodły", error_code: "all_models_failed", trace }, 502);
 }
 
+async function runDaily(client:ServiceClient) {
+  const {data,error}=await client.rpc("claim_draw_analysis");
+  if(error)throw Error("claim_failed");
+  if(!data)return jsonResponse({status:"idle"});
+  const snapshot=data as Snapshot;
+  let status="failed",commentary:string|null=null,model:string|null=null;
+  try {
+    const messages=dailyMessages(snapshot);
+    if(messages){
+      const response=await handleInvoke(client,null,{
+        action:"invoke",category:"chat",messages,params:{max_tokens:1600,temperature:0.2},
+        metadata:{module:"draws",source_kind:"strategy_report"}
+      });
+      const result=await response.json();
+      if(result.error_code==="quota_exceeded")status="budget";
+      if(response.ok && typeof result.output==="string" && result.output.trim() &&
+        result.output.length<=2400 && !/https?:|www\.|<[^>]+>/i.test(result.output)){
+        status="ready";
+        commentary=result.output.trim();
+        model=result.model_id;
+      }
+    }
+  } catch { status="failed"; }
+  const saved=await client.from("draw_lab_analysis").update({status,commentary,model})
+    .eq("report_day",snapshot.day).eq("status","running").select("report_day").single();
+  if(saved.error)throw Error("save_failed");
+  return jsonResponse({status},status==="failed"?502:200);
+}
+
 serve(async (req: Request) => {
   if (req.method === "OPTIONS") return corsPreflight();
 
@@ -205,6 +241,12 @@ serve(async (req: Request) => {
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) return jsonResponse({ error: "Unauthorized" }, 401);
 
+    const secret=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (secret && authHeader===`Bearer ${secret}` && req.method==="POST") {
+      const job=await req.json();
+      if(job?.action==="lab_daily")return await runDaily(createServiceClient());
+      return jsonResponse({error:"Forbidden"},403);
+    }
     const callerClient = createCallerClient(authHeader);
     const serviceClient = createServiceClient();
     const { id: userId } = await requireAuthenticatedUser(callerClient);

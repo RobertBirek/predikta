@@ -234,3 +234,23 @@ begin
  assert (select bool_and(extract(isodow from starts)=1 and ends=starts+6) from draw_lab_reports where period='week');
 end $$;
 rollback;
+
+begin;
+set local role service_role;
+do $$
+begin
+ assert not has_function_privilege('authenticated','public.claim_draw_analysis()','execute');
+ assert not has_table_privilege('anon','public.draw_lab_analysis','select');
+ assert reserve_lab_attempt(gen_random_uuid(),'x','x',null,10,10)->>'error'='quota_exceeded';
+ assert claim_draw_analysis() is null;
+ update draw_lab_reports set games=jsonb_build_array(jsonb_build_object('id',(select id from draw_games limit 1),'rounds',1,'strategies','[]'::jsonb))
+ where period='day' and starts=(now() at time zone 'Europe/Warsaw')::date-1;
+ if (now() at time zone 'Europe/Warsaw')::time>=time '00:15' then
+ assert claim_draw_analysis() is not null;
+ assert claim_draw_analysis() is null;
+ update draw_lab_analysis set started_at=now()-interval '11 minutes';
+ assert claim_draw_analysis() is null;
+ assert (select status='failed' from draw_lab_analysis limit 1);
+ end if;
+end $$;
+rollback;

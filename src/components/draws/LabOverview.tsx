@@ -9,7 +9,19 @@ import { exportToCSV, formatDrawDateTime } from "@/features/domains/draws/utils"
 type Metric = { name: string; checks: number; hits: number; peak: number; baseline: number };
 type Game = { id: string; name: string; rounds: number; last_draw: string | null; strategies: Metric[] };
 type Report = { starts: string; ends: string; generated_at: string; games: Game[] };
-type Reports = { daily: Report[]; weekly: Report[]; pending: { game_id: string; saved_at: string }[] };
+type Analysis = {
+  report_day: string;
+  started_at: string;
+  status: "ready" | "budget" | "running" | "failed";
+  model: string | null;
+  commentary: string | null;
+};
+type Reports = {
+  analyses?: Analysis[] | null;
+  daily: Report[];
+  weekly: Report[];
+  pending: { game_id: string; saved_at: string }[];
+};
 
 const periodName = (r: Report) => (r.starts === r.ends ? r.starts : `${r.starts} – ${r.ends}`);
 const time = (s: string) => formatDrawDateTime(new Date(s));
@@ -61,6 +73,7 @@ export function LabOverview({ openGame }: { openGame: (id: string) => void }) {
     );
   const games = report.games;
   const ongoing = report.starts <= today && today <= report.ends;
+  const analysis = query.data?.analyses?.find((a) => a.report_day === (ongoing ? list[1]?.starts : report.starts));
   const rounds = games.reduce((sum, g) => sum + g.rounds, 0);
   const tickets = games.flatMap((g) => g.strategies).reduce((sum, s) => sum + s.checks, 0);
   return (
@@ -117,6 +130,37 @@ export function LabOverview({ openGame }: { openGame: (id: string) => void }) {
             Odśwież
           </button>
         </p>
+      )}
+      {!weekly && (
+        <aside
+          className="space-y-2 rounded-lg border-l-4 border-primary bg-muted/50 p-4"
+          aria-label="Analiza dzienna AI"
+        >
+          <h3 className="font-semibold">Analiza dzienna AI {analysis && "· " + analysis.report_day}</h3>
+          {query.data?.analyses === null ? (
+            <p>Nie udało się odczytać analizy.</p>
+          ) : analysis?.status === "ready" ? (
+            <>
+              <p className="whitespace-pre-line break-words leading-relaxed">{analysis.commentary}</p>
+              <p className="text-xs text-muted-foreground">
+                {analysis.model} · stan na {time(analysis.started_at)} · Komentarz AI może zawierać błędy. Wyniki
+                historyczne nie przewidują przyszłych losowań.
+              </p>
+            </>
+          ) : analysis?.status === "budget" ? (
+            <p>Analizę pominięto z powodu limitu kosztów AI.</p>
+          ) : analysis?.status === "running" ? (
+            <p role="status">Trwa przygotowanie komentarza.</p>
+          ) : analysis?.status === "failed" ? (
+            <p>Nie udało się przygotować komentarza. Statystyki pozostają dostępne.</p>
+          ) : (
+            <p className="text-muted-foreground">
+              {ongoing
+                ? "Po 00:15 analizujemy zakończony dzień, jeśli są rozliczone rundy."
+                : "Brak komentarza dla tego dnia."}
+            </p>
+          )}
+        </aside>
       )}
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
         {[

@@ -2171,15 +2171,17 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
       });
       if (!limit.allowed) throw new ApiError(429, "rate_limited", "Odczekaj minutę.");
       res.setHeader("Cache-Control", "private, no-store");
-      const [daily, weekly, pending] = await Promise.all([
+      const [daily, weekly, pending, analyses] = await Promise.all([
         ...["day", "week"].map(period => serviceClient.from("draw_lab_reports")
           .select("period,starts,ends,generated_at,games").eq("period", period)
           .order("starts", { ascending: false }).limit(period === "day" ? 14 : 8)),
         serviceClient.from("draw_lab_rounds").select("game_id,saved_at").is("result_id", null),
+        serviceClient.from("draw_lab_analysis").select("report_day,status,model,commentary,started_at")
+          .order("report_day", { ascending: false }).limit(14),
       ]);
       if (daily.error || weekly.error || pending.error)
         throw new ApiError(503, "report_unavailable", "Nie udało się pobrać raportów.");
-      writeJson(req, res, 200, { daily: daily.data, weekly: weekly.data, pending: pending.data });
+      writeJson(req, res, 200, { daily: daily.data, weekly: weekly.data, pending: pending.data, analyses: analyses.data });
       return true;
     }
 
