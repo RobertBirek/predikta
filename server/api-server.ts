@@ -1,3 +1,4 @@
+import { startDrawMaintenance } from "./domains/draws/maintenance";
 import { createServer } from "node:http";
 
 import { handleApiRequest } from "./api/router";
@@ -14,6 +15,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(port, () => {
+  startDrawMaintenance();
   console.log(`Bootstrap API listening on port ${port}`);
 });
 

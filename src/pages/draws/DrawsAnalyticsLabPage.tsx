@@ -1,3 +1,4 @@
+import { LabOverview } from "@/components/draws/LabOverview";
 import { StrategyLab } from "@/components/draws/StrategyLab";
 import { DrawReport } from "@/components/draws/DrawReport";
 import { PeriodAnalysis } from "@/components/draws/PeriodAnalysis";
@@ -204,7 +205,7 @@ export default function DrawsAnalyticsLabPage() {
           }}
           className={`px-3 py-1 rounded text-sm ${!gameId ? "bg-primary text-primary-foreground" : "bg-muted"}`}
         >
-          Wybierz grę
+          Wszystkie gry
         </button>
         {games?.map((g: { id: string; name: string }) => (
           <button
@@ -222,10 +223,13 @@ export default function DrawsAnalyticsLabPage() {
       </div>
 
       {!gameId ? (
-        <EmptyState
-          title="Wybierz grę"
-          description="Wybierz grę, aby zobaczyć analizy."
-          icon={<BarChart3 className="h-8 w-8" />}
+        <LabOverview
+          openGame={(id) => {
+            setGameId(id);
+            setSimResult(null);
+            setTab("strategies");
+            window.scrollTo({ top: 0 });
+          }}
         />
       ) : isLoading ? (
         <LoadingState title="Ładowanie danych" />
@@ -272,7 +276,7 @@ export default function DrawsAnalyticsLabPage() {
           </TabsList>
 
           <TabsContent value="strategies" className="mt-2">
-            {game && <StrategyLab key={game.id} gameId={game.id}/>}
+            {game && <StrategyLab key={game.id} gameId={game.id} />}
           </TabsContent>
           {/* Randomness tests */}
           <TabsContent value="randomness" className="space-y-4 mt-2">

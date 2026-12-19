@@ -357,13 +357,14 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
           };
         }),
         update: vi.fn((payload: Record<string, unknown>) => ({
-          eq: vi.fn(async (column: string, value: unknown) => {
-            if (column === "id") {
-              const job = jobs.find((syncJob) => syncJob.id === value);
-              if (job) Object.assign(job, payload);
-            }
-            return { data: null, error: null };
-          }),
+          eq: (column: string, value: unknown) => {
+            const job = jobs.find((row) => row[column] === value);
+            if (table === "draw_imports" && job) Object.assign(job,payload);
+            return {data:null,error:null,eq: async (key:string, match:unknown) => {
+              if (job && job[key]===match) Object.assign(job,payload);
+              return {data:null,error:null};
+            }};
+          },
         })),
       };
     }

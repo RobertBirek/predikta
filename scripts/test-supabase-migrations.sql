@@ -207,3 +207,30 @@ begin
  assert (select d.dedupe_key='lab-first' and r.picks?'Pro' from draw_lab_rounds r join draw_results d on d.id=r.result_id where r.game_id=game);
 end $$;
 rollback;
+
+begin;
+insert into draw_sync_jobs(job_type,status,started_at,heartbeat_at) values
+ ('results_sync','running',now()-interval '1 hour',null),
+ ('prizes_sync','running',now()-interval '4 hours',now()),
+ ('jackpots_sync','running',now()-interval '10 minutes',null);
+set local role service_role;
+do $$
+declare game uuid:=(select id from draw_games where key='lotto'); rid uuid; today date:=(now() at time zone 'Europe/Warsaw')::date;
+begin
+ assert not has_function_privilege('authenticated','public.check_draw_workers(uuid[])','execute');
+ assert not has_table_privilege('anon','public.draw_lab_reports','select');
+ assert check_draw_workers(array(select id from draw_sync_jobs where job_type='jackpots_sync'))=1;
+ assert check_draw_workers('{}')=0;
+ assert (select count(*)=2 from draw_sync_jobs where status='running');
+ insert into draw_results(game_id,draw_system_id,draw_date,main_numbers,dedupe_key)
+ values(game,900000009,now(),'{1,2,3,4,5,6}','lab-report') returning id into rid;
+ insert into draw_lab_rounds(game_id,trained_until,saved_at,picks,result_id)
+ values(game,now()-interval '2 hours',now()-interval '1 hour','{"Pro":[1,2,3,7,8,9]}',rid);
+ perform refresh_draw_lab_reports();
+ perform refresh_draw_lab_reports();
+ assert (select count(*)=2 from draw_lab_reports where today between starts and ends and
+   games @> '[{"rounds":1,"strategies":[{"name":"Pro","hits":3,"checks":1}]}]');
+ assert (select count(*)=4 from draw_lab_reports);
+ assert (select bool_and(extract(isodow from starts)=1 and ends=starts+6) from draw_lab_reports where period='week');
+end $$;
+rollback;

@@ -1,3 +1,4 @@
+import { activeSyncJobs } from "./maintenance";
 import { advanceLab, laboratory } from "./experiment";
 import { strategyMessages } from "./strategy";
 import { claimRateLimit } from "../../lib/rateLimit";
@@ -1095,6 +1096,7 @@ async function createAggregateSyncJob(params: {
     throw new ApiError(500, "validation_error", error?.message ?? "Nie udało się utworzyć joba sync.");
   }
 
+  activeSyncJobs.add(data.id);
   return data.id;
 }
 
@@ -1108,7 +1110,8 @@ async function finishAggregateSyncJob(params: {
   errorMessage?: string | null;
   logsJson?: unknown[];
 }) {
-  await fromDraws(params.client, "draw_sync_jobs")
+  activeSyncJobs.delete(params.jobId);
+  const { error } = await fromDraws(params.client, "draw_sync_jobs")
     .update({
       status: params.status,
       records_created: params.recordsCreated ?? 0,
@@ -1118,7 +1121,8 @@ async function finishAggregateSyncJob(params: {
       logs_json: params.logsJson ?? [],
       finished_at: new Date().toISOString(),
     })
-    .eq("id", params.jobId);
+    .eq("id", params.jobId).eq("status","running");
+  if (error) throw new ApiError(500, "validation_error", "Nie udało się zakończyć synchronizacji.");
 }
 
 async function handleSyncPrizes(
@@ -1611,6 +1615,7 @@ async function syncDrawGame(params: {
   const prizes = { missing: 0, attempted: 0, pending: 0, written: 0, failed: 0 };
   const lookup = "id,main_numbers,special_numbers,draw_date,source_type,source_ref,draw_result_reviews(reason)";
 
+  activeSyncJobs.add(jobId);
   try {
     for (let cursor = start; cursor <= end; cursor = addUtcDays(cursor, 1)) {
       const dayIso = toUtcNoon(cursor).toISOString();
@@ -1829,7 +1834,7 @@ async function syncDrawGame(params: {
         ],
         finished_at: new Date().toISOString(),
       })
-      .eq("id", jobId);
+      .eq("id", jobId).eq("status","running");
 
     if (finishError) throw new Error("Nie udało się zakończyć synchronizacji.");
   } catch (err: unknown) {
@@ -1859,7 +1864,9 @@ async function syncDrawGame(params: {
         ],
         finished_at: new Date().toISOString(),
       })
-      .eq("id", jobId);
+      .eq("id", jobId).eq("status","running");
+  } finally {
+    activeSyncJobs.delete(jobId);
   }
 
   return {
@@ -2154,6 +2161,24 @@ export async function handleDrawsApiRequest(req: IncomingMessage, res: ServerRes
         ? await decideReview(serviceClient, userId, await readLimitedJsonBody(req, 2048))
         : await reviewQueue(serviceClient);
       writeJson(req, res, 200, result);
+      return true;
+    }
+
+    if (req.method === "GET" && route === "/lab-reports") {
+      const limit = await claimRateLimit(serviceClient, {
+        bucket: "draws.lab-reports", key: userId, maxRequests: 20, windowSeconds: 60,
+      });
+      if (!limit.allowed) throw new ApiError(429, "rate_limited", "Odczekaj minutę.");
+      res.setHeader("Cache-Control", "private, no-store");
+      const [daily, weekly, pending] = await Promise.all([
+        ...["day", "week"].map(period => serviceClient.from("draw_lab_reports")
+          .select("period,starts,ends,generated_at,games").eq("period", period)
+          .order("starts", { ascending: false }).limit(period === "day" ? 14 : 8)),
+        serviceClient.from("draw_lab_rounds").select("game_id,saved_at").is("result_id", null),
+      ]);
+      if (daily.error || weekly.error || pending.error)
+        throw new ApiError(503, "report_unavailable", "Nie udało się pobrać raportów.");
+      writeJson(req, res, 200, { daily: daily.data, weekly: weekly.data, pending: pending.data });
       return true;
     }
 
