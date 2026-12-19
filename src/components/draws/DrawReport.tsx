@@ -1,3 +1,4 @@
+import { LabBench } from "./LabBench";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { drawsRequest } from "@/features/domains/draws/request";
@@ -82,7 +83,10 @@ function ReportBody({ gameId, days, ai }: { gameId: string; days: number; ai: bo
             game_id: gameId,
             days,
             question: question.trim(),
-            previous: chat.at(-1)?.external ? chat.at(-1)?.question : undefined,
+            previous: chat
+              .filter((m) => m.external)
+              .slice(-3)
+              .map((m) => m.question),
             consent_given: consent,
           })
         : { answer: localAnswer(report, question), report };
@@ -108,6 +112,9 @@ function ReportBody({ gameId, days, ai }: { gameId: string; days: number; ai: bo
         próbie · {report.skipped}.
       </p>
       <p className="rounded-lg bg-muted p-3">{localAnswer(report, "Podsumowanie")}</p>
+      {report.trials?.length ? (
+        <LabBench gameId={gameId} name={report.name} max={report.counts.length} rows={report.trials} />
+      ) : null}
       <details>
         <summary className="cursor-pointer">Częstotliwości i odstępy</summary>
         <div className="max-h-60 overflow-auto">
@@ -131,6 +138,40 @@ function ReportBody({ gameId, days, ai }: { gameId: string; days: number; ai: bo
           </table>
         </div>
       </details>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold text-base">{ai ? "Asystent raportu" : "Pytania o raport"}</h3>
+        {!!chat.length && (
+          <Button
+            variant="outline"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setChat([]);
+              setQuestion("");
+              setConsent(false);
+            }}
+          >
+            Wyczyść rozmowę
+          </Button>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {[
+          "Jak często 3 i 7 występowały razem?",
+          "Które liczby były najrzadsze?",
+          ...(ai && enabled ? ["Podsumuj próbę i wyjaśnij ograniczenia raportu."] : []),
+        ].map((q) => (
+          <button
+            type="button"
+            disabled={busy}
+            key={q}
+            className="border rounded-md p-2 text-left hover:bg-muted"
+            onClick={() => setQuestion(q)}
+          >
+            {q}
+          </button>
+        ))}
+      </div>
       <div aria-live="polite" className="space-y-2">
         {chat.map((m, i) => (
           <div className="border-l-2 border-primary pl-3 whitespace-pre-wrap [overflow-wrap:anywhere]" key={i}>
@@ -165,7 +206,19 @@ function ReportBody({ gameId, days, ai }: { gameId: string; days: number; ai: bo
         </p>
         {ai &&
           (!enabled ? (
-            <p>Brak aktywnego modelu czatu. Dostępne są odpowiedzi lokalne.</p>
+            <div className="space-y-2">
+              <p>
+                Brak aktywnego modelu czatu. Administrator może skonfigurować dostawcę i aktywować model w kategorii
+                czatu w{" "}
+                <a className="underline" href="/admin/settings/ai">
+                  ustawieniach AI
+                </a>
+                .
+              </p>
+              <Button type="button" variant="outline" onClick={() => setReload((n) => n + 1)}>
+                Sprawdź model ponownie
+              </Button>
+            </div>
           ) : (
             <label className="flex items-start gap-2">
               <input
@@ -175,8 +228,8 @@ function ReportBody({ gameId, days, ai }: { gameId: string; days: number; ai: bo
                 disabled={busy}
                 onChange={(e) => setConsent(e.target.checked)}
               />
-              Zgadzam się na przekazanie dostawcy AI pytania, poprzedniego pytania do AI i statystyk gry w celu
-              wyjaśnienia raportu. Nie wpisuj danych osobowych.
+              Zgadzam się na przekazanie dostawcy AI pytania, maksymalnie trzech poprzednich pytań do AI i statystyk gry
+              w celu wyjaśnienia raportu. Limit wynosi 6 pytań na minutę. Nie wpisuj danych osobowych.
             </label>
           ))}
         <div className="flex flex-wrap gap-2">

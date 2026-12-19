@@ -6,6 +6,7 @@ export type PeriodReport = {
   last: string;
   total: number;
   skipped: number;
+  trials?: { date: string; numbers: number[] }[];
   counts: { number: number; count: number; ago: number | null }[];
 };
 export function localAnswer(report: PeriodReport, query: string) {
@@ -16,6 +17,19 @@ export function localAnswer(report: PeriodReport, query: string) {
   if (ids) {
     if (ids.length > 5 || ids.some((i) => i < 1 || i > report.counts.length))
       return "Podaj do pięciu liczb z puli głównej od 1 do " + report.counts.length + ".";
+    if (report.trials && /razem|wspóln|jednocze|parę|para|pary/.test(q) && new Set(ids).size > 1) {
+      const matches = report.trials.filter((r) => ids.every((n) => r.numbers.includes(n)));
+      return (
+        "Wspólne wystąpienia · " +
+        matches.length +
+        " z " +
+        report.total +
+        (matches.length
+          ? ". Ostatnio · " + new Date(matches[0].date).toLocaleString("pl-PL", { timeZone: "Europe/Warsaw" })
+          : "") +
+        "."
+      );
+    }
     return ids
       .map((id) => {
         const c = report.counts[id - 1];

@@ -29,6 +29,7 @@ export function summarizePeriod(rows: Row[], key: string, max: number) {
     }),
   );
   return {
+    trials: valid.map((r) => ({ date: r.draw_date, numbers: r.main_numbers })),
     first: valid.at(-1)!.draw_date,
     last: valid[0].draw_date,
     total: valid.length,
@@ -78,4 +79,21 @@ export function questionText(body: Record<string, unknown>) {
   )
     throw new ApiError(400, "validation_error", "Zapytaj o historyczne wyniki, bez typowania kolejnych losowań.");
   return question;
+}
+
+export function modelContext(report: ReturnType<typeof summarizePeriod>, question: string, previous: unknown) {
+  const { trials, ...summary } = report;
+  const history = Array.isArray(previous)
+    ? previous.slice(-3).filter((q): q is string => typeof q === "string" && q.length <= 400)
+    : [];
+  const related = [question, ...history.slice().reverse()].find((q) => /\d/.test(q)) ?? "";
+  const numbers = [...new Set(related.match(/\d+/g)?.map(Number) ?? [])];
+  const valid = numbers.length > 0 && numbers.length <= 10 && numbers.every((n) => n > 0 && n <= report.counts.length);
+  const matches = valid ? trials.filter((t) => numbers.every((n) => t.numbers.includes(n))) : [];
+  return {
+    report: summary,
+    previous: history,
+    question,
+    cooccurrence: valid ? { numbers, count: matches.length, last: matches[0]?.date ?? null } : null,
+  };
 }
