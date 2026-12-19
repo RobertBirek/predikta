@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { defineConfig, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
@@ -30,7 +31,23 @@ export default defineConfig(() => ({
     allowedHosts: devPublicHost ? [devPublicHost] : undefined,
     hmr: devPublicHost ? { host: devPublicHost, protocol: "wss", clientPort: 443, overlay: false } : { overlay: false },
   },
-  plugins: [react(), bootstrapApiPlugin()],
+  plugins: [
+    react(),
+    bootstrapApiPlugin(),
+    {
+      name: "offline-ticket-language",
+      apply: "build",
+      generateBundle() {
+        this.emitFile({
+          type: "asset",
+          fileName: "assets/ocr-eng-1/eng.traineddata.gz",
+          source: readFileSync(
+            path.resolve(import.meta.dirname, "node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz"),
+          ),
+        });
+      },
+    },
+  ],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),

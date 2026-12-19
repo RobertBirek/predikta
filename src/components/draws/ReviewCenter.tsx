@@ -35,6 +35,19 @@ type Report = {
     details: { decision: Choice; game: string; version: string; number: number; before: number[]; after: number[] };
   }[];
 };
+function legacyPool(i: Report["items"][number]) {
+  return (
+    i.key === "mini_lotto" &&
+    i.number >= 1 &&
+    i.number <= 128 &&
+    !!i.evidence &&
+    i.main.length === 5 &&
+    new Set(i.main).size === 5 &&
+    i.main.every((n) => n >= 1 && n <= 49) &&
+    i.main.every((n) => i.evidence!.archive.includes(n))
+  );
+}
+const shortKeno = (i: Report["items"][number]) => i.key === "keno" && i.main.length !== 20;
 const time = (s: string) => formatDrawDateTime(new Date(s));
 const input = "rounded-md border bg-background px-2 py-2 text-sm max-w-full";
 function Comparison({ name, numbers, other }: { name: string; numbers: number[]; other: number[] }) {
@@ -77,6 +90,8 @@ export function ReviewCenter() {
         (!game || i.key === game) &&
         (!search || String(i.number) === search) &&
         (filter === "all" ||
+          (filter === "legacy" && legacyPool(i)) ||
+          (filter === "short" && shortKeno(i)) ||
           (filter === "eligible" && i.eligible) ||
           (filter === "open" && !report.history.some((h) => h.details.version === i.version)) ||
           (filter === "single" && i.key === "keno" && i.evidence && !i.evidence.second)),
@@ -134,6 +149,10 @@ export function ReviewCenter() {
       {error && <p role="alert">{error}</p>}
       {report && (
         <>
+          <p role="status">
+            Niepełne wyniki Keno · {report.items.filter(shortKeno).length} · Mini Lotto w dawnej puli ·{" "}
+            {report.items.filter(legacyPool).length}
+          </p>
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {report.games.map((g) => {
               const count = report.items.filter((i) => i.key === g.key).length;
@@ -188,6 +207,8 @@ export function ReviewCenter() {
               <option value="all">Wszystkie zgłoszenia</option>
               <option value="open">Bez decyzji</option>
               <option value="eligible">Dwa zgodne archiwa</option>
+              <option value="legacy">Mini Lotto · dawna pula 5 z 49</option>
+              <option value="short">Keno · niepełny wynik</option>
               <option value="single">Keno · jedno archiwum</option>
             </select>
             <input
@@ -245,6 +266,26 @@ export function ReviewCenter() {
                       ? "Sprawdź przypisanie do gry."
                       : "Odstępstwo od obecnych reguł gry."}
                 </p>
+                {legacyPool(item) && (
+                  <p className="rounded-lg bg-muted p-3">
+                    Liczby są zgodne z dawną pulą 5 z 49 i archiwum MBNet. Według{" "}
+                    <a
+                      className="underline"
+                      href="https://statyr.pl/mini-lotto/archiwum"
+                      rel="noreferrer"
+                      target="_blank"
+                    >
+                      historii Express Lotka
+                    </a>{" "}
+                    pula 5 z 42 obowiązuje od 1979 r. Zachowaj oryginalne liczby.{" "}
+                    {Date.parse(item.date) !== Date.parse(evidence!.apiDate) ? "Godzina różni się od czasu w API." : ""}
+                  </p>
+                )}
+                {shortKeno(item) && (
+                  <p role="status">
+                    Zapisano {item.main.length} z 20 liczb. Przed korektą potrzebne jest potwierdzenie źródłowe.
+                  </p>
+                )}
                 <Comparison name="Wynik w bazie" numbers={item.main} other={evidence?.archive ?? item.main} />
                 {!!item.special.length && <p>Dodatkowe · {item.special.join(" ")}</p>}
                 {evidence ? (
@@ -260,8 +301,8 @@ export function ReviewCenter() {
                       other={item.main}
                     />
                     <p className="text-xs text-muted-foreground">
-                      Materiały z 17 grudnia 2026 r. Podkreślono różnice między zbiorami liczb. Zgodność archiwów nie
-                      przesądza o poprawności.
+                      Materiały z {shortKeno(item) ? "19" : "17"} grudnia 2026 r. Podkreślono różnice między zbiorami
+                      liczb. Zgodność archiwów nie przesądza o poprawności.
                     </p>
                   </>
                 ) : (

@@ -73,7 +73,9 @@ authenticate() {
 }
 
 post_sync() {
-  local jwt="$1" endpoint="$2" body="$3" response
+  local endpoint="$1" body="$2" jwt response
+  # Synchronizacja wygranych może trwać dłużej niż godzinna sesja.
+  jwt="$(authenticate)" || return 1
   if ! response="$(curl -fsS -X POST "${BASE_API_URL:-http://admincore-api:8787}/api/draws/$endpoint" \
     -H "Authorization: Bearer ${jwt}" \
     -H "X-Draw-Trigger: cron" \
@@ -101,17 +103,16 @@ sys.exit(1)
 }
 
 run_sync_current() {
-  local jwt="$1"
   read -r date_from date_to <<EOF
 $(build_lookback_window)
 EOF
   local body="{\"date_from\":\"${date_from}T00:00:00.000Z\",\"date_to\":\"${date_to}T23:59:59.999Z\"}"
   log "sync-current: date_from=${date_from} date_to=${date_to}"
-  post_sync "$jwt" sync-current "$body"
+  post_sync sync-current "$body"
 }
 
 run_trigger_sync() {
-  local jwt="$1" game_key="$2"
+  local game_key="$1"
   local game_id
   game_id="$(get_game_id_by_key "$game_key")"
   if [ -z "$game_id" ]; then
@@ -129,11 +130,10 @@ run_trigger_sync() {
   fi
   local body="{\"game_id\":\"${game_id}\",\"date_from\":\"${date_from}T00:00:00.000Z\",\"date_to\":\"${date_to}T23:59:59.999Z\"}"
   log "trigger-sync: game=${game_key} date_from=${date_from} date_to=${date_to}"
-  post_sync "$jwt" trigger-sync "$body"
+  post_sync trigger-sync "$body"
 }
 
 run_sync_prizes() {
-  local jwt="$1"
   read -r date_from date_to <<EOF
 $(build_lookback_window)
 EOF
@@ -154,40 +154,39 @@ EOF
     fi
     body="{\"date_from\":\"${date_from}T00:00:00.000Z\",\"date_to\":\"${date_to}T23:59:59.999Z\"${game_param}}"
     log "sync-prizes: game=${game_key:-all} date_from=$date_from date_to=$date_to"
-    post_sync "$jwt" sync-prizes "$body" || failed=1
+    post_sync sync-prizes "$body" || failed=1
   done
   return "$failed"
 }
 
 run_once() {
-  local jwt failed=0
-  jwt="$(authenticate)" || return 1
+  local failed=0
 
   # Mode: per-game triggers (DRAW_SYNC_GAME_KEYS set)
   if [ -n "${DRAW_SYNC_GAME_KEYS:-}" ]; then
     IFS=',' read -ra GAMES <<< "$DRAW_SYNC_GAME_KEYS"
     for game_key in "${GAMES[@]}"; do
       game_key="$(echo "$game_key" | xargs)"
-      run_trigger_sync "$jwt" "$game_key" || failed=1
+      run_trigger_sync "$game_key" || failed=1
     done
   else
     # Default: sync-current (all games)
-    run_sync_current "$jwt" || failed=1
+    run_sync_current || failed=1
   fi
 
   # Optional: sync prizes
   if [ "${DRAW_SYNC_DO_PRIZES:-0}" = "1" ]; then
-    run_sync_prizes "$jwt" || failed=1
+    run_sync_prizes || failed=1
   fi
 
   # Optional: sync jackpots
   if [ "${DRAW_SYNC_DO_JACKPOTS:-0}" = "1" ]; then
-    post_sync "$jwt" sync-jackpots '{}' || failed=1
+    post_sync sync-jackpots '{}' || failed=1
   fi
 
   # Optional: sync highest wins
   if [ "${DRAW_SYNC_DO_HIGHEST_WINS:-0}" = "1" ]; then
-    post_sync "$jwt" sync-highest-wins '{}' || failed=1
+    post_sync sync-highest-wins '{}' || failed=1
   fi
   return "$failed"
 }

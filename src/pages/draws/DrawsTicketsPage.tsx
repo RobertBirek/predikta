@@ -1,3 +1,4 @@
+import { TicketScanner } from "@/components/draws/TicketScanner";
 import { NameFavorite } from "@/components/draws/TicketTools";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -90,6 +91,7 @@ export default function DrawsTicketsPage() {
         title="Moje kupony"
         description="Co minutę sprawdzamy losowania od zapisu kuponu. Kwoty z tabel dotyczą jednego zestawu przy podstawowej stawce. Nie potwierdzają udziału ani wypłaty i nie zmieniają bilansu."
       />
+      <TicketScanner />
       {!sets.isError && tickets.length > 0 && <TicketComparison owner={tickets[0].user_id} />}
       {!sets.isError && checks.isError && (
         <p role="alert">

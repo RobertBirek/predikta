@@ -1,3 +1,4 @@
+import { PlayerBudget } from "./PlayerWatch";
 import { Link } from "react-router-dom";
 import { useGeneratedSets, useTicketDraws, useUserJournal } from "@/features/domains/draws/hooks";
 import { ticketMatch, validTicket } from "@/features/domains/draws/ticketChecks";
@@ -51,6 +52,7 @@ export function PersonalOverview() {
             <p className="text-xs text-muted-foreground">
               Według daty gry, bez szkiców. Wpisy bez daty poza zestawieniem · {undated}
             </p>
+            <PlayerBudget spent={month.koszty} month={month.label} />
             <h3 className="font-medium">Ostatnio dodane wpisy</h3>
             {recent.length ? (
               <ul>

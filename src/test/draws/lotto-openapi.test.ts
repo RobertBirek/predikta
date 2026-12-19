@@ -28,6 +28,57 @@ describe("lotto-openapi helpers", () => {
     vi.restoreAllMocks();
   });
 
+  it("pobiera strony według totalRows bez showMorePossible, numerując je od 1", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ totalRows: 3, items: [{ drawSystemId: 3 }, { drawSystemId: 2 }] })),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ totalRows: 3, items: [{ drawSystemId: 1 }] })));
+    vi.stubGlobal("fetch", request);
+    const rows = await fetchLottoDrawResultsForDate({
+      baseUrl: "https://developers.lotto.pl",
+      apiKey: "test",
+      gameType: "Keno",
+      drawDateIso: "2026-12-18T12:00:00Z",
+      pageSize: 2,
+    });
+    expect(rows.map((r) => r.drawSystemId)).toEqual([3, 2, 1]);
+    expect(request.mock.calls.map(([url]) => new URL(url).searchParams.get("index"))).toEqual(["1", "2"]);
+  });
+  it("nie uznaje pustej strony za kompletny dzień", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ totalRows: 3, items: [] }))));
+    await expect(
+      fetchLottoDrawResultsForDate({
+        baseUrl: "https://developers.lotto.pl",
+        apiKey: "test",
+        gameType: "Szybkie600",
+        drawDateIso: "2026-12-18T12:00:00Z",
+      }),
+    ).rejects.toThrow("strona wyników");
+  });
+  it("obsługuje dzień bez losowania i dwie gry pod jednym numerem", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response(null, { status: 404 }))
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              totalRows: 1,
+              items: [
+                { drawSystemId: 3877, gameType: "EkstraPensja" },
+                { drawSystemId: 3877, gameType: "EkstraPremia" },
+              ],
+            }),
+          ),
+        ),
+    );
+    const input = { baseUrl: "https://developers.lotto.pl", apiKey: "test", drawDateIso: "2026-12-18T12:00:00Z" };
+    expect(await fetchLottoDrawResultsForDate({ ...input, gameType: "Lotto" })).toEqual([]);
+    expect(await fetchLottoDrawResultsForDate({ ...input, gameType: "EkstraPensja" })).toHaveLength(2);
+  });
   it("maps internal draw keys to LOTTO OpenAPI game types", () => {
     expect(getLottoApiGameType("lotto")).toBe("Lotto");
     expect(getLottoApiGameType("lotto_plus")).toBe("LottoPlus");

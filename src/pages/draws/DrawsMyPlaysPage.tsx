@@ -1,3 +1,4 @@
+import { ScannedResult } from "@/components/draws/TicketScanner";
 import { useState, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -688,6 +689,14 @@ export default function DrawsMyPlaysPage() {
                       ) : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-muted-foreground">
+                      {e.play_date &&
+                        e.tags
+                          ?.filter((t) => /^scan:(day|[a-f0-9-]{36})$/i.test(t))
+                          .slice(0, 1)
+                          .map((t) => {
+                            const game = games?.find((g) => g.id === e.game_id);
+                            return game ? <ScannedResult key={t} entry={e} game={game} refId={t.slice(5)} /> : null;
+                          })}
                       {e.tags
                         ?.filter((t) => typeof t === "string" && /^ticket:[a-f0-9-]{36}$/i.test(t))
                         .map((tag) => (

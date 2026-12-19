@@ -8,7 +8,7 @@ function runCron(response: string, env: Record<string, string> = {}) {
     [
       "-c",
       `
-    psql() { echo mock-id; }
+    psql() { echo "admin-lookup" >&2; echo mock-id; }
     curl() { echo "$3" >&2; echo "$RESPONSE"; return "\${CURL_EXIT:-0}"; }
     sleep() { exit 77; }
     source deploy/scripts/sync-draws-cron.sh
@@ -62,6 +62,17 @@ describe("draw sync cron", () => {
     expect(result.status).toBe(77);
     expect(result.stderr).toMatch(/niepowodzenie/i);
     expect(result.stdout).toContain("Następny sync");
+  });
+
+  it("re-authenticates for each request even after a long prize sync", () => {
+    const result = runCron('{"status":"completed"}', {
+      DRAW_SYNC_DO_PRIZES: "1",
+      DRAW_SYNC_DO_JACKPOTS: "1",
+      DRAW_SYNC_DO_HIGHEST_WINS: "1",
+    });
+    expect(result.status).toBe(0);
+    expect(result.stderr.match(/admin-lookup/g)).toHaveLength(4);
+    expect(result.stdout).toContain("sync-highest-wins: completed");
   });
 
   it("accepts completed runs", () => {

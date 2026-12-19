@@ -178,7 +178,11 @@ export default function DrawsGameDetailsPage() {
           onClick={() => {
             if (!game?.id) return;
             const current = !!subscription?.notify_new_results;
-            toggleSubscription.mutate({ game_id: game.id, notify_new_results: !current, notify_jackpots: false });
+            toggleSubscription.mutate({
+              game_id: game.id,
+              notify_new_results: !current,
+              notify_jackpots: subscription?.notify_jackpots ?? false,
+            });
             toast.success(current ? "Anulowano subskrypcję" : "Subskrypcja włączona");
           }}
           className={`p-2 rounded border hover:bg-muted transition-colors ${subscription?.notify_new_results ? "bg-primary/10 text-primary border-primary/30" : ""}`}

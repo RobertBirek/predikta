@@ -63,7 +63,12 @@ export function compareReview({ reason, draw_results: r }: Review) {
     eligible,
     version,
     evidence: matched
-      ? { apiDate: snapshot[1], archive: proposal, second: snapshot[4], api: snapshot[2].split(" ").map(Number) }
+      ? {
+          apiDate: snapshot[1],
+          archive: proposal,
+          second: snapshot[4],
+          api: (snapshot[5] ?? snapshot[2]).split(" ").map(Number),
+        }
       : null,
   };
 }
@@ -176,25 +181,27 @@ export async function decideReview(client: SupabaseClient, userId: string, body:
     throw new ApiError(409, "insufficient_evidence", "Brak dwóch zgodnych archiwów dla korekty.");
   // Ta sama poprzednia decyzja wyznacza jeden klucz. Równoległe żądania konkurują o ten sam PK.
   const hash = digest([action, id, previous]).slice(0, 32);
-  const { error } = await client
-    .from("audit_logs")
-    .insert({
-      id: hash,
-      user_id: userId,
-      action,
-      entity_type: "draw_results",
-      entity_id: id,
-      details: {
-        decision,
-        previous,
-        version: item.version,
-        game: item.game,
-        number: item.number,
-        before: item.main,
-        after: item.evidence?.archive ?? [],
-        evidence_date: item.evidence ? "2026-12-17" : null,
-      },
-    });
+  const { error } = await client.from("audit_logs").insert({
+    id: hash,
+    user_id: userId,
+    action,
+    entity_type: "draw_results",
+    entity_id: id,
+    details: {
+      decision,
+      previous,
+      version: item.version,
+      game: item.game,
+      number: item.number,
+      before: item.main,
+      after: item.evidence?.archive ?? [],
+      evidence_date: item.evidence
+        ? item.key === "keno" && item.main.length === 19
+          ? "2026-12-19"
+          : "2026-12-17"
+        : null,
+    },
+  });
   if (error?.code === "23505") conflict();
   if (error) unavailable();
   return { saved: true };

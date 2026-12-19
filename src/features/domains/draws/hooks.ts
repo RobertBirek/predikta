@@ -1,3 +1,4 @@
+import { warsawDate, warsawMidnight } from "./calendar";
 import { useState } from "react";
 import { summarizePrizes, ticketPrize } from "./ticketPrizes";
 import { TICKET_HISTORY_SIZE, type SavedTicket, type TicketDraw, type TicketGame } from "./ticketChecks";
@@ -531,6 +532,7 @@ export function useCreateJournalEntry() {
       main_numbers: number[];
       special_numbers?: number[];
       ticket_id?: string;
+      scan_draw?: string;
       play_date?: string;
       cost?: number;
       win_amount?: number;
@@ -565,7 +567,7 @@ export function useCreateJournalEntry() {
           win_amount: entry.win_amount ?? null,
           status: entry.status || "draft",
           notes: entry.notes || null,
-          tags: entry.ticket_id ? ["ticket:" + entry.ticket_id] : [],
+          tags: entry.ticket_id ? ["ticket:" + entry.ticket_id] : entry.scan_draw ? ["scan:" + entry.scan_draw] : [],
         })
         .select()
         .single();
@@ -1158,5 +1160,66 @@ export function useToggleDrawSubscription() {
       }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["draws", "subscription"] }),
+  });
+}
+
+export function useDrawDay(game: string, day: string) {
+  return useQuery({
+    queryKey: ["draws", "results", "scan", game, day],
+    enabled: !!game && /^\d{4}-\d{2}-\d{2}$/.test(day),
+    refetchInterval: (query) => (query.state.data?.length && day < warsawDate(new Date()) ? false : 60000),
+    queryFn: async () => {
+      const start = new Date(day);
+      const end = new Date(start);
+      end.setUTCDate(end.getUTCDate() + 1);
+      const { data, error, count } = await fromDraws<TicketDraw[]>("draw_results")
+        .select(HIT_FIELDS, { count: "exact" })
+        .eq("game_id", game)
+        .gte("draw_date", warsawMidnight(start))
+        .lt("draw_date", warsawMidnight(end))
+        .order("draw_date")
+        .limit(500);
+      if (error || count == null || data?.length !== count) throw Error("Niepełne wyniki");
+      return data;
+    },
+  });
+}
+
+export function useFollowedGames(owner: string) {
+  return useQuery({
+    queryKey: ["draws", "subscription", "player", owner],
+    queryFn: async () => {
+      const { data, error } = await fromDraws<DrawUserSubscription[]>("draw_user_subscriptions")
+        .select("game_id,notify_new_results,notify_jackpots")
+        .eq("user_id", owner);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+}
+
+export function usePlayerUpdates(ids: string[]) {
+  const games = [...ids].sort();
+  return useQuery({
+    queryKey: ["draws", "results", "player", games],
+    enabled: games.length > 0,
+    refetchInterval: 60000,
+    queryFn: async () => {
+      type Update = {
+        id: string;
+        draw_results: TicketDraw[];
+        draw_jackpot_snapshots: Pick<DrawJackpotSnapshot, "jackpot_value" | "next_draw_at" | "snapshot_at">[];
+      };
+      const { data, error } = await fromDraws<Update[]>("draw_games")
+        .select("id,draw_results(" + HIT_FIELDS + "),draw_jackpot_snapshots(jackpot_value,next_draw_at,snapshot_at)")
+        .in("id", games)
+        .lte("draw_results.draw_date", "now")
+        .order("draw_date", { ascending: false, referencedTable: "draw_results" })
+        .limit(1, { referencedTable: "draw_results" })
+        .order("snapshot_at", { ascending: false, referencedTable: "draw_jackpot_snapshots" })
+        .limit(1, { referencedTable: "draw_jackpot_snapshots" });
+      if (error) throw error;
+      return data ?? [];
+    },
   });
 }

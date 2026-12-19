@@ -298,28 +298,36 @@ export async function fetchLottoDrawResultsForDate(params: {
   signal?: AbortSignal;
   pageSize?: number;
 }): Promise<LottoDrawResultGroup[]> {
-  const pageSize = params.pageSize ?? 100;
+  // Keno i Szybkie 600 przekraczają 250 losowań dziennie. Pobierz dzień jednym żądaniem, jeśli serwer na to pozwala.
+  const pageSize = params.pageSize ?? (params.gameType === "Keno" || params.gameType === "Szybkie600" ? 500 : 100);
   const results: LottoDrawResultGroup[] = [];
-  let index = 1;
-
-  while (true) {
+  let expected: number | undefined;
+  for (let index = 1; ; index++) {
+    if (index > 1000) throw new Error("Przekroczono limit stron wyników.");
     const url = buildLottoDrawResultsUrl(params.baseUrl, params.gameType, params.drawDateIso, index, pageSize);
     const page = await requestJsonWithRetry<LottoDrawResultsPage>(url, params.apiKey, params.signal);
-    const items = page?.items ?? [];
-
-    if (!items.length) {
-      break;
+    if (page === null && index === 1) return []; // 404 w dniu bez losowania.
+    if (!Array.isArray(page?.items)) throw new Error("Brak listy wyników w odpowiedzi.");
+    if (page.totalRows != null) {
+      if (
+        !Number.isSafeInteger(page.totalRows) ||
+        page.totalRows < 0 ||
+        (expected != null && expected !== page.totalRows)
+      )
+        throw new Error("Niespójna liczba wyników.");
+      expected = page.totalRows;
     }
-
+    const items = page.items;
     results.push(...items);
-
-    const totalRows = page?.totalRows ?? items.length;
-    const hasMore = page?.showMorePossible ?? false;
-    if (!hasMore || results.length >= totalRows || items.length < pageSize) {
-      break;
-    }
-
-    index += pageSize;
+    if (expected != null) {
+      // Dla par gier wspólny numer losowania może dać dwa elementy przy totalRows=1.
+      const count = ["Lotto", "LottoPlus", "EkstraPensja", "EkstraPremia"].includes(params.gameType)
+        ? new Set(results.map((item, i) => item.drawSystemId ?? item.results?.[0]?.drawSystemId ?? "missing:" + i)).size
+        : results.length;
+      if (count === expected || results.length === expected) break;
+      if (count > expected || !items.length) throw new Error("Niepełna lub niespójna strona wyników.");
+    } else if (!page.showMorePossible) break;
+    if (!items.length) throw new Error("Pusta strona wyników.");
   }
 
   return results;

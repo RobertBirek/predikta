@@ -45,7 +45,15 @@ function db(row = ready, previous: string | null = null, code?: string) {
 describe("Kontrola zgłoszeń", () => {
   it("wiąże każdą propozycję z dniem, grą i zestawem", () => {
     const cases = Object.keys(evidence).map((k) => compareReview(fixture(k)));
-    expect(cases).toHaveLength(280);
+    expect(cases).toHaveLength(293);
+    const short = cases.filter((r) => r.key === "keno" && r.main.length === 19);
+    expect(short).toHaveLength(13);
+    for (const row of short) {
+      expect(row.evidence?.api).toEqual(row.evidence?.archive);
+      expect(row.evidence?.api).toHaveLength(20);
+      expect(row.evidence?.api.filter((n) => !row.main.includes(n))).toHaveLength(1);
+      expect(row.eligible).toBe(false);
+    }
     expect(cases.filter((r) => r.eligible)).toHaveLength(82);
     expect(cases.filter((r) => r.key === "mini_lotto").every((r) => !r.eligible)).toBe(true);
     const changed = fixture("keno:787955");

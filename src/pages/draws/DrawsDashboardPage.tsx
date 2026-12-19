@@ -1,3 +1,4 @@
+import { PlayerWatch } from "@/components/draws/PlayerWatch";
 import { PersonalOverview } from "@/components/draws/PersonalOverview";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -303,6 +304,7 @@ export default function DrawsDashboardPage() {
         // ── OVERVIEW ──────────────────────────────────────────
         <>
           <OverviewHero />
+          <PlayerWatch />
           <PersonalOverview />
           <GameCardsGrid />
           <QuickLinks />
