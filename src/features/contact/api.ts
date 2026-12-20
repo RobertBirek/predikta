@@ -31,7 +31,11 @@ export async function fetchSubmissions(): Promise<ContactSubmission[]> {
 }
 
 export async function markAsRead(id: string): Promise<void> {
-  await supabase.from("contact_submissions").update({ is_read: true }).eq("id", id);
+  const { data, error } = await supabase.from("contact_submissions")
+    .update({ is_read: true }).eq("id", id).select("id,is_read");
+  if (error) throw error;
+  if (data?.length !== 1 || data[0].id !== id || !data[0].is_read)
+    throw new Error("Nie potwierdzono zmiany zgłoszenia.");
 }
 
 export type AutoReplyTemplate = { subject: string; body: string; is_active: boolean };

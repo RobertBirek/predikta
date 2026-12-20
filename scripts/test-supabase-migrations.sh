@@ -127,7 +127,7 @@ if [[ ${PREDIKTA_GENERATE_TYPES:-0} == 1 ]]; then
 fi
 
 if [[ ${PREDIKTA_TEST_REST:-0} == 1 ]]; then
-  start rest -e PGRST_DB_URI="postgres://authenticator:$password@db:5432/postgres" \
+  start rest -e PGRST_DB_MAX_ROWS=1000 -e PGRST_DB_URI="postgres://authenticator:$password@db:5432/postgres" \
     -e PGRST_DB_ANON_ROLE=anon -e PGRST_JWT_SECRET="$jwt" -e PGRST_DB_SCHEMAS=public postgrest/postgrest:v14.8
   ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "${ids[-1]}")
   [[ -n $ip ]]
@@ -148,3 +148,4 @@ if [[ ${PREDIKTA_TEST_REST:-0} == 1 ]]; then
   source scripts/checks/access-rest.sh
   npm run test -- src/test/integration --maxWorkers=1
 fi
+docker exec -i "$db" bash -seu < scripts/checks/ai-locks.sh

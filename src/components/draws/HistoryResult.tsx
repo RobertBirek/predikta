@@ -1,17 +1,9 @@
+import { formatDrawDay } from "@/features/domains/draws/calendar";
 import { validResult } from "@/features/domains/draws/ticketComparison";
 import type { DrawGame } from "@/features/domains/draws/types";
 import { useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import type { DrawResult } from "@/features/domains/draws/types";
-
-const date = new Intl.DateTimeFormat("pl-PL", {
-  timeZone: "Europe/Warsaw",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
 
 export function HistoryResult({
   result,
@@ -35,7 +27,7 @@ export function HistoryResult({
         : "Import"
       : "Brak informacji";
   const synced = result.synced_at && Number.isFinite(Date.parse(result.synced_at)) ? result.synced_at : null;
-  const time = date.format(new Date(result.draw_date));
+  const time = formatDrawDay(result.draw_date, true);
   const label = [
     `${gameName} #${result.draw_system_id}`,
     time,
@@ -109,7 +101,7 @@ export function HistoryResult({
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">Synchronizacja</dt>
-            <dd>{synced ? <time dateTime={synced}>{date.format(new Date(synced))}</time> : "Brak daty"}</dd>
+            <dd>{synced ? <time dateTime={synced}>{formatDrawDay(synced, true)}</time> : "Brak daty"}</dd>
           </div>
           {expanded && (
             <NumberCheck
@@ -169,7 +161,7 @@ function NumberCheck({ result, game }: { result: DrawResult; game?: DrawGame }) 
         ) : (
           <>
             {validResult(game, result) ? "Zgodne z obecnymi regułami" : "Poza obecnymi regułami"} ·{" "}
-            <time dateTime={checked.toISOString()}>{date.format(checked)}</time>
+            <time dateTime={checked.toISOString()}>{formatDrawDay(checked.toISOString(), true)}</time>
           </>
         )}
       </dd>

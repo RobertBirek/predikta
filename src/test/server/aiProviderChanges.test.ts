@@ -150,7 +150,7 @@ it("błąd odczytu Vault nie oznacza braku klucza dostawcy", async () => {
 });
 it.each([
   { action: "sync_pricing", failure: "fx_rates" },
-  { action: "sync_pricing", failure: "count" },
+  { action: "sync_pricing", failure: "audit" },
   { action: "sync_pricing", failure: "provider" },
   { action: "sync_models", failure: "count" },
   { action: "sync_models", failure: "deactivate" },
@@ -161,6 +161,13 @@ it.each([
   const error = { message: "private-value" };
   const statuses: string[] = [];
   const saved: string[] = [];
+  if (action === "sync_pricing") {
+    mocks.rpc.mockImplementation(async (name: string) => {
+      if (name !== "commit_ai_pricing_sync") return { data: true };
+      if (failure) return { error };
+      return { data: { success: true } };
+    });
+  }
   mocks.from.mockImplementation((table: string) => {
     let writing = false;
     const query = {
@@ -202,8 +209,24 @@ it.each([
     const res = await send({ action });
     expect(res.status).toBe(failure ? 500 : 200);
     expect(await res.text()).not.toContain("private-value");
-    expect(statuses).toEqual([failure ? "failed" : "success"]);
-    expect(saved).toHaveLength(failure === "count" || failure === "fx_rates" ? 0 : 1);
+    if (action === "sync_pricing") {
+      expect(saved).toHaveLength(0);
+      if (failure !== "fx_rates")
+        expect(mocks.rpc).toHaveBeenCalledWith(
+          "commit_ai_pricing_sync",
+          expect.objectContaining({
+            p_actor: "actor",
+            p_provider: provider_id,
+            p_job: "job",
+            p_prices: expect.any(Array),
+          }),
+        );
+      expect(statuses).toEqual(failure ? ["failed"] : []);
+      if (!failure) return;
+    } else {
+      expect(statuses).toEqual([failure ? "failed" : "success"]);
+      expect(saved).toHaveLength(failure === "count" ? 0 : 1);
+    }
     expect(mocks.rpc).toHaveBeenCalledWith("log_audit_event_as", expect.objectContaining({ _actor_id: "actor" }));
   } finally {
     vi.unstubAllGlobals();

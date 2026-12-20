@@ -1144,6 +1144,8 @@ export type Database = {
           created_at: string;
           created_by: string | null;
           db_schema_version: string;
+          deletion_lease_until: string | null;
+          deletion_token: string | null;
           id: string;
           includes_data: boolean;
           includes_roles: boolean;
@@ -1164,6 +1166,8 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           db_schema_version: string;
+          deletion_lease_until?: string | null;
+          deletion_token?: string | null;
           id?: string;
           includes_data?: boolean;
           includes_roles?: boolean;
@@ -1184,6 +1188,8 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           db_schema_version?: string;
+          deletion_lease_until?: string | null;
+          deletion_token?: string | null;
           id?: string;
           includes_data?: boolean;
           includes_roles?: boolean;
@@ -5754,6 +5760,15 @@ export type Database = {
         Args: { p_key: string; p_user: string };
         Returns: boolean;
       };
+      claim_backup_deletion: {
+        Args: {
+          p_checksum: string;
+          p_id: string;
+          p_path: string;
+          p_source: string;
+        };
+        Returns: string;
+      };
       claim_draw_analysis: { Args: never; Returns: Json };
       claim_email_batch: {
         Args: { _limit?: number };
@@ -5794,6 +5809,16 @@ export type Database = {
       cleanup_sent_email_outbox: {
         Args: { _older_than_days?: number };
         Returns: number;
+      };
+      commit_ai_pricing_sync: {
+        Args: {
+          p_actor: string;
+          p_job: string;
+          p_prices: Json;
+          p_provider: string;
+          p_version: string;
+        };
+        Returns: Json;
       };
       compute_all_draw_statistics: { Args: never; Returns: string[] };
       compute_draw_gaps: { Args: { p_game_id: string }; Returns: Json };
@@ -5853,6 +5878,18 @@ export type Database = {
           p_output: number;
         };
         Returns: string;
+      };
+      finish_backup_deletion: {
+        Args: {
+          p_actor: string;
+          p_id: string;
+          p_ip: unknown;
+          p_outcome: string;
+          p_scheduled: boolean;
+          p_token: string;
+          p_user_agent: string;
+        };
+        Returns: boolean;
       };
       get_active_entitlement_keys: {
         Args: { _user_id: string };

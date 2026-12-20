@@ -364,6 +364,7 @@ export async function getAiProvider(id: string): Promise<{
   models: AiProviderModel[];
   sync_jobs: SyncJob[];
   pricing: AiProviderPricing[];
+  pricingComplete: boolean;
 }> {
   const result = await invokeAiProviders({ action: "get_provider", provider_id: id });
   const raw = result as {
@@ -371,12 +372,14 @@ export async function getAiProvider(id: string): Promise<{
     models: AiProviderModel[];
     sync_jobs: SyncJob[];
     pricing: AiProviderPricing[];
+    pricing_count?: number;
   };
   return {
     provider: sanitizeAiProviderRow(raw.provider),
     models: raw.models ?? [],
     sync_jobs: raw.sync_jobs ?? [],
     pricing: raw.pricing ?? [],
+    pricingComplete: Array.isArray(raw.pricing) && raw.pricing.length === raw.pricing_count,
   };
 }
 

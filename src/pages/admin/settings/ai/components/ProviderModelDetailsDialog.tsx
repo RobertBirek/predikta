@@ -44,6 +44,7 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   model: AiProviderModel | null;
   pricing: AiProviderPricing[];
+  pricingComplete: boolean;
   onSaved: () => void;
 };
 
@@ -123,15 +124,16 @@ function buildInitialForm(model: AiProviderModel, pricing: AiProviderPricing[]):
   };
 }
 
-export function ProviderModelDetailsDialog({ open, onOpenChange, model, pricing, onSaved }: Props) {
+export function ProviderModelDetailsDialog({ open, onOpenChange, model, pricing, pricingComplete, onSaved }: Props) {
   const { allowed: canManageModels } = useHasPermission('ai.models.manage');
-  const { allowed: canManagePricing } = useHasPermission('ai.pricing.manage');
+  const { allowed: pricingPermission } = useHasPermission('ai.pricing.manage');
   const [form, setForm] = useState<ModelForm | null>(null);
 
   useEffect(() => {
     if (model) setForm(buildInitialForm(model, pricing));
   }, [model, pricing]);
 
+  const canManagePricing = pricingPermission && pricingComplete;
   const editable = canManageModels || canManagePricing;
   const relevantPricing = useMemo(
     () => pricing.filter((row) => row.model_id === model?.model_id),
@@ -142,7 +144,11 @@ export function ProviderModelDetailsDialog({ open, onOpenChange, model, pricing,
     mutationFn: async () => {
       if (!model || !form) return;
       const capabilities = JSON.parse(form.capabilitiesJson || '{}') as Record<string, unknown>;
-      if (canManageModels) {
+      const { prices, currency, ...metadata } = form;
+      const { prices: oldPrices, currency: oldCurrency, ...initial } = buildInitialForm(model, pricing);
+      const changed = currency !== oldCurrency || PRICING_UNIT_TYPES.some(unit => prices[unit] !== oldPrices[unit]);
+      const rows = canManagePricing && changed ? toPriceRows(form) : null;
+      if (canManageModels && JSON.stringify(metadata) !== JSON.stringify(initial)) {
         await updateProviderModel({
           provider_id: model.provider_id,
           model_id: model.model_id,
@@ -165,11 +171,11 @@ export function ProviderModelDetailsDialog({ open, onOpenChange, model, pricing,
           capabilities,
         });
       }
-      if (canManagePricing) {
+      if (rows) {
         await upsertProviderModelPricing({
           provider_id: model.provider_id,
           model_id: model.model_id,
-          pricing: toPriceRows(form),
+          pricing: rows,
         });
       }
     },
@@ -261,6 +267,7 @@ export function ProviderModelDetailsDialog({ open, onOpenChange, model, pricing,
                 <Input value={form.currency} onChange={(e) => set('currency', e.target.value.toUpperCase())} maxLength={3} disabled={!canManagePricing} />
               </div>
             </div>
+            {!pricingComplete && <p role="alert">Nie potwierdzono kompletności cennika. Odśwież dane przed edycją cen.</p>}
             <div className="grid gap-3 sm:grid-cols-3">
               {PRIMARY_PRICE_UNITS.map((unit) => (
                 <Field key={unit} label={PRICING_UNIT_LABELS[unit]}>

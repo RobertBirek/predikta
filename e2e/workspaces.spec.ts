@@ -24,6 +24,7 @@ async function workspace(page: Page, origin: string) {
   );
   const responses: Record<string, unknown> = {
     get_setup_status: true,
+    "lab-reports": { daily: [], weekly: [], pending: [], analyses: [] },
     get_session_policy: { enabled: false, required: false, verified: false, age_required: false },
     user,
     user_roles: [{ role: "super_admin" }],
@@ -247,3 +248,50 @@ test("Moje gry zapisują polską datę i kwotę zero, a wszystkie gry pokazują 
   await expect(page.getByLabel("Filtruj według gry")).toHaveValue("");
   expect(await page.locator("html").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
+
+for (const timezoneId of ["Europe/Warsaw", "America/Los_Angeles"]) {
+  test.describe(timezoneId, () => {
+    test.use({ timezoneId });
+    test("Dzień losowania w historii, szczegółach i laboratorium", async ({ page, baseURL }) => {
+      const dates = [
+        ["2026-03-28T23:30:00Z", "29.03.2026"],
+        ["2026-03-29T00:59:59Z", "29.03.2026"],
+        ["2026-03-29T01:00:00Z", "29.03.2026"],
+        ["2026-10-25T00:59:59Z", "25.10.2026"],
+        ["2026-10-25T01:00:00Z", "25.10.2026"],
+        ["2026-01-03", "03.01.2026"],
+      ];
+      const game = "00000000-0000-4000-8000-000000000001";
+      const json = dates.map(([draw_date], i) => ({
+        id: game.slice(0, -1) + (i + 2),
+        game_id: game,
+        draw_date,
+        draw_system_id: 123 + i,
+        main_numbers: [1, 2, 3, 4, 5, 6],
+        special_numbers: [],
+      }));
+      for (const table of ["draw_results", "qualified_draw_results"])
+        await page.route(baseURL + "/rest/v1/" + table + "?*", (route) =>
+          route.fulfill({ json, headers: { "content-range": "0-5/6" } }),
+        );
+      await page.goto("/draws/history?game_id=" + game);
+      await page.getByRole("button", { name: /Mam ukończone/ }).click();
+      for (const [stamp, day] of dates)
+        await expect(page.locator('time[datetime="' + stamp + '"]').first()).toContainText(day);
+      await page.goto("/draws/games/" + game);
+      for (const [i, [, day]] of dates.entries())
+        await expect(
+          page
+            .getByText("#" + (123 + i), { exact: true })
+            .first()
+            .locator(".."),
+        ).toContainText(day);
+      await page.goto("/draws/analytics-lab");
+      await page.getByRole("button", { name: "Gra testowa", exact: true }).click();
+      await page.getByRole("tab", { name: "Podobieństwo" }).click();
+      for (const [i, [, day]] of dates.entries())
+        await expect(page.locator("#reference-draw option").nth(i)).toHaveText("#" + (123 + i) + " – " + day);
+      await expect(page.locator("span.font-mono").filter({ hasText: "#124 – 29.03.2026" })).toBeVisible();
+    });
+  });
+}

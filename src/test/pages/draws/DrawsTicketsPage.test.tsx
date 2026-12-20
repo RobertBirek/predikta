@@ -9,7 +9,6 @@ const mockChecks = vi.hoisted(() => vi.fn());
 const mockHistory = vi.hoisted(() => vi.fn());
 const mockUseGeneratedSets = vi.hoisted(() => vi.fn());
 const mockUseDeleteGeneratedSet = vi.hoisted(() => vi.fn());
-const mockUseDrawAiConsent = vi.hoisted(() => vi.fn());
 const mockUseCreateDrawAiExplanation = vi.hoisted(() => vi.fn());
 const mockUseHasPermission = vi.hoisted(() => vi.fn());
 
@@ -32,7 +31,6 @@ vi.mock("@/features/domains/draws/hooks", () => ({
   useTicketSummary: () => ({}),
   useTicketHistory: (...args: unknown[]) => mockHistory(...args),
   useDeleteGeneratedSet: () => mockUseDeleteGeneratedSet(),
-  useDrawAiConsent: () => mockUseDrawAiConsent(),
   useCreateDrawAiExplanation: () => mockUseCreateDrawAiExplanation(),
 }));
 
@@ -100,7 +98,6 @@ describe("DrawsTicketsPage", () => {
       isPending: false,
     });
 
-    mockUseDrawAiConsent.mockReturnValue({ consent: true, setConsent: vi.fn() });
     mockUseCreateDrawAiExplanation.mockReturnValue({ mutateAsync: vi.fn(async () => undefined), isPending: false });
     mockUseHasPermission.mockReturnValue({ allowed: true, loading: false });
   });
@@ -386,6 +383,66 @@ describe("DrawsTicketsPage", () => {
     });
   });
 
+  const consent = () => screen.getAllByRole("checkbox", { name: /Zgadzam/ });
+  const explain = () => screen.getAllByRole("button", { name: "Wyjaśnij AI" });
+  it("11 kuponów z różnych gier nie współdzieli zgody", () => {
+    const ticket = mockUseGeneratedSets().data[0];
+    const all = Array.from({ length: 11 }, (_, i) => ({ ...ticket, id: "s" + i, game_id: "g" + i }));
+    mockUseGeneratedSets.mockImplementation((limit, offset) => ({ data: all.slice(offset, offset + limit) }));
+    render(page);
+    fireEvent.click(consent()[0]);
+    expect(explain()[0]).toBeEnabled();
+    fireEvent.click(screen.getByText("Starsze kupony"));
+    expect(consent()[0]).not.toBeChecked();
+    expect(explain()[0]).toBeDisabled();
+    fireEvent.click(explain()[0]);
+    expect(mockUseCreateDrawAiExplanation().mutateAsync).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Nowsze kupony"));
+    expect(explain()[0]).toBeDisabled();
+    fireEvent.click(consent()[0]);
+    fireEvent.click(consent()[1]);
+    expect(explain()[0]).toBeDisabled();
+    expect(explain()[1]).toBeEnabled();
+  });
+  it("unieważnia zgodę po zmianie treści, odświeżeniu i usunięciu", async () => {
+    const ticket = mockUseGeneratedSets().data[0];
+    const view = render(page);
+    fireEvent.click(consent()[0]);
+    mockUseGeneratedSets.mockReturnValue({ data: [{ ...ticket, main_numbers: [8] }] });
+    view.rerender(
+      <MemoryRouter>
+        <DrawsTicketsPage />
+      </MemoryRouter>,
+    );
+    expect(explain()[0]).toBeDisabled();
+    fireEvent.click(consent()[0]);
+    mockUseGeneratedSets.mockReturnValue({ data: [{ ...ticket, main_numbers: [8] }], dataUpdatedAt: 2 });
+    view.rerender(
+      <MemoryRouter>
+        <DrawsTicketsPage />
+      </MemoryRouter>,
+    );
+    expect(explain()[0]).toBeDisabled();
+    fireEvent.click(consent()[0]);
+    fireEvent.click(screen.getByLabelText("Usuń kupon set-1"));
+    fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
+    await waitFor(() => expect(explain()[0]).toBeDisabled());
+  });
+  it("błąd zużywa zgodę i wymaga ponownego zaznaczenia", async () => {
+    const send = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({});
+    mockUseCreateDrawAiExplanation.mockReturnValue({ mutateAsync: send });
+    render(page);
+    fireEvent.click(consent()[0]);
+    fireEvent.click(explain()[0]);
+    await waitFor(() => expect(explain()[0]).toBeDisabled());
+    fireEvent.click(explain()[0]);
+    expect(send).toHaveBeenCalledTimes(1);
+    fireEvent.click(consent()[0]);
+    fireEvent.click(explain()[0]);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenLastCalledWith({ kind: "generated_set", source_id: "set-1", consent_given: true });
+  });
+
   it("creates an AI explanation for a saved ticket", async () => {
     const explainMutate = vi.fn(async () => undefined);
     mockUseCreateDrawAiExplanation.mockReturnValue({ mutateAsync: explainMutate, isPending: false });
@@ -396,6 +453,7 @@ describe("DrawsTicketsPage", () => {
       </MemoryRouter>,
     );
 
+    fireEvent.click(screen.getByRole("checkbox", { name: /Zgadzam/ }));
     fireEvent.click(screen.getByRole("button", { name: "Wyjaśnij AI" }));
 
     await waitFor(() => {

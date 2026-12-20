@@ -30,6 +30,7 @@ export type BackupCatalogRow = {
   includes_schema: boolean;
   includes_data: boolean;
   includes_storage: boolean;
+  deletion_pending: boolean;
   is_default_template: boolean;
   checksum_sha256: string | null;
   size_bytes: number | null;
@@ -129,6 +130,7 @@ export type BackupListItem = {
   label: string;
   created_at: string;
   size_bytes: number | null;
+  deletion_pending: boolean;
   is_default_template: boolean;
   app_version: string;
   db_schema_version: string;

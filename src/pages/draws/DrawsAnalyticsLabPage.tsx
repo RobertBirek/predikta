@@ -1,3 +1,4 @@
+import { formatDrawDay } from "@/features/domains/draws/calendar";
 import { LabOverview } from "@/components/draws/LabOverview";
 import { StrategyLab } from "@/components/draws/StrategyLab";
 import { DrawReport } from "@/components/draws/DrawReport";
@@ -778,7 +779,7 @@ export default function DrawsAnalyticsLabPage() {
                     {allDraws.slice(0, 200).map((d, i) => (
                       <option key={i} value={i}>
                         #{d.draw_system_id ?? i} –{" "}
-                        {d.draw_date ? new Date(d.draw_date).toLocaleDateString("pl-PL") : ""}
+                        {d.draw_date ? formatDrawDay(d.draw_date) : ""}
                       </option>
                     ))}
                   </select>
@@ -794,7 +795,7 @@ export default function DrawsAnalyticsLabPage() {
                   {similarDraws.map((s, i) => (
                     <div key={i} className="flex items-center justify-between text-sm py-1.5 border-b last:border-0">
                       <span className="font-mono">
-                        #{s.drawSystemId ?? s.index} – {s.date ? new Date(s.date).toLocaleDateString("pl-PL") : "—"}
+                        #{s.drawSystemId ?? s.index} – {s.date ? formatDrawDay(s.date) : "—"}
                       </span>
                       <span className="text-muted-foreground">
                         podobieństwo:{" "}

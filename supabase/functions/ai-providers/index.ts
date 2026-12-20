@@ -1068,6 +1068,29 @@ async function handleListProviders(
   return jsonResponse({ data: enriched, total: count ?? 0, page, page_size });
 }
 
+async function readProviderPricing(client: ReturnType<typeof createServiceClient>, providerId: string) {
+  const rows: Record<string, unknown>[] = [];
+  const seen = new Set<string>();
+  let total: number | undefined;
+  do {
+    const { data, error, count } = await client.from("ai_model_pricing")
+      .select("*", { count: "exact" }).eq("provider_id", providerId)
+      .order("model_id").order("unit_type").range(rows.length, rows.length + 999);
+    if (error || !data || count === null || (total !== undefined && total !== count))
+      throw new Error("provider_read_failed");
+    total = count;
+    if ((!data.length && rows.length < total) || rows.length + data.length > total)
+      throw new Error("provider_read_failed");
+    for (const row of data) {
+      const key = JSON.stringify([row.model_id, row.unit_type]);
+      if (seen.has(key)) throw new Error("provider_read_failed");
+      seen.add(key);
+      rows.push(row);
+    }
+  } while (rows.length < total);
+  return { rows, total };
+}
+
 async function handleGetProvider(
   serviceClient: ReturnType<typeof createServiceClient>,
   userId: string,
@@ -1084,14 +1107,9 @@ async function handleGetProvider(
       .eq("provider_id", provider_id)
       .order("created_at", { ascending: false })
       .limit(10),
-    serviceClient
-      .from("ai_model_pricing")
-      .select("*")
-      .eq("provider_id", provider_id)
-      .order("model_id")
-      .order("unit_type"),
+    readProviderPricing(serviceClient, provider_id),
   ]);
-  if (providerRes.error || modelsRes.error || syncJobsRes.error || pricingRes.error)
+  if (providerRes.error || modelsRes.error || syncJobsRes.error)
     throw new Error("provider_read_failed");
   if (!providerRes.data) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
   const [provider] = await enrichProviderRows(serviceClient, [providerRes.data as ProviderRow]);
@@ -1102,7 +1120,8 @@ async function handleGetProvider(
       ...job,
       error_message: job.status === "failed" ? "Synchronizacja nie powiodła się." : null,
     })),
-    pricing: pricingRes.data ?? [],
+    pricing: pricingRes.rows,
+    pricing_count: pricingRes.total,
   });
 }
 
@@ -1395,11 +1414,8 @@ async function handleSyncPricing(
     fxRateDate = fxRow.rate_date;
   }
 
-  // Build upsert rows from catalog
-  const now = new Date().toISOString();
   const rows = Object.entries(catalog).flatMap(([modelId, entries]) =>
     entries.map((e) => ({
-      provider_id,
       model_id: modelId,
       unit_type: e.unit_type,
       price: e.price,
@@ -1407,51 +1423,16 @@ async function handleSyncPricing(
       price_pln: fxRate !== null ? parseFloat((e.price * fxRate).toFixed(8)) : null,
       fx_rate: fxRate,
       fx_rate_date: fxRateDate,
-      source: "public_parser",
-      raw_pricing: { catalog_version: PRICING_CATALOG_VERSION },
-      valid_from: now,
     })),
   );
-
-  // Count pre-existing rows to distinguish added vs updated
-  const { count: existingCount, error: countError } = await serviceClient
-    .from("ai_model_pricing")
-    .select("*", { count: "exact", head: true })
-    .eq("provider_id", provider_id)
-    .in("model_id", Object.keys(catalog))
-    .in("unit_type", [...new Set(rows.map((r) => r.unit_type))]);
-  if (countError || existingCount === null) return fail("count_error", "Nie udało się odczytać cennika.");
-
-  const { error: upsertError } = await serviceClient
-    .from("ai_model_pricing")
-    .upsert(rows, { onConflict: "provider_id,model_id,unit_type" });
-
-  if (upsertError) return fail("upsert_error", "Nie udało się zapisać cennika.");
-
-  const updated = existingCount;
-  const added = rows.length - updated;
-
-  const { data: saved, error: saveError } = await serviceClient
-    .from("ai_providers")
-    .update({ last_pricing_sync_at: now })
-    .eq("id", provider_id)
-    .select("id")
-    .single();
-  if (saveError || saved?.id !== provider_id) return fail("provider_error", "Nie udało się zapisać stanu dostawcy.");
-
-  const result = {
-    success: true,
-    pricing_added: added,
-    pricing_updated: updated,
-    total: rows.length,
-    models_in_catalog: Object.keys(catalog).length,
-    source: "public_parser",
-    catalog_version: PRICING_CATALOG_VERSION,
-    fx_rate: fxRate,
-    fx_rate_date: fxRateDate,
-  };
-  await finishSyncJob(serviceClient, jobId, "success", result);
-  await writeAudit(serviceClient, userId, "ai_provider.pricing_synced", provider_id, result);
+  const { data: result, error } = await serviceClient.rpc("commit_ai_pricing_sync", {
+    p_actor: userId,
+    p_provider: provider_id,
+    p_job: jobId,
+    p_prices: rows,
+    p_version: PRICING_CATALOG_VERSION,
+  });
+  if (error || result?.success !== true) return fail("pricing_sync_error", "Nie udało się zapisać cennika.");
   return jsonResponse(result);
 }
 

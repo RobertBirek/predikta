@@ -1,3 +1,4 @@
+import { formatDrawDay } from "@/features/domains/draws/calendar";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -61,7 +62,7 @@ function ResultRow({
   return (
     <div className="rounded-lg border p-3 space-y-2">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span>{new Date(result.draw_date).toLocaleDateString("pl-PL")}</span>
+        <span>{formatDrawDay(result.draw_date)}</span>
         <span>#{result.draw_system_id}</span>
         {result.draw_result_tiers?.length ? <span>{result.draw_result_tiers.length} st.</span> : null}
       </div>
@@ -404,7 +405,7 @@ export default function DrawsGameDetailsPage() {
               </div>
               {latestJackpot?.next_draw_at && (
                 <div className="text-xs text-muted-foreground mt-1">
-                  Następna szansa: {new Date(latestJackpot.next_draw_at).toLocaleDateString("pl-PL")}
+                  Następna szansa: {formatDrawDay(latestJackpot.next_draw_at)}
                 </div>
               )}
             </div>

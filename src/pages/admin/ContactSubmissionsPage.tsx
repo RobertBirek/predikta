@@ -6,9 +6,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { fetchSubmissions, markAsRead } from '@/features/contact/api';
 import { notify } from '@/features/shared/helpers/messages';
+import { useHasPermission } from '@/hooks/useHasPermission';
 import { Eye } from 'lucide-react';
 
 export default function ContactSubmissionsPage() {
+  const { allowed, loading: checking } = useHasPermission('settings.manage');
+  const canWrite = allowed && !checking;
   const [subs, setSubs] = useState<Awaited<ReturnType<typeof fetchSubmissions>>>([]);
   const [loading, setLoading] = useState(true);
 
@@ -20,9 +23,14 @@ export default function ContactSubmissionsPage() {
   useEffect(() => { load(); }, []);
 
   const handleMarkRead = async (id: string) => {
-    await markAsRead(id);
-    load();
-    notify.success('Oznaczono jako przeczytane');
+    if (!canWrite) return;
+    try {
+      await markAsRead(id);
+      setSubs(rows => rows.map(row => row.id === id ? { ...row, is_read: true } : row));
+      notify.success('Oznaczono jako przeczytane');
+    } catch {
+      notify.error('Nie udało się potwierdzić zmiany zgłoszenia.');
+    }
   };
 
   if (loading) return <LoadingState title="Ładowanie zgłoszeń" />;
@@ -41,8 +49,8 @@ export default function ContactSubmissionsPage() {
           { id: 'date', header: 'Data', cell: (r) => new Date(r.created_at).toLocaleDateString('pl-PL') },
         ]}
         emptyTitle="Brak zgłoszeń"
-        rowActions={(r) => !r.is_read ? (
-          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleMarkRead(r.id)}>
+        rowActions={(r) => canWrite && !r.is_read ? (
+          <Button aria-label="Oznacz jako przeczytane" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleMarkRead(r.id)}>
             <Eye className="h-4 w-4" />
           </Button>
         ) : undefined}

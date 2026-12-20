@@ -614,6 +614,7 @@ export default function AiProviderDetailsPage() {
           if (!open) setSelectedModel(null);
         }}
         model={selectedModel}
+        pricingComplete={data?.pricingComplete === true && !isError}
         pricing={selectedModel ? (pricingByModelId[selectedModel.model_id] ?? []) : []}
         onSaved={() => queryClient.invalidateQueries({ queryKey: ['ai-providers', providerId] })}
       />

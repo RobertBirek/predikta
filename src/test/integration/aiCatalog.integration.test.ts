@@ -46,6 +46,62 @@ describe.skipIf(process.env.PREDIKTA_TEST_DIRECT_REST !== "1" || !isIntegrationA
     return { db, provider_id };
   }
 
+  it("odczytuje wszystkie 1002 ceny i zachowuje je przy zmianie nazwy", async ({ onTestFinished }) => {
+    const { db, provider_id } = await catalog();
+    onTestFinished(async () => {
+      await db.from("ai_providers").delete().eq("id", provider_id).throwOnError();
+    });
+    const extra = Array.from({ length: 332 }, (_, i) => ({ provider_id, model_id: "x" + String(i).padStart(3, "0") }));
+    await db.from("ai_provider_models").insert(extra).throwOnError();
+    const expected = ["a", "b", ...extra.map((m) => m.model_id)].flatMap((model_id, i) =>
+      ["cached_input_token", "input_token", "output_token"].map((unit_type, j) => ({
+        model_id,
+        unit_type,
+        price: i * 3 + j + 1,
+        currency: "USD",
+      })),
+    );
+    await db
+      .from("ai_model_pricing")
+      .insert(expected.map((row) => ({ ...row, provider_id })))
+      .throwOnError();
+    const first = await db.from("ai_model_pricing").select("id").eq("provider_id", provider_id).throwOnError();
+    expect(first.data).toHaveLength(1000);
+    const read = async () => {
+      const result = await (await send({ action: "get_provider", provider_id })).json();
+      expect(result.pricing).toHaveLength(1002);
+      expect(result.pricing_count).toBe(1002);
+      expect(result.pricing.filter((row: { model_id: string }) => row.model_id === "x331")).toHaveLength(3);
+      expect(result.pricing).toMatchObject(expected);
+      return result.models;
+    };
+    await read();
+    expect(
+      (await send({ action: "update_provider_model", provider_id, model_id: "x331", display_name: "Nowa" })).ok,
+    ).toBe(true);
+    expect(await read()).toContainEqual(expect.objectContaining({ model_id: "x331", display_name: "Nowa" }));
+  });
+
+  it("publikuje automatyczny katalog z jednym sukcesem i audytem", async ({ onTestFinished }) => {
+    const { db, provider_id } = await catalog();
+    onTestFinished(async () => {
+      await db.from("ai_providers").delete().eq("id", provider_id).throwOnError();
+    });
+    const result = await (await send({ action: "sync_pricing", provider_id })).json();
+    expect(result.success).toBe(true);
+    expect(result.total).toBeGreaterThan(0);
+    expect(result.pricing_added).toBe(result.total);
+    const jobs = await db.from("ai_provider_sync_jobs").select("status").eq("provider_id", provider_id).throwOnError();
+    expect(jobs.data).toEqual([{ status: "success" }]);
+    const audit = await db
+      .from("audit_logs")
+      .select("action")
+      .eq("entity_id", provider_id)
+      .eq("action", "ai_provider.pricing_synced")
+      .throwOnError();
+    expect(audit.data).toHaveLength(1);
+  });
+
   it("odrzucona stawka nie usuwa poprzedniej ceny innej jednostki", async ({ onTestFinished }) => {
     const { db, provider_id } = await catalog();
     onTestFinished(async () => {

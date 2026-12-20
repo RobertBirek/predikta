@@ -1,6 +1,6 @@
 import { TicketScanner } from "@/components/draws/TicketScanner";
 import { NameFavorite } from "@/components/draws/TicketTools";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { TicketComparison } from "@/components/draws/TicketComparison";
@@ -12,7 +12,6 @@ import { BookOpen, Dices, Sparkles, Trash2 } from "lucide-react";
 import {
   useCreateDrawAiExplanation,
   useDeleteGeneratedSet,
-  useDrawAiConsent,
   useGeneratedSets,
   useTicketDraws,
 } from "@/features/domains/draws/hooks";
@@ -56,11 +55,18 @@ export default function DrawsTicketsPage() {
   const tickets = sets.data?.slice(0, PAGE_SIZE) ?? [];
   const checks = useTicketDraws(tickets.map((ticket) => ticket.game_id));
   const hasNext = (sets.data?.length ?? 0) > PAGE_SIZE;
-  const { consent, setConsent } = useDrawAiConsent();
+  const [consent, setConsent] = useState<string | null>(null);
   const { allowed: canUseAi, loading: aiPermissionLoading } = useHasPermission("ai.runtime.invoke");
   const createExplanation = useCreateDrawAiExplanation();
   const deleteGeneratedSet = useDeleteGeneratedSet();
   const [deleteTarget, setDeleteTarget] = useState<GeneratedSetWithGame | null>(null);
+
+  const available = canUseAi && !aiPermissionLoading && !sets.isFetching && !sets.isError && !deleteTarget;
+  const consentKey = (ticket: GeneratedSet) => JSON.stringify([page, sets.dataUpdatedAt, ticket]);
+  const valid = available && tickets.some((ticket) => consentKey(ticket) === consent);
+  useEffect(() => {
+    if (!valid) setConsent(null);
+  }, [valid]);
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
@@ -75,10 +81,11 @@ export default function DrawsTicketsPage() {
   };
 
   const handleExplain = async (ticketId: string) => {
-    if (!consent || createExplanation.isPending) return;
-    setConsent(false);
+    const selected = tickets.find((ticket) => ticket.id === ticketId);
+    if (!available || !selected || consent !== consentKey(selected) || createExplanation.isPending) return;
+    setConsent(null);
     try {
-      await createExplanation.mutateAsync({ kind: "generated_set", source_id: ticketId, consent_given: consent });
+      await createExplanation.mutateAsync({ kind: "generated_set", source_id: ticketId, consent_given: true });
       toast.success("Dodano wyjaśnienie AI");
       navigate(`/draws/ai?game_id=${tickets?.find((ticket) => ticket.id === ticketId)?.game_id ?? ""}`);
     } catch (error) {
@@ -104,22 +111,6 @@ export default function DrawsTicketsPage() {
           </button>
         </p>
       )}
-
-      {aiPermissionLoading ? null : canUseAi ? (
-        <div className="rounded-xl border p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-muted-foreground" />
-            <h2 className="font-medium">AI dla kuponów</h2>
-          </div>
-          <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
-            <Checkbox checked={consent} onCheckedChange={(checked) => setConsent(checked === true)} />
-            <span className="leading-6 text-muted-foreground">
-              Zgadzam się na wysłanie zapisanego kuponu do dostawcy AI w celu przygotowania wyjaśnienia. Zgoda dotyczy
-              jednego wysłania.
-            </span>
-          </label>
-        </div>
-      ) : null}
 
       {sets.isError ? (
         <p role="alert">
@@ -190,16 +181,26 @@ export default function DrawsTicketsPage() {
                     Zapisz w dzienniku
                   </button>
                   <NameFavorite ticket={ticket} />
-                  {canUseAi ? (
-                    <button
-                      type="button"
-                      onClick={() => handleExplain(ticket.id)}
-                      disabled={!consent || createExplanation.isPending}
-                      className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      {createExplanation.isPending ? "Generowanie..." : "Wyjaśnij AI"}
-                    </button>
+                  {canUseAi && !aiPermissionLoading ? (
+                    <>
+                      <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+                        <Checkbox
+                          checked={valid && consent === consentKey(ticket)}
+                          disabled={!available || createExplanation.isPending}
+                          onCheckedChange={(checked) => setConsent(checked === true ? consentKey(ticket) : null)}
+                        />
+                        Zgadzam się na jednorazowe wysłanie tego kuponu do dostawcy AI w celu przygotowania wyjaśnienia.
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleExplain(ticket.id)}
+                        disabled={!valid || consent !== consentKey(ticket) || createExplanation.isPending}
+                        className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        {createExplanation.isPending ? "Generowanie..." : "Wyjaśnij AI"}
+                      </button>
+                    </>
                   ) : null}
                 </div>
               </article>

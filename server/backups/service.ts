@@ -1,6 +1,6 @@
 ﻿import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { access, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, lstat, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -233,8 +233,8 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-async function safeRm(path: string): Promise<void> {
-  await rm(path, { recursive: true, force: true });
+async function safeRm(path: string, recursive = true): Promise<void> {
+  await rm(path, { recursive, force: recursive });
 }
 
 function getBackupsRootPath(): string {
@@ -301,6 +301,7 @@ function mapCatalogRow(row: Record<string, unknown>): BackupCatalogRow {
     includes_data: ensureBoolean(row.includes_data),
     includes_storage: ensureBoolean(row.includes_storage),
     is_default_template: ensureBoolean(row.is_default_template),
+    deletion_pending: Boolean(row.deletion_token),
     checksum_sha256: toStringOrNull(row.checksum_sha256),
     size_bytes: typeof row.size_bytes === "number" ? row.size_bytes : null,
     created_by: toStringOrNull(row.created_by),
@@ -1089,6 +1090,7 @@ export class BackupsService {
         created_at: mapped.created_at,
         size_bytes: mapped.size_bytes,
         is_default_template: mapped.is_default_template,
+        deletion_pending: mapped.deletion_pending,
         app_version: mapped.app_version,
         db_schema_version: mapped.db_schema_version,
         compatibility:
@@ -1128,37 +1130,54 @@ export class BackupsService {
     if (backup.is_default_template)
       throw new ApiError(409, "backup_protected", "Przed usunięciem wybierz inny szablon domyślny.");
     const archivePath = resolveWithinRoot(this.backupsRoot, backup.storage_path);
-
-    const { data: removed, error } = await input.serviceClient
-      .from("backup_catalog")
-      .delete()
-      .eq("id", backup.id)
-      .eq("is_default_template", false)
-      .eq("source_kind", backup.source_kind)
-      .eq("storage_path", backup.storage_path)
-      .select("id")
-      .maybeSingle();
-
-    if (error) {
-      throw new ApiError(
-        500,
-        "backup_catalog_delete_failed",
-        `Nie udało się usunąć backupu z katalogu: ${error.message}`,
-      );
-    }
-
-    if (!removed) throw new ApiError(409, "backup_protected", "Stan kopii zmienił się. Odśwież katalog.");
-    await safeRm(archivePath);
-
-    await writeAuditLog({
-      serviceClient: input.serviceClient,
-      actorUserId: input.actorUserId,
-      action: "backup.deleted",
-      entityType: "backup",
-      entityId: backup.id,
-      details: { backup_key: backup.backup_key, scheduled: Boolean(input.scheduledOnly) },
-      req,
+    const { data: token, error } = await input.serviceClient.rpc("claim_backup_deletion", {
+      p_id: backup.id,
+      p_path: backup.storage_path,
+      p_source: backup.source_kind,
+      p_checksum: backup.checksum_sha256,
     });
+    if (error) throw new ApiError(500, "backup_catalog_delete_failed", "Nie udało się rozpocząć usuwania kopii.");
+    if (!token) throw new ApiError(409, "backup_protected", "Stan kopii zmienił się lub trwa usuwanie. Odśwież katalog.");
+
+    const finish = async (outcome: "deleted" | "missing" | "failed") => {
+      const result = await input.serviceClient.rpc("finish_backup_deletion", {
+        p_id: backup.id,
+        p_token: token,
+        p_outcome: outcome,
+        p_actor: input.actorUserId,
+        p_scheduled: Boolean(input.scheduledOnly),
+        p_ip: req?.socket?.remoteAddress ?? null,
+        p_user_agent: req?.headers["user-agent"] ?? null,
+      });
+      if (result.error || result.data !== true)
+        throw new ApiError(500, "backup_catalog_delete_failed", "Nie potwierdzono zakończenia usuwania kopii.");
+    };
+
+    let outcome: "deleted" | "missing" = "deleted";
+    try {
+      const expected = backup.source_kind === "uploaded_archive"
+        ? dirname(dirname(archivePath)) === getUploadsRoot(this.backupsRoot)
+        : archivePath === join(getArtifactsRoot(this.backupsRoot), backup.backup_key + ".tar.gz");
+      if (!expected || archivePath !== backup.storage_path) throw new Error("archive_path_mismatch");
+      // A missing mount or a symlinked directory is not evidence of a missing file.
+      const parent = dirname(archivePath);
+      if (await realpath(parent).catch(() => null) !== parent) throw new Error("archive_directory_unavailable");
+      const file = await lstat(archivePath);
+      if (!file.isFile() || await realpath(archivePath) !== archivePath || !backup.checksum_sha256 ||
+          await sha256File(archivePath) !== backup.checksum_sha256) throw new Error("archive_mismatch");
+      const current = await lstat(archivePath);
+      if (current.dev !== file.dev || current.ino !== file.ino || current.ctimeMs !== file.ctimeMs)
+        throw new Error("archive_changed");
+      await safeRm(archivePath, false);
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException)?.code === "ENOENT") {
+        outcome = "missing";
+      } else {
+        await finish("failed");
+        throw new ApiError(500, "backup_archive_delete_failed", "Nie usunięto archiwum. Kopia oczekuje na ponowienie.");
+      }
+    }
+    await finish(outcome);
   }
 
   async streamBackupDownload(input: {
