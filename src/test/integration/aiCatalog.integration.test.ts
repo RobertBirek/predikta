@@ -46,6 +46,36 @@ describe.skipIf(process.env.PREDIKTA_TEST_DIRECT_REST !== "1" || !isIntegrationA
     return { db, provider_id };
   }
 
+  for (const size of [999, 1000, 1001, 1002, 2001]) {
+    it(`zwraca w kolejności wszystkie modele jednego dostawcy (${size})`, async ({ onTestFinished }) => {
+      const db = getServiceClient();
+      const provider_id = crypto.randomUUID();
+      const other = crypto.randomUUID();
+      onTestFinished(async () => {
+        await db.from("ai_providers").delete().in("id", [provider_id, other]).throwOnError();
+      });
+      await db
+        .from("ai_providers")
+        .insert([provider_id, other].map((id) => ({ id, name: id, provider_type: "openai_native" })))
+        .throwOnError();
+      const expected = Array.from({ length: size }, (_, i) => ({
+        provider_id,
+        id: crypto.randomUUID(),
+        model_id: "m" + String(i).padStart(4, "0"),
+      }));
+      await db
+        .from("ai_provider_models")
+        .insert([...expected].reverse().concat({ ...expected[0], id: crypto.randomUUID(), provider_id: other }))
+        .throwOnError();
+      const page = await db.from("ai_provider_models").select("id").eq("provider_id", provider_id).throwOnError();
+      expect(page.data).toHaveLength(Math.min(size, 1000));
+      const response = await send({ action: "get_provider", provider_id });
+      expect(response.status).toBe(200);
+      const { models } = await response.json();
+      expect(models).toMatchObject(expected);
+    });
+  }
+
   it("odczytuje wszystkie 1002 ceny i zachowuje je przy zmianie nazwy", async ({ onTestFinished }) => {
     const { db, provider_id } = await catalog();
     onTestFinished(async () => {

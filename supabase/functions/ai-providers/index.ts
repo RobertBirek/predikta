@@ -1068,21 +1068,35 @@ async function handleListProviders(
   return jsonResponse({ data: enriched, total: count ?? 0, page, page_size });
 }
 
-async function readProviderPricing(client: ReturnType<typeof createServiceClient>, providerId: string) {
+// Strony REST nie współdzielą migawki. Wykrywamy zmianę liczby i powtórzenia,
+// ale równoległa podmiana zachowująca liczność może pozostać niezauważona.
+async function readProviderCatalog(
+  client: ReturnType<typeof createServiceClient>,
+  providerId: string,
+  table: "ai_provider_models" | "ai_model_pricing",
+) {
   const rows: Record<string, unknown>[] = [];
   const seen = new Set<string>();
+  const modelIds = new Set<string>();
   let total: number | undefined;
   do {
-    const { data, error, count } = await client.from("ai_model_pricing")
+    const { data, error, count } = await client.from(table)
       .select("*", { count: "exact" }).eq("provider_id", providerId)
-      .order("model_id").order("unit_type").range(rows.length, rows.length + 999);
-    if (error || !data || count === null || (total !== undefined && total !== count))
+      .order("model_id").order(table === "ai_provider_models" ? "id" : "unit_type")
+      .range(rows.length, rows.length + 999);
+    if (error || !data || count == null || !Number.isSafeInteger(count) || (total !== undefined && total !== count))
       throw new Error("provider_read_failed");
     total = count;
     if ((!data.length && rows.length < total) || rows.length + data.length > total)
       throw new Error("provider_read_failed");
     for (const row of data) {
-      const key = JSON.stringify([row.model_id, row.unit_type]);
+      if (row.provider_id !== providerId || typeof row.model_id !== "string")
+        throw new Error("provider_read_failed");
+      if (table === "ai_provider_models") {
+        if (typeof row.id !== "string" || modelIds.has(row.model_id)) throw new Error("provider_read_failed");
+        modelIds.add(row.model_id);
+      }
+      const key = table === "ai_provider_models" ? row.id : JSON.stringify([row.model_id, row.unit_type]);
       if (seen.has(key)) throw new Error("provider_read_failed");
       seen.add(key);
       rows.push(row);
@@ -1097,25 +1111,25 @@ async function handleGetProvider(
   input: z.infer<typeof actionSchemas.get_provider>,
 ) {
   await requirePermission(serviceClient, userId, "ai.providers.read");
-  const { provider_id } = input;
+  const provider_id = input.provider_id.toLowerCase();
   const [providerRes, modelsRes, syncJobsRes, pricingRes] = await Promise.all([
     serviceClient.from("ai_providers_safe").select("*").eq("id", provider_id).maybeSingle(),
-    serviceClient.from("ai_provider_models").select("*").eq("provider_id", provider_id).order("model_id"),
+    readProviderCatalog(serviceClient, provider_id, "ai_provider_models"),
     serviceClient
       .from("ai_provider_sync_jobs")
       .select("id,provider_id,job_type,status,started_at,finished_at")
       .eq("provider_id", provider_id)
       .order("created_at", { ascending: false })
       .limit(10),
-    readProviderPricing(serviceClient, provider_id),
+    readProviderCatalog(serviceClient, provider_id, "ai_model_pricing"),
   ]);
-  if (providerRes.error || modelsRes.error || syncJobsRes.error)
+  if (providerRes.error || syncJobsRes.error)
     throw new Error("provider_read_failed");
   if (!providerRes.data) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
   const [provider] = await enrichProviderRows(serviceClient, [providerRes.data as ProviderRow]);
   return jsonResponse({
     provider,
-    models: modelsRes.data ?? [],
+    models: modelsRes.rows,
     sync_jobs: (syncJobsRes.data ?? []).map((job) => ({
       ...job,
       error_message: job.status === "failed" ? "Synchronizacja nie powiodła się." : null,

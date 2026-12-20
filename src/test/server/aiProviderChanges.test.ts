@@ -6,7 +6,14 @@ vi.mock("https://deno.land/std@0.224.0/http/server.ts", () => ({ serve: mocks.se
 vi.mock("https://deno.land/x/zod@v3.23.8/mod.ts", () => import("zod/v3"));
 vi.mock("../../../supabase/functions/_shared/auth.ts", () => ({
   requireAuthenticatedUser: async () => ({ id: "actor" }),
-  AuthError: class extends Error {},
+  AuthError: class extends Error {
+    constructor(
+      message: string,
+      public status: number,
+    ) {
+      super(message);
+    }
+  },
 }));
 vi.mock("../../../supabase/functions/_shared/supabaseAdmin.ts", () => ({
   createCallerClient: () => ({ rpc: mocks.worker }),
@@ -333,4 +340,83 @@ it.each([
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("get_provider odmawia przed odczytem tabel bez ai.providers.read", async () => {
+  mocks.rpc.mockResolvedValueOnce({ data: false });
+  expect((await send({ action: "get_provider" })).status).toBe(403);
+  expect(mocks.rpc).toHaveBeenCalledWith("has_permission", { _user_id: "actor", _permission: "ai.providers.read" });
+  expect(mocks.from).not.toHaveBeenCalled();
+});
+
+function catalogPages(models: ReturnType<typeof vi.fn>, prices = vi.fn().mockResolvedValue({ data: [], count: 0 })) {
+  const order = vi.fn().mockReturnThis();
+  mocks.from.mockImplementation((table: string) => ({
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    order: table === "ai_provider_models" ? order : vi.fn().mockReturnThis(),
+    range: table === "ai_provider_models" ? models : prices,
+    maybeSingle: async () => ({ data: { id: provider_id } }),
+    limit: async () => ({ data: [] }),
+    in: async () => ({ data: [] }),
+  }));
+  return order;
+}
+
+const first = { provider_id, id: "1", model_id: "a" };
+const last = { provider_id, id: "2", model_id: "b" };
+it.each([
+  ["błąd REST", { error: { code: "XX000" }, count: 2, data: [last] }],
+  ["pusta strona", { data: [], count: 2 }],
+  ["zmiana liczby", { data: [last], count: 3 }],
+  ["brak liczby", { data: [last], count: null }],
+  ["nadmiar", { data: [last, first], count: 2 }],
+  ["powtórzony klucz", { data: [{ ...last, id: first.id }], count: 2 }],
+  ["powtórzony model", { data: [{ ...last, model_id: first.model_id }], count: 2 }],
+  ["obcy dostawca", { data: [{ ...last, provider_id: "other" }], count: 2 }],
+])("get_provider odrzuca drugą stronę bez częściowego wyniku (%s)", async (_, page) => {
+  const models = vi
+    .fn()
+    .mockResolvedValueOnce({ data: [first], count: 2 })
+    .mockResolvedValueOnce(page);
+  catalogPages(models);
+  const response = await send({ action: "get_provider" });
+  expect(models.mock.calls).toEqual([
+    [0, 999],
+    [1, 1000],
+  ]);
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({ error: expect.any(String) });
+});
+
+it.each([0, 999, 1000, 1001, 1002, 2001])("get_provider zwraca %i modeli i 1002 ceny", async (size) => {
+  const models = Array.from({ length: size }, (_, i) => ({
+    provider_id,
+    id: String(i),
+    model_id: String(i).padStart(4, "0"),
+  }));
+  const prices = Array.from({ length: 1002 }, (_, i) => ({
+    provider_id,
+    model_id: String(Math.floor(i / 3)),
+    unit_type: ["cached_input_token", "input_token", "output_token"][i % 3],
+    price: i + 1,
+    currency: "USD",
+  }));
+  const pages = (rows: object[]) =>
+    vi.fn(async (start: number, end: number) => ({
+      data: rows.slice(start, end + 1),
+      count: rows.length,
+    }));
+  const order = catalogPages(pages(models), pages(prices));
+  const response = await send({ action: "get_provider" });
+  expect(response.status).toBe(200);
+  expect(order.mock.calls).toEqual(
+    Array(Math.max(1, Math.ceil(size / 1000)))
+      .fill([["model_id"], ["id"]])
+      .flat(),
+  );
+  const result = await response.json();
+  expect(result.models).toEqual(models);
+  expect(result.pricing).toEqual(prices);
+  expect(result.pricing_count).toBe(1002);
 });
