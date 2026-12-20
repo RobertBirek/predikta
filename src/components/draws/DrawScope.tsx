@@ -36,7 +36,7 @@ export function DrawScope({
       </div>
       {!!stats?.draw_review_count && (
         <p className="text-sm text-amber-800 dark:text-amber-200">
-          Statystyki obejmują wyniki oczekujące na weryfikację ({stats.draw_review_count}).
+          Pominięto wyniki oczekujące na weryfikację liczb ({stats.draw_review_count}).
         </p>
       )}
       {stats && (

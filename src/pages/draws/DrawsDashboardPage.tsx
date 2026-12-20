@@ -20,6 +20,7 @@ import JackpotMeter from "@/components/draws/JackpotMeter";
 import { DrawScope, GameChoice } from "@/components/draws/DrawScope";
 import { DrawsDashboardSkeleton } from "@/components/draws/DrawsDashboardSkeleton";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
+import { ReadError } from "@/features/shared/ui/states/ErrorState";
 import {
   Calendar,
   BarChart3,
@@ -102,7 +103,8 @@ function NumberBall({
 export default function DrawsDashboardPage() {
   const { allowed: canInvoke } = useHasPermission("ai.runtime.invoke");
 
-  const { data: games, isLoading: gamesLoading } = useDrawGames();
+  const catalog = useDrawGames();
+  const { data: games, isLoading: gamesLoading } = catalog;
   const { gameId, setGameId } = useDrawFilters();
 
   const selectedGame = useMemo(() => games?.find((g: DrawGame) => g.id === gameId) ?? null, [games, gameId]);
@@ -110,8 +112,10 @@ export default function DrawsDashboardPage() {
     () => (games ?? []).slice().sort((a: DrawGame, b: DrawGame) => a.ui_order - b.ui_order),
     [games],
   );
-  const { data: latestResults, isLoading: resultsLoading } = useDrawLatestResults(gameId, 5);
-  const { data: stats } = useDrawStatistics(gameId);
+  const results = useDrawLatestResults(gameId, 5);
+  const { data: latestResults, isLoading: resultsLoading } = results;
+  const statistics = useDrawStatistics(gameId);
+  const { data: stats } = statistics;
   const { data: schedules } = useDrawSchedules(gameId);
   const { data: gameInfos } = useDrawGameInfos();
   const { data: jackpots } = useDrawJackpotSnapshots(gameId, 5);
@@ -132,6 +136,7 @@ export default function DrawsDashboardPage() {
   const latestJackpot = jackpots?.[0] ?? null;
   const maxJackpot = useMemo(() => Math.max(...(jackpots ?? []).map((j) => j.jackpot_value ?? 0), 1), [jackpots]);
   if (gamesLoading) return <DrawsDashboardSkeleton />;
+  if (catalog.isError) return <ReadError what="listy gier" retry={catalog.refetch} />;
 
   const handleDeleteFavorite = async (favoriteId: string) => {
     try {
@@ -401,7 +406,11 @@ export default function DrawsDashboardPage() {
                 </h3>
               </div>
               <div className="p-4">
-                {chartData.length === 0 ? (
+                {statistics.isError ? (
+                  <ReadError what="statystyk" retry={statistics.refetch} />
+                ) : statistics.isLoading ? (
+                  <p role="status">Ładowanie statystyk…</p>
+                ) : chartData.length === 0 ? (
                   <EmptyState title="Brak danych" description="Statystyki tej gry nie są jeszcze dostępne." />
                 ) : (
                   <>
@@ -448,7 +457,9 @@ export default function DrawsDashboardPage() {
                 </h3>
               </div>
               <div className="p-4 space-y-3">
-                {!latestResults?.length ? (
+                {results.isError ? (
+                  <ReadError what="wyników" retry={results.refetch} />
+                ) : !latestResults?.length ? (
                   <EmptyState title="Brak danych" description="Nie ma jeszcze wyników tej gry." />
                 ) : (
                   latestResults.map((r: DrawResult & { draw_games?: { name: string } }) => (
@@ -480,44 +491,46 @@ export default function DrawsDashboardPage() {
           </div>
 
           {/* Hot / Cold */}
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="rounded-xl border p-4">
-              <h3 className="font-medium mb-2 text-sm flex items-center gap-2">
-                <Flame className="h-3.5 w-3.5 text-red-500" />
-                Najczęstsze liczby
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {stats?.hot_numbers?.length ? (
-                  stats.hot_numbers.map((n: NumberFrequency, i: number) => (
-                    <div key={i} className="flex items-center gap-1">
-                      <NumberBall number={n.number} />
-                      <span className="text-xs text-muted-foreground">{n.count}x</span>
-                    </div>
-                  ))
-                ) : (
-                  <span className="text-sm text-muted-foreground">Brak danych</span>
-                )}
+          {!statistics.isError && !statistics.isLoading && (
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-xl border p-4">
+                <h3 className="font-medium mb-2 text-sm flex items-center gap-2">
+                  <Flame className="h-3.5 w-3.5 text-red-500" />
+                  Najczęstsze liczby
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {stats?.hot_numbers?.length ? (
+                    stats.hot_numbers.map((n: NumberFrequency, i: number) => (
+                      <div key={i} className="flex items-center gap-1">
+                        <NumberBall number={n.number} />
+                        <span className="text-xs text-muted-foreground">{n.count}x</span>
+                      </div>
+                    ))
+                  ) : (
+                    <span className="text-sm text-muted-foreground">Brak danych</span>
+                  )}
+                </div>
+              </div>
+              <div className="rounded-xl border p-4">
+                <h3 className="font-medium mb-2 text-sm flex items-center gap-2">
+                  <Zap className="h-3.5 w-3.5 text-blue-500" />
+                  Najrzadsze liczby
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {stats?.cold_numbers?.length ? (
+                    stats.cold_numbers.map((n: NumberFrequency, i: number) => (
+                      <div key={i} className="flex items-center gap-1">
+                        <NumberBall number={n.number} />
+                        <span className="text-xs text-muted-foreground">{n.count}x</span>
+                      </div>
+                    ))
+                  ) : (
+                    <span className="text-sm text-muted-foreground">Brak danych</span>
+                  )}
+                </div>
               </div>
             </div>
-            <div className="rounded-xl border p-4">
-              <h3 className="font-medium mb-2 text-sm flex items-center gap-2">
-                <Zap className="h-3.5 w-3.5 text-blue-500" />
-                Najrzadsze liczby
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {stats?.cold_numbers?.length ? (
-                  stats.cold_numbers.map((n: NumberFrequency, i: number) => (
-                    <div key={i} className="flex items-center gap-1">
-                      <NumberBall number={n.number} />
-                      <span className="text-xs text-muted-foreground">{n.count}x</span>
-                    </div>
-                  ))
-                ) : (
-                  <span className="text-sm text-muted-foreground">Brak danych</span>
-                )}
-              </div>
-            </div>
-          </div>
+          )}
 
           {/* Favorites */}
           {favorites && favorites.length > 0 && (

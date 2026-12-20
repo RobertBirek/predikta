@@ -157,6 +157,24 @@ describe("DrawsDashboardPage", () => {
     vi.useRealTimers();
   });
 
+  it.each([
+    [mockUseDrawGames, /listy gier/i],
+    [mockUseDrawLatestResults, /wyników/i],
+    [mockUseDrawStatistics, /statystyk/i],
+  ] as const)("po awarii odczytu (%#) daje możliwość ponowienia", (hook, label) => {
+    const refetch = vi.fn();
+    hook.mockReturnValue({ isError: true, refetch });
+    render(
+      <MemoryRouter initialEntries={["/draws?game_id=game-1"]}>
+        <DrawsDashboardPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(label);
+    fireEvent.click(screen.getByRole("button", { name: /ponów/i }));
+    expect(refetch).toHaveBeenCalledOnce();
+    if (hook === mockUseDrawLatestResults) expect(screen.queryByText("Nie ma jeszcze wyników tej gry.")).toBeNull();
+  });
+
   it("updates the countdown when time advances", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-26T10:05:00Z"));

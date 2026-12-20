@@ -7,15 +7,16 @@ import { useThemeSync } from "@/hooks/useThemeSync";
 import { type MenuItem } from "@/features/menu/api";
 import { Input } from "@/components/ui/input";
 import { subscribeToNewsletter } from "@/features/newsletter/api";
-import CookieConsent from "@/components/CookieConsent";
+import SiteLinks from "@/components/SiteLinks";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import LiveChatWidget from "@/components/LiveChatWidget";
-import { supabase } from "@/integrations/supabase/client";
-import { isTrackingConsentGranted, setCookieConsent, useCookieConsent } from "@/lib/cookieConsent";
+import { trackPage } from "@/features/section-analytics/api";
+import { hasConsent, useCookieConsent } from "@/lib/cookieConsent";
 
 function NewsletterFooter() {
   const [email, setEmail] = useState("");
   const [done, setDone] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,14 +24,23 @@ function NewsletterFooter() {
     try {
       await subscribeToNewsletter(email.trim());
       setDone(true);
-    } catch {}
+    } catch {
+      setFailed(true);
+    }
   };
 
-  if (done) return <p className="text-xs text-muted-foreground">Dziękujemy za zapis!</p>;
+  if (done)
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        Sprawdź pocztę i potwierdź nowy zapis w ciągu 24 godzin.
+      </p>
+    );
 
   return (
-    <form onSubmit={handleSubmit} className="flex gap-2">
+    <form onSubmit={handleSubmit} className="flex flex-wrap gap-2">
+      {failed && <p role="alert">Nie udało się zapisać adresu.</p>}
       <Input
+        aria-label="Adres e-mail do newslettera"
         type="email"
         value={email}
         onChange={(e) => setEmail(e.target.value)}
@@ -50,38 +60,37 @@ export default function PublicLayout() {
   useThemeSync();
   const location = useLocation();
   const cookieConsent = useCookieConsent();
+  const analytics = hasConsent("analytics", cookieConsent);
   const [navbarItems, _setNavbarItems] = useState<MenuItem[]>([]);
   const [footerItems, _setFooterItems] = useState<MenuItem[]>([]);
 
   useEffect(() => {
-    if (!isTrackingConsentGranted()) return;
-
-    supabase
-      .from("page_analytics")
-      .insert({
-        page: location.pathname,
-        event_type: "view",
-        session_id: sessionStorage.getItem("session_id") || crypto.randomUUID(),
-      })
-      .then(() => {
-        if (!sessionStorage.getItem("session_id")) {
-          sessionStorage.setItem("session_id", crypto.randomUUID());
-        }
-      });
-  }, [cookieConsent, location.pathname]);
+    if (!analytics) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void trackPage(location.pathname, "view");
+    });
+    return () => {
+      active = false;
+    };
+  }, [analytics, location.pathname]);
 
   return (
-    <div className="flex min-h-screen flex-col">
-      {cookieConsent === "accepted" ? <LiveChatWidget /> : null}
+    <div
+      className="flex min-h-screen flex-col"
+      onClickCapture={(e) => {
+        if (analytics && (e.target as Element).closest("a,button")) void trackPage(location.pathname, "click");
+      }}
+    >
+      {hasConsent("personalization", cookieConsent) ? <LiveChatWidget /> : null}
       <AnnouncementBar />
-      <CookieConsent />
       <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur">
-        <div className="container mx-auto flex h-16 items-center justify-between px-4">
-          <Link to="/" className="flex items-center gap-2">
+        <div className="container mx-auto flex min-h-16 flex-wrap items-center justify-between gap-2 px-4 py-2">
+          <Link to="/" className="flex min-w-0 max-w-full items-center gap-2" aria-label={branding.appName}>
             {branding.logoHorizontalUrl ? (
-              <img src={branding.logoHorizontalUrl} alt={branding.appName} className="h-8" />
+              <img src={branding.logoHorizontalUrl} alt="" className="h-8 max-w-full object-contain" />
             ) : (
-              <PrediktaLogo size={30} textClassName="text-xl" alt={branding.appName} />
+              <PrediktaLogo size={30} textClassName="hidden min-[380px]:inline text-xl" />
             )}
           </Link>
           <nav className="hidden md:flex items-center gap-6">
@@ -97,7 +106,7 @@ export default function PublicLayout() {
               </Link>
             ))}
           </nav>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="ghost" asChild>
               <Link to="/login">Zaloguj się</Link>
             </Button>
@@ -169,16 +178,7 @@ export default function PublicLayout() {
             </div>
           </div>
           <div className="mt-8 border-t pt-6 text-center text-xs text-muted-foreground">
-            <Button
-              type="button"
-              variant="link"
-              size="sm"
-              className="h-auto p-0 text-xs"
-              onClick={() => setCookieConsent("undecided")}
-            >
-              Ustawienia cookies
-            </Button>
-            <span className="mx-2">|</span>
+            <SiteLinks />
             &copy; {new Date().getFullYear()} {branding.appName}. All rights reserved.
           </div>
         </div>

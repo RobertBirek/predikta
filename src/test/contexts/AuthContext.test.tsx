@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
@@ -84,6 +84,9 @@ describe("AuthProvider", () => {
     });
 
     expect(mockMarkProfileLastLogin).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(mockLogAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ details: { method: "unknown" } })),
+    );
   });
 
   it("calls markProfileLastLogin again for a later SIGNED_IN without SIGNED_OUT", async () => {

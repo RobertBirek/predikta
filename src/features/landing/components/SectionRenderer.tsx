@@ -4,6 +4,8 @@ import type { LandingSectionRow } from "../types";
 import { trackSectionEvent } from "@/features/section-analytics/api";
 import { supabase } from "@/integrations/supabase/client";
 import AdSection from "../sections/AdSection";
+import { useAuth } from "@/contexts/AuthContext";
+import { hasConsent, useCookieConsent } from "@/lib/cookieConsent";
 
 const ANIMATION_CLASSES: Record<string, string> = {
   "fade-up": "animate-fade-up",
@@ -38,32 +40,41 @@ export default function SectionRenderer({ sections }: SectionRendererProps) {
 }
 
 function SectionRendererInner({ sections }: { sections: LandingSectionRow[] }) {
-  const { data: user } = supabase.auth.getSession() as unknown as { data: { user?: { id: string } } };
-  const userId = user?.user?.id ?? null;
+  const { user, loading } = useAuth();
+  const userId = user?.id;
+  const marketing = hasConsent("marketing", useCookieConsent());
   const [adInterval, setAdInterval] = useState(0);
 
   useEffect(() => {
+    if (!marketing) {
+      setAdInterval(0);
+      return;
+    }
+    let active = true;
     supabase
-      .from("ad_settings" as never)
-      .select("landing_injection_interval")
-      .limit(1)
+      .from("ad_settings")
+      .select("landing_injection_interval,is_enabled")
       .maybeSingle()
-      .then((res: { data: { landing_injection_interval: number } | null }) => {
-        if (res.data?.landing_injection_interval) setAdInterval(res.data.landing_injection_interval);
+      .then(({ data }) => {
+        if (active && hasConsent("marketing") && data?.is_enabled) setAdInterval(data.landing_injection_interval ?? 0);
       });
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [marketing]);
 
   const filtered = useMemo(() => {
     return sections.filter((s) => {
       if (s.password_hash) return false;
+      if (loading && s.auth_visibility !== "all") return false;
       if (s.auth_visibility === "logged_in") return !!userId;
       if (s.auth_visibility === "logged_out") return !userId;
       return true;
     });
-  }, [sections, userId]);
+  }, [sections, userId, loading]);
 
   const withAds = useMemo(() => {
-    if (adInterval <= 0) return filtered;
+    if (!marketing || adInterval <= 0) return filtered;
     const result: (LandingSectionRow | { _isAd: true })[] = [];
     filtered.forEach((s, idx) => {
       result.push(s);
@@ -72,7 +83,7 @@ function SectionRendererInner({ sections }: { sections: LandingSectionRow[] }) {
       }
     });
     return result;
-  }, [filtered, adInterval]);
+  }, [filtered, adInterval, marketing]);
 
   return (
     <>
@@ -89,13 +100,19 @@ function SectionRendererInner({ sections }: { sections: LandingSectionRow[] }) {
 function SectionRendererItem({ section }: { section: LandingSectionRow }) {
   const ref = useRef<HTMLDivElement>(null);
   const tracked = useRef(false);
-  const sectionData = useMemo(() => pickAbVariant(section), [section]);
+  const consent = useCookieConsent();
+  const analytics = hasConsent("analytics", consent);
+  const sectionData = hasConsent("personalization", consent) ? pickAbVariant(section) : section;
 
   useEffect(() => {
-    if (tracked.current) return;
+    if (!analytics) {
+      tracked.current = false;
+      return;
+    }
+    if (tracked.current || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting) {
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.3 && hasConsent("analytics")) {
           tracked.current = true;
           trackSectionEvent(section.id, "view").catch(() => {});
           observer.disconnect();
@@ -105,7 +122,7 @@ function SectionRendererItem({ section }: { section: LandingSectionRow }) {
     );
     if (ref.current) observer.observe(ref.current);
     return () => observer.disconnect();
-  }, [section.id]);
+  }, [section.id, analytics]);
 
   const animationClass = ANIMATION_CLASSES[section.animation ?? ""] || "";
 
@@ -114,6 +131,9 @@ function SectionRendererItem({ section }: { section: LandingSectionRow }) {
   return (
     <div
       ref={ref}
+      onClickCapture={(e) => {
+        if (analytics && (e.target as Element).closest("a,button")) void trackSectionEvent(section.id, "click");
+      }}
       className={classes}
       style={{ animationDelay: `${section.animation_delay || 0}ms`, animationFillMode: "both" }}
     >

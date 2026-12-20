@@ -16,9 +16,8 @@ const mockUseProfile = vi.fn();
 const mockUseMaintenanceMode = vi.fn();
 const mockUsePermissions = vi.fn();
 
-const mockFrom = vi.fn();
+const mockRpc = vi.fn();
 const mockMfaListFactors = vi.fn();
-const mockGetAuthenticatorAssuranceLevel = vi.fn();
 const mockGetRequiredLegalAcceptanceState = vi.fn();
 
 let currentPath = "/dashboard";
@@ -57,11 +56,10 @@ vi.mock("@/lib/legalDocumentsApi", () => ({
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
-    from: (...args: unknown[]) => mockFrom(...args),
+    rpc: (...args: unknown[]) => mockRpc(...args),
     auth: {
       mfa: {
         listFactors: (...args: unknown[]) => mockMfaListFactors(...args),
-        getAuthenticatorAssuranceLevel: (...args: unknown[]) => mockGetAuthenticatorAssuranceLevel(...args),
       },
     },
   },
@@ -77,23 +75,22 @@ vi.mock("react-router-dom", async () => {
   };
 });
 
-function setupMfaMocks(settings: Array<{ key: string; value: boolean | string }> = []) {
-  mockFrom.mockReturnValue({
-    select: () => ({
-      in: vi.fn().mockResolvedValue({ data: settings, error: null }),
-    }),
+function setupMfaMocks(required = false) {
+  mockRpc.mockResolvedValue({
+    data: { enabled: true, required, verified: false, age_required: false },
+    error: null,
   });
 
   mockMfaListFactors.mockResolvedValue({
     data: { totp: [] },
     error: null,
   });
-  mockGetAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: "aal1", nextLevel: "aal1" }, error: null });
 }
 
 function setDefaultHookMocks() {
   mockUseAuth.mockReturnValue({
     user: { id: "user-1" },
+    session: { access_token: "test-session" },
     loading: false,
     signOut: vi.fn(),
   });
@@ -219,17 +216,15 @@ describe("Phase 3 smoke: route guards", () => {
     expect(screen.queryByTestId("redirect")).toBeNull();
   });
 
-  it("P3-RG-08: MFA wymuszone dla wszystkich + brak factor → redirect na /profile", async () => {
-    setupMfaMocks([{ key: "mfa_enforced_for_all", value: true }]);
+  it("P3-RG-08: wymagane MFA przed dostępem do całego profilu", async () => {
+    setupMfaMocks(true);
     renderGuard();
-    await waitFor(() => {
-      const redirect = screen.getByTestId("redirect");
-      expect(redirect.getAttribute("data-to")).toBe("/profile");
-    });
+    expect(await screen.findByRole("button", { name: /Włącz 2FA/ })).toBeVisible();
+    expect(screen.queryByTestId("guarded-content")).toBeNull();
   });
 
   it("P3-RG-09: MFA wymuszone tylko dla admin, user nie-admin przechodzi", async () => {
-    setupMfaMocks([{ key: "mfa_enforced_for_admins", value: true }]);
+    setupMfaMocks(false);
     renderGuard();
     await waitFor(() => {
       expect(screen.getByTestId("guarded-content")).toBeInTheDocument();

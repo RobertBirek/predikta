@@ -8,13 +8,16 @@ import { notify } from "@/features/shared/helpers/messages";
 import { Switch } from "@/components/ui/switch";
 
 export default function NewsletterPage() {
-  const [subs, setSubs] = useState<{ id: string; email: string; is_active: boolean; created_at: string }[]>([]);
+  const [subs, setSubs] = useState<Awaited<ReturnType<typeof fetchSubscribers>>>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   const load = () => {
     setLoading(true);
+    setFailed(false);
     fetchSubscribers()
       .then(setSubs)
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   };
 
@@ -23,12 +26,22 @@ export default function NewsletterPage() {
   }, []);
 
   const handleToggle = async (id: string, active: boolean) => {
-    await toggleSubscriber(id, active);
-    notify.success(active ? "Subskrypcja aktywowana" : "Subskrypcja dezaktywowana");
-    load();
+    try {
+      await toggleSubscriber(id, active);
+      notify.success(active ? "Subskrypcja aktywowana" : "Subskrypcja dezaktywowana");
+      load();
+    } catch {
+      notify.error("Nie udało się zmienić statusu subskrypcji.");
+    }
   };
 
   if (loading) return <LoadingState title="Ładowanie subskrybentów" />;
+  if (failed)
+    return (
+      <p role="alert">
+        Nie udało się pobrać subskrypcji. <button onClick={load}>Spróbuj ponownie</button>
+      </p>
+    );
 
   return (
     <div>
@@ -40,13 +53,25 @@ export default function NewsletterPage() {
           {
             id: "status",
             header: "Status",
-            cell: (r) => <StatusBadge status={r.is_active ? "active" : "inactive"} variant="account" />,
+            cell: (r) =>
+              r.is_active && !r.is_confirmed ? (
+                "Oczekuje na potwierdzenie"
+              ) : (
+                <StatusBadge status={r.is_active ? "active" : "inactive"} variant="account" />
+              ),
           },
           { id: "date", header: "Data zapisu", cell: (r) => new Date(r.created_at).toLocaleDateString("pl-PL") },
           {
             id: "toggle",
             header: "Aktywny",
-            cell: (r) => <Switch checked={r.is_active} onCheckedChange={(v) => handleToggle(r.id, v)} />,
+            cell: (r) =>
+              r.is_confirmed ? (
+                <Switch
+                  aria-label={`Aktywność subskrypcji ${r.email}`}
+                  checked={r.is_active}
+                  onCheckedChange={(v) => handleToggle(r.id, v)}
+                />
+              ) : null,
           },
         ]}
         searchPlaceholder="Szukaj adresu..."

@@ -12,7 +12,10 @@ export function LoadingState({
   className,
 }: LoadingStateProps) {
   return (
-    <div className={`flex flex-col items-center justify-center gap-3 py-12 text-center ${className ?? ""}`}>
+    <div
+      role="status"
+      className={`flex flex-col items-center justify-center gap-3 py-12 text-center ${className ?? ""}`}
+    >
       <LoadingArt />
       <div>
         <p className="font-medium">{title}</p>

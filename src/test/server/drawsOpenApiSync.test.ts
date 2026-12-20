@@ -69,6 +69,7 @@ type DrawResult = {
   updated_at?: string;
 };
 type MockState = {
+  lostJob?: boolean;
   snapshot?: { computed_at: string; total_draws: number; date_to: string };
   imports: Array<Record<string, unknown>>;
   games: DrawGame[];
@@ -79,7 +80,10 @@ type MockState = {
   highestWins: Array<Record<string, unknown>>;
   syncJobs: Array<Record<string, unknown>>;
   failTables?: Partial<
-    Record<"draw_result_tiers" | "draw_game_infos" | "draw_jackpot_snapshots" | "draw_highest_wins", string>
+    Record<
+      "draw_results" | "draw_result_tiers" | "draw_game_infos" | "draw_jackpot_snapshots" | "draw_highest_wins",
+      string
+    >
   >;
 };
 
@@ -136,8 +140,9 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
   });
 
   const from = vi.fn((table: string) => {
-    if (table === "generated_sets") {
+    if (table === "generated_sets" || table === "user_draw_journal") {
       const query = {
+        insert: (data: unknown) => ({ select: () => ({ single: async () => ({ data, error: null }) }) }),
         select: () => query,
         eq: () => query,
         gt: () => query,
@@ -189,7 +194,7 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
       return query;
     }
 
-    if (table === "draw_results") {
+    if (table === "draw_results" || table === "qualified_draw_results") {
       const queryState: { gameId?: string; systemId?: number; dateFrom?: string; dateTo?: string; order?: string } = {};
       let start = 0,
         end: number | undefined;
@@ -243,6 +248,12 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
       return {
         select: vi.fn(() => query),
         upsert: (payload: DrawResult, options?: { ignoreDuplicates?: boolean }) => {
+          if (state.failTables?.draw_results)
+            return {
+              select: () => ({
+                maybeSingle: async () => ({ data: null, error: { message: state.failTables?.draw_results } }),
+              }),
+            };
           const existing = state.results.find(
             (r) => r.game_id === payload.game_id && r.draw_system_id === payload.draw_system_id,
           );
@@ -359,11 +370,24 @@ function createServiceClient(state: MockState, hasPermission: boolean) {
         update: vi.fn((payload: Record<string, unknown>) => ({
           eq: (column: string, value: unknown) => {
             const job = jobs.find((row) => row[column] === value);
-            if (table === "draw_imports" && job) Object.assign(job,payload);
-            return {data:null,error:null,eq: async (key:string, match:unknown) => {
-              if (job && job[key]===match) Object.assign(job,payload);
-              return {data:null,error:null};
-            }};
+            if (table === "draw_imports" && job) Object.assign(job, payload);
+            return {
+              data: null,
+              error: null,
+              eq: (key: string, match: unknown) => {
+                if (job && state.lostJob) job.status = "failed";
+                const matched = job && job[key] === match;
+                if (matched) Object.assign(job, payload);
+                return {
+                  data: null,
+                  error: null,
+                  select: () => ({
+                    single: async () =>
+                      matched ? { data: { id: job.id }, error: null } : { data: null, error: { message: "no rows" } },
+                  }),
+                };
+              },
+            };
           },
         })),
       };
@@ -424,6 +448,35 @@ describe("draws OpenAPI sync routes", () => {
     });
   });
 
+  it("przyjmuje poświadczenie harmonogramu tylko na endpoint synchronizacji we właściwym zakresie", async () => {
+    const serviceClient = createServiceClient(state, true);
+    const scope = "POST /api/draws/sync-current";
+    mockCreateClient.mockImplementation((_url, key, options) => {
+      if (key === "service-role-key") return serviceClient;
+      return {
+        rpc: async (name: string, args: { p_scope: string }) =>
+          name === "get_scheduler_actor" &&
+          args.p_scope === scope &&
+          options.global.headers.Authorization === "Bearer job"
+            ? { data: "user-1" }
+            : { error: { code: "42501" } },
+      };
+    });
+    for (const path of ["import", "sync-jackpots", "sync-current"]) {
+      const req = createJsonRequest(
+        "POST",
+        `/api/draws/${path}`,
+        { date_from: "2026-06-01", date_to: "2026-06-01" },
+        { authorization: "Worker job" },
+      );
+      const { res } = createResponseRecorder();
+      await handleDrawsApiRequest(req, res);
+      expect(res.statusCode, path).toBe(path === "sync-current" ? 200 : 403);
+    }
+    expect(state.imports).toHaveLength(0);
+    expect(state.syncJobs.length).toBeGreaterThan(0);
+  });
+
   async function post(route: string, params = {}) {
     const req = createJsonRequest(
       "POST",
@@ -440,6 +493,58 @@ describe("draws OpenAPI sync routes", () => {
     await handleDrawsApiRequest(req, res);
     return { http: res.statusCode, ...JSON.parse(getBody()) };
   }
+
+  it("generuje liczbę typów, nie liczbę kul w losowaniu, i odrzuca fikcyjny tryb", async () => {
+    Object.assign(state.games[0], {
+      key: "keno",
+      main_numbers_count: 20,
+      main_numbers_min: 1,
+      main_numbers_max: 70,
+      special_numbers_count: 0,
+    });
+    const result = await post("generate", { mode: "anti-popular" });
+    expect(result.http).toBe(201);
+    expect(result.set.main_numbers).toHaveLength(10);
+    expect(Math.min(...result.set.main_numbers)).toBeGreaterThan(31);
+    expect((await post("generate", { mode: "fake" })).http).toBe(400);
+  });
+  it("waliduje wpisy dziennika i zachowuje zerowe kwoty", async () => {
+    Object.assign(state.games[0], {
+      main_numbers_count: 6,
+      main_numbers_min: 1,
+      main_numbers_max: 49,
+      special_numbers_count: 0,
+    });
+    const entry = { title: "Wpis", main_numbers: [1, 2, 3, 4, 5, 6], cost: 0, win_amount: 0 };
+    for (const fields of [
+      { main_numbers: [1, 1, 2, 3, 4, 5] },
+      { cost: -2 },
+      { win_amount: 1.002 },
+      { status: "other" },
+      { play_date: "2026-02-31" },
+      { title: " " },
+    ]) {
+      expect((await post("journal", { ...entry, ...fields })).http).toBe(400);
+    }
+    expect(await post("journal", entry)).toMatchObject({
+      http: 201,
+      entry: { cost: 0, win_amount: 0, user_id: "user-1" },
+    });
+  });
+
+  it("utrwala wielkość próby użytą do generacji w API", async () => {
+    Object.assign(state.games[0], {
+      main_numbers_count: 6,
+      main_numbers_min: 1,
+      main_numbers_max: 49,
+      special_numbers_count: 0,
+    });
+    state.results.forEach((row) => Object.assign(row, { main_numbers: [1, 2, 3, 4, 5, 6] }));
+    expect(await post("generate", { mode: "hot" })).toMatchObject({
+      http: 201,
+      set: { filters_json: { sample_size: 2 } },
+    });
+  });
 
   it.each([
     ["lotto", "Lotto", "LottoPlus", 7352, [9, 15, 17, 24, 42, 44], []],
@@ -518,6 +623,7 @@ describe("draws OpenAPI sync routes", () => {
       for (const output of [
         "bad",
         "null",
+        JSON.stringify({ numbers: [1, 2, 3, 4, 5, 6], narrative: "Zagraj tym zestawem!" }),
         ...[
           [1, 2, 3],
           [1, 1, 2, 3, 4, 5],
@@ -578,28 +684,90 @@ describe("draws OpenAPI sync routes", () => {
     expect(await post("sync-current")).toMatchObject({ status: "completed_with_errors", totals: { failed: 1 } });
   });
 
+  it("liczy doby w Warszawie również przy zmianie czasu i po północy", async () => {
+    const r = await post("trigger-sync", { date_from: "2026-03-28T23:00:00Z", date_to: "2026-03-29T21:59:59Z" });
+    expect(r.status).toBe("completed");
+    expect(fetchResults.mock.calls.map(([p]) => p.drawDateIso)).toEqual(["2026-03-29T12:00:00.000Z"]);
+    fetchResults.mockClear();
+    state.results = [{ ...state.results[0], draw_date: "2026-06-01T22:15:00Z" }];
+    await post("trigger-sync", { date_from: undefined, date_to: "2026-06-02" });
+    expect(fetchResults.mock.calls.map(([p]) => p.drawDateIso)).toEqual(["2026-06-02T12:00:00.000Z"]);
+  });
+  it.each([
+    ["2026-03-29", "2026-03-28T23:15:00Z"],
+    ["2026-10-25", "2026-10-24T22:15:00Z"],
+  ])("traktuje mieszane daty jako ten sam dzień w Warszawie: %s", async (day, instant) => {
+    expect(await post("trigger-sync", { date_from: day, date_to: instant })).toMatchObject({ status: "completed" });
+    expect(fetchResults.mock.calls.map(([p]) => p.drawDateIso)).toEqual([`${day}T12:00:00.000Z`]);
+  });
+  it.each(["trigger-sync", "sync-jackpots"])(
+    "nie potwierdza zakończonego przez inny proces zadania %s",
+    async (route) => {
+      state.lostJob = true;
+      fetchLottoGameInfoMock.mockResolvedValue({ gameType: "Lotto", draws: "wt" });
+      fetchLottoGameJackpotMock.mockResolvedValue({ jackpotValue: 5 });
+      const outcome = await post(route);
+      expect(state.syncJobs[0].status).toBe("failed");
+      expect(outcome.status).not.toBe("completed");
+    },
+  );
+  it("import rozróżnia błędy danych, duplikaty oraz awarię zapisu", async () => {
+    const mapping = { draw_system_id: 0, draw_date: 1, main_numbers: 2 };
+    const valid = ["333", "2026-06-01", "1 2 3 4 5 6"];
+    const result = await post("import", {
+      mapping,
+      rows: [
+        valid,
+        valid,
+        ["334", "2026-06-01", "-1 2 3 4 5 6"],
+        ["335", "2026-02-31", valid[2]],
+        ["336", "2026-06-01", "1 2 3 4 5 6e0"],
+      ],
+    });
+    expect(result).toMatchObject({ status: "completed_with_errors", created: 1, skipped: 1, errors: 3 });
+    expect(state.imports[0]).toMatchObject({ status: "completed_with_errors", error_count: 3 });
+    state.failTables = { draw_results: "internal-db-message" };
+    const failure = await post("import", { mapping, rows: [valid] });
+    expect(failure).toMatchObject({ status: "failed", created: 0, skipped: 0, errors: 1 });
+    expect(JSON.stringify(failure)).not.toContain("internal-db-message");
+    expect((await post("import", { mapping: { ...mapping, draw_date: 0 }, rows: [valid] })).http).toBe(400);
+  });
   it("does not complete CSV import before statistics succeed", async () => {
     computeStats.mockResolvedValueOnce({ data: null, error: { message: "timeout" } });
     const params = {
       rows: [["110", "2026-06-01", "1 2 3 4 5 6"]],
       mapping: { draw_system_id: 0, draw_date: 1, main_numbers: 2 },
     };
-    expect(await post("import", params)).toMatchObject({ http: 500 });
+    expect(await post("import", params)).toMatchObject({
+      http: 500,
+      created: 1,
+      status: "failed",
+      statistics_failed: true,
+    });
     expect(state.imports[0]).toMatchObject({ status: "failed", processed_count: 1 });
-    expect(await post("import", params)).toMatchObject({ http: 200 });
+    expect(await post("import", params)).toMatchObject({
+      http: 200,
+      created: 0,
+      skipped: 1,
+      errors: 0,
+      status: "completed",
+    });
     expect(computeStats.mock.calls).toEqual([["processing"], ["processing"]]);
     expect(state.results).toHaveLength(3);
     expect(state.results[2]).not.toHaveProperty("raw_payload.imported_by");
     expect(state.results[2]).not.toHaveProperty("raw_payload.file");
   });
 
-  it.each(["reviews", "ai/question", "ai/strategies"])("wymaga uprawnień przed odczytem danych dla %s", async (route) => {
-    const authClient = activeDrawsUser("user-1");
-    mockCreateClient.mockImplementation((_url: string, key: string) =>
-      key === "anon-key" ? authClient : createServiceClient(state, false),
-    );
-    expect(await post(route, { consent_given: true })).toMatchObject({ http: 403, code: "forbidden" });
-  });
+  it.each(["reviews", "ai/question", "ai/strategies"])(
+    "wymaga uprawnień przed odczytem danych dla %s",
+    async (route) => {
+      const authClient = activeDrawsUser("user-1");
+      mockCreateClient.mockImplementation((_url: string, key: string) =>
+        key === "anon-key" ? authClient : createServiceClient(state, false),
+      );
+      expect(await post(route, { consent_given: true })).toMatchObject({ http: 403, code: "forbidden" });
+    },
+  );
 
   it("requires draws.sync for /api/draws/sync-prizes", async () => {
     const req = createJsonRequest(
@@ -973,6 +1141,18 @@ describe("draws OpenAPI sync routes", () => {
 
     expect(res.statusCode).toBe(500);
     expect(JSON.parse(getBody())).toMatchObject({ code: "validation_error" });
+  });
+  it.each(["info", "jackpot", "empty"])("nie nadpisuje danych niepełnym odczytem (%s)", async (failure) => {
+    fetchLottoGameInfoMock.mockResolvedValue({ gameType: "Lotto", draws: "wt" });
+    fetchLottoGameJackpotMock.mockResolvedValue({ jackpotValue: 6 });
+    if (failure === "info") fetchLottoGameInfoMock.mockRejectedValueOnce(Error("test-only"));
+    if (failure === "jackpot") fetchLottoGameJackpotMock.mockRejectedValueOnce(Error("test-only"));
+    if (failure === "empty") fetchLottoGameJackpotMock.mockResolvedValueOnce(null);
+    const result = await post("sync-jackpots");
+    expect(state.gameInfos).toEqual([]);
+    expect(state.jackpots).toEqual([]);
+    expect(result).toMatchObject({ status: "completed_with_errors", totals: { failed: 1 } });
+    expect(state.syncJobs[0].status).toBe("failed");
   });
 
   it("syncs highest wins into draw_highest_wins", async () => {

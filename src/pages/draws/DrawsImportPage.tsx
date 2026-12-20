@@ -20,7 +20,7 @@ interface MappingConfig {
 export default function DrawsImportPage() {
   const qc = useQueryClient();
   const { data: games } = useDrawGames();
-  const { data: imports, isLoading: importsLoading } = useDrawImports();
+  const { data: imports, isLoading: importsLoading, isError: importsError } = useDrawImports();
   const [gameId, setGameId] = useState<string>("");
   const [dragOver, setDragOver] = useState(false);
   const [csvData, setCsvData] = useState<{ headers: string[]; rows: string[][] } | null>(null);
@@ -28,15 +28,23 @@ export default function DrawsImportPage() {
   const restoreFileFocus = useRef(false);
   const [mapping, setMapping] = useState<MappingConfig>({ draw_system_id: 0, draw_date: 1, main_numbers: 2 });
   const [importing, setImporting] = useState(false);
-  const [result, setResult] = useState<{ created: number; skipped: number; errors: number; total: number } | null>(
-    null,
-  );
+  const [importError, setImportError] = useState<string | null>(null);
+  const [result, setResult] = useState<{
+    created: number;
+    skipped: number;
+    errors: number;
+    total: number;
+    status: string;
+    statistics_failed?: boolean;
+    error?: string;
+  } | null>(null);
 
   const selectedGameId = gameId || (games?.[0]?.id ?? "");
 
   const handleFile = useCallback((file: File) => {
     if (!file.name.endsWith(".csv")) return;
     setFileName(file.name);
+    setImportError(null);
     setResult(null);
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -77,6 +85,7 @@ export default function DrawsImportPage() {
 
   const clearFile = () => {
     restoreFileFocus.current = true;
+    setImportError(null);
     setCsvData(null);
     setFileName("");
     setResult(null);
@@ -85,12 +94,16 @@ export default function DrawsImportPage() {
   const handleImport = async () => {
     if (!csvData || !selectedGameId) return;
     setImporting(true);
+    setImportError(null);
     setResult(null);
 
     try {
       const { data } = await supabase.auth.getSession();
       const token = data.session?.access_token;
-      if (!token) throw new Error("Brak aktywnej sesji użytkownika.");
+      if (!token) {
+        setImportError("Brak aktywnej sesji. Zaloguj się ponownie.");
+        return;
+      }
       const resp = await fetch("/api/draws/import", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -102,12 +115,21 @@ export default function DrawsImportPage() {
         }),
       });
 
+      if (resp.status === 401) return setImportError("Sesja wygasła. Zaloguj się ponownie.");
+      if (resp.status === 403) return setImportError("Brak uprawnień do importu wyników.");
+      if (resp.status === 400 || resp.status === 422)
+        return setImportError("Nieprawidłowe dane. Sprawdź plik i mapowanie kolumn.");
       const json = await resp.json();
-      if (!resp.ok) throw new Error(json.error || "Błąd importu");
+      if (
+        !["completed", "completed_with_errors", "failed"].includes(json?.status) ||
+        ![json.created, json.total, json.errors, json.skipped].every((n) => Number.isInteger(n) && n >= 0) ||
+        (!resp.ok && json.status !== "failed")
+      )
+        throw new Error("Brak wyniku importu");
       setResult(json);
       if (json.error_details?.length) toast.error(json.error_details.slice(0, 3).join(" · "));
     } catch {
-      setResult({ created: 0, skipped: 0, errors: 1, total: csvData.rows.length });
+      setImportError("Nie udało się potwierdzić importu. Sprawdź historię przed ponowieniem.");
     } finally {
       await invalidateDrawImport(qc);
       setImporting(false);
@@ -325,18 +347,32 @@ export default function DrawsImportPage() {
           </div>
 
           {/* Import result */}
+          {importError && <p role="alert">{importError}</p>}
           {result && (
             <div
-              className={`rounded-xl border p-4 ${result.errors > 0 ? "border-red-200 bg-red-50 dark:bg-red-950 dark:border-red-800" : "border-green-200 bg-green-50 dark:bg-green-950 dark:border-green-800"}`}
+              role={result.status === "completed" ? "status" : "alert"}
+              className={`rounded-xl border p-4 ${result.status !== "completed" ? "border-destructive" : "border-border"}`}
             >
               <div className="flex items-center gap-2 mb-2">
-                {result.errors > 0 ? (
+                {result.status !== "completed" ? (
                   <XCircle className="h-5 w-5 text-red-500" />
                 ) : (
                   <CheckCircle className="h-5 w-5 text-green-500" />
                 )}
-                <span className="font-medium text-sm">Wynik importu</span>
+                <span className="font-medium text-sm">
+                  {result.status === "completed"
+                    ? "Import zakończony"
+                    : result.status === "completed_with_errors"
+                      ? "Import częściowy"
+                      : "Błąd importu"}
+                </span>
               </div>
+              {result.statistics_failed && (
+                <p>
+                  Nie udało się przeliczyć statystyk. Ponów import tego samego pliku. Zapisane wyniki zostaną pominięte.
+                </p>
+              )}
+              {result.error && <p>{result.error}</p>}
               <div className="grid gap-1 text-sm">
                 <div className="flex justify-between">
                   <span>Wierszy łącznie:</span>
@@ -377,7 +413,9 @@ export default function DrawsImportPage() {
               </h3>
             </div>
             <div className="p-4">
-              {importsLoading ? (
+              {importsError ? (
+                <p role="alert">Nie udało się pobrać historii importów.</p>
+              ) : importsLoading ? (
                 <LoadingState title="Historia" />
               ) : !imports?.length ? (
                 <EmptyState

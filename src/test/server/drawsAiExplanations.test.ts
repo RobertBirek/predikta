@@ -163,7 +163,9 @@ describe("draws AI explanations route", () => {
 
   it.each([true, false])("strategy report requires one-time consent (%s)", async (consent) => {
     const req = createReq({
-      days: 7, topic: "comparison", consent_given: consent,
+      days: 7,
+      topic: "comparison",
+      consent_given: consent,
       stats: [{ name: "Pro", size: 6, checks: 10, sets: 2, mean: 1.1, baseline: 0.73, peak: 2 }],
     });
     req.url = "/api/draws/ai/strategies";
@@ -179,6 +181,51 @@ describe("draws AI explanations route", () => {
     }
   });
 
+  it.each([
+    "Gwarantuję wygraną",
+    "Wybierz ten zestaw, zwiększa szanse na wygraną.",
+    "Postaw na liczby 3 i 4",
+    "Gwa\u200brantujemy wygraną!",
+    "Ta metoda daje większą szansę na wygraną.",
+    "www.example.com",
+    "<a href='test'>link</a>",
+    "a".repeat(5001),
+  ])("odrzuca niedozwoloną odpowiedź przed zapisem %#", async (output) => {
+    fetchMock.mockResolvedValueOnce(Response.json({ success: true, output }));
+    const { res, getBody } = createRes();
+    await handleDrawsApiRequest(createReq({}), res);
+    expect(res.statusCode).toBe(502);
+    expect(getBody()).not.toContain(output);
+    expect(serviceRpcMock).not.toHaveBeenCalledWith("log_audit_event_as", expect.anything());
+  });
+  it("przekazuje zgodę i klucz konkretnego żądania, pomija identyfikatory źródła w wiadomościach", async () => {
+    const req = createReq({});
+    req.headers["idempotency-key"] = "one-request";
+    const { res } = createRes();
+    await handleDrawsApiRequest(req, res);
+    expect(res.statusCode).toBe(201);
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(sent).toMatchObject({ consent_given: true, idempotency_key: "one-request" });
+    expect(JSON.stringify(sent.messages)).not.toMatch(/result-1|game-1/);
+  });
+  it("nie zwraca surowego błędu bramy AI", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("sensitive diagnostics", { status: 502 }));
+    const { res, getBody } = createRes();
+    await handleDrawsApiRequest(createReq({}), res);
+    expect(res.statusCode).toBe(502);
+    expect(getBody()).not.toContain("sensitive");
+  });
+  it("dopuszcza informacyjny opis granic analizy", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        output: "Analiza nie zwiększa szans na wygraną. Każdy zestaw jest równie prawdopodobny.",
+      }),
+    );
+    const { res } = createRes();
+    await handleDrawsApiRequest(createReq({}), res);
+    expect(res.statusCode).toBe(201);
+  });
   it("invokes ai-runtime and stores the explanation", async () => {
     const req = createReq({ kind: "result", source_id: "result-1", consent_given: true });
     const { res, getBody } = createRes();

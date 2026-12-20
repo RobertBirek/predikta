@@ -1,4 +1,6 @@
 import { warsawDate, warsawMidnight } from "./calendar";
+import { needsHistory } from "./selection";
+import { requestId } from "@/lib/requestId";
 import { useState } from "react";
 import { summarizePrizes, ticketPrize } from "./ticketPrizes";
 import { TICKET_HISTORY_SIZE, type SavedTicket, type TicketDraw, type TicketGame } from "./ticketChecks";
@@ -150,7 +152,7 @@ export function useDrawResults(
     enabled,
     staleTime: RESULTS_STALE_MS,
     queryFn: async () => {
-      let q = fromDraws<DrawResult[]>("draw_results")
+      let q = fromDraws<DrawResult[]>(includePending ? "draw_results" : "qualified_draw_results")
         .select(RESULT_COLUMNS)
         .order("draw_date", { ascending: false })
         .order("id", { ascending: false })
@@ -411,16 +413,25 @@ export function useDeleteGeneratedSet() {
 export function useGenerateSet() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (params: { game_id: string; mode?: string; numbers: { main: number[]; special: number[] } }) => {
+    mutationFn: async (params: {
+      game_id: string;
+      mode?: string;
+      sample_size?: number;
+      numbers: { main: number[]; special: number[] };
+    }) => {
+      const sample = needsHistory(params.mode) ? params.sample_size : undefined;
+      if (needsHistory(params.mode) && (!sample || !Number.isInteger(sample) || sample < 1 || sample > 200))
+        throw new Error("Nieprawidłowa wielkość próby.");
       const user = (await supabase.auth.getUser()).data.user;
+      if (!user) throw new Error("Brak aktywnej sesji.");
       const { data, error } = await fromDraws<GeneratedSet>("generated_sets")
         .insert({
           game_id: params.game_id,
-          user_id: user!.id,
-          generation_mode: params.mode || "random",
+          user_id: user.id,
+          generation_mode: params.mode || "manual",
           main_numbers: params.numbers.main,
           special_numbers: params.numbers.special,
-          filters_json: {},
+          filters_json: sample ? { sample_size: sample } : {},
           ai_used: false,
           disclaimer_shown: true,
         })
@@ -476,6 +487,7 @@ export function useCreateDrawAiExplanation() {
       const response = await fetch("/api/draws/ai/explanations", {
         method: "POST",
         headers: {
+          "Idempotency-Key": requestId(),
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
@@ -586,8 +598,12 @@ export function useDeleteJournalEntry() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await fromDraws("user_draw_journal").delete().eq("id", id);
-      if (error) throw error;
+      const { data, error } = await fromDraws<{ id: string }>("user_draw_journal")
+        .delete()
+        .eq("id", id)
+        .select("id")
+        .single();
+      if (error || data?.id !== id) throw new Error("Nie potwierdzono usunięcia gry.");
     },
     onSuccess: () =>
       Promise.all([
@@ -661,15 +677,17 @@ export function useDrawSyncJobs(gameId?: string | null) {
 export function useDrawLatestResults(gameId?: string | null, limit = 5) {
   return useQuery({
     queryKey: ["draws", "latest_results", gameId, limit],
+    enabled: !!gameId,
     staleTime: RESULTS_STALE_MS,
     queryFn: async () => {
-      let q = fromDraws<(DrawResult & { draw_games?: { name: string } })[]>("draw_results")
+      const { data, error } = await fromDraws<(DrawResult & { draw_games?: { name: string } })[]>(
+        "qualified_draw_results",
+      )
         .select(RESULT_COLUMNS)
+        .eq("game_id", gameId)
         .order("draw_date", { ascending: false })
         .order("id", { ascending: false })
         .limit(limit);
-      if (gameId) q = q.eq("game_id", gameId);
-      const { data, error } = await q;
       if (error) throw error;
       return reviewedResults(data ?? []);
     },
@@ -958,16 +976,25 @@ export function useDeleteFavorite() {
 }
 
 // ---- Wallet / Transactions ----
-export function useUserTransactions(limit = 50) {
+export function useUserTransactions(limit = 10, offset = 0) {
   return useQuery({
-    queryKey: ["draws", "transactions", limit],
+    queryKey: ["draws", "transactions", limit, offset],
     queryFn: async () => {
-      const { data, error } = await fromDraws<UserDrawTransaction[]>("user_draw_transactions")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(limit);
-      if (error) throw error;
-      return data ?? [];
+      const rows: UserDrawTransaction[] = [];
+      let total: number;
+      do {
+        const { data, error, count } = await fromDraws<UserDrawTransaction[]>("user_draw_transactions")
+          .select("*", { count: "exact" })
+          .in("category", ["deposit", "withdrawal"])
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(offset + rows.length, offset + limit - 1);
+        if (error || count == null || !data || (!data.length && offset + rows.length < count))
+          throw new Error("Nie udało się pobrać historii transakcji.");
+        total = count;
+        rows.push(...data);
+      } while (rows.length < limit && offset + rows.length < total);
+      return { rows, total };
     },
   });
 }
@@ -1007,8 +1034,12 @@ export function useDeleteUserTransaction() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await fromDraws("user_draw_transactions").delete().eq("id", id);
-      if (error) throw error;
+      const { data, error } = await fromDraws<{ id: string }>("user_draw_transactions")
+        .delete()
+        .eq("id", id)
+        .select("id")
+        .single();
+      if (error || data?.id !== id) throw new Error("Nie potwierdzono usunięcia transakcji.");
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["draws", "transactions"] });
@@ -1139,25 +1170,13 @@ export function useToggleDrawSubscription() {
     mutationFn: async (params: { game_id: string; notify_new_results: boolean; notify_jackpots?: boolean }) => {
       const user = (await supabase.auth.getUser()).data.user;
       if (!user?.id) throw new Error("Brak zalogowanego użytkownika");
-      const existing = await fromDraws<{ id: string }>("draw_user_subscriptions")
+      const { data, error } = await supabase
+        .from("draw_user_subscriptions")
+        .upsert({ ...params, user_id: user.id }, { onConflict: "user_id,game_id" })
         .select("id")
-        .eq("user_id", user.id)
-        .eq("game_id", params.game_id)
-        .maybeSingle();
-      if (existing?.data) {
-        const { error } = await fromDraws("draw_user_subscriptions")
-          .update({ notify_new_results: params.notify_new_results, notify_jackpots: params.notify_jackpots ?? false })
-          .eq("id", existing.data.id);
-        if (error) throw error;
-      } else {
-        const { error } = await fromDraws("draw_user_subscriptions").insert({
-          user_id: user.id,
-          game_id: params.game_id,
-          notify_new_results: params.notify_new_results,
-          notify_jackpots: params.notify_jackpots ?? false,
-        });
-        if (error) throw error;
-      }
+        .single();
+      if (error) throw error;
+      if (!data?.id) throw new Error("Nie potwierdzono zapisu subskrypcji.");
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["draws", "subscription"] }),
   });
@@ -1172,7 +1191,7 @@ export function useDrawDay(game: string, day: string) {
       const start = new Date(day);
       const end = new Date(start);
       end.setUTCDate(end.getUTCDate() + 1);
-      const { data, error, count } = await fromDraws<TicketDraw[]>("draw_results")
+      const { data, error, count } = await fromDraws<TicketDraw[]>("qualified_draw_results")
         .select(HIT_FIELDS, { count: "exact" })
         .eq("game_id", game)
         .gte("draw_date", warsawMidnight(start))

@@ -1,4 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { randomUUID } from "node:crypto";
+import { isAdult } from "../../src/lib/adult";
+import { z } from "zod";
 
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 
@@ -60,6 +63,52 @@ function createServiceClient(runtimeConfig: BootstrapRuntimeConfig): SupabaseCli
       autoRefreshToken: false,
     },
   });
+}
+
+async function readSessionPolicy(config: BootstrapRuntimeConfig, token: string) {
+  const client = createClient(serverSupabaseUrl(config), config.anon_key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { data, error, status } = await client.rpc("get_session_policy");
+  if (status === 401) throw new ApiError(401, "unauthorized", "Sesja wygasła.");
+  if (status === 403) throw new ApiError(403, "forbidden", "Odmowa dostępu.");
+  if (
+    error ||
+    typeof data?.required !== "boolean" ||
+    typeof data?.enabled !== "boolean" ||
+    typeof data?.verified !== "boolean" ||
+    typeof data?.age_required !== "boolean" ||
+    (data.required && !data.enabled)
+  ) {
+    throw new ApiError(503, "policy_unavailable", "Nie udało się sprawdzić wymagań sesji.");
+  }
+  return data;
+}
+
+// API korzystające z service_role musi sprawdzić politykę w kontekście
+// podpisanego JWT, zanim przekaże żądanie do modułu wykonującego operację.
+export async function requireSessionPolicy(req: IncomingMessage): Promise<void> {
+  const token = parseBearerToken(req.headers.authorization);
+  if (!token || req.method === "OPTIONS") return;
+  const path = normalizePath(req);
+  if (
+    [
+      "/api/auth/login",
+      "/api/auth/register",
+      "/api/auth/forgot-password",
+      "/api/auth/confirm-age",
+      "/api/auth/contact",
+      "/api/auth/newsletter",
+      "/api/auth/newsletter/confirm",
+      "/api/api-keys/verify",
+      "/api/bootstrap/status",
+    ].includes(path)
+  )
+    return;
+  const data = await readSessionPolicy(await loadRuntimeConfig(), token);
+  if (data.age_required) throw new ApiError(403, "age_confirmation_required", "Potwierdź pełnoletność.");
+  if (data.required && !data.verified) throw new ApiError(403, "mfa_required", "Potwierdź sesję kodem TOTP.");
 }
 
 function isLoginAllowed(profile: AuthProfileState | null | undefined): boolean {
@@ -310,7 +359,7 @@ async function handleRegister(req: IncomingMessage, res: ServerResponse): Promis
   const serviceClient = createServiceClient(runtimeConfig);
   const requiredLegalDocuments = await loadRequiredLegalDocuments(serviceClient);
   validateAcceptedLegalDocuments(requiredLegalDocuments, acceptedLegalDocuments);
-  if (body.ageConfirmed !== true) {
+  if (body.ageConfirmed !== true || !isAdult(body.birthDate)) {
     throw new ApiError(400, "age_confirmation_required", "Potwierdź, że masz ukończone 18 lat.");
   }
 
@@ -365,6 +414,28 @@ async function handleForgotPassword(req: IncomingMessage, res: ServerResponse): 
   writeJson(req, res, 200, { success: true });
 }
 
+async function handleConfirmAge(req: IncomingMessage, res: ServerResponse) {
+  const token = parseBearerToken(req.headers.authorization);
+  if (!token) throw new ApiError(401, "unauthorized", "Wymagane logowanie.");
+  const config = await loadRuntimeConfig();
+  const { data, error } = await createAuthClient(config).auth.getUser(token);
+  if (error || !data.user) throw new ApiError(401, "unauthorized", "Sesja wygasła.");
+  if (!(await applyAuthRateLimit(req, res, config, "auth.confirm_age", data.user.id, 600, 5))) return;
+  const body = await readLimitedJsonBody(req);
+  if (body.ageConfirmed !== true || !isAdult(body.birthDate)) {
+    throw new ApiError(400, "age_confirmation_required", "Potwierdź, że masz ukończone 18 lat.");
+  }
+  const policy = await readSessionPolicy(config, token);
+  if (!policy.age_required) return writeJson(req, res, 200, { ok: true });
+  const result = await createServiceClient(config)
+    .from("registration_age_attestations")
+    .upsert({ user_id: data.user.id }, { onConflict: "user_id", ignoreDuplicates: true });
+  if (result.error) {
+    throw new ApiError(503, "age_attestation_write_failed", "Nie udało się potwierdzić wieku.");
+  }
+  writeJson(req, res, 200, { ok: true });
+}
+
 async function requireErasureMfa(service: SupabaseClient, auth: SupabaseClient["auth"], token: string, user: User) {
   // process_account_erasure only admits super_admin, so either policy applies.
   const keys = ["mfa_enforced_for_all", "mfa_enforced_for_admins"];
@@ -373,11 +444,12 @@ async function requireErasureMfa(service: SupabaseClient, auth: SupabaseClient["
   if (
     error ||
     !Array.isArray(settings) ||
+    settings.length !== keys.length ||
+    !keys.every((key) => settings.some((row) => row?.key === key)) ||
     settings.some((row) => !keys.includes(row?.key) || ![true, false, "true", "false"].includes(row.value))
   ) {
     throw unavailable;
   }
-  // Unconfigured flags have no rows until first saved.
   if (!settings.some(({ value }) => value === true || value === "true")) return;
 
   const required = new ApiError(403, "mfa_required", "Wymagane potwierdzenie sesji kodem TOTP.");
@@ -442,6 +514,47 @@ async function handleErasure(req: IncomingMessage, res: ServerResponse) {
   writeJson(req, res, 200, { erased: true });
 }
 
+const emailAddress = z.string().trim().max(254).email().toLowerCase();
+const messageSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  email: emailAddress.or(z.literal("")),
+  subject: z.string().trim().max(200).default(""),
+  message: z.string().trim().min(1).max(10000),
+});
+
+async function handlePublicForm(req: IncomingMessage, res: ServerResponse, path: string) {
+  const config = await loadRuntimeConfig();
+  if (!(await applyAuthRateLimit(req, res, config, path, `ip:${getRequestIp(req)}`, 600, 10))) return;
+  const body = await readLimitedJsonBody(req);
+  const db = createServiceClient(config);
+  const invalid = new ApiError(400, "invalid_form", "Sprawdź dane formularza lub link potwierdzający.");
+  const failed = new ApiError(503, "submission_failed", "Nie udało się zapisać zgłoszenia.");
+  if (path === "/api/auth/contact") {
+    const form = messageSchema.safeParse(body);
+    if (!form.success) throw invalid;
+    const { error } = await db.from("contact_submissions").insert(form.data);
+    if (error) throw failed;
+  } else if (path === "/api/auth/newsletter") {
+    const email = emailAddress.safeParse(body.email);
+    if (!email.success) throw invalid;
+    const base = process.env.APP_BASE_URL?.trim();
+    if (!base || !/^https?:\/\//i.test(base)) throw failed;
+    const { error } = await db.rpc("request_newsletter", {
+      _email: email.data,
+      _token: randomUUID(),
+      _origin: new URL(base).origin,
+    });
+    if (error) throw failed;
+  } else {
+    const token = z.string().uuid().safeParse(body.token);
+    if (!token.success) throw invalid;
+    const { data, error } = await db.rpc("confirm_newsletter", { _token: token.data });
+    if (error) throw failed;
+    if (data !== true) throw invalid;
+  }
+  writeJson(req, res, 200, { ok: true });
+}
+
 export async function handleAuthApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const path = normalizePath(req);
   if (!path.startsWith("/api/auth")) {
@@ -454,8 +567,21 @@ export async function handleAuthApiRequest(req: IncomingMessage, res: ServerResp
   }
 
   try {
+    if (
+      req.method === "POST" &&
+      ["/api/auth/newsletter", "/api/auth/newsletter/confirm", "/api/auth/contact"].includes(path)
+    ) {
+      await handlePublicForm(req, res, path);
+      return true;
+    }
+
     if (req.method === "POST" && path === "/api/auth/erase-account") {
       await handleErasure(req, res);
+      return true;
+    }
+
+    if (req.method === "POST" && path === "/api/auth/confirm-age") {
+      await handleConfirmAge(req, res);
       return true;
     }
 

@@ -66,6 +66,7 @@ describe("DrawsAiPage", () => {
 
     expect(screen.getByText("AI dla losowań")).toBeInTheDocument();
     expect(screen.getByText("Zgoda AI")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /kontekstu wybranego wyniku/ })).not.toBeInTheDocument();
     expect(screen.getByText("Wyjaśnienie AI")).toBeInTheDocument();
     expect(screen.getAllByText("Gra testowa").length).toBeGreaterThan(1);
   });

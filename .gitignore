@@ -13,6 +13,7 @@ dist-ssr
 playwright-report
 test-results
 *.tsbuildinfo
+__pycache__/
 *.local
 .env
 .env.build
@@ -34,8 +35,8 @@ deploy/compose.override.yaml
 *.sw?
 .runtime/
 .opencode/*
-!.opencode/agent/
-!.opencode/command/
+!.opencode/agents/
+!.opencode/commands/
 !.opencode/skills/
 .opencode/skills/*
 !.opencode/skills/predikta-*/

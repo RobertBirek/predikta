@@ -101,6 +101,7 @@ export default function AdminLayout() {
           <main className="flex-1 p-4 md:p-6">
             <AnnouncementBanner />
             <Outlet />
+            <SiteLinks />
           </main>
           <GlobalSearch />
           <QuickActionsToolbar />
@@ -109,3 +110,4 @@ export default function AdminLayout() {
     </SidebarProvider>
   );
 }
+import SiteLinks from "@/components/SiteLinks";

@@ -2,7 +2,8 @@ import { LabOverview } from "@/components/draws/LabOverview";
 import { StrategyLab } from "@/components/draws/StrategyLab";
 import { DrawReport } from "@/components/draws/DrawReport";
 import { PeriodAnalysis } from "@/components/draws/PeriodAnalysis";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useDrawGames, useDrawResults } from "@/features/domains/draws/hooks";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -45,12 +46,16 @@ function computeDrawGaps(gameId: string): Promise<RpcResponse<DrawGapsResponse>>
 }
 
 export default function DrawsAnalyticsLabPage() {
-  const { data: games } = useDrawGames();
+  const { data: games, isError: gamesError } = useDrawGames();
   const [gameId, setGameId] = useState<string | null>(null);
   const [simCount, setSimCount] = useState(1000);
   const [tab, setTab] = useState("randomness");
 
-  const { data: results, isLoading } = useDrawResults(gameId, 200, 0);
+  const {
+    data: results,
+    isLoading,
+    isError,
+  } = useDrawResults(gameId, 200, 0, null, null, false, { enabled: !!gameId });
   const game = games?.find((g: { id: string }) => g.id === gameId);
 
   const allDraws = useMemo(() => (results?.data ?? []) as AnalyticsDraw[], [results]);
@@ -65,17 +70,27 @@ export default function DrawsAnalyticsLabPage() {
   }, [game, allDraws]);
 
   const chi2 = useMemo(() => {
-    if (!freqData.length) return null;
+    const k = allDraws[0]?.main_numbers.length;
+    if (
+      !freqData.length ||
+      !k ||
+      k >= freqData.length ||
+      freqData[0].expected < 5 ||
+      allDraws.some((d) => d.main_numbers.length !== k || new Set(d.main_numbers).size !== k)
+    )
+      return null;
     return chiSquareTest(
       freqData.map((f) => f.observed),
       freqData.map((f) => f.expected),
+      k,
     );
-  }, [freqData]);
+  }, [freqData, allDraws]);
 
   const runs = useMemo(() => {
     const sums = allDraws.map((d) => d.main_numbers.reduce((a: number, b: number) => a + b, 0));
     if (sums.length < 10) return null;
-    return runsTest(sums);
+    const result = runsTest(sums);
+    return Math.min(result.n1, result.n2) >= 10 ? result : null;
   }, [allDraws]);
 
   const autoCorr = useMemo(() => {
@@ -86,27 +101,27 @@ export default function DrawsAnalyticsLabPage() {
 
   const ent = useMemo(() => {
     const allNumbers = allDraws.flatMap((d) => d.main_numbers);
-    if (!allNumbers.length) return null;
-    return entropy(allNumbers, 10);
-  }, [allDraws]);
+    if (!allNumbers.length || !game) return null;
+    return entropy(allNumbers, game.main_numbers_max - game.main_numbers_min + 1);
+  }, [allDraws, game]);
 
   const pairData = useMemo(() => {
-    if (!game || !allDraws.length) return [];
+    if (tab !== "pairs" || !game || !allDraws.length) return [];
     return pairFrequency(
       allDraws.map((d) => d.main_numbers),
       game.main_numbers_min,
       game.main_numbers_max,
     );
-  }, [game, allDraws]);
+  }, [game, allDraws, tab]);
 
   const tripleData = useMemo(() => {
-    if (!game || !allDraws.length) return [];
+    if (tab !== "pairs" || !game || !allDraws.length) return [];
     return tripleFrequency(
       allDraws.map((d) => d.main_numbers),
       game.main_numbers_min,
       game.main_numbers_max,
     );
-  }, [game, allDraws]);
+  }, [game, allDraws, tab]);
 
   const [selectedDrawIdx, setSelectedDrawIdx] = useState(0);
   const similarDraws = useMemo(() => {
@@ -145,7 +160,7 @@ export default function DrawsAnalyticsLabPage() {
       .map((draw) => Number(draw.draw_system_id))
       .filter((drawSystemId) => Number.isFinite(drawSystemId));
     if (ids.length < 10) return null;
-    return modulusTest(ids, 20);
+    return modulusTest(ids, Math.min(20, Math.floor(ids.length / 5)));
   }, [allDraws]);
 
   const handleSimulate = () => {
@@ -160,20 +175,15 @@ export default function DrawsAnalyticsLabPage() {
     setSimResult(result);
   };
 
-  // Gap analysis data
-  const [gapData, setGapData] = useState<Record<string, { gaps_ago: number; status: string; count: number }> | null>(
-    null,
-  );
-  const [gapLoading, setGapLoading] = useState(false);
-
-  useEffect(() => {
-    if (!gameId || tab !== "gaps") return;
-    setGapLoading(true);
-    computeDrawGaps(gameId).then(({ data, error }) => {
-      if (!error && data) setGapData(data);
-      setGapLoading(false);
-    });
-  }, [gameId, tab]);
+  const { data: gapData, isLoading: gapLoading } = useQuery({
+    queryKey: ["draws", "gaps", "numbers", gameId],
+    enabled: !!gameId && tab === "gaps",
+    queryFn: async () => {
+      const { data, error } = await computeDrawGaps(gameId!);
+      if (error || !data) throw new Error("Nie udało się obliczyć odstępów.");
+      return data;
+    },
+  });
 
   return (
     <div className="space-y-4">
@@ -213,6 +223,7 @@ export default function DrawsAnalyticsLabPage() {
             aria-pressed={gameId === g.id}
             onClick={() => {
               setGameId(g.id);
+              setSelectedDrawIdx(0);
               setSimResult(null);
             }}
             className={`px-3 py-1 rounded text-sm ${gameId === g.id ? "bg-primary text-primary-foreground" : "bg-muted"}`}
@@ -222,10 +233,13 @@ export default function DrawsAnalyticsLabPage() {
         ))}
       </div>
 
-      {!gameId ? (
+      {gamesError || isError ? (
+        <p role="alert">Nie udało się pobrać danych do analizy.</p>
+      ) : !gameId ? (
         <LabOverview
           openGame={(id) => {
             setGameId(id);
+            setSelectedDrawIdx(0);
             setSimResult(null);
             setTab("strategies");
             window.scrollTo({ top: 0 });
@@ -280,6 +294,12 @@ export default function DrawsAnalyticsLabPage() {
           </TabsContent>
           {/* Randomness tests */}
           <TabsContent value="randomness" className="space-y-4 mt-2">
+            <p className="text-sm">
+              Próba: {allDraws.length} najnowszych zakwalifikowanych losowań (limit 200). Test χ² uwzględnia losowanie
+              bez zwracania. Wartości p są przybliżone.
+            </p>
+            {!chi2 && <p>Za mało danych do testu χ² lub różne rozmiary losowań.</p>}
+            {!runs && <p>Test serii wymaga co najmniej 10 sum powyżej średniej i 10 pozostałych.</p>}
             {chi2 && (
               <div className="rounded-xl border p-4">
                 <h3 className="font-medium mb-3">Test chi-kwadrat (χ²)</h3>
@@ -301,8 +321,8 @@ export default function DrawsAnalyticsLabPage() {
                 </div>
                 <p className="text-sm text-muted-foreground">
                   {chi2.pValue > 0.05
-                    ? "Brak podstaw do odrzucenia hipotezy o losowości — rozkład liczb jest zgodny z rozkładem jednostajnym."
-                    : "Uwaga: wyniki sugerują odchylenie od rozkładu jednostajnego. Może to być fluktuacja statystyczna, nie bias."}
+                    ? "W próbie nie wykryto istotnej różnicy częstości względem rozkładu jednostajnego."
+                    : "Częstości w próbie odbiegają od rozkładu jednostajnego. Taki wynik może wystąpić losowo."}
                 </p>
               </div>
             )}
@@ -379,9 +399,6 @@ export default function DrawsAnalyticsLabPage() {
                     {Math.log2((game?.main_numbers_max ?? 49) - (game?.main_numbers_min ?? 1) + 1).toFixed(2)}
                   </strong>
                   .
-                  {ent / Math.log2((game?.main_numbers_max ?? 49) - (game?.main_numbers_min ?? 1) + 1) > 0.9
-                    ? " Wysoka entropia potwierdza równomierny rozkład."
-                    : ""}
                 </p>
               </div>
             )}
@@ -485,7 +502,10 @@ export default function DrawsAnalyticsLabPage() {
                 <select
                   id="simulation-count"
                   value={simCount}
-                  onChange={(e) => setSimCount(Number(e.target.value))}
+                  onChange={(e) => {
+                    setSimCount(Number(e.target.value));
+                    setSimResult(null);
+                  }}
                   className="px-2 py-1 rounded border text-sm bg-background"
                 >
                   <option value={100}>100</option>
@@ -607,12 +627,15 @@ export default function DrawsAnalyticsLabPage() {
               <h3 className="font-medium mb-1">
                 🔢 drawSystemId modulo X <span className="text-xs text-muted-foreground">★★☆☆☆</span>
               </h3>
-              <p className="text-xs text-muted-foreground mb-3">Czy istnieje cykl X, który koreluje z wynikami?</p>
+              <p className="text-xs text-muted-foreground mb-3">
+                Rozkład reszt z dzielenia identyfikatorów losowań. Test dotyczy numeracji. Próg po korekcie
+                Bonferroniego: 0,05 podzielone przez liczbę testów.
+              </p>
               {modData ? (
                 <div className="space-y-1">
-                  {modData.filter((m) => m.pValue < 0.05).slice(0, 5).length > 0 ? (
+                  {modData.some((m) => m.pValue < 0.05 / modData.length) ? (
                     modData
-                      .filter((m) => m.pValue < 0.05)
+                      .filter((m) => m.pValue < 0.05 / modData.length)
                       .slice(0, 5)
                       .map((m) => (
                         <div key={m.mod} className="flex justify-between text-sm py-1 border-b last:border-0">
@@ -623,7 +646,7 @@ export default function DrawsAnalyticsLabPage() {
                         </div>
                       ))
                   ) : (
-                    <p className="text-sm text-muted-foreground">Brak istotnych cykli w zakresie 2–20.</p>
+                    <p className="text-sm text-muted-foreground">Brak istotnych odchyleń w badanej numeracji.</p>
                   )}
                 </div>
               ) : (
@@ -642,7 +665,7 @@ export default function DrawsAnalyticsLabPage() {
               </h3>
               <p className="text-xs text-muted-foreground mb-4">
                 Ile losowań upłynęło od ostatniego wystąpienia każdej liczby. Im wyższa wartość, tym dłużej liczba nie
-                padała. "Cold" = 16+ losowań temu, "Normal" = 4-15, "Hot" = ostatnie 3.
+                padała. Pełna historia po weryfikacji. „Cold” = 16 i więcej, „Normal” = 3–15, „Hot” = 0–2.
               </p>
 
               {gapLoading ? (
@@ -666,7 +689,9 @@ export default function DrawsAnalyticsLabPage() {
                             }`}
                           >
                             <span className="font-bold">{num}</span>
-                            <span className="ml-2 text-xs opacity-75">{item.gaps_ago} los.</span>
+                            <span className="ml-2 text-xs opacity-75">
+                              {item.gaps_ago < 0 ? "Brak wystąpień" : `${item.gaps_ago} los.`}
+                            </span>
                           </div>
                         ))}
                     </div>
@@ -676,6 +701,7 @@ export default function DrawsAnalyticsLabPage() {
                     <ResponsiveContainer width="100%" height="100%">
                       <RechartBar
                         data={Object.entries(gapData)
+                          .filter(([, item]) => item.gaps_ago >= 0)
                           .map(([num, item]) => ({ name: num, gap: item.gaps_ago, status: item.status }))
                           .sort((a, b) => b.gap - a.gap)}
                         margin={{ top: 4, right: 4, left: -8, bottom: 0 }}
@@ -705,14 +731,14 @@ export default function DrawsAnalyticsLabPage() {
                       <div className="text-xs text-red-600/60">liczb</div>
                     </div>
                     <div className="rounded-lg bg-muted p-3">
-                      <div className="text-xs text-muted-foreground font-medium">Normal (4-15 los.)</div>
+                      <div className="text-xs text-muted-foreground font-medium">Normal (3–15 los.)</div>
                       <div className="text-xl font-bold">
                         {Object.values(gapData).filter((g) => g.status === "normal").length}
                       </div>
                       <div className="text-xs text-muted-foreground/60">liczb</div>
                     </div>
                     <div className="rounded-lg bg-green-50 dark:bg-green-950 p-3 border border-green-200">
-                      <div className="text-xs text-green-600 dark:text-green-400 font-medium">Hot (0-3 los.)</div>
+                      <div className="text-xs text-green-600 dark:text-green-400 font-medium">Hot (0–2 los.)</div>
                       <div className="text-xl font-bold text-green-700 dark:text-green-300">
                         {Object.values(gapData).filter((g) => g.status === "hot").length}
                       </div>
@@ -721,7 +747,7 @@ export default function DrawsAnalyticsLabPage() {
                   </div>
                 </>
               ) : (
-                <p className="text-sm text-muted-foreground">Wybierz grę aby zobaczyć analizę odstępów.</p>
+                <p role="alert">Nie udało się obliczyć odstępów.</p>
               )}
             </div>
           </TabsContent>

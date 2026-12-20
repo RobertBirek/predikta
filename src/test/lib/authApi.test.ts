@@ -54,12 +54,13 @@ describe("authApi", () => {
       email: "jan@example.com",
       password: "secret",
       ageConfirmed: true,
+      birthDate: "2000-02-29",
       origin: "https://app.example.com",
       acceptedLegalDocuments: [{ document_key: "terms", version: "1" }],
     });
 
     expect(fetchMock).toHaveBeenCalledWith("/api/auth/register", expect.objectContaining({ method: "POST" }));
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ ageConfirmed: true });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ ageConfirmed: true, birthDate: "2000-02-29" });
     expect(mockSetSession).toHaveBeenCalledWith({ access_token: "register-access", refresh_token: "register-refresh" });
     expect(result.user).toEqual({ id: "user-2" });
   });

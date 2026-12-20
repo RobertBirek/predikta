@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { decryptArchiveFile } from "../../server/backups/archive-crypto";
 import { BackupsService } from "../../server/backups/service";
@@ -69,6 +69,84 @@ function createBackupClient(): SupabaseClient {
 }
 
 describe("eksport archiwum backupu", () => {
+  it("odmowa ustawienia nowej kopii nie pozostawia pary wersji bez domyślnej", async () => {
+    let active = "old";
+    const row = { id: "next", app_version: "1", db_schema_version: "db" };
+    const failure = { data: null, error: { code: "23514", message: "write failed" } };
+    const query = {
+      select: () => query,
+      maybeSingle: async () => ({ data: row, error: null }),
+      eq: () => query,
+      update: ({ is_default_template }: { is_default_template: boolean }) => {
+        if (!is_default_template) active = "";
+        return query;
+      },
+      single: async () => failure,
+    };
+    const client = { from: () => query, rpc: async () => failure } as unknown as SupabaseClient;
+    await expect(
+      new BackupsService(tmpdir()).setDefaultTemplate({
+        backupId: row.id,
+        actorUserId: "admin",
+        appVersion: "1",
+        currentSchemaVersion: "db",
+        serviceClient: client,
+      }),
+    ).rejects.toMatchObject({ code: "backup_default_set_failed" });
+    expect(active).toBe("old");
+  });
+  it("zleca atomową zmianę wersji i audyt; brak wyniku lub usunięcie celu oznacza błąd", async () => {
+    const row = { id: "target", app_version: "1", db_schema_version: "db", is_default_template: false };
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { ...row, is_default_template: true }, error: null })
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: null, error: { code: "P0002" } });
+    const client = {
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }) }),
+      rpc,
+    } as unknown as SupabaseClient;
+    const service = new BackupsService(tmpdir());
+    const input = {
+      backupId: row.id,
+      actorUserId: "admin",
+      appVersion: "1",
+      currentSchemaVersion: "db",
+      serviceClient: client,
+    };
+    expect((await service.setDefaultTemplate(input)).backup).toMatchObject({ id: "target", is_default_template: true });
+    expect(rpc).toHaveBeenCalledWith("set_default_backup_template", {
+      p_backup_id: "target",
+      p_actor: "admin",
+      p_app_version: "1",
+      p_db_schema_version: "db",
+      p_ip: null,
+      p_user_agent: null,
+    });
+    await expect(service.setDefaultTemplate(input)).rejects.toMatchObject({ code: "backup_default_set_failed" });
+    await expect(service.setDefaultTemplate(input)).rejects.toMatchObject({ status: 409 });
+  });
+  it("przekazuje źródło retencji i chroni szablon domyślny przed usunięciem", async () => {
+    const row = { id: "test", is_default_template: true, source_kind: "runtime", storage_path: "test.tar.gz" };
+    const client = {
+      from: () => ({
+        select: () => ({
+          order: async () => ({ data: [row], error: null }),
+          eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    const service = new BackupsService(tmpdir());
+    const list = await service.listBackups({ appVersion: "test", currentSchemaVersion: null, serviceClient: client });
+    expect(list.backups[0]).toMatchObject({ source_kind: "runtime" });
+    await expect(
+      service.deleteBackup({ backupId: row.id, actorUserId: "test", serviceClient: client }),
+    ).rejects.toMatchObject({ code: "backup_protected" });
+    row.is_default_template = false;
+    await expect(
+      service.deleteBackup({ backupId: row.id, actorUserId: "test", serviceClient: client, scheduledOnly: true }),
+    ).rejects.toMatchObject({ code: "backup_protected" });
+  });
   it("nie umieszcza katalogu staging storage-files w wyprodukowanym archiwum zewnętrznym", async () => {
     const directory = mkdtempSync(join(tmpdir(), "predikta-backup-export-"));
     const binDirectory = join(directory, "bin");
@@ -103,8 +181,10 @@ describe("eksport archiwum backupu", () => {
         actorUserId: "00000000-0000-4000-8000-000000000002",
         appVersion: "test",
         currentSchemaVersion: "20260822000000",
+        label: "automatyczny backup nocny",
         serviceClient: createBackupClient(),
       });
+      expect(backup.backup_key).not.toMatch(/^automatyczny-backup-nocny_/);
       await decryptArchiveFile(backup.storage_path, decryptedArchive, signingKey);
       const entries = execFileSync("tar", ["-tzf", decryptedArchive], { encoding: "utf8" }).split("\n").filter(Boolean);
       const normalizedEntries = entries.map((entry) => entry.replace(/^(?:\.\/)+/, "").replace(/\/$/, ""));
@@ -179,6 +259,7 @@ describe("eksport archiwum backupu", () => {
         appVersion: "test",
         currentSchemaVersion: "20260822000000",
         label: "live-like-label",
+        sourceKind: "scheduled",
         restoreProfile: "scratch_full_v1",
         serviceClient: createBackupClient(),
       });

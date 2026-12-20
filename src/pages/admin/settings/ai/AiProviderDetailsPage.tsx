@@ -117,7 +117,9 @@ export default function AiProviderDetailsPage() {
         .then((res) => {
           queryClient.invalidateQueries({ queryKey: ['ai-providers', providerId] });
           const r = res as { models_added?: number; models_updated?: number };
-          notify.success(`Synchronizacja ukończona. Nowe: ${r.models_added ?? 0}, zaktualizowane: ${r.models_updated ?? 0}.`);
+          notify.success(
+            `Synchronizacja ukończona. Nowe: ${r.models_added ?? 0}, zaktualizowane: ${r.models_updated ?? 0}.`,
+          );
         })
         .catch((e: Error) => notify.error(`Błąd synchronizacji: ${e.message}`))
         .finally(() => setSyncing(false));
@@ -150,7 +152,9 @@ export default function AiProviderDetailsPage() {
         if (r.error_code === 'not_supported') {
           notify.info(`Cennik nie jest dostępny dla tego typu providera.`);
         } else {
-          notify.success(`Cennik zsynchronizowany. Nowe: ${r.pricing_added ?? 0}, zaktualizowane: ${r.pricing_updated ?? 0}.`);
+          notify.success(
+            `Cennik zsynchronizowany. Nowe: ${r.pricing_added ?? 0}, zaktualizowane: ${r.pricing_updated ?? 0}.`,
+          );
         }
       })
       .catch((e: Error) => notify.error(`Błąd synchronizacji cennika: ${e.message}`))
@@ -178,7 +182,10 @@ export default function AiProviderDetailsPage() {
     );
   }
 
-  const confirmMeta: Record<CriticalType, { title: string; description: string; label: string; variant: 'default' | 'destructive' }> = {
+  const confirmMeta: Record<
+    CriticalType,
+    { title: string; description: string; label: string; variant: 'default' | 'destructive' }
+  > = {
     delete: {
       title: 'Usunąć providera AI?',
       description: `Provider „${provider.name}" wraz z konfiguracją, modelami i cennikiem zostanie trwale usunięty. Operacja jest nieodwracalna.`,
@@ -213,7 +220,10 @@ export default function AiProviderDetailsPage() {
             {(canManage || canTest || canSync || canDelete) && (
               <>
                 {canManage && (
-                  <Button variant="outline" onClick={() => navigate(`/admin/settings/ai/providers/${provider.id}/edit`)}>
+                  <Button
+                    variant="outline"
+                    onClick={() => navigate(`/admin/settings/ai/providers/${provider.id}/edit`)}
+                  >
                     <Pencil className="mr-2 h-4 w-4" /> Edytuj
                   </Button>
                 )}
@@ -235,7 +245,8 @@ export default function AiProviderDetailsPage() {
                           <RefreshCw className="mr-2 h-4 w-4" /> {syncing ? 'Synchronizacja…' : 'Synchronizuj modele'}
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={handleSyncPricing} disabled={syncingPricing}>
-                          <RefreshCw className="mr-2 h-4 w-4" /> {syncingPricing ? 'Synchronizacja cennika…' : 'Synchronizuj cennik'}
+                          <RefreshCw className="mr-2 h-4 w-4" />{' '}
+                          {syncingPricing ? 'Synchronizacja cennika…' : 'Synchronizuj cennik'}
                         </DropdownMenuItem>
                       </>
                     )}
@@ -271,10 +282,10 @@ export default function AiProviderDetailsPage() {
         </StatTile>
         <StatTile label="Wykorzystanie budżetu">
           <BudgetUsageBar
-            used={provider.budget_used}
-            budget={provider.budget_monthly}
+            used={provider.budget_monthly_pln > 0 ? provider.budget_used_pln : provider.budget_used}
+            budget={provider.budget_monthly_pln || provider.budget_monthly}
             threshold={provider.budget_warning_threshold}
-            currency={provider.default_currency}
+            currency={provider.budget_monthly_pln > 0 ? 'PLN' : provider.default_currency}
             compact
           />
         </StatTile>
@@ -344,7 +355,8 @@ export default function AiProviderDetailsPage() {
               <Row label="Tryb po przekroczeniu" value={BUDGET_OVERFLOW_LABELS[provider.budget_overflow_mode]} />
             </div>
             <p className="mt-3 rounded-md border border-amber-300/40 bg-amber-50/40 p-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-              Twardy limit zostanie wykorzystany przez przyszłe moduły AI. Na tym etapie dotyczy wyłącznie konfiguracji providera.
+              Przed wysłaniem zapytania system sprawdza twardy limit i rezerwuje środki. Kwota w PLN ma pierwszeństwo.
+              Wykresy pokazują rozliczone koszty. Wartość w walucie bazowej zależy od aktualnego kursu.
             </p>
           </SettingsSection>
         </TabsContent>
@@ -352,7 +364,10 @@ export default function AiProviderDetailsPage() {
         <TabsContent value="models">
           <SettingsSection title="Modele providera" description="Modele, ich możliwości i cennik per model.">
             {models.length === 0 ? (
-              <EmptyState title="Brak modeli" description="Uruchom synchronizację, aby pobrać listę dostępnych modeli." />
+              <EmptyState
+                title="Brak modeli"
+                description="Uruchom synchronizację, aby pobrać listę dostępnych modeli."
+              />
             ) : (
               <div className="min-w-0 max-w-full">
                 <DataTable<AiProviderModel>
@@ -360,130 +375,159 @@ export default function AiProviderDetailsPage() {
                   searchableText={(m) => `${m.model_id} ${m.display_name}`}
                   searchPlaceholder="Szukaj po ID lub nazwie modelu..."
                   columns={[
-                  {
-                    id: 'model_id',
-                    header: 'Model ID',
-                    sortable: true,
-                    className: 'w-[220px] max-w-[220px]',
-                    accessor: (m) => m.model_id,
-                    cell: (m) => (
-                      <span className="block max-w-[210px] truncate font-mono text-xs" title={m.model_id}>
-                        {m.model_id}
-                      </span>
-                    ),
-                  },
-                  {
-                    id: 'display_name',
-                    header: 'Nazwa',
-                    sortable: true,
-                    className: 'w-[180px] max-w-[180px]',
-                    accessor: (m) => m.display_name,
-                    cell: (m) => (
-                      <span className="block max-w-[170px] truncate" title={m.display_name || m.model_id}>
-                        {m.display_name || m.model_id}
-                      </span>
-                    ),
-                  },
-                  {
-                    id: 'status',
-                    header: 'Status',
-                    sortable: true,
-                    className: 'hidden md:table-cell',
-                    accessor: (m) => m.lifecycle_status,
-                    cell: (m) => (
-                      <Badge variant="outline">
-                        {MODEL_LIFECYCLE_LABELS[m.lifecycle_status as keyof typeof MODEL_LIFECYCLE_LABELS] ?? m.lifecycle_status}
-                      </Badge>
-                    ),
-                  },
-                  {
-                    id: 'pricing_input',
-                    header: 'Input',
-                    className: 'text-right',
-                    accessor: (m) => getPrice(pricingByModelId[m.model_id], 'input_token')?.price ?? null,
-                    cell: (m) => <PriceCell row={getPrice(pricingByModelId[m.model_id], 'input_token')} />,
-                  },
-                  {
-                    id: 'pricing_output',
-                    header: 'Output',
-                    className: 'text-right',
-                    accessor: (m) => getPrice(pricingByModelId[m.model_id], 'output_token')?.price ?? null,
-                    cell: (m) => <PriceCell row={getPrice(pricingByModelId[m.model_id], 'output_token')} />,
-                  },
-                  {
-                    id: 'pricing_cache',
-                    header: 'Cache',
-                    className: 'hidden text-right xl:table-cell',
-                    accessor: (m) => getPrice(pricingByModelId[m.model_id], 'cached_input_token')?.price ?? null,
-                    cell: (m) => <PriceCell row={getPrice(pricingByModelId[m.model_id], 'cached_input_token')} />,
-                  },
-                  {
-                    id: 'context',
-                    header: 'Context',
-                    sortable: true,
-                    className: 'hidden text-right lg:table-cell',
-                    accessor: (m) => m.context_window ?? null,
-                    cell: (m) => <span className="tabular-nums">{m.context_window?.toLocaleString('pl-PL') ?? '—'}</span>,
-                  },
-                  {
-                    id: 'max_output',
-                    header: 'Max output',
-                    sortable: true,
-                    className: 'hidden text-right xl:table-cell',
-                    accessor: (m) => m.max_output_tokens ?? null,
-                    cell: (m) => <span className="tabular-nums">{m.max_output_tokens?.toLocaleString('pl-PL') ?? '—'}</span>,
-                  },
-                  {
-                    id: 'caps',
-                    header: 'Możliwości',
-                    className: 'hidden lg:table-cell',
-                    cell: (m) => (
-                      <div className="flex max-w-[180px] flex-wrap gap-1">
-                        {m.supports_tools && <Badge variant="outline" className="text-[10px]">tools</Badge>}
-                        {m.supports_json && <Badge variant="outline" className="text-[10px]">json</Badge>}
-                        {m.supports_vision && <Badge variant="outline" className="text-[10px]">vision</Badge>}
-                        {m.reasoning_supported && <Badge variant="outline" className="text-[10px]">reasoning</Badge>}
-                        {m.cache_supported && <Badge variant="outline" className="text-[10px]">cache</Badge>}
-                        {m.speed_tier && <Badge variant="outline" className="text-[10px]">{m.speed_tier}</Badge>}
-                      </div>
-                    ),
-                  },
-                  {
-                    id: 'io',
-                    header: 'I/O',
-                    className: 'hidden 2xl:table-cell',
-                    cell: (m) => (
-                      <span className="text-xs text-muted-foreground">
-                        {formatModalities(m.input_modalities?.length ? m.input_modalities : m.modalities)}
-                        {' → '}
-                        {formatModalities(m.output_modalities?.length ? m.output_modalities : m.modalities)}
-                      </span>
-                    ),
-                  },
-                  {
-                    id: 'last_seen',
-                    header: 'Ostatnia akt.',
-                    sortable: true,
-                    className: 'hidden 2xl:table-cell',
-                    accessor: (m) => m.last_seen_at,
-                    cell: (m) => <span className="text-xs text-muted-foreground">{formatDate(m.last_seen_at)}</span>,
-                  },
-                  {
-                    id: 'default',
-                    header: 'Domyślny',
-                    className: 'hidden md:table-cell',
-                    cell: (m) => (m.is_default ? <Badge>Domyślny</Badge> : null),
-                  },
-                  {
-                    id: 'actions',
-                    header: '',
-                    className: 'text-right',
-                    cell: (m) => (
-                      <Button variant="outline" size="sm" onClick={() => setSelectedModel(m)}>
-                        <Eye className="mr-2 h-4 w-4" /> Podgląd
-                      </Button>
-                    ),
-                  },
+                    {
+                      id: 'model_id',
+                      header: 'Model ID',
+                      sortable: true,
+                      className: 'w-[220px] max-w-[220px]',
+                      accessor: (m) => m.model_id,
+                      cell: (m) => (
+                        <span className="block max-w-[210px] truncate font-mono text-xs" title={m.model_id}>
+                          {m.model_id}
+                        </span>
+                      ),
+                    },
+                    {
+                      id: 'display_name',
+                      header: 'Nazwa',
+                      sortable: true,
+                      className: 'w-[180px] max-w-[180px]',
+                      accessor: (m) => m.display_name,
+                      cell: (m) => (
+                        <span className="block max-w-[170px] truncate" title={m.display_name || m.model_id}>
+                          {m.display_name || m.model_id}
+                        </span>
+                      ),
+                    },
+                    {
+                      id: 'status',
+                      header: 'Status',
+                      sortable: true,
+                      className: 'hidden md:table-cell',
+                      accessor: (m) => m.lifecycle_status,
+                      cell: (m) => (
+                        <Badge variant="outline">
+                          {MODEL_LIFECYCLE_LABELS[m.lifecycle_status as keyof typeof MODEL_LIFECYCLE_LABELS] ??
+                            m.lifecycle_status}
+                        </Badge>
+                      ),
+                    },
+                    {
+                      id: 'pricing_input',
+                      header: 'Input',
+                      className: 'text-right',
+                      accessor: (m) => getPrice(pricingByModelId[m.model_id], 'input_token')?.price ?? null,
+                      cell: (m) => <PriceCell row={getPrice(pricingByModelId[m.model_id], 'input_token')} />,
+                    },
+                    {
+                      id: 'pricing_output',
+                      header: 'Output',
+                      className: 'text-right',
+                      accessor: (m) => getPrice(pricingByModelId[m.model_id], 'output_token')?.price ?? null,
+                      cell: (m) => <PriceCell row={getPrice(pricingByModelId[m.model_id], 'output_token')} />,
+                    },
+                    {
+                      id: 'pricing_cache',
+                      header: 'Cache',
+                      className: 'hidden text-right xl:table-cell',
+                      accessor: (m) => getPrice(pricingByModelId[m.model_id], 'cached_input_token')?.price ?? null,
+                      cell: (m) => <PriceCell row={getPrice(pricingByModelId[m.model_id], 'cached_input_token')} />,
+                    },
+                    {
+                      id: 'context',
+                      header: 'Context',
+                      sortable: true,
+                      className: 'hidden text-right lg:table-cell',
+                      accessor: (m) => m.context_window ?? null,
+                      cell: (m) => (
+                        <span className="tabular-nums">{m.context_window?.toLocaleString('pl-PL') ?? '—'}</span>
+                      ),
+                    },
+                    {
+                      id: 'max_output',
+                      header: 'Max output',
+                      sortable: true,
+                      className: 'hidden text-right xl:table-cell',
+                      accessor: (m) => m.max_output_tokens ?? null,
+                      cell: (m) => (
+                        <span className="tabular-nums">{m.max_output_tokens?.toLocaleString('pl-PL') ?? '—'}</span>
+                      ),
+                    },
+                    {
+                      id: 'caps',
+                      header: 'Możliwości',
+                      className: 'hidden lg:table-cell',
+                      cell: (m) => (
+                        <div className="flex max-w-[180px] flex-wrap gap-1">
+                          {m.supports_tools && (
+                            <Badge variant="outline" className="text-[10px]">
+                              tools
+                            </Badge>
+                          )}
+                          {m.supports_json && (
+                            <Badge variant="outline" className="text-[10px]">
+                              json
+                            </Badge>
+                          )}
+                          {m.supports_vision && (
+                            <Badge variant="outline" className="text-[10px]">
+                              vision
+                            </Badge>
+                          )}
+                          {m.reasoning_supported && (
+                            <Badge variant="outline" className="text-[10px]">
+                              reasoning
+                            </Badge>
+                          )}
+                          {m.cache_supported && (
+                            <Badge variant="outline" className="text-[10px]">
+                              cache
+                            </Badge>
+                          )}
+                          {m.speed_tier && (
+                            <Badge variant="outline" className="text-[10px]">
+                              {m.speed_tier}
+                            </Badge>
+                          )}
+                        </div>
+                      ),
+                    },
+                    {
+                      id: 'io',
+                      header: 'I/O',
+                      className: 'hidden 2xl:table-cell',
+                      cell: (m) => (
+                        <span className="text-xs text-muted-foreground">
+                          {formatModalities(m.input_modalities?.length ? m.input_modalities : m.modalities)}
+                          {' → '}
+                          {formatModalities(m.output_modalities?.length ? m.output_modalities : m.modalities)}
+                        </span>
+                      ),
+                    },
+                    {
+                      id: 'last_seen',
+                      header: 'Ostatnia akt.',
+                      sortable: true,
+                      className: 'hidden 2xl:table-cell',
+                      accessor: (m) => m.last_seen_at,
+                      cell: (m) => <span className="text-xs text-muted-foreground">{formatDate(m.last_seen_at)}</span>,
+                    },
+                    {
+                      id: 'default',
+                      header: 'Domyślny',
+                      className: 'hidden md:table-cell',
+                      cell: (m) => (m.is_default ? <Badge>Domyślny</Badge> : null),
+                    },
+                    {
+                      id: 'actions',
+                      header: '',
+                      className: 'text-right',
+                      cell: (m) => (
+                        <Button variant="outline" size="sm" onClick={() => setSelectedModel(m)}>
+                          <Eye className="mr-2 h-4 w-4" /> Podgląd
+                        </Button>
+                      ),
+                    },
                   ]}
                 />
               </div>
@@ -492,9 +536,15 @@ export default function AiProviderDetailsPage() {
         </TabsContent>
 
         <TabsContent value="sync">
-          <SettingsSection title="Historia synchronizacji" description="Ostatnie joby synchronizacji uruchomione dla tego providera.">
+          <SettingsSection
+            title="Historia synchronizacji"
+            description="Ostatnie joby synchronizacji uruchomione dla tego providera."
+          >
             {jobs.length === 0 ? (
-              <EmptyState title="Brak historii" description="Nie uruchomiono jeszcze żadnej synchronizacji dla tego providera." />
+              <EmptyState
+                title="Brak historii"
+                description="Nie uruchomiono jeszcze żadnej synchronizacji dla tego providera."
+              />
             ) : (
               <div className="rounded-md border">
                 <Table>
@@ -515,10 +565,17 @@ export default function AiProviderDetailsPage() {
                       return (
                         <TableRow key={j.id}>
                           <TableCell>{SYNC_JOB_TYPE_LABELS[jobTypeKey] ?? j.job_type}</TableCell>
-                          <TableCell><Badge variant={cfg.tone}>{cfg.label}</Badge></TableCell>
+                          <TableCell>
+                            <Badge variant={cfg.tone}>{cfg.label}</Badge>
+                          </TableCell>
                           <TableCell className="text-xs text-muted-foreground">{formatDate(j.started_at)}</TableCell>
-                          <TableCell className="text-xs text-muted-foreground">{formatDate(j.finished_at ?? null)}</TableCell>
-                          <TableCell className="max-w-[280px] truncate text-xs text-destructive" title={j.error_message ?? ''}>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {formatDate(j.finished_at ?? null)}
+                          </TableCell>
+                          <TableCell
+                            className="max-w-[280px] truncate text-xs text-destructive"
+                            title={j.error_message ?? ''}
+                          >
                             {j.error_message ?? '—'}
                           </TableCell>
                         </TableRow>
@@ -542,7 +599,9 @@ export default function AiProviderDetailsPage() {
 
       <ConfirmDialog
         open={!!confirm}
-        onOpenChange={(open) => { if (!open) setConfirm(null); }}
+        onOpenChange={(open) => {
+          if (!open) setConfirm(null);
+        }}
         title={confirm ? confirmMeta[confirm].title : ''}
         description={confirm ? confirmMeta[confirm].description : ''}
         confirmLabel={confirm ? confirmMeta[confirm].label : 'Potwierdź'}
@@ -551,7 +610,9 @@ export default function AiProviderDetailsPage() {
       />
       <ProviderModelDetailsDialog
         open={!!selectedModel}
-        onOpenChange={(open) => { if (!open) setSelectedModel(null); }}
+        onOpenChange={(open) => {
+          if (!open) setSelectedModel(null);
+        }}
         model={selectedModel}
         pricing={selectedModel ? (pricingByModelId[selectedModel.model_id] ?? []) : []}
         onSaved={() => queryClient.invalidateQueries({ queryKey: ['ai-providers', providerId] })}

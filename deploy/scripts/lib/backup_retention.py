@@ -18,7 +18,7 @@ def candidates(items, days, now):
             raise ValueError
         seen.add(ident)
         match = NAME.fullmatch(item["backup_key"])
-        if not match or item["is_default_template"] is not False:
+        if not match or item.get("source_kind") != "scheduled" or item["is_default_template"] is not False:
             continue
         created = datetime.fromisoformat(item["created_at"].replace("Z", "+00:00"))
         if created.tzinfo is None or created > now or type(item["size_bytes"]) is not int or item["size_bytes"] < 1:

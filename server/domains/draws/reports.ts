@@ -38,7 +38,9 @@ export function summarizePeriod(rows: Row[], key: string, max: number) {
     counts,
   };
 }
-export async function periodReport(client: SupabaseClient, id: unknown, period: unknown) {
+export async function periodReport(client: SupabaseClient, id: unknown, period: unknown, limit: unknown = 500) {
+  if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 500)
+    throw new ApiError(400, "validation_error", "Nieprawidłowy rozmiar próby.");
   if (typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id) || !(period === 7 || period === 30 || period === 90))
     throw new ApiError(400, "validation_error", "Wybierz grę i okres raportu.");
   const game = await client
@@ -52,15 +54,15 @@ export async function periodReport(client: SupabaseClient, id: unknown, period: 
   const from = new Date(warsawDate(now));
   from.setUTCDate(from.getUTCDate() - period + 1);
   const { data, error, count } = await client
-    .from("draw_results")
+    .from("qualified_draw_results")
     .select("draw_date,main_numbers,special_numbers,draw_result_reviews(reason)", { count: "exact" })
     .eq("game_id", id)
     .gte("draw_date", warsawMidnight(from))
     .lte("draw_date", now.toISOString())
     .order("draw_date", { ascending: false })
     .order("id", { ascending: false })
-    .limit(500);
-  if (error || !data || count == null || data.length !== Math.min(count, 500))
+    .limit(limit);
+  if (error || !data || count == null || data.length !== Math.min(count, limit))
     throw new ApiError(503, "report_unavailable", "Nie można potwierdzić zakresu raportu.");
   return {
     name: game.data.name,

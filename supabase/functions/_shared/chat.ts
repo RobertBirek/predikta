@@ -20,7 +20,7 @@ export function chatBase(p: Config) {
   const base = url.href.replace(/\/+$/, "").replace(/\/v1(beta)?$/i, "");
   return p.provider_type === "azure_openai" ? base.replace(/\/openai$/i, "") : base;
 }
-export function strategyDestination(provider:Config) {
+export function strategyDestination(provider: Config) {
   try {
     return provider.provider_type === "openai_compatible" && chatBase(provider) === "https://api.deepseek.com";
   } catch {
@@ -116,32 +116,40 @@ export async function invokeChat(args: {
   });
   const body = await res.json().catch(() => null);
   const raw = body?.usage ?? body?.usageMetadata ?? {};
-  const cached = Number(
+  const cached =
     raw.prompt_cache_hit_tokens ??
-      raw.prompt_tokens_details?.cached_tokens ??
-      raw.cachedContentTokenCount ??
-      raw.cache_read_input_tokens ??
-      0,
-  );
+    raw.prompt_tokens_details?.cached_tokens ??
+    raw.cachedContentTokenCount ??
+    raw.cache_read_input_tokens ??
+    0;
+  const input = raw.input_tokens ?? raw.prompt_tokens ?? raw.promptTokenCount;
+  const created = kind === "anthropic_native" ? (raw.cache_creation_input_tokens ?? 0) : 0;
+  const outputCount = raw.output_tokens ?? raw.completion_tokens ?? raw.candidatesTokenCount;
+  const thoughts = kind === "google_native" ? (raw.thoughtsTokenCount ?? 0) : 0;
   const usage: TokenUsage = {
-    input_tokens:
-      Number(raw.input_tokens ?? raw.prompt_tokens ?? raw.promptTokenCount ?? 0) +
-      (kind === "anthropic_native" ? cached + Number(raw.cache_creation_input_tokens ?? 0) : 0),
-    output_tokens: Number(
-      raw.output_tokens ?? raw.completion_tokens ?? (raw.candidatesTokenCount ?? 0) + (raw.thoughtsTokenCount ?? 0),
-    ),
+    input_tokens: input + (kind === "anthropic_native" ? cached + created : 0),
+    output_tokens: outputCount + thoughts,
     ...(cached > 0 ? { cached_input_tokens: cached } : {}),
     requests: 1,
   };
-  args.onUsage?.(usage);
+  const validUsage =
+    [input, created, cached, outputCount, thoughts, usage.input_tokens, usage.output_tokens].every(
+      (n) => Number.isSafeInteger(n) && n >= 0,
+    ) &&
+    cached <= usage.input_tokens &&
+    usage.input_tokens > 0 &&
+    usage.output_tokens > 0;
+  if (validUsage) args.onUsage?.(usage);
   const candidate = body?.candidates?.[0],
     choice = body?.choices?.[0];
   if (
     body?.promptFeedback?.blockReason ||
-    ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "RECITATION", "SPII"].includes(candidate?.finishReason) ||
+    ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "RECITATION", "SPII", "MAX_TOKENS"].includes(
+      candidate?.finishReason,
+    ) ||
     choice?.message?.refusal ||
-    choice?.finish_reason === "content_filter" ||
-    body?.stop_reason === "refusal" ||
+    ["content_filter", "length"].includes(choice?.finish_reason) ||
+    ["refusal", "max_tokens"].includes(body?.stop_reason) ||
     body?.error?.code === "content_filter"
   )
     throw new ContentBlocked();
@@ -154,5 +162,6 @@ export async function invokeChat(args: {
         .join("\n")
     : choice?.message?.content;
   if (typeof output !== "string" || !output.trim()) throw Error("empty_response");
+  if (!validUsage) throw Error("invalid_usage");
   return { output: output.trim(), usage };
 }

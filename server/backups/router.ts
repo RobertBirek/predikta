@@ -157,13 +157,16 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
         return true;
       }
       const body = await readLimitedJsonBody(req);
+      if (body.source_kind === "scheduled" && !auth.scheduled) {
+        throw new ApiError(403, "forbidden", "Tylko harmonogram może utworzyć kopię automatyczną.");
+      }
       const result = await backupsService.createBackup(
         {
           actorUserId: auth.userId,
           appVersion: auth.appVersion,
           currentSchemaVersion: auth.currentSchemaVersion,
           label: typeof body.label === "string" ? body.label : undefined,
-          sourceKind: typeof body.source_kind === "string" ? body.source_kind : "runtime",
+          sourceKind: auth.scheduled ? "scheduled" : "runtime",
           restoreProfile: parseRestoreProfile(body.restore_profile),
           serviceClient: auth.serviceClient,
         },
@@ -275,6 +278,7 @@ export async function handleBackupsApiRequest(req: IncomingMessage, res: ServerR
         await backupsService.deleteBackup(
           {
             backupId,
+            scheduledOnly: auth.scheduled,
             actorUserId: auth.userId,
             serviceClient: auth.serviceClient,
           },

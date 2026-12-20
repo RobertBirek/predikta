@@ -277,10 +277,11 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: "Nieautoryzowany" }, 401);
     }
 
-    const { data: roleData } = await supabase
+    const { data: roleData, error: roleError } = await authClient
       .from("user_roles")
       .select("role")
       .eq("user_id", user.id);
+    if (roleError) return jsonResponse({ error: "Odmowa dostępu" }, 403);
     const roles = (roleData ?? []).map((entry: { role: string }) => entry.role);
     const isSuperAdmin = roles.includes("super_admin");
     const isAdmin = isSuperAdmin || roles.includes("admin");

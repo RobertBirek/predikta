@@ -11,6 +11,7 @@ import CheckNumbers from "@/pages/draws/DrawsCheckNumbersPage";
 import Compare from "@/pages/draws/DrawsCompareGamesPage";
 import Dashboard from "@/pages/draws/DrawsDashboardPage";
 import Dream from "@/pages/draws/DrawsDreamPage";
+import { DrawReport } from "@/components/draws/DrawReport";
 import Generator from "@/pages/draws/DrawsGeneratorPage";
 import History from "@/pages/draws/DrawsHistoryPage";
 import Import from "@/pages/draws/DrawsImportPage";
@@ -28,11 +29,15 @@ vi.mock("recharts", async (original) => ({
   ResponsiveContainer: () => null,
 }));
 vi.mock("@/hooks/useHasPermission", () => ({ useHasPermission: () => ({ allowed: true }) }));
-vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
-vi.mock("@/features/domains/draws/hooks", () => {
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: { auth: { getSession: async () => ({ data: { session: { access_token: "test" } } }) } },
+}));
+vi.mock("@/features/domains/draws/hooks", async (original) => {
+  const { useDrawAiConsent } = await original<typeof import("@/features/domains/draws/hooks")>();
   const empty = () => ({ data: [] });
   const idle = () => ({ isPending: false });
   return {
+    invalidateDrawImport: vi.fn(),
     useDrawGames: () => ({
       data: [
         {
@@ -64,8 +69,10 @@ vi.mock("@/features/domains/draws/hooks", () => {
     useUserJournal: () => ({
       data: [{ id: "j", created_at: "2026-01-01T12:00:00Z", title: "Środa", main_numbers: [1, 2], status: "draft" }],
     }),
-    useUserTransactions: () => ({ data: [{ id: "t", title: "Styczeń", category: "deposit", amount: 10 }] }),
-    useDrawAiConsent: () => ({ consent: false }),
+    useUserTransactions: () => ({
+      data: { rows: [{ id: "t", title: "Styczeń", category: "deposit", amount: 10 }], total: 1 },
+    }),
+    useDrawAiConsent,
     useDrawAiExplanations: empty,
     useDrawGameInfos: empty,
     useDrawHighestWins: empty,
@@ -110,6 +117,35 @@ function openPage(Page: React.ComponentType, url = "/") {
 }
 
 describe("Dostępność kontrolek losowań", () => {
+  it("po wysłaniu pytania ponownie wymaga zgody na przekazanie raportu", async ({ onTestFinished }) => {
+    const report = {
+      name: "Test",
+      total: 3,
+      available: 3,
+      first: "2026-01-01",
+      last: "2026-01-03",
+      counts: [],
+      trials: [],
+    };
+    const send = vi.fn(async () => Response.json({ report, enabled: true, answer: "Opis historyczny" }));
+    vi.stubGlobal("fetch", send);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const user = openPage(() => <DrawReport gameId="g1" ai />);
+    await user.type(await screen.findByLabelText("Pytanie o raport"), "Jak często?");
+    const consent = screen.getByRole("checkbox", { name: /Zgadzam się na przekazanie/ });
+    await user.click(consent);
+    await user.click(screen.getByRole("button", { name: "Zapytaj AI" }));
+    expect(await screen.findByText(/Opis historyczny/)).toBeInTheDocument();
+    expect(consent).not.toBeChecked();
+  });
+  it("nie sugeruje istotności dla jednego losowania", async () => {
+    const user = openPage(Analytics);
+    await user.click(screen.getByRole("button", { name: "Test" }));
+    expect(screen.queryByText("p-value")).not.toBeInTheDocument();
+    expect(screen.getByText(/Za mało danych do testu/)).toBeInTheDocument();
+  });
   it("odczytuje treść zgody AI po przejściu z opisu snu tabulatorem", async () => {
     const user = openPage(Dream);
     screen.getByRole("textbox", { name: /Opisz swój sen/ }).focus();
@@ -139,6 +175,26 @@ describe("Dostępność kontrolek losowań", () => {
     expect(game).toHaveFocus();
   });
 
+  it("pokazuje zapisane wiersze po awarii przeliczania statystyk", async ({ onTestFinished }) => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json(
+        { status: "failed", created: 1, skipped: 0, errors: 0, total: 1, statistics_failed: true },
+        { status: 500 },
+      ),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const user = openPage(Import);
+    await user.upload(
+      screen.getByLabelText("Wybierz plik"),
+      new File(["id,data,liczby\n1,2026-01-01,1 2"], "test.csv"),
+    );
+    await user.click(await screen.findByRole("button", { name: /Importuj dane/ }));
+    const warning = await screen.findByRole("alert");
+    expect(warning).toHaveTextContent(/statystyk/);
+    expect(warning).toHaveTextContent(/Zaimportowano:\s*1/);
+  });
   it("pozwala przejść tabulatorem do wyboru CSV, przypisać kolumny i usunąć plik", async ({ onTestFinished }) => {
     // jsdom nie ładuje klas użytkowych Tailwinda.
     const styles = document.createElement("style");

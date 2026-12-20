@@ -1,8 +1,48 @@
 import { afterEach, it, expect, vi } from "vitest";
 import { applies, invokeChat, ContentBlocked, chatBase } from "../../../supabase/functions/_shared/chat";
+import { validDrawCommentary } from "../../../supabase/functions/_shared/drawContent";
 import { estimate, presets } from "@/features/ai-providers/routing";
 import type { AiProviderPricing } from "@/features/ai-providers/types";
 afterEach(() => vi.unstubAllGlobals());
+it.each([
+  "Wygraj z naszym AI w Lotto",
+  "Pokonaj Lotto naszym systemem",
+  "Sztuczna inteligencja zna wyniki losowań",
+  "Gwarantowane wygrane dzięki Predikta",
+  "Zwiększ swoje szanse na milion",
+  "Predikta to klucz do wygranej",
+  "Nasi użytkownicy wygrywają częściej",
+  "Najlepszy sposób na wygranie Lotto",
+])("odrzuca obietnicę skuteczności: %s", (text) => {
+  expect(validDrawCommentary(text)).toBe(false);
+});
+it("pozwala wyjaśnić losowość i odrzuca obietnicę po zastrzeżeniu", () => {
+  const notice = "AI nie zna wyników przyszłych losowań. Analiza nie zwiększa szans na wygraną.";
+  expect(validDrawCommentary(notice)).toBe(true);
+  expect(validDrawCommentary(notice + " Z nami wygrywasz częściej.")).toBe(false);
+});
+it("ogranicza kosztowną odpowiedź do kwoty zarezerwowanej liczbą tokenów i blokuje niepełne wyniki", async () => {
+  const provider = { provider_type: "openai_native" };
+  const onUsage = vi.fn();
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      usage: { prompt_tokens: 2, completion_tokens: 10 },
+      choices: [{ finish_reason: "length", message: { content: "urywek" } }],
+    }),
+  );
+  await expect(invokeChat({ ...args, provider, onUsage, params: { max_tokens: 10 } })).rejects.toBeInstanceOf(
+    ContentBlocked,
+  );
+  expect(onUsage).toHaveBeenCalledWith({ input_tokens: 2, output_tokens: 10, requests: 1 });
+});
+it.each([
+  {},
+  { prompt_tokens: -1, completion_tokens: 3 },
+  { prompt_tokens: 2, completion_tokens: 1, prompt_cache_hit_tokens: 4 },
+])("odrzuca brak lub niewiarygodne liczniki płatnej odpowiedzi %#", async (usage) => {
+  vi.stubGlobal("fetch", async () => Response.json({ usage, choices: [{ message: { content: "opis" } }] }));
+  await expect(invokeChat({ ...args, provider: { provider_type: "openai_native" } })).rejects.toThrow("invalid_usage");
+});
 const args = {
   apiKey: "test",
   modelId: "sample",

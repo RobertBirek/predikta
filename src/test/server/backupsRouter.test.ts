@@ -161,4 +161,12 @@ describe("backups create route", () => {
       expect.anything(),
     );
   });
+  it("ręczne żądanie nie oznaczy kopii jako utworzonej przez harmonogram", async () => {
+    mockReadLimitedJsonBody.mockResolvedValue({ source_kind: "scheduled" });
+    const createBackup = vi.spyOn(BackupsService.prototype, "createBackup").mockResolvedValue({ backup: {} as never });
+    const { res } = createRes();
+    await handleBackupsApiRequest(createReq("/api/backups/create"), res);
+    expect(res.statusCode).toBe(403);
+    expect(createBackup).not.toHaveBeenCalled();
+  });
 });

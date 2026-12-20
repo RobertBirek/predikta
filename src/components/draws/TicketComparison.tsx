@@ -4,7 +4,8 @@ import { ChartColumn, ChevronDown, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { COMPARISON_WINDOWS, useTicketComparison } from "@/features/domains/draws/hooks";
 import { compareTickets, type Comparison } from "@/features/domains/draws/ticketComparison";
-import { exportToCSV, formatDrawDateTime } from "@/features/domains/draws/utils";
+import { exportToCSV } from "@/features/domains/draws/exportCsv";
+import { formatDrawDateTime } from "@/features/domains/draws/utils";
 
 const percent = new Intl.NumberFormat("pl-PL", { style: "percent", maximumFractionDigits: 1 });
 const PAGE_SIZE = 5;

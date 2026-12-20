@@ -17,6 +17,28 @@ describe("Google Tag Manager analytics", () => {
     localStorage.clear();
     document.head.innerHTML = "";
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("przy wyłączonym module analityki nadal reaguje na cofnięcie zgody na reklamy", async () => {
+    vi.stubEnv("VITE_DISABLED_MODULES", "analytics_admin");
+    vi.resetModules();
+    const { watchAnalyticsConsent: watch } = await import("@/lib/analytics");
+    const reload = vi.fn();
+    rpc.mockResolvedValue({ data: { enabled: true, gtm_container_id: "GTM-ABC1234" } });
+    setCookieConsent("accepted");
+    const stop = watch(reload);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(document.querySelector("script[src*='googletagmanager.com']")).toBeNull();
+      const ads = document.createElement("script");
+      ads.id = "adsbygoogle-sdk";
+      document.head.appendChild(ads);
+      setCookieConsent("v2:100");
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      stop();
+    }
   });
 
   it("nie uruchamia GTM po cofnięciu zgody podczas pobierania ustawień", async () => {

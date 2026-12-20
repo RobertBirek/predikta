@@ -1,4 +1,5 @@
 import { warsawDate } from "@/features/domains/draws/calendar";
+import { journalSelection } from "@/features/domains/draws/selection";
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -34,7 +35,7 @@ export default function DrawsJournalPage() {
   const { data: games } = useDrawGames();
   const [gameId, setGameId] = useState<string | null>(prefillGameId ?? null);
   const [filterStatus, setFilterStatus] = useState<JournalEntryStatus | "">("");
-  const { data: entries, isLoading } = useUserJournal(gameId, filterStatus || null);
+  const { data: entries, isLoading, isError } = useUserJournal(gameId, filterStatus || null);
   const createEntry = useCreateJournalEntry();
   const deleteEntry = useDeleteJournalEntry();
   const [showForm, setShowForm] = useState(!!prefillNumbers);
@@ -61,30 +62,23 @@ export default function DrawsJournalPage() {
 
   const handleCreate = async () => {
     if (!gameId || !title.trim() || !numbers.trim()) return;
-    const mainNumbers = numbers
-      .split(",")
-      .map((n) => Number(n.trim()))
-      .filter((n) => !isNaN(n));
-    if (mainNumbers.length === 0) return;
-
-    const extra = special.trim() ? special.split(",").map((n) => Number(n.trim())) : [];
-    if (
-      !day ||
-      [...mainNumbers, ...extra].some((n) => !Number.isSafeInteger(n) || n < 1) ||
-      mainNumbers.length !== numbers.split(",").length ||
-      [cost, winAmount].some((s) => s && (!Number.isFinite(Number(s)) || Number(s) < 0))
-    ) {
+    const ticket = journalSelection(
+      games?.find((g) => g.id === gameId),
+      numbers,
+      special,
+      cost,
+      winAmount,
+    );
+    if (!day || !ticket) {
       toast.error("Sprawdź datę, liczby i kwoty wpisu.");
       return;
     }
     try {
       await createEntry.mutateAsync({
-        special_numbers: extra,
+        ...ticket,
         ticket_id: linked,
         play_date: day + "T12:00:00Z",
-        game_id: gameId,
         title: title.trim(),
-        main_numbers: mainNumbers,
         cost: cost ? Number(cost) : undefined,
         win_amount: winAmount ? Number(winAmount) : undefined,
         status,
@@ -287,6 +281,8 @@ export default function DrawsJournalPage() {
           description="Wybierz grę aby zobaczyć dziennik."
           icon={<BookOpen className="h-8 w-8" />}
         />
+      ) : isError ? (
+        <p role="alert">Nie udało się pobrać dziennika.</p>
       ) : isLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 3 }).map((_, i) => (

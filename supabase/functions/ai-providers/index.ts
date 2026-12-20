@@ -1,4 +1,4 @@
-import {chatBase} from "../_shared/chat.ts";
+import { chatBase } from "../_shared/chat.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { z } from "https://deno.land/x/zod@v3.23.8/mod.ts";
 import { corsPreflight, jsonResponse } from "../_shared/cors.ts";
@@ -12,10 +12,13 @@ async function requirePermission(
   userId: string,
   permission: string,
 ): Promise<void> {
-  const { data, error } = await serviceClient.rpc("has_permission" as never, {
-    _user_id: userId,
-    _permission: permission,
-  } as never);
+  const { data, error } = await serviceClient.rpc(
+    "has_permission" as never,
+    {
+      _user_id: userId,
+      _permission: permission,
+    } as never,
+  );
   if (error || !data) {
     throw new AuthError("Forbidden — brak uprawnienia: " + permission, 403);
   }
@@ -23,7 +26,16 @@ async function requirePermission(
 
 // ─── Secret redaction ────────────────────────────────────────────────────────
 
-const REDACTED_KEYS = new Set(["api_key", "secret", "password", "token", "key", "authorization"]);
+const REDACTED_KEYS = new Set([
+  "api_key",
+  "secret",
+  "password",
+  "token",
+  "key",
+  "authorization",
+  "extra_headers",
+  "secret_ref",
+]);
 
 function redactSecrets(obj: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
@@ -33,9 +45,12 @@ function redactSecrets(obj: Record<string, unknown>): Record<string, unknown> {
         return [k, redactSecrets(v as Record<string, unknown>)];
       }
       if (Array.isArray(v)) {
-        return [k, v.map((item) =>
-          item !== null && typeof item === "object" ? redactSecrets(item as Record<string, unknown>) : item,
-        )];
+        return [
+          k,
+          v.map((item) =>
+            item !== null && typeof item === "object" ? redactSecrets(item as Record<string, unknown>) : item,
+          ),
+        ];
       }
       return [k, v];
     }),
@@ -51,18 +66,18 @@ async function writeAudit(
   entityId: string | null,
   details: Record<string, unknown>,
 ): Promise<void> {
-  try {
-    await serviceClient.rpc("log_audit_event_as" as never, {
+  const { data, error } = await serviceClient.rpc(
+    "log_audit_event_as" as never,
+    {
       _actor_id: userId,
       _action: action,
       _entity_type: "ai_provider",
       _entity_id: entityId,
       _details: redactSecrets(details),
       _ip_address: null,
-    } as never);
-  } catch {
-    // Audit failures must never block the main operation
-  }
+    } as never,
+  );
+  if (error || !data) throw new Error("audit_failed");
 }
 
 // ─── Sync job helpers ────────────────────────────────────────────────────────
@@ -72,7 +87,7 @@ async function startSyncJob(
   providerId: string | null,
   jobType: string,
   userId: string,
-): Promise<string | null> {
+): Promise<string> {
   const { data, error } = await serviceClient
     .from("ai_provider_sync_jobs")
     .insert({
@@ -84,20 +99,19 @@ async function startSyncJob(
     })
     .select("id")
     .single();
-  if (error) return null;
-  return data?.id ?? null;
+  if (error || !data?.id) throw new Error("sync_job_start_failed");
+  return data.id;
 }
 
 async function finishSyncJob(
   serviceClient: ReturnType<typeof createServiceClient>,
-  jobId: string | null,
+  jobId: string,
   status: "success" | "failed" | "partial",
   result: Record<string, unknown>,
   errorCode?: string,
   errorMessage?: string,
 ): Promise<void> {
-  if (!jobId) return;
-  await serviceClient
+  const { data, error } = await serviceClient
     .from("ai_provider_sync_jobs")
     .update({
       status,
@@ -106,7 +120,36 @@ async function finishSyncJob(
       error_message: errorMessage ?? null,
       result,
     })
-    .eq("id", jobId);
+    .eq("id", jobId)
+    .eq("status", "running")
+    .select("id")
+    .single();
+  if (error || data?.id !== jobId) throw new Error("sync_job_finish_failed");
+}
+
+async function failCatalogSync(
+  serviceClient: ReturnType<typeof createServiceClient>,
+  jobId: string,
+  userId: string,
+  providerId: string,
+  action: "ai_provider.models_synced" | "ai_provider.pricing_synced",
+  code: string,
+  message: string,
+  status = 500,
+) {
+  const result = { success: false, error_code: code };
+  await finishSyncJob(serviceClient, jobId, "failed", result, code, message);
+  await writeAudit(serviceClient, userId, action, providerId, result);
+  if (action === "ai_provider.models_synced") {
+    const { data, error } = await serviceClient
+      .from("ai_providers")
+      .update({ status: "sync_failed" })
+      .eq("id", providerId)
+      .select("id")
+      .single();
+    if (error || data?.id !== providerId) throw new Error("provider_update_failed");
+  }
+  return jsonResponse({ ...result, error_message: message }, status);
 }
 
 type ProviderRow = Record<string, unknown> & { id: string; config?: Record<string, unknown> | null };
@@ -129,14 +172,10 @@ async function enrichProviderRows(
       .select("provider_id, budget_amount, budget_amount_pln, warning_threshold_percent, hard_limit_enabled")
       .eq("period", "monthly")
       .in("provider_id", ids),
-    serviceClient
-      .from("ai_monthly_provider_cost")
-      .select("provider_id, cost_pln")
-      .in("provider_id", ids),
+    serviceClient.from("ai_monthly_provider_cost").select("provider_id, cost_pln, cost_base").in("provider_id", ids),
   ]);
 
-  if (budgetsRes.error) throw new Error(budgetsRes.error.message);
-  if (usageRes.error) throw new Error(usageRes.error.message);
+  if (budgetsRes.error || usageRes.error) throw new Error("provider_budget_read_failed");
 
   const budgetByProvider = new Map<string, Record<string, unknown>>();
   for (const row of budgetsRes.data ?? []) {
@@ -157,36 +196,13 @@ async function enrichProviderRows(
       ...provider,
       budget_monthly: Number(budget?.budget_amount ?? numberFromConfig(config, "budget_monthly")),
       budget_monthly_pln: Number(budget?.budget_amount_pln ?? numberFromConfig(config, "budget_monthly_pln")),
-      budget_used: 0,
+      budget_used: usage ? (usage.cost_base ?? null) : 0,
       budget_used_pln: Number(usage?.cost_pln ?? 0),
       budget_warning_threshold: warning === 70 || warning === 85 || warning === 95 ? warning : 85,
       budget_overflow_mode: hardLimit ? "block" : "warn",
       budget_hard_limit_enabled: hardLimit,
     };
   });
-}
-
-async function upsertProviderBudget(
-  serviceClient: ReturnType<typeof createServiceClient>,
-  providerId: string,
-  config: Record<string, unknown> | undefined,
-  defaultCurrency: string | undefined,
-): Promise<void> {
-  const cfg = config ?? {};
-  const budgetAmount = numberFromConfig(cfg, "budget_monthly");
-  const budgetAmountPln = numberFromConfig(cfg, "budget_monthly_pln");
-  const warningThreshold = Number(cfg.budget_warning_threshold ?? 85);
-  const overflowMode = cfg.budget_overflow_mode === "block" ? "block" : "warn";
-  const { error } = await serviceClient.from("ai_provider_budgets").upsert({
-    provider_id: providerId,
-    period: "monthly",
-    currency: defaultCurrency ?? "USD",
-    budget_amount: budgetAmount > 0 ? budgetAmount : null,
-    budget_amount_pln: budgetAmountPln > 0 ? budgetAmountPln : null,
-    warning_threshold_percent: warningThreshold,
-    hard_limit_enabled: overflowMode === "block",
-  }, { onConflict: "provider_id,period" });
-  if (error) throw new Error(error.message);
 }
 
 // ─── Provider adapters ───────────────────────────────────────────────────────
@@ -236,7 +252,9 @@ function categorizeModel(m: NormalizedModel): string[] {
     cats.push("embedding");
   } else if (hit("rerank")) {
     cats.push("rerank");
-  } else if (hit("dall-e", "dalle", "gpt-image", "image-1", "imagen", "stable-diffusion", "sdxl", "flux", "image-gen")) {
+  } else if (
+    hit("dall-e", "dalle", "gpt-image", "image-1", "imagen", "stable-diffusion", "sdxl", "flux", "image-gen")
+  ) {
     cats.push("image");
   } else if (hit("whisper", "transcribe", "speech-to-text", "asr")) {
     cats.push("voice_stt");
@@ -257,32 +275,52 @@ async function openaiTestConnection(cfg: ProviderConfig): Promise<ConnectionResu
   const base = chatBase(cfg);
   const start = Date.now();
   try {
-    const res = await fetch(`${base}/v1/models`, { redirect:"error",
+    const res = await fetch(`${base}/v1/models`, {
+      redirect: "error",
       headers: { Authorization: `Bearer ${cfg.api_key ?? ""}` },
       signal: AbortSignal.timeout(10_000),
     });
     const latency_ms = Date.now() - start;
     if (res.status === 401 || res.status === 403) {
-      return { success: false, status: "auth_failed", latency_ms, error_code: `http_${res.status}`, error_message: "API key invalid or missing" };
+      return {
+        success: false,
+        status: "auth_failed",
+        latency_ms,
+        error_code: `http_${res.status}`,
+        error_message: "API key invalid or missing",
+      };
     }
     if (!res.ok) {
-      return { success: false, status: "degraded", latency_ms, error_code: `http_${res.status}`, error_message: res.statusText };
+      return {
+        success: false,
+        status: "degraded",
+        latency_ms,
+        error_code: `http_${res.status}`,
+        error_message: res.statusText,
+      };
     }
     return { success: true, status: "connected", latency_ms };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
-    return { success: false, status: "degraded", latency_ms: Date.now() - start, error_code: "network_error", error_message: msg };
+    return {
+      success: false,
+      status: "degraded",
+      latency_ms: Date.now() - start,
+      error_code: "network_error",
+      error_message: msg,
+    };
   }
 }
 
 async function openaiListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
   const base = chatBase(cfg);
-  const res = await fetch(`${base}/v1/models`, { redirect:"error",
+  const res = await fetch(`${base}/v1/models`, {
+    redirect: "error",
     headers: { Authorization: `Bearer ${cfg.api_key ?? ""}` },
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-  const json = await res.json() as { data?: Array<{ id: string; owned_by?: string }> };
+  const json = (await res.json()) as { data?: Array<{ id: string; owned_by?: string }> };
   return (json.data ?? []).map((m) => ({
     model_id: m.id,
     display_name: m.id,
@@ -302,32 +340,52 @@ async function anthropicTestConnection(cfg: ProviderConfig): Promise<ConnectionR
   const base = chatBase(cfg);
   const start = Date.now();
   try {
-    const res = await fetch(`${base}/v1/models`, { redirect:"error",
+    const res = await fetch(`${base}/v1/models`, {
+      redirect: "error",
       headers: { "x-api-key": cfg.api_key ?? "", "anthropic-version": "2023-06-01" },
       signal: AbortSignal.timeout(10_000),
     });
     const latency_ms = Date.now() - start;
     if (res.status === 401 || res.status === 403) {
-      return { success: false, status: "auth_failed", latency_ms, error_code: `http_${res.status}`, error_message: "API key invalid" };
+      return {
+        success: false,
+        status: "auth_failed",
+        latency_ms,
+        error_code: `http_${res.status}`,
+        error_message: "API key invalid",
+      };
     }
     if (!res.ok) {
-      return { success: false, status: "degraded", latency_ms, error_code: `http_${res.status}`, error_message: res.statusText };
+      return {
+        success: false,
+        status: "degraded",
+        latency_ms,
+        error_code: `http_${res.status}`,
+        error_message: res.statusText,
+      };
     }
     return { success: true, status: "connected", latency_ms };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
-    return { success: false, status: "degraded", latency_ms: Date.now() - start, error_code: "network_error", error_message: msg };
+    return {
+      success: false,
+      status: "degraded",
+      latency_ms: Date.now() - start,
+      error_code: "network_error",
+      error_message: msg,
+    };
   }
 }
 
 async function anthropicListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
   const base = chatBase(cfg);
-  const res = await fetch(`${base}/v1/models`, { redirect:"error",
+  const res = await fetch(`${base}/v1/models`, {
+    redirect: "error",
     headers: { "x-api-key": cfg.api_key ?? "", "anthropic-version": "2023-06-01" },
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-  const json = await res.json() as { data?: Array<{ id: string; display_name?: string; created_at?: string }> };
+  const json = (await res.json()) as { data?: Array<{ id: string; display_name?: string; created_at?: string }> };
   return (json.data ?? []).map((m) => ({
     model_id: m.id,
     display_name: m.display_name ?? m.id,
@@ -347,32 +405,54 @@ async function googleTestConnection(cfg: ProviderConfig): Promise<ConnectionResu
   const base = chatBase(cfg);
   const start = Date.now();
   try {
-    const res = await fetch(`${base}/v1beta/models?pageSize=1000`, { redirect:"error",
-      headers: {"x-goog-api-key":cfg.api_key??""},
+    const res = await fetch(`${base}/v1beta/models?pageSize=1000`, {
+      redirect: "error",
+      headers: { "x-goog-api-key": cfg.api_key ?? "" },
       signal: AbortSignal.timeout(10_000),
     });
     const latency_ms = Date.now() - start;
     if (res.status === 400 || res.status === 401 || res.status === 403) {
-      return { success: false, status: "auth_failed", latency_ms, error_code: `http_${res.status}`, error_message: "API key invalid" };
+      return {
+        success: false,
+        status: "auth_failed",
+        latency_ms,
+        error_code: `http_${res.status}`,
+        error_message: "API key invalid",
+      };
     }
     if (!res.ok) {
-      return { success: false, status: "degraded", latency_ms, error_code: `http_${res.status}`, error_message: res.statusText };
+      return {
+        success: false,
+        status: "degraded",
+        latency_ms,
+        error_code: `http_${res.status}`,
+        error_message: res.statusText,
+      };
     }
     return { success: true, status: "connected", latency_ms };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
-    return { success: false, status: "degraded", latency_ms: Date.now() - start, error_code: "network_error", error_message: msg };
+    return {
+      success: false,
+      status: "degraded",
+      latency_ms: Date.now() - start,
+      error_code: "network_error",
+      error_message: msg,
+    };
   }
 }
 
 async function googleListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
   const base = chatBase(cfg);
-  const res = await fetch(`${base}/v1beta/models?pageSize=1000`, { redirect:"error",
-      headers: {"x-goog-api-key":cfg.api_key??""},
+  const res = await fetch(`${base}/v1beta/models?pageSize=1000`, {
+    redirect: "error",
+    headers: { "x-goog-api-key": cfg.api_key ?? "" },
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-  const json = await res.json() as { models?: Array<{ name: string; displayName?: string; supportedGenerationMethods?: string[] }> };
+  const json = (await res.json()) as {
+    models?: Array<{ name: string; displayName?: string; supportedGenerationMethods?: string[] }>;
+  };
   return (json.models ?? []).map((m) => {
     const id = m.name.replace("models/", "");
     return {
@@ -393,22 +473,34 @@ async function googleListModels(cfg: ProviderConfig): Promise<NormalizedModel[]>
 // Local runtime: ping base_url, no credentials, no pricing
 async function localRuntimeTestConnection(cfg: ProviderConfig): Promise<ConnectionResult> {
   if (!cfg.base_url) {
-    return { success: false, status: "degraded", latency_ms: null, error_code: "missing_base_url", error_message: "base_url jest wymagany dla local_runtime" };
+    return {
+      success: false,
+      status: "degraded",
+      latency_ms: null,
+      error_code: "missing_base_url",
+      error_message: "base_url jest wymagany dla local_runtime",
+    };
   }
   const base = chatBase(cfg);
   const start = Date.now();
   try {
     // Try /v1/models first, fall back to /health
-    const res = await fetch(`${base}/v1/models`, { redirect:"error", signal: AbortSignal.timeout(5_000) });
+    const res = await fetch(`${base}/v1/models`, { redirect: "error", signal: AbortSignal.timeout(5_000) });
     const latency_ms = Date.now() - start;
     if (res.ok) {
       return { success: true, status: "connected", latency_ms };
     }
-    const res2 = await fetch(`${base}/health`, { redirect:"error", signal: AbortSignal.timeout(5_000) });
+    const res2 = await fetch(`${base}/health`, { redirect: "error", signal: AbortSignal.timeout(5_000) });
     return { success: res2.ok, status: res2.ok ? "connected" : "degraded", latency_ms: Date.now() - start };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
-    return { success: false, status: "degraded", latency_ms: Date.now() - start, error_code: "network_error", error_message: msg };
+    return {
+      success: false,
+      status: "degraded",
+      latency_ms: Date.now() - start,
+      error_code: "network_error",
+      error_message: msg,
+    };
   }
 }
 
@@ -416,9 +508,9 @@ async function localRuntimeListModels(cfg: ProviderConfig): Promise<NormalizedMo
   if (!cfg.base_url) return [];
   const base = chatBase(cfg);
   try {
-    const res = await fetch(`${base}/v1/models`, { redirect:"error", signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(`${base}/v1/models`, { redirect: "error", signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return [];
-    const json = await res.json() as { data?: Array<{ id: string }> };
+    const json = (await res.json()) as { data?: Array<{ id: string }> };
     return (json.data ?? []).map((m) => ({
       model_id: m.id,
       display_name: m.id,
@@ -439,39 +531,65 @@ async function localRuntimeListModels(cfg: ProviderConfig): Promise<NormalizedMo
 // Azure OpenAI: /openai/deployments endpoint, api-key header
 async function azureTestConnection(cfg: ProviderConfig): Promise<ConnectionResult> {
   if (!cfg.base_url) {
-    return { success: false, status: "degraded", latency_ms: null, error_code: "missing_base_url", error_message: "base_url jest wymagany dla Azure OpenAI" };
+    return {
+      success: false,
+      status: "degraded",
+      latency_ms: null,
+      error_code: "missing_base_url",
+      error_message: "base_url jest wymagany dla Azure OpenAI",
+    };
   }
   const base = chatBase(cfg);
   const start = Date.now();
   try {
-    const res = await fetch(`${base}/openai/v1/models`, { redirect:"error",
+    const res = await fetch(`${base}/openai/v1/models`, {
+      redirect: "error",
       headers: { "api-key": cfg.api_key ?? "" },
       signal: AbortSignal.timeout(10_000),
     });
     const latency_ms = Date.now() - start;
     if (res.status === 401 || res.status === 403) {
-      return { success: false, status: "auth_failed", latency_ms, error_code: `http_${res.status}`, error_message: "Azure API key invalid" };
+      return {
+        success: false,
+        status: "auth_failed",
+        latency_ms,
+        error_code: `http_${res.status}`,
+        error_message: "Azure API key invalid",
+      };
     }
     if (!res.ok) {
-      return { success: false, status: "degraded", latency_ms, error_code: `http_${res.status}`, error_message: res.statusText };
+      return {
+        success: false,
+        status: "degraded",
+        latency_ms,
+        error_code: `http_${res.status}`,
+        error_message: res.statusText,
+      };
     }
     return { success: true, status: "connected", latency_ms };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
-    return { success: false, status: "degraded", latency_ms: Date.now() - start, error_code: "network_error", error_message: msg };
+    return {
+      success: false,
+      status: "degraded",
+      latency_ms: Date.now() - start,
+      error_code: "network_error",
+      error_message: msg,
+    };
   }
 }
 
 async function azureListModels(cfg: ProviderConfig): Promise<NormalizedModel[]> {
   if (!cfg.base_url) return [];
   const base = chatBase(cfg);
-  const res = await fetch(`${base}/openai/v1/models`, { redirect:"error",
+  const res = await fetch(`${base}/openai/v1/models`, {
+    redirect: "error",
     headers: { "api-key": cfg.api_key ?? "" },
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-  const json = await res.json() as {data?:Array<{id:string}>};
-  const value=cfg.azure_deployment_name?[{id:cfg.azure_deployment_name}]:json.data??[];
+  const json = (await res.json()) as { data?: Array<{ id: string }> };
+  const value = cfg.azure_deployment_name ? [{ id: cfg.azure_deployment_name }] : (json.data ?? []);
   return value.map((d) => ({
     model_id: d.id,
     display_name: d.id,
@@ -519,68 +637,213 @@ function getAdapter(providerType: string) {
 
 const PRICING_CATALOG_VERSION = "2025-05-31";
 
-interface CatalogEntry { unit_type: string; price: number; currency: string }
+interface CatalogEntry {
+  unit_type: string;
+  price: number;
+  currency: string;
+}
 type ModelCatalog = Record<string, CatalogEntry[]>;
 
 const OPENAI_CATALOG: ModelCatalog = {
-  "gpt-4o":                    [{ unit_type: "input_token", price: 2.50, currency: "USD" }, { unit_type: "output_token", price: 10.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.25, currency: "USD" }],
-  "gpt-4o-2024-11-20":         [{ unit_type: "input_token", price: 2.50, currency: "USD" }, { unit_type: "output_token", price: 10.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.25, currency: "USD" }],
-  "gpt-4o-2024-08-06":         [{ unit_type: "input_token", price: 2.50, currency: "USD" }, { unit_type: "output_token", price: 10.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.25, currency: "USD" }],
-  "gpt-4o-mini":               [{ unit_type: "input_token", price: 0.15, currency: "USD" }, { unit_type: "output_token", price: 0.60, currency: "USD" }, { unit_type: "cached_input_token", price: 0.075, currency: "USD" }],
-  "gpt-4o-mini-2024-07-18":    [{ unit_type: "input_token", price: 0.15, currency: "USD" }, { unit_type: "output_token", price: 0.60, currency: "USD" }, { unit_type: "cached_input_token", price: 0.075, currency: "USD" }],
-  "gpt-4-turbo":               [{ unit_type: "input_token", price: 10.00, currency: "USD" }, { unit_type: "output_token", price: 30.00, currency: "USD" }],
-  "gpt-4-turbo-preview":       [{ unit_type: "input_token", price: 10.00, currency: "USD" }, { unit_type: "output_token", price: 30.00, currency: "USD" }],
-  "gpt-4":                     [{ unit_type: "input_token", price: 30.00, currency: "USD" }, { unit_type: "output_token", price: 60.00, currency: "USD" }],
-  "gpt-3.5-turbo":             [{ unit_type: "input_token", price: 0.50, currency: "USD" }, { unit_type: "output_token", price: 1.50, currency: "USD" }],
-  "o1":                        [{ unit_type: "input_token", price: 15.00, currency: "USD" }, { unit_type: "output_token", price: 60.00, currency: "USD" }, { unit_type: "cached_input_token", price: 7.50, currency: "USD" }],
-  "o1-2024-12-17":             [{ unit_type: "input_token", price: 15.00, currency: "USD" }, { unit_type: "output_token", price: 60.00, currency: "USD" }, { unit_type: "cached_input_token", price: 7.50, currency: "USD" }],
-  "o1-mini":                   [{ unit_type: "input_token", price: 3.00, currency: "USD" }, { unit_type: "output_token", price: 12.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.50, currency: "USD" }],
-  "o1-preview":                [{ unit_type: "input_token", price: 15.00, currency: "USD" }, { unit_type: "output_token", price: 60.00, currency: "USD" }],
-  "o3":                        [{ unit_type: "input_token", price: 10.00, currency: "USD" }, { unit_type: "output_token", price: 40.00, currency: "USD" }, { unit_type: "cached_input_token", price: 2.50, currency: "USD" }],
-  "o3-mini":                   [{ unit_type: "input_token", price: 1.10, currency: "USD" }, { unit_type: "output_token", price: 4.40, currency: "USD" }, { unit_type: "cached_input_token", price: 0.55, currency: "USD" }],
-  "o4-mini":                   [{ unit_type: "input_token", price: 1.10, currency: "USD" }, { unit_type: "output_token", price: 4.40, currency: "USD" }, { unit_type: "cached_input_token", price: 0.275, currency: "USD" }],
-  "text-embedding-3-small":    [{ unit_type: "input_token", price: 0.02, currency: "USD" }],
-  "text-embedding-3-large":    [{ unit_type: "input_token", price: 0.13, currency: "USD" }],
-  "text-embedding-ada-002":    [{ unit_type: "input_token", price: 0.10, currency: "USD" }],
+  "gpt-4o": [
+    { unit_type: "input_token", price: 2.5, currency: "USD" },
+    { unit_type: "output_token", price: 10.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 1.25, currency: "USD" },
+  ],
+  "gpt-4o-2024-11-20": [
+    { unit_type: "input_token", price: 2.5, currency: "USD" },
+    { unit_type: "output_token", price: 10.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 1.25, currency: "USD" },
+  ],
+  "gpt-4o-2024-08-06": [
+    { unit_type: "input_token", price: 2.5, currency: "USD" },
+    { unit_type: "output_token", price: 10.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 1.25, currency: "USD" },
+  ],
+  "gpt-4o-mini": [
+    { unit_type: "input_token", price: 0.15, currency: "USD" },
+    { unit_type: "output_token", price: 0.6, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.075, currency: "USD" },
+  ],
+  "gpt-4o-mini-2024-07-18": [
+    { unit_type: "input_token", price: 0.15, currency: "USD" },
+    { unit_type: "output_token", price: 0.6, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.075, currency: "USD" },
+  ],
+  "gpt-4-turbo": [
+    { unit_type: "input_token", price: 10.0, currency: "USD" },
+    { unit_type: "output_token", price: 30.0, currency: "USD" },
+  ],
+  "gpt-4-turbo-preview": [
+    { unit_type: "input_token", price: 10.0, currency: "USD" },
+    { unit_type: "output_token", price: 30.0, currency: "USD" },
+  ],
+  "gpt-4": [
+    { unit_type: "input_token", price: 30.0, currency: "USD" },
+    { unit_type: "output_token", price: 60.0, currency: "USD" },
+  ],
+  "gpt-3.5-turbo": [
+    { unit_type: "input_token", price: 0.5, currency: "USD" },
+    { unit_type: "output_token", price: 1.5, currency: "USD" },
+  ],
+  o1: [
+    { unit_type: "input_token", price: 15.0, currency: "USD" },
+    { unit_type: "output_token", price: 60.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 7.5, currency: "USD" },
+  ],
+  "o1-2024-12-17": [
+    { unit_type: "input_token", price: 15.0, currency: "USD" },
+    { unit_type: "output_token", price: 60.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 7.5, currency: "USD" },
+  ],
+  "o1-mini": [
+    { unit_type: "input_token", price: 3.0, currency: "USD" },
+    { unit_type: "output_token", price: 12.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 1.5, currency: "USD" },
+  ],
+  "o1-preview": [
+    { unit_type: "input_token", price: 15.0, currency: "USD" },
+    { unit_type: "output_token", price: 60.0, currency: "USD" },
+  ],
+  o3: [
+    { unit_type: "input_token", price: 10.0, currency: "USD" },
+    { unit_type: "output_token", price: 40.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 2.5, currency: "USD" },
+  ],
+  "o3-mini": [
+    { unit_type: "input_token", price: 1.1, currency: "USD" },
+    { unit_type: "output_token", price: 4.4, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.55, currency: "USD" },
+  ],
+  "o4-mini": [
+    { unit_type: "input_token", price: 1.1, currency: "USD" },
+    { unit_type: "output_token", price: 4.4, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.275, currency: "USD" },
+  ],
+  "text-embedding-3-small": [{ unit_type: "input_token", price: 0.02, currency: "USD" }],
+  "text-embedding-3-large": [{ unit_type: "input_token", price: 0.13, currency: "USD" }],
+  "text-embedding-ada-002": [{ unit_type: "input_token", price: 0.1, currency: "USD" }],
 };
 
 const ANTHROPIC_CATALOG: ModelCatalog = {
-  "claude-opus-4-8":                [{ unit_type: "input_token", price: 15.00, currency: "USD" }, { unit_type: "output_token", price: 75.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.50, currency: "USD" }],
-  "claude-opus-4-8-20251001":       [{ unit_type: "input_token", price: 15.00, currency: "USD" }, { unit_type: "output_token", price: 75.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.50, currency: "USD" }],
-  "claude-sonnet-4-6":              [{ unit_type: "input_token", price: 3.00, currency: "USD" }, { unit_type: "output_token", price: 15.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.30, currency: "USD" }],
-  "claude-sonnet-4-6-20251001":     [{ unit_type: "input_token", price: 3.00, currency: "USD" }, { unit_type: "output_token", price: 15.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.30, currency: "USD" }],
-  "claude-haiku-4-5":               [{ unit_type: "input_token", price: 0.80, currency: "USD" }, { unit_type: "output_token", price: 4.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.08, currency: "USD" }],
-  "claude-haiku-4-5-20251001":      [{ unit_type: "input_token", price: 0.80, currency: "USD" }, { unit_type: "output_token", price: 4.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.08, currency: "USD" }],
-  "claude-3-5-sonnet-20241022":     [{ unit_type: "input_token", price: 3.00, currency: "USD" }, { unit_type: "output_token", price: 15.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.30, currency: "USD" }],
-  "claude-3-5-haiku-20241022":      [{ unit_type: "input_token", price: 0.80, currency: "USD" }, { unit_type: "output_token", price: 4.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.08, currency: "USD" }],
-  "claude-3-opus-20240229":         [{ unit_type: "input_token", price: 15.00, currency: "USD" }, { unit_type: "output_token", price: 75.00, currency: "USD" }, { unit_type: "cached_input_token", price: 1.50, currency: "USD" }],
-  "claude-3-sonnet-20240229":       [{ unit_type: "input_token", price: 3.00, currency: "USD" }, { unit_type: "output_token", price: 15.00, currency: "USD" }],
-  "claude-3-haiku-20240307":        [{ unit_type: "input_token", price: 0.25, currency: "USD" }, { unit_type: "output_token", price: 1.25, currency: "USD" }, { unit_type: "cached_input_token", price: 0.03, currency: "USD" }],
+  "claude-opus-4-8": [
+    { unit_type: "input_token", price: 15.0, currency: "USD" },
+    { unit_type: "output_token", price: 75.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 1.5, currency: "USD" },
+  ],
+  "claude-opus-4-8-20251001": [
+    { unit_type: "input_token", price: 15.0, currency: "USD" },
+    { unit_type: "output_token", price: 75.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 1.5, currency: "USD" },
+  ],
+  "claude-sonnet-4-6": [
+    { unit_type: "input_token", price: 3.0, currency: "USD" },
+    { unit_type: "output_token", price: 15.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.3, currency: "USD" },
+  ],
+  "claude-sonnet-4-6-20251001": [
+    { unit_type: "input_token", price: 3.0, currency: "USD" },
+    { unit_type: "output_token", price: 15.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.3, currency: "USD" },
+  ],
+  "claude-haiku-4-5": [
+    { unit_type: "input_token", price: 0.8, currency: "USD" },
+    { unit_type: "output_token", price: 4.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.08, currency: "USD" },
+  ],
+  "claude-haiku-4-5-20251001": [
+    { unit_type: "input_token", price: 0.8, currency: "USD" },
+    { unit_type: "output_token", price: 4.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.08, currency: "USD" },
+  ],
+  "claude-3-5-sonnet-20241022": [
+    { unit_type: "input_token", price: 3.0, currency: "USD" },
+    { unit_type: "output_token", price: 15.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.3, currency: "USD" },
+  ],
+  "claude-3-5-haiku-20241022": [
+    { unit_type: "input_token", price: 0.8, currency: "USD" },
+    { unit_type: "output_token", price: 4.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.08, currency: "USD" },
+  ],
+  "claude-3-opus-20240229": [
+    { unit_type: "input_token", price: 15.0, currency: "USD" },
+    { unit_type: "output_token", price: 75.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 1.5, currency: "USD" },
+  ],
+  "claude-3-sonnet-20240229": [
+    { unit_type: "input_token", price: 3.0, currency: "USD" },
+    { unit_type: "output_token", price: 15.0, currency: "USD" },
+  ],
+  "claude-3-haiku-20240307": [
+    { unit_type: "input_token", price: 0.25, currency: "USD" },
+    { unit_type: "output_token", price: 1.25, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.03, currency: "USD" },
+  ],
 };
 
 const GOOGLE_CATALOG: ModelCatalog = {
-  "gemini-2.5-pro":            [{ unit_type: "input_token", price: 1.25, currency: "USD" }, { unit_type: "output_token", price: 10.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.3125, currency: "USD" }],
-  "gemini-2.5-flash":          [{ unit_type: "input_token", price: 0.15, currency: "USD" }, { unit_type: "output_token", price: 0.60, currency: "USD" }, { unit_type: "cached_input_token", price: 0.0375, currency: "USD" }],
-  "gemini-2.0-flash":          [{ unit_type: "input_token", price: 0.10, currency: "USD" }, { unit_type: "output_token", price: 0.40, currency: "USD" }, { unit_type: "cached_input_token", price: 0.025, currency: "USD" }],
-  "gemini-2.0-flash-lite":     [{ unit_type: "input_token", price: 0.075, currency: "USD" }, { unit_type: "output_token", price: 0.30, currency: "USD" }],
-  "gemini-1.5-pro":            [{ unit_type: "input_token", price: 1.25, currency: "USD" }, { unit_type: "output_token", price: 5.00, currency: "USD" }, { unit_type: "cached_input_token", price: 0.3125, currency: "USD" }],
-  "gemini-1.5-flash":          [{ unit_type: "input_token", price: 0.075, currency: "USD" }, { unit_type: "output_token", price: 0.30, currency: "USD" }, { unit_type: "cached_input_token", price: 0.01875, currency: "USD" }],
-  "gemini-1.5-flash-8b":       [{ unit_type: "input_token", price: 0.0375, currency: "USD" }, { unit_type: "output_token", price: 0.15, currency: "USD" }],
+  "gemini-2.5-pro": [
+    { unit_type: "input_token", price: 1.25, currency: "USD" },
+    { unit_type: "output_token", price: 10.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.3125, currency: "USD" },
+  ],
+  "gemini-2.5-flash": [
+    { unit_type: "input_token", price: 0.15, currency: "USD" },
+    { unit_type: "output_token", price: 0.6, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.0375, currency: "USD" },
+  ],
+  "gemini-2.0-flash": [
+    { unit_type: "input_token", price: 0.1, currency: "USD" },
+    { unit_type: "output_token", price: 0.4, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.025, currency: "USD" },
+  ],
+  "gemini-2.0-flash-lite": [
+    { unit_type: "input_token", price: 0.075, currency: "USD" },
+    { unit_type: "output_token", price: 0.3, currency: "USD" },
+  ],
+  "gemini-1.5-pro": [
+    { unit_type: "input_token", price: 1.25, currency: "USD" },
+    { unit_type: "output_token", price: 5.0, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.3125, currency: "USD" },
+  ],
+  "gemini-1.5-flash": [
+    { unit_type: "input_token", price: 0.075, currency: "USD" },
+    { unit_type: "output_token", price: 0.3, currency: "USD" },
+    { unit_type: "cached_input_token", price: 0.01875, currency: "USD" },
+  ],
+  "gemini-1.5-flash-8b": [
+    { unit_type: "input_token", price: 0.0375, currency: "USD" },
+    { unit_type: "output_token", price: 0.15, currency: "USD" },
+  ],
 };
 
 function getCatalogForProvider(providerType: string): ModelCatalog | null {
   switch (providerType) {
-    case "openai_native": return OPENAI_CATALOG;
-    case "anthropic_native": return ANTHROPIC_CATALOG;
-    case "google_native": return GOOGLE_CATALOG;
-    default: return null;
+    case "openai_native":
+      return OPENAI_CATALOG;
+    case "anthropic_native":
+      return ANTHROPIC_CATALOG;
+    case "google_native":
+      return GOOGLE_CATALOG;
+    default:
+      return null;
   }
 }
 
 // ─── FX rates (NBP) ──────────────────────────────────────────────────────────
 
-interface NbpRate { currency: string; code: string; mid: number }
-interface NbpTable { table: string; no: string; effectiveDate: string; rates: NbpRate[] }
+interface NbpRate {
+  currency: string;
+  code: string;
+  mid: number;
+}
+interface NbpTable {
+  table: string;
+  no: string;
+  effectiveDate: string;
+  rates: NbpRate[];
+}
 
 async function fetchNbpRates(): Promise<{ rates: NbpRate[]; date: string } | null> {
   try {
@@ -588,7 +851,7 @@ async function fetchNbpRates(): Promise<{ rates: NbpRate[]; date: string } | nul
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) return null;
-    const json = await res.json() as NbpTable[];
+    const json = (await res.json()) as NbpTable[];
     const table = json[0];
     if (!table) return null;
     return { rates: table.rates, date: table.effectiveDate };
@@ -600,10 +863,27 @@ async function fetchNbpRates(): Promise<{ rates: NbpRate[]; date: string } | nul
 // ─── Zod schemas ─────────────────────────────────────────────────────────────
 
 const PROVIDER_TYPES = [
-  "openai_native", "openai_compatible", "anthropic_native",
-  "google_native", "azure_openai", "local_runtime", "custom",
+  "openai_native",
+  "openai_compatible",
+  "anthropic_native",
+  "google_native",
+  "azure_openai",
+  "local_runtime",
+  "custom",
 ] as const;
 
+const configSchema = z
+  .object({
+    sync_models: z.boolean().optional(),
+    sync_pricing: z.boolean().optional(),
+    sync_limits: z.boolean().optional(),
+    sync_schedule: z.enum(["manual", "daily", "hourly"]).optional(),
+    budget_monthly: z.number().finite().nonnegative().optional(),
+    budget_monthly_pln: z.number().finite().nonnegative().optional(),
+    budget_warning_threshold: z.union([z.literal(70), z.literal(85), z.literal(95)]).optional(),
+    budget_overflow_mode: z.enum(["warn", "block"]).optional(),
+  })
+  .strict();
 const createProviderSchema = z.object({
   name: z.string().trim().min(1).max(120),
   description: z.string().max(500).optional().default(""),
@@ -615,7 +895,7 @@ const createProviderSchema = z.object({
   workspace_id: z.string().max(200).nullable().optional(),
   region: z.string().max(100).nullable().optional(),
   azure_deployment_name: z.string().max(200).nullable().optional(),
-  config: z.record(z.unknown()).optional().default({}),
+  config: configSchema.optional().default({}),
   default_currency: z.string().length(3).optional().default("USD"),
   billing_mode: z.enum(["metered", "subscription", "credits", "prepaid", "free"]).optional().default("metered"),
   is_enabled: z.boolean().optional().default(false),
@@ -623,14 +903,30 @@ const createProviderSchema = z.object({
 
 const BILLING_MODES = ["metered", "subscription", "credits", "prepaid", "free"] as const;
 const MODEL_CATEGORIES = [
-  "chat", "embedding", "search", "rerank", "voice_tts", "voice_stt", "image", "vision",
+  "chat",
+  "embedding",
+  "search",
+  "rerank",
+  "voice_tts",
+  "voice_stt",
+  "image",
+  "vision",
 ] as const;
 const MODEL_MODALITIES = ["text", "image", "audio", "video", "embeddings"] as const;
 const PRICING_UNIT_TYPES = [
-  "input_token", "cached_input_token", "output_token",
-  "batch_input_token", "batch_output_token",
-  "request", "image", "audio_minute", "video_second",
-  "search_query", "tool_call", "credit", "other",
+  "input_token",
+  "cached_input_token",
+  "output_token",
+  "batch_input_token",
+  "batch_output_token",
+  "request",
+  "image",
+  "audio_minute",
+  "video_second",
+  "search_query",
+  "tool_call",
+  "credit",
+  "other",
 ] as const;
 
 const updateProviderSchema = z.object({
@@ -643,7 +939,8 @@ const updateProviderSchema = z.object({
   workspace_id: z.string().max(200).nullable().optional(),
   region: z.string().max(100).nullable().optional(),
   azure_deployment_name: z.string().max(200).nullable().optional(),
-  config: z.record(z.unknown()).optional(),
+  config: configSchema.optional(),
+  api_key: z.string().min(1).optional(),
   default_currency: z.string().length(3).optional(),
   billing_mode: z.enum(BILLING_MODES).optional(),
   is_enabled: z.boolean().optional(),
@@ -677,7 +974,11 @@ const actionSchemas = {
     context_window: z.number().int().positive().nullable().optional(),
     max_output_tokens: z.number().int().positive().nullable().optional(),
     speed_tier: z.string().trim().max(80).nullable().optional(),
-    knowledge_cutoff: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    knowledge_cutoff: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
     reasoning_supported: z.boolean().optional(),
     reasoning_token_support: z.boolean().optional(),
     cache_supported: z.boolean().optional(),
@@ -690,11 +991,15 @@ const actionSchemas = {
   upsert_model_pricing: z.object({
     provider_id: z.string().uuid(),
     model_id: z.string().min(1).max(200),
-    pricing: z.array(z.object({
-      unit_type: z.enum(PRICING_UNIT_TYPES),
-      price: z.number().min(0),
-      currency: z.string().trim().length(3).default("USD"),
-    })).max(PRICING_UNIT_TYPES.length),
+    pricing: z
+      .array(
+        z.object({
+          unit_type: z.enum(PRICING_UNIT_TYPES),
+          price: z.number().min(0),
+          currency: z.string().trim().length(3).default("USD"),
+        }),
+      )
+      .max(PRICING_UNIT_TYPES.length),
   }),
 
   // ── AI Models registry & usage ──
@@ -736,9 +1041,11 @@ const actionSchemas = {
   sync_usage: z.object({ provider_id: z.string().uuid() }),
 } as const;
 
-const requestSchema = z.object({
-  action: z.enum(Object.keys(actionSchemas) as [keyof typeof actionSchemas, ...Array<keyof typeof actionSchemas>]),
-}).passthrough();
+const requestSchema = z
+  .object({
+    action: z.enum(Object.keys(actionSchemas) as [keyof typeof actionSchemas, ...Array<keyof typeof actionSchemas>]),
+  })
+  .passthrough();
 
 // ─── Action handlers ─────────────────────────────────────────────────────────
 
@@ -756,7 +1063,7 @@ async function handleListProviders(
   const from = (page - 1) * page_size;
   query = query.range(from, from + page_size - 1).order("created_at", { ascending: false });
   const { data, error, count } = await query;
-  if (error) return jsonResponse({ error: error.message }, 500);
+  if (error) throw error;
   const enriched = await enrichProviderRows(serviceClient, (data ?? []) as ProviderRow[]);
   return jsonResponse({ data: enriched, total: count ?? 0, page, page_size });
 }
@@ -771,131 +1078,65 @@ async function handleGetProvider(
   const [providerRes, modelsRes, syncJobsRes, pricingRes] = await Promise.all([
     serviceClient.from("ai_providers_safe").select("*").eq("id", provider_id).maybeSingle(),
     serviceClient.from("ai_provider_models").select("*").eq("provider_id", provider_id).order("model_id"),
-    serviceClient.from("ai_provider_sync_jobs").select("*").eq("provider_id", provider_id).order("created_at", { ascending: false }).limit(10),
-    serviceClient.from("ai_model_pricing").select("*").eq("provider_id", provider_id).order("model_id").order("unit_type"),
+    serviceClient
+      .from("ai_provider_sync_jobs")
+      .select("id,provider_id,job_type,status,started_at,finished_at")
+      .eq("provider_id", provider_id)
+      .order("created_at", { ascending: false })
+      .limit(10),
+    serviceClient
+      .from("ai_model_pricing")
+      .select("*")
+      .eq("provider_id", provider_id)
+      .order("model_id")
+      .order("unit_type"),
   ]);
+  if (providerRes.error || modelsRes.error || syncJobsRes.error || pricingRes.error)
+    throw new Error("provider_read_failed");
   if (!providerRes.data) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
   const [provider] = await enrichProviderRows(serviceClient, [providerRes.data as ProviderRow]);
   return jsonResponse({
     provider,
     models: modelsRes.data ?? [],
-    sync_jobs: syncJobsRes.data ?? [],
+    sync_jobs: (syncJobsRes.data ?? []).map((job) => ({
+      ...job,
+      error_message: job.status === "failed" ? "Synchronizacja nie powiodła się." : null,
+    })),
     pricing: pricingRes.data ?? [],
   });
 }
 
-async function handleCreateProvider(
+async function mutateProvider(
   serviceClient: ReturnType<typeof createServiceClient>,
   userId: string,
-  input: z.infer<typeof actionSchemas.create_provider>,
+  action: "create_provider" | "update_provider" | "delete_provider" | "rotate_secret",
+  input: Record<string, unknown>,
 ) {
-  await requirePermission(serviceClient, userId, "ai.providers.manage");
-  const { api_key, ...providerData } = input;
-  try {chatBase(providerData)}catch{return jsonResponse({error:"Podaj prawidłowy adres HTTPS dostawcy."},400)}
-  const { data, error } = await serviceClient
-    .from("ai_providers")
-    .insert({ ...providerData, created_by: userId })
-    .select("id")
-    .single();
-  if (error) return jsonResponse({ error: error.message }, 500);
-  const providerId: string = data.id;
-  if (api_key) {
-    const { error: vaultError } = await serviceClient.rpc("upsert_ai_provider_secret" as never, {
-      p_provider_id: providerId,
-      p_secret: api_key,
-    } as never);
-    if (vaultError) {
-      await serviceClient.from("ai_providers").delete().eq("id", providerId);
-      return jsonResponse({ error: "Nie udało się zapisać API key w Vault: " + vaultError.message }, 500);
+  await requirePermission(
+    serviceClient,
+    userId,
+    action === "delete_provider" ? "ai.providers.delete" : "ai.providers.manage",
+  );
+  const { provider_id, api_key, ...values } = input;
+  if (action === "create_provider" || values.base_url) {
+    try {
+      chatBase({ provider_type: String(values.provider_type ?? "custom"), base_url: values.base_url as string | null });
+    } catch {
+      return jsonResponse({ error: "Podaj prawidłowy adres HTTPS dostawcy." }, 400);
     }
   }
-  await upsertProviderBudget(serviceClient, providerId, providerData.config as Record<string, unknown> | undefined, providerData.default_currency);
-  await writeAudit(serviceClient, userId, "ai_provider.created", providerId, {
-    name: providerData.name,
-    provider_type: providerData.provider_type,
-    has_api_key: !!api_key,
+  const { data, error } = await serviceClient.rpc("mutate_ai_provider", {
+    p_actor: userId,
+    p_action: action,
+    p_id: provider_id ?? null,
+    p_values: values,
+    p_secret: api_key || null,
   });
-  return jsonResponse({ id: providerId, success: true });
-}
-
-async function handleUpdateProvider(
-  serviceClient: ReturnType<typeof createServiceClient>,
-  userId: string,
-  input: z.infer<typeof actionSchemas.update_provider>,
-) {
-  await requirePermission(serviceClient, userId, "ai.providers.manage");
-  const { provider_id, ...updates } = input;
-  if(updates.base_url)try{chatBase({provider_type:"custom",base_url:updates.base_url})}catch{return jsonResponse({error:"Nieprawidłowy adres dostawcy."},400)}
-  const { error } = await serviceClient.from("ai_providers").update(updates).eq("id", provider_id);
-  if (error) return jsonResponse({ error: error.message }, 500);
-  if ("config" in updates || "default_currency" in updates) {
-    const { data: current } = await serviceClient
-      .from("ai_providers")
-      .select("config, default_currency")
-      .eq("id", provider_id)
-      .maybeSingle();
-    await upsertProviderBudget(
-      serviceClient,
-      provider_id,
-      current?.config as Record<string, unknown> | undefined,
-      current?.default_currency as string | undefined,
-    );
-  }
-
-  const isToggle = "is_enabled" in updates && Object.keys(updates).length === 1;
-  const action = isToggle
-    ? (updates.is_enabled ? "ai_provider.enabled" : "ai_provider.disabled")
-    : "ai_provider.updated";
-  await writeAudit(serviceClient, userId, action, provider_id, redactSecrets(updates as Record<string, unknown>));
-  return jsonResponse({ success: true });
-}
-
-async function handleRotateSecret(
-  serviceClient: ReturnType<typeof createServiceClient>,
-  userId: string,
-  input: z.infer<typeof actionSchemas.rotate_secret>,
-) {
-  await requirePermission(serviceClient, userId, "ai.providers.manage");
-  const { provider_id, api_key } = input;
-  const { error } = await serviceClient.rpc("upsert_ai_provider_secret" as never, {
-    p_provider_id: provider_id,
-    p_secret: api_key,
-  } as never);
-  if (error) return jsonResponse({ error: error.message }, 500);
-  await writeAudit(serviceClient, userId, "ai_provider.secret_rotated", provider_id, {});
-  return jsonResponse({ success: true });
-}
-
-async function handleDeleteProvider(
-  serviceClient: ReturnType<typeof createServiceClient>,
-  userId: string,
-  input: z.infer<typeof actionSchemas.delete_provider>,
-) {
-  await requirePermission(serviceClient, userId, "ai.providers.delete");
-  const { provider_id } = input;
-  const { data: provider } = await serviceClient
-    .from("ai_providers")
-    .select("name, provider_type")
-    .eq("id", provider_id)
-    .maybeSingle();
-  if (!provider) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
-
-  // Delete DB row first; if it fails, Vault secret stays intact (recoverable state).
-  const { error } = await serviceClient.from("ai_providers").delete().eq("id", provider_id);
-  if (error) return jsonResponse({ error: error.message }, 500);
-
-  // Best-effort Vault cleanup after the row is gone (orphaned secret is harmless but tidy).
-  const { error: vaultError } = await serviceClient.rpc("delete_ai_provider_secret" as never, { p_provider_id: provider_id } as never);
-  if (vaultError) {
-    // Log but don't fail — the provider row is already deleted.
-    console.warn(`[ai-providers] Vault cleanup failed for ${provider_id}: ${vaultError.message}`);
-  }
-
-  await writeAudit(serviceClient, userId, "ai_provider.deleted", provider_id, {
-    name: provider.name,
-    provider_type: provider.provider_type,
-  });
-  return jsonResponse({ success: true });
+  if (error?.code === "42501")
+    return jsonResponse({ error: "Brak uprawnień do zmiany ustawień dostawcy lub budżetu." }, 403);
+  if (error?.code === "P0002") return jsonResponse({ error: "Nie znaleziono dostawcy." }, 404);
+  if (error || !data) return jsonResponse({ error: "Nie udało się zapisać zmian dostawcy." }, 500);
+  return jsonResponse({ id: data, success: true });
 }
 
 async function handleTestConnection(
@@ -910,11 +1151,16 @@ async function handleTestConnection(
     .select("provider_type, base_url, azure_deployment_name, region")
     .eq("id", provider_id)
     .maybeSingle();
-  if (fetchError || !provider) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
+  if (fetchError) throw fetchError;
+  if (!provider) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
 
-  const { data: apiKeyResult } = await serviceClient.rpc("get_ai_provider_api_key_for_runtime" as never, {
-    p_provider_id: provider_id,
-  } as never);
+  const { data: apiKeyResult, error: secretError } = await serviceClient.rpc(
+    "get_ai_provider_api_key_for_runtime" as never,
+    {
+      p_provider_id: provider_id,
+    } as never,
+  );
+  if (secretError) throw secretError;
   const apiKey = (apiKeyResult as string | null) ?? null;
 
   // Providers that require a key (everything except local_runtime and custom) should
@@ -922,13 +1168,19 @@ async function handleTestConnection(
   const keyRequired = !["local_runtime", "custom"].includes(provider.provider_type);
   if (keyRequired && !apiKey) {
     const now = new Date().toISOString();
-    await serviceClient.from("ai_providers").update({
-      last_connection_status: "secret_missing",
-      last_connection_checked_at: now,
-      last_connection_error: "Brak klucza API",
-      last_failure_at: now,
-      status: "secret_missing",
-    }).eq("id", provider_id);
+    const { data: saved, error } = await serviceClient
+      .from("ai_providers")
+      .update({
+        last_connection_status: "secret_missing",
+        last_connection_checked_at: now,
+        last_connection_error: "Brak klucza API",
+        last_failure_at: now,
+        status: "secret_missing",
+      })
+      .eq("id", provider_id)
+      .select("id")
+      .single();
+    if (error || saved?.id !== provider_id) throw new Error("provider_update_failed");
     await writeAudit(serviceClient, userId, "ai_provider.connection_tested", provider_id, {
       success: false,
       status: "secret_missing",
@@ -954,15 +1206,24 @@ async function handleTestConnection(
 
   const adapter = getAdapter(provider.provider_type);
   const result = await adapter.testConnection(cfg);
+  if (!result.success) result.error_message = "Nie udało się połączyć z dostawcą.";
 
   const newStatus = result.success ? "connected" : "degraded";
-  await serviceClient.from("ai_providers").update({
-    last_connection_status: newStatus,
-    last_connection_checked_at: new Date().toISOString(),
-    last_connection_error: result.error_message ?? null,
-    ...(result.success ? { last_success_at: new Date().toISOString() } : { last_failure_at: new Date().toISOString() }),
-    status: newStatus,
-  }).eq("id", provider_id);
+  const { data: saved, error: statusError } = await serviceClient
+    .from("ai_providers")
+    .update({
+      last_connection_status: newStatus,
+      last_connection_checked_at: new Date().toISOString(),
+      last_connection_error: result.error_message ?? null,
+      ...(result.success
+        ? { last_success_at: new Date().toISOString() }
+        : { last_failure_at: new Date().toISOString() }),
+      status: newStatus,
+    })
+    .eq("id", provider_id)
+    .select("id")
+    .single();
+  if (statusError || saved?.id !== provider_id) throw new Error("provider_update_failed");
 
   await writeAudit(serviceClient, userId, "ai_provider.connection_tested", provider_id, {
     success: result.success,
@@ -986,13 +1247,20 @@ async function handleSyncModels(
     .select("provider_type, base_url, azure_deployment_name, region, name")
     .eq("id", provider_id)
     .maybeSingle();
-  if (fetchError || !provider) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
+  if (fetchError) throw fetchError;
+  if (!provider) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
 
+  const { data: apiKeyResult, error: secretError } = await serviceClient.rpc(
+    "get_ai_provider_api_key_for_runtime" as never,
+    {
+      p_provider_id: provider_id,
+    } as never,
+  );
+
+  if (secretError) throw secretError;
   const jobId = await startSyncJob(serviceClient, provider_id, "sync_models", userId);
-  const { data: apiKeyResult } = await serviceClient.rpc("get_ai_provider_api_key_for_runtime" as never, {
-    p_provider_id: provider_id,
-  } as never);
-
+  const fail = (code: string, message: string, status?: number) =>
+    failCatalogSync(serviceClient, jobId, userId, provider_id, "ai_provider.models_synced", code, message, status);
   const cfg: ProviderConfig = {
     provider_type: provider.provider_type,
     base_url: provider.base_url,
@@ -1002,70 +1270,65 @@ async function handleSyncModels(
   };
 
   let models: NormalizedModel[] = [];
-  const errors: string[] = [];
   try {
     const adapter = getAdapter(provider.provider_type);
     models = await adapter.listModels(cfg);
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e);
-    errors.push(msg);
-    await finishSyncJob(serviceClient, jobId, "failed", {}, "adapter_error", msg);
-    await serviceClient.from("ai_providers").update({ status: "sync_failed" }).eq("id", provider_id);
-    return jsonResponse({ success: false, error_code: "adapter_error", error_message: msg });
+  } catch {
+    return fail("adapter_error", "Nie udało się pobrać modeli dostawcy.", 502);
   }
+  if (!models.length) return fail("empty_catalog", "Brak modeli w odpowiedzi dostawcy.", 422);
 
   const now = new Date().toISOString();
 
   // Count pre-existing models to distinguish added vs updated
-  const { count: existingCount } = await serviceClient
+  const { count: existingCount, error: countError } = await serviceClient
     .from("ai_provider_models")
     .select("*", { count: "exact", head: true })
     .eq("provider_id", provider_id)
-    .in("model_id", models.map((m) => m.model_id));
+    .in(
+      "model_id",
+      models.map((m) => m.model_id),
+    );
+  if (countError || existingCount === null) return fail("count_error", "Nie udało się odczytać katalogu modeli.");
 
   // Batch upsert — replaces N+1 loop. Categorize each model so the picker can
   // filter by section.
-  if(!models.length){
-    await finishSyncJob(serviceClient,jobId,"failed",{},"empty_catalog","Brak modeli w odpowiedzi");
-    return jsonResponse({success:false,error:"Brak modeli w odpowiedzi dostawcy."},422);
-  }
-  const { error: upsertError } = await serviceClient
-    .from("ai_provider_models")
-    .upsert(
-      models.map((m) => ({
-        provider_id,
-        ...m,
-        input_modalities: m.modalities,
-        output_modalities: m.modalities,
-        categories: categorizeModel(m),
-        last_seen_at: now,
-      })),
-      { onConflict: "provider_id,model_id" },
-    );
-  if (upsertError) {
-    await finishSyncJob(serviceClient, jobId, "failed", {}, "upsert_error", upsertError.message);
-    await serviceClient.from("ai_providers").update({ status: "sync_failed" }).eq("id", provider_id);
-    return jsonResponse({ success: false, error_code: "upsert_error", error_message: upsertError.message });
-  }
+  const { error: upsertError } = await serviceClient.from("ai_provider_models").upsert(
+    models.map((m) => ({
+      provider_id,
+      ...m,
+      input_modalities: m.modalities,
+      output_modalities: m.modalities,
+      categories: categorizeModel(m),
+      last_seen_at: now,
+    })),
+    { onConflict: "provider_id,model_id" },
+  );
+  if (upsertError) return fail("upsert_error", "Nie udało się zapisać modeli.");
 
   // Mark models absent from this sync as unavailable
-  if (models.length > 0) {
-    await serviceClient
-      .from("ai_provider_models")
-      .update({ lifecycle_status: "unavailable" })
-      .eq("provider_id", provider_id)
-      .lt("last_seen_at", now);
-  }
+  const { error: lifecycleError } = await serviceClient
+    .from("ai_provider_models")
+    .update({ lifecycle_status: "unavailable" })
+    .eq("provider_id", provider_id)
+    .lt("last_seen_at", now);
+  if (lifecycleError) return fail("lifecycle_error", "Nie udało się zaktualizować dostępności modeli.");
 
-  const updated = existingCount ?? 0;
+  const updated = existingCount;
   const added = models.length - updated;
 
-  await serviceClient.from("ai_providers").update({
-    last_models_sync_at: now,
-    status: "connected",
-  }).eq("id", provider_id);
+  const { data: saved, error: saveError } = await serviceClient
+    .from("ai_providers")
+    .update({
+      last_models_sync_at: now,
+      status: "connected",
+    })
+    .eq("id", provider_id)
+    .select("id")
+    .single();
+  if (saveError || saved?.id !== provider_id) return fail("provider_error", "Nie udało się zapisać stanu dostawcy.");
 
-  const result = { models_added: added, models_updated: updated, total: models.length, errors };
+  const result = { models_added: added, models_updated: updated, total: models.length, errors: [] };
   await finishSyncJob(serviceClient, jobId, "success", result);
   await writeAudit(serviceClient, userId, "ai_provider.models_synced", provider_id, result);
   return jsonResponse({ success: true, ...result });
@@ -1083,33 +1346,54 @@ async function handleSyncPricing(
     .select("provider_type, name, default_currency")
     .eq("id", provider_id)
     .maybeSingle();
-  if (fetchError || !provider) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
+  if (fetchError) throw fetchError;
+  if (!provider) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
 
   const catalog = getCatalogForProvider(provider.provider_type);
   if (!catalog) {
     const jobId = await startSyncJob(serviceClient, provider_id, "sync_pricing", userId);
-    const result = { success: false, pricing_added: 0, pricing_updated: 0,
-      note: `Cennik nie jest dostępny dla typu ${provider.provider_type}. Wprowadź ceny ręcznie.` };
-    await finishSyncJob(serviceClient, jobId, "failed", result, "not_supported",
-      `Cennik nie jest dostępny dla typu ${provider.provider_type}`);
+    const result = {
+      success: false,
+      pricing_added: 0,
+      pricing_updated: 0,
+      note: `Cennik nie jest dostępny dla typu ${provider.provider_type}. Wprowadź ceny ręcznie.`,
+    };
+    await finishSyncJob(
+      serviceClient,
+      jobId,
+      "failed",
+      result,
+      "not_supported",
+      `Cennik nie jest dostępny dla typu ${provider.provider_type}`,
+    );
     await writeAudit(serviceClient, userId, "ai_provider.pricing_synced", provider_id, result);
     return jsonResponse({ ...result, error_code: "not_supported" }, 422);
   }
 
   const jobId = await startSyncJob(serviceClient, provider_id, "sync_pricing", userId);
+  const fail = (code: string, message: string) =>
+    failCatalogSync(serviceClient, jobId, userId, provider_id, "ai_provider.pricing_synced", code, message);
 
   // Fetch the latest PLN exchange rate for USD (catalog prices are always in USD)
   let fxRate: number | null = null;
   let fxRateDate: string | null = null;
-  const { data: fxRow } = await serviceClient
+  const { data: fxRow, error: fxError } = await serviceClient
     .from("fx_rates")
     .select("rate, rate_date")
     .eq("base_currency", "USD")
     .eq("quote_currency", "PLN")
+    .lte("rate_date", new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Warsaw" }))
+    .gt("rate", 0)
     .order("rate_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (fxRow) { fxRate = fxRow.rate; fxRateDate = fxRow.rate_date; }
+  if (fxError) return fail("fx_error", "Nie udało się odczytać kursu waluty.");
+  if (fxRow) {
+    fxRate = fxRow.rate;
+    fxRateDate = fxRow.rate_date;
+  }
 
   // Build upsert rows from catalog
   const now = new Date().toISOString();
@@ -1130,30 +1414,30 @@ async function handleSyncPricing(
   );
 
   // Count pre-existing rows to distinguish added vs updated
-  const { count: existingCount } = await serviceClient
+  const { count: existingCount, error: countError } = await serviceClient
     .from("ai_model_pricing")
     .select("*", { count: "exact", head: true })
     .eq("provider_id", provider_id)
     .in("model_id", Object.keys(catalog))
     .in("unit_type", [...new Set(rows.map((r) => r.unit_type))]);
+  if (countError || existingCount === null) return fail("count_error", "Nie udało się odczytać cennika.");
 
   const { error: upsertError } = await serviceClient
     .from("ai_model_pricing")
     .upsert(rows, { onConflict: "provider_id,model_id,unit_type" });
 
-  if (upsertError) {
-    await finishSyncJob(serviceClient, jobId, "failed", {}, "upsert_error", upsertError.message);
-    await writeAudit(serviceClient, userId, "ai_provider.pricing_synced", provider_id,
-      { success: false, error_code: "upsert_error" });
-    return jsonResponse({ success: false, error_code: "upsert_error", error_message: upsertError.message }, 500);
-  }
+  if (upsertError) return fail("upsert_error", "Nie udało się zapisać cennika.");
 
-  const updated = existingCount ?? 0;
+  const updated = existingCount;
   const added = rows.length - updated;
 
-  await serviceClient.from("ai_providers")
+  const { data: saved, error: saveError } = await serviceClient
+    .from("ai_providers")
     .update({ last_pricing_sync_at: now })
-    .eq("id", provider_id);
+    .eq("id", provider_id)
+    .select("id")
+    .single();
+  if (saveError || saved?.id !== provider_id) return fail("provider_error", "Nie udało się zapisać stanu dostawcy.");
 
   const result = {
     success: true,
@@ -1198,7 +1482,7 @@ async function handleSyncFxRates(
     { onConflict: "base_currency,quote_currency,rate_date,source" },
   );
   if (upsertError) {
-    await finishSyncJob(serviceClient, jobId, "failed", {}, "upsert_error", upsertError.message);
+    await finishSyncJob(serviceClient, jobId, "failed", {}, "upsert_error", "Nie udało się zapisać kursów.");
     await writeAudit(serviceClient, userId, "fx_rates.synced", null, { success: false, error_code: "upsert_error" });
     return jsonResponse({ success: false, error_code: "upsert_error", rates_updated: 0 });
   }
@@ -1226,7 +1510,7 @@ async function handleListRegisteredModels(
     .order("created_at");
   if (input.category) query = query.eq("category", input.category);
   const { data, error } = await query;
-  if (error) return jsonResponse({ error: error.message }, 500);
+  if (error) throw error;
   return jsonResponse({ data: data ?? [] });
 }
 
@@ -1239,7 +1523,7 @@ async function handleUpsertRegisteredModel(
   const { id, ...fields } = input;
 
   if (id) {
-    const { error } = await serviceClient
+    const { data: saved, error } = await serviceClient
       .from("ai_model_registry")
       .update({
         display_name: fields.display_name,
@@ -1247,8 +1531,13 @@ async function handleUpsertRegisteredModel(
         notes: fields.notes ?? null,
         is_enabled: fields.is_enabled,
       })
-      .eq("id", id);
-    if (error) return jsonResponse({ error: error.message }, 500);
+      .eq("id", id)
+      .eq("category", fields.category)
+      .eq("provider_id", fields.provider_id)
+      .eq("source_model_id", fields.source_model_id)
+      .select("id")
+      .single();
+    if (error || saved?.id !== id) throw new Error("registry_update_failed");
     await writeAudit(serviceClient, userId, "ai_model.updated", id, {
       category: fields.category,
       provider_id: fields.provider_id,
@@ -1258,13 +1547,14 @@ async function handleUpsertRegisteredModel(
   }
 
   // New registration: append to the end of the category (highest priority value).
-  const { data: maxRow } = await serviceClient
+  const { data: maxRow, error: priorityError } = await serviceClient
     .from("ai_model_registry")
     .select("priority")
     .eq("category", fields.category)
     .order("priority", { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (priorityError) throw priorityError;
   const nextPriority = ((maxRow?.priority as number | undefined) ?? 0) + 10;
 
   const { data, error } = await serviceClient
@@ -1282,7 +1572,7 @@ async function handleUpsertRegisteredModel(
     })
     .select("id")
     .single();
-  if (error) return jsonResponse({ error: error.message }, 500);
+  if (error || !data?.id) throw new Error("registry_insert_failed");
   await writeAudit(serviceClient, userId, "ai_model.registered", data.id, {
     category: fields.category,
     provider_id: fields.provider_id,
@@ -1297,8 +1587,13 @@ async function handleDeleteRegisteredModel(
   input: z.infer<typeof actionSchemas.delete_registered_model>,
 ) {
   await requirePermission(serviceClient, userId, "ai.models.manage");
-  const { error } = await serviceClient.from("ai_model_registry").delete().eq("id", input.id);
-  if (error) return jsonResponse({ error: error.message }, 500);
+  const { data, error } = await serviceClient
+    .from("ai_model_registry")
+    .delete()
+    .eq("id", input.id)
+    .select("id")
+    .single();
+  if (error || data?.id !== input.id) throw new Error("registry_delete_failed");
   await writeAudit(serviceClient, userId, "ai_model.unregistered", input.id, {});
   return jsonResponse({ success: true });
 }
@@ -1309,19 +1604,14 @@ async function handleReorderRegisteredModels(
   input: z.infer<typeof actionSchemas.reorder_registered_models>,
 ) {
   await requirePermission(serviceClient, userId, "ai.models.manage");
-  // Assign priorities 10, 20, 30… in the supplied order (scoped to the category).
-  for (let i = 0; i < input.ordered_ids.length; i++) {
-    const { error } = await serviceClient
-      .from("ai_model_registry")
-      .update({ priority: (i + 1) * 10 })
-      .eq("id", input.ordered_ids[i])
-      .eq("category", input.category);
-    if (error) return jsonResponse({ error: error.message }, 500);
-  }
-  await writeAudit(serviceClient, userId, "ai_model.reordered", null, {
-    category: input.category,
-    count: input.ordered_ids.length,
+  const { data, error } = await serviceClient.rpc("reorder_ai_models", {
+    p_actor: userId,
+    p_category: input.category,
+    p_ordered_ids: input.ordered_ids,
   });
+  if (error?.code === "42501") return jsonResponse({ error: "Brak uprawnień do zmiany kolejności." }, 403);
+  if (error?.code === "22023") return jsonResponse({ error: "Odśwież listę modeli i ponów zmianę kolejności." }, 409);
+  if (error || data !== input.ordered_ids.length) throw new Error("registry_reorder_failed");
   return jsonResponse({ success: true });
 }
 
@@ -1331,22 +1621,25 @@ async function handleRecordUsage(
   input: z.infer<typeof actionSchemas.record_usage>,
 ) {
   await requirePermission(serviceClient, userId, "ai.usage.write");
-  const { data, error } = await serviceClient.rpc("record_ai_model_usage" as never, {
-    p_provider_id: input.provider_id,
-    p_model_id: input.model_id,
-    p_category: input.category ?? null,
-    p_input_tokens: input.input_tokens,
-    p_output_tokens: input.output_tokens,
-    p_cached_input_tokens: input.cached_input_tokens,
-    p_requests: input.requests,
-    p_credits_used: input.credits_used,
-    p_cost_native: input.cost_native ?? null,
-    p_currency: input.currency ?? null,
-    p_source: input.source,
-    p_external_ref: input.external_ref ?? null,
-    p_occurred_at: input.occurred_at ?? new Date().toISOString(),
-  } as never);
-  if (error) return jsonResponse({ error: error.message }, 500);
+  const { data, error } = await serviceClient.rpc(
+    "record_ai_model_usage" as never,
+    {
+      p_provider_id: input.provider_id,
+      p_model_id: input.model_id,
+      p_category: input.category ?? null,
+      p_input_tokens: input.input_tokens,
+      p_output_tokens: input.output_tokens,
+      p_cached_input_tokens: input.cached_input_tokens,
+      p_requests: input.requests,
+      p_credits_used: input.credits_used,
+      p_cost_native: input.cost_native ?? null,
+      p_currency: input.currency ?? null,
+      p_source: input.source,
+      p_external_ref: input.external_ref ?? null,
+      p_occurred_at: input.occurred_at ?? new Date().toISOString(),
+    } as never,
+  );
+  if (error) throw error;
   return jsonResponse({ id: data as unknown as string, success: true });
 }
 
@@ -1356,10 +1649,14 @@ async function handleGetUsageSummary(
   input: z.infer<typeof actionSchemas.get_usage_summary>,
 ) {
   await requirePermission(serviceClient, userId, "ai.usage.read");
-  const { data, error } = await serviceClient.rpc("ai_activity" as never, {
-    p_from: input.from ?? null, p_to: input.to ?? null,
-  } as never);
-  if (error) return jsonResponse({ error: error.message }, 500);
+  const { data, error } = await serviceClient.rpc(
+    "ai_activity" as never,
+    {
+      p_from: input.from ?? null,
+      p_to: input.to ?? null,
+    } as never,
+  );
+  if (error) throw error;
   const summary = data as unknown as { events: unknown[]; history: unknown[] };
   return jsonResponse({ ...summary, by_model: summary.events, ranged: true });
 }
@@ -1371,11 +1668,12 @@ async function handleSyncUsage(
 ) {
   await requirePermission(serviceClient, userId, "ai.providers.sync");
   const { provider_id } = input;
-  const { data: provider } = await serviceClient
+  const { data: provider, error: providerError } = await serviceClient
     .from("ai_providers")
     .select("provider_type, name")
     .eq("id", provider_id)
     .maybeSingle();
+  if (providerError) throw providerError;
   if (!provider) return jsonResponse({ error: "Provider nie znaleziony" }, 404);
 
   const jobId = await startSyncJob(serviceClient, provider_id, "sync_usage", userId);
@@ -1415,7 +1713,7 @@ async function handleUpdateProviderModel(
     .eq("model_id", model_id)
     .select("id")
     .maybeSingle();
-  if (error) return jsonResponse({ error: error.message }, 500);
+  if (error) throw error;
   if (!data) return jsonResponse({ error: "Model nie znaleziony" }, 404);
 
   await writeAudit(serviceClient, userId, "ai_provider_model.updated", data.id, {
@@ -1432,53 +1730,17 @@ async function handleUpsertModelPricing(
   input: z.infer<typeof actionSchemas.upsert_model_pricing>,
 ) {
   await requirePermission(serviceClient, userId, "ai.pricing.manage");
-  const now = new Date().toISOString();
-  const { provider_id, model_id } = input;
-
-  const { data: model } = await serviceClient
-    .from("ai_provider_models")
-    .select("id")
-    .eq("provider_id", provider_id)
-    .eq("model_id", model_id)
-    .maybeSingle();
-  if (!model) return jsonResponse({ error: "Model nie znaleziony" }, 404);
-
-  const rows = input.pricing.map((row) => ({
-    provider_id,
-    model_id,
-    unit_type: row.unit_type,
-    price: row.price,
-    currency: row.currency.toUpperCase(),
-    source: "manual",
-    raw_pricing: { edited_manually_at: now },
-  }));
-  const submittedUnits = new Set(rows.map((row) => row.unit_type));
-  const unitsToDelete = PRICING_UNIT_TYPES.filter((unit) => !submittedUnits.has(unit));
-
-  if (unitsToDelete.length > 0) {
-    const { error } = await serviceClient
-      .from("ai_model_pricing")
-      .delete()
-      .eq("provider_id", provider_id)
-      .eq("model_id", model_id)
-      .in("unit_type", unitsToDelete);
-    if (error) return jsonResponse({ error: error.message }, 500);
-  }
-
-  if (rows.length > 0) {
-    const { error } = await serviceClient
-      .from("ai_model_pricing")
-      .upsert(rows, { onConflict: "provider_id,model_id,unit_type" });
-    if (error) return jsonResponse({ error: error.message }, 500);
-  }
-
-  await writeAudit(serviceClient, userId, "ai_model_pricing.updated", model.id, {
-    provider_id,
-    model_id,
-    unit_types: rows.map((row) => row.unit_type),
-    removed_unit_types: unitsToDelete,
+  const { data, error } = await serviceClient.rpc("replace_ai_model_pricing", {
+    p_actor: userId,
+    p_provider: input.provider_id,
+    p_model: input.model_id,
+    p_prices: input.pricing,
   });
-  return jsonResponse({ success: true, total: rows.length });
+  if (error?.code === "42501") return jsonResponse({ error: "Brak uprawnień do zmiany cen." }, 403);
+  if (error?.code === "P0002") return jsonResponse({ error: "Model nie znaleziony" }, 404);
+  if (error?.code === "22023") return jsonResponse({ error: "Sprawdź kwoty, waluty i jednostki w cenniku." }, 400);
+  if (error || data !== input.pricing.length) throw new Error("pricing_update_failed");
+  return jsonResponse({ success: true, total: data });
 }
 
 // ─── Main handler ────────────────────────────────────────────────────────────
@@ -1493,48 +1755,104 @@ serve(async (req: Request) => {
     const callerClient = createCallerClient(authHeader);
     const serviceClient = createServiceClient();
 
-    const { id: userId } = await requireAuthenticatedUser(callerClient);
-
-    const body = await req.json();
+    const worker = req.headers.get("X-Predikta-Worker");
+    const body = await req.json().catch(() => null);
     const parsed = requestSchema.safeParse(body);
     if (!parsed.success) {
-      return jsonResponse({ error: "Nieprawidłowe dane wejściowe", details: parsed.error.issues }, 400);
+      return jsonResponse({ error: "Nieprawidłowe dane wejściowe" }, 400);
     }
 
     const { action } = parsed.data;
+    let userId: string;
+    if (worker !== null) {
+      if (worker !== "fx" || req.method !== "POST" || action !== "sync_fx_rates")
+        return jsonResponse({ error: "Forbidden" }, 403);
+      const { data, error } = await callerClient.rpc("get_scheduler_actor", { p_scope: action });
+      if (error || typeof data !== "string" || !data) return jsonResponse({ error: "Forbidden" }, 403);
+      userId = data;
+    } else {
+      userId = (await requireAuthenticatedUser(callerClient)).id;
+    }
     const schema = actionSchemas[action];
     const inputParsed = schema.safeParse(body);
     if (!inputParsed.success) {
-      return jsonResponse({ error: "Walidacja nieudana", details: inputParsed.error.issues }, 400);
+      return jsonResponse({ error: "Walidacja nieudana" }, 400);
     }
     const input = inputParsed.data;
 
     switch (action) {
-      case "list_providers":   return handleListProviders(serviceClient, userId, input as z.infer<typeof actionSchemas.list_providers>);
-      case "get_provider":     return handleGetProvider(serviceClient, userId, input as z.infer<typeof actionSchemas.get_provider>);
-      case "create_provider":  return handleCreateProvider(serviceClient, userId, input as z.infer<typeof actionSchemas.create_provider>);
-      case "update_provider":  return handleUpdateProvider(serviceClient, userId, input as z.infer<typeof actionSchemas.update_provider>);
-      case "rotate_secret":    return handleRotateSecret(serviceClient, userId, input as z.infer<typeof actionSchemas.rotate_secret>);
-      case "delete_provider":  return handleDeleteProvider(serviceClient, userId, input as z.infer<typeof actionSchemas.delete_provider>);
-      case "test_connection":  return handleTestConnection(serviceClient, userId, input as z.infer<typeof actionSchemas.test_connection>);
-      case "sync_models":      return handleSyncModels(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_models>);
-      case "sync_pricing":     return handleSyncPricing(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_pricing>);
-      case "sync_fx_rates":    return handleSyncFxRates(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_fx_rates>);
-      case "update_provider_model": return handleUpdateProviderModel(serviceClient, userId, input as z.infer<typeof actionSchemas.update_provider_model>);
-      case "upsert_model_pricing":  return handleUpsertModelPricing(serviceClient, userId, input as z.infer<typeof actionSchemas.upsert_model_pricing>);
-      case "list_registered_models":    return handleListRegisteredModels(serviceClient, userId, input as z.infer<typeof actionSchemas.list_registered_models>);
-      case "upsert_registered_model":   return handleUpsertRegisteredModel(serviceClient, userId, input as z.infer<typeof actionSchemas.upsert_registered_model>);
-      case "delete_registered_model":   return handleDeleteRegisteredModel(serviceClient, userId, input as z.infer<typeof actionSchemas.delete_registered_model>);
-      case "reorder_registered_models": return handleReorderRegisteredModels(serviceClient, userId, input as z.infer<typeof actionSchemas.reorder_registered_models>);
-      case "record_usage":              return handleRecordUsage(serviceClient, userId, input as z.infer<typeof actionSchemas.record_usage>);
-      case "get_usage_summary":         return handleGetUsageSummary(serviceClient, userId, input as z.infer<typeof actionSchemas.get_usage_summary>);
-      case "sync_usage":                return handleSyncUsage(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_usage>);
+      case "list_providers":
+        return await handleListProviders(serviceClient, userId, input as z.infer<typeof actionSchemas.list_providers>);
+      case "get_provider":
+        return await handleGetProvider(serviceClient, userId, input as z.infer<typeof actionSchemas.get_provider>);
+      case "create_provider":
+      case "update_provider":
+      case "rotate_secret":
+      case "delete_provider":
+        return await mutateProvider(serviceClient, userId, action, input);
+      case "test_connection":
+        return await handleTestConnection(
+          serviceClient,
+          userId,
+          input as z.infer<typeof actionSchemas.test_connection>,
+        );
+      case "sync_models":
+        return await handleSyncModels(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_models>);
+      case "sync_pricing":
+        return await handleSyncPricing(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_pricing>);
+      case "sync_fx_rates":
+        return await handleSyncFxRates(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_fx_rates>);
+      case "update_provider_model":
+        return await handleUpdateProviderModel(
+          serviceClient,
+          userId,
+          input as z.infer<typeof actionSchemas.update_provider_model>,
+        );
+      case "upsert_model_pricing":
+        return await handleUpsertModelPricing(
+          serviceClient,
+          userId,
+          input as z.infer<typeof actionSchemas.upsert_model_pricing>,
+        );
+      case "list_registered_models":
+        return await handleListRegisteredModels(
+          serviceClient,
+          userId,
+          input as z.infer<typeof actionSchemas.list_registered_models>,
+        );
+      case "upsert_registered_model":
+        return await handleUpsertRegisteredModel(
+          serviceClient,
+          userId,
+          input as z.infer<typeof actionSchemas.upsert_registered_model>,
+        );
+      case "delete_registered_model":
+        return await handleDeleteRegisteredModel(
+          serviceClient,
+          userId,
+          input as z.infer<typeof actionSchemas.delete_registered_model>,
+        );
+      case "reorder_registered_models":
+        return await handleReorderRegisteredModels(
+          serviceClient,
+          userId,
+          input as z.infer<typeof actionSchemas.reorder_registered_models>,
+        );
+      case "record_usage":
+        return await handleRecordUsage(serviceClient, userId, input as z.infer<typeof actionSchemas.record_usage>);
+      case "get_usage_summary":
+        return await handleGetUsageSummary(
+          serviceClient,
+          userId,
+          input as z.infer<typeof actionSchemas.get_usage_summary>,
+        );
+      case "sync_usage":
+        return await handleSyncUsage(serviceClient, userId, input as z.infer<typeof actionSchemas.sync_usage>);
       default:
         return jsonResponse({ error: "Nieznana akcja" }, 400);
     }
   } catch (err) {
     if (err instanceof AuthError) return jsonResponse({ error: err.message }, err.status);
-    const msg = err instanceof Error ? err.message : "Wewnętrzny błąd serwera";
-    return jsonResponse({ error: msg }, 500);
+    return jsonResponse({ error: "Nie udało się potwierdzić operacji dostawcy." }, 500);
   }
 });

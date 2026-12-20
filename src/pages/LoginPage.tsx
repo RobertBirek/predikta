@@ -13,7 +13,6 @@ import { PublicLegalLinks } from "@/components/PublicLegalLinks";
 import { useBrandingLogo } from "@/hooks/useBrandingLogo";
 import { PrediktaMark } from "@/components/brand/PrediktaLogo";
 import { PasswordInput } from "@/components/PasswordInput";
-import { isProfileAllowedToLogin } from "@/lib/authLoginGuards";
 import { getOAuthProviderMeta, type OAuthProviderMeta } from "@/lib/oauthProviders";
 import { getOAuthIcon } from "@/components/auth/OAuthIcons";
 import AuthCardLayout from "@/components/auth/AuthCardLayout";
@@ -60,22 +59,8 @@ export default function LoginPage() {
 
   const handleLogin = async (values: LoginForm) => {
     try {
-      const { user } = await loginViaApi({ email: values.email, password: values.password });
-
-      if (user) {
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("account_status, deleted_at")
-          .eq("user_id", user.id)
-          .single();
-
-        if (!isProfileAllowedToLogin(profile)) {
-          await supabase.auth.signOut();
-          notify.error("Konto nieaktywne", "Twoje konto nie jest aktywne. Skontaktuj się z administratorem.");
-          return;
-        }
-      }
-
+      // API już sprawdziło status. Profil można pobrać dopiero po wymaganym TOTP.
+      await loginViaApi({ email: values.email, password: values.password });
       navigate("/dashboard");
     } catch (error) {
       notify.error("Błąd logowania", error instanceof Error ? error.message : "Nie udało się zalogować.");

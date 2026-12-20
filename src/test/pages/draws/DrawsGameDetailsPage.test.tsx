@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
@@ -14,6 +14,9 @@ const mockUseCreateDrawAiExplanation = vi.hoisted(() => vi.fn());
 const mockUseDrawResults = vi.hoisted(() => vi.fn());
 const mockUseDrawAiExplanations = vi.hoisted(() => vi.fn());
 const mockUseHasPermission = vi.hoisted(() => vi.fn());
+const save = vi.hoisted(() => vi.fn());
+const notice = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast: notice }));
 
 vi.mock("@/features/domains/draws/hooks", () => ({
   useDrawGames: () => mockUseDrawGames(),
@@ -27,7 +30,7 @@ vi.mock("@/features/domains/draws/hooks", () => ({
   useCreateDrawAiExplanation: () => mockUseCreateDrawAiExplanation(),
   useDrawAiExplanations: (...args: unknown[]) => mockUseDrawAiExplanations(...args),
   useDrawSubscription: (..._args: unknown[]) => ({ data: null }),
-  useToggleDrawSubscription: () => ({ mutate: vi.fn() }),
+  useToggleDrawSubscription: () => ({ mutate: vi.fn(), mutateAsync: save }),
 }));
 
 vi.mock("react-router-dom", async () => {
@@ -181,6 +184,52 @@ describe("DrawsGameDetailsPage", () => {
       isPending: false,
     });
     mockUseHasPermission.mockReturnValue({ allowed: true, loading: false });
+  });
+
+  it("nie potwierdza włączenia subskrypcji po błędzie zapisu", async () => {
+    save.mockRejectedValueOnce(new Error("internal details"));
+    render(
+      <MemoryRouter initialEntries={["/draws/games/game-1"]}>
+        <Routes>
+          <Route path="/draws/games/:gameId" element={<DrawsGameDetailsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const button = screen.getByRole("button", { name: /subskrybuj nowe wyniki/i });
+    fireEvent.click(button);
+    await waitFor(() => expect(notice.error).toHaveBeenCalledWith(expect.stringMatching(/subskrypcji/i)));
+    expect(notice.success).not.toHaveBeenCalled();
+    expect(button).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("pokazuje błąd i ponowienie odczytu wyników w szczegółach gry", () => {
+    const refetch = vi.fn();
+    mockUseDrawLatestResults.mockReturnValue({ isError: true, refetch });
+    render(
+      <MemoryRouter initialEntries={["/draws/games/game-1"]}>
+        <Routes>
+          <Route path="/draws/games/:gameId" element={<DrawsGameDetailsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/wyników/);
+    fireEvent.click(screen.getByRole("button", { name: /ponów/i }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it("odróżnia niedostępny katalog od nieznanej gry", () => {
+    const refetch = vi.fn();
+    mockUseDrawGames.mockReturnValue({ isError: true, refetch });
+    render(
+      <MemoryRouter initialEntries={["/draws/games/game-1"]}>
+        <Routes>
+          <Route path="/draws/games/:gameId" element={<DrawsGameDetailsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText("Nie znaleziono gry")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /ponów/i }));
+    expect(refetch).toHaveBeenCalledOnce();
   });
 
   it("shows schedule, rules and latest results for a game", () => {

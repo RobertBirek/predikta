@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { drawsRequest } from "@/features/domains/draws/request";
 import { warsawDate } from "@/features/domains/draws/calendar";
 import { decimal } from "@/features/domains/draws/personalReport";
-import { exportToCSV, formatDrawDateTime } from "@/features/domains/draws/utils";
+import { exportToCSV } from "@/features/domains/draws/exportCsv";
+import { formatDrawDateTime } from "@/features/domains/draws/utils";
 
 type Metric = { name: string; checks: number; hits: number; peak: number; baseline: number };
 type Game = { id: string; name: string; rounds: number; last_draw: string | null; strategies: Metric[] };

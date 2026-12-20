@@ -43,7 +43,7 @@ export default function AgeGate({ open, onConfirm }: { open: boolean; onConfirm:
             <a href="/dashboard">Wróć do panelu</a>
           </AlertDialogCancel>
           <AlertDialogAction onClick={onConfirm} className="h-auto min-h-11 w-full whitespace-normal">
-            Mam ukończone 18 lat i akceptuję regulamin
+            Mam ukończone 18 lat
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

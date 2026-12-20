@@ -124,6 +124,7 @@ export type RestoreJobListItem = RestoreJobRow & {
 
 export type BackupListItem = {
   id: string;
+  source_kind: string;
   backup_key: string;
   label: string;
   created_at: string;

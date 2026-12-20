@@ -34,6 +34,12 @@ OPERATIONS = {
 }
 
 
+SHARED_DRAWS = {f"src/features/domains/draws/{name}.ts" for name in (
+    "calendar", "halves", "experiment", "selection", "stats", "utils",
+    "wallet", "ticketPrizes", "ticketChecks", "ticketLimits",
+)}
+
+
 def scope(paths, bootstrap=False):
     paths = set(paths)
     expansions = {p for p in paths if re.match(r"supabase/migrations/[0-9]+_expand_", p)}
@@ -46,7 +52,7 @@ def scope(paths, bootstrap=False):
         if path in OPERATIONS or path.startswith(("docs/", "src/test/", "e2e/")):
             continue
         # Te moduły są też kopiowane do obrazu API przez Dockerfile.api.
-        if path in ("src/features/domains/draws/calendar.ts", "src/features/domains/draws/halves.ts", "src/features/domains/draws/experiment.ts"):
+        if path == "src/lib/adult.ts" or path in SHARED_DRAWS:
             changes.update(("web", "api"))
         elif path.startswith(("src/", "public/")) or path == "index.html" or (bootstrap and path in (NGINX, "Dockerfile.web")):
             changes.add("web")

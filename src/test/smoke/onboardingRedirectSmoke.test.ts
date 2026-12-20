@@ -16,9 +16,6 @@ const mockUseProfile = vi.fn();
 const mockUseMaintenanceMode = vi.fn();
 const mockUsePermissions = vi.fn();
 
-const mockFrom = vi.fn();
-const mockMfaListFactors = vi.fn();
-const mockGetAuthenticatorAssuranceLevel = vi.fn();
 const mockGetRequiredLegalAcceptanceState = vi.fn();
 
 let currentPath = "/dashboard";
@@ -57,13 +54,7 @@ vi.mock("@/lib/legalDocumentsApi", () => ({
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
-    from: (...args: unknown[]) => mockFrom(...args),
-    auth: {
-      mfa: {
-        listFactors: (...args: unknown[]) => mockMfaListFactors(...args),
-        getAuthenticatorAssuranceLevel: (...args: unknown[]) => mockGetAuthenticatorAssuranceLevel(...args),
-      },
-    },
+    rpc: async () => ({ data: { enabled: false, required: false, verified: false, age_required: false }, error: null }),
   },
 }));
 
@@ -78,15 +69,9 @@ vi.mock("react-router-dom", async () => {
 });
 
 function setupCommonMocks() {
-  mockFrom.mockReturnValue({
-    select: () => ({
-      in: vi.fn().mockResolvedValue({ data: [], error: null }),
-    }),
-  });
-  mockMfaListFactors.mockResolvedValue({ data: { totp: [] }, error: null });
-  mockGetAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: "aal1", nextLevel: "aal1" }, error: null });
   mockUseAuth.mockReturnValue({
     user: { id: "user-1" },
+    session: { access_token: "test-session" },
     loading: false,
     signOut: vi.fn(),
   });
@@ -174,12 +159,11 @@ describe("Phase 3 smoke: onboarding redirect", () => {
     });
   });
 
-  it("P3-OB-05: brak profilu (jeszcze nie załadowany rekord) → kontent (fallback bezpieczny)", async () => {
+  it("P3-OB-05: brak profilu po zakończeniu odczytu blokuje dostęp", async () => {
     mockUseProfile.mockReturnValue({ profile: null, loading: false });
     renderGuard();
-    await waitFor(() => {
-      expect(screen.getByTestId("guarded-content")).toBeInTheDocument();
-    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("profilu");
+    expect(screen.queryByTestId("guarded-content")).toBeNull();
   });
 
   it("P3-OB-06: profileLoading=true pokazuje loader, nie redirectuje przedwcześnie", async () => {

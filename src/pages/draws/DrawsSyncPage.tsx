@@ -1,5 +1,5 @@
 import { ReviewCenter } from "@/components/draws/ReviewCenter";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   useDrawGames,
   useDrawSyncJobs,
@@ -60,7 +60,7 @@ const STATUS_CLASSES: Record<string, string> = {
 export default function DrawsSyncPage() {
   const { data: games } = useDrawGames();
   const [gameId, setGameId] = useState<string | null>(null);
-  const { data: jobs, isLoading } = useDrawSyncJobs(gameId);
+  const { data: jobs, isLoading, isError: jobsError } = useDrawSyncJobs(gameId);
   const triggerSync = useTriggerSync();
   const triggerCurrentSync = useTriggerCurrentSync();
   const triggerPrizeSync = useTriggerPrizeSync();
@@ -93,65 +93,53 @@ export default function DrawsSyncPage() {
   const [historyResult, setHistoryResult] = useState<CurrentSyncResult | null>(null);
   const gapResult = checkGaps.data?.games;
 
-  const handleSync = async () => {
+  const syncRequest = useRef(0);
+  const syncGame = async (
+    label: string,
+    run: (input: { game_id: string }) => Promise<{
+      status: string;
+      totals?: Record<string, number>;
+      created?: number;
+      updated?: number;
+      skipped?: number;
+      error?: string;
+    }>,
+  ) => {
     if (!gameId) return;
+    const request = ++syncRequest.current;
     setSyncResult(null);
-    const result = await triggerSync.mutateAsync({ game_id: gameId });
-    setSyncResult({
-      label: "wyników",
-      status: typeof result?.status === "string" ? result.status : undefined,
-      totals: {
-        created: typeof result?.created === "number" ? result.created : 0,
-        updated: typeof result?.updated === "number" ? result.updated : 0,
-        skipped: typeof result?.skipped === "number" ? result.skipped : 0,
-      },
-      error: typeof result?.error === "string" ? result.error : undefined,
-    });
+    try {
+      const result = await run({ game_id: gameId });
+      if (request !== syncRequest.current) return;
+      const totals = result.totals ?? {
+        created: result.created ?? 0,
+        updated: result.updated ?? 0,
+        skipped: result.skipped ?? 0,
+      };
+      const failed = result.status !== "completed" || (result.totals?.failed ?? 0) > 0;
+      setSyncResult({
+        label,
+        status: result.status,
+        totals,
+        error:
+          result.error ||
+          (failed ? "Część danych mogła zostać zapisana. Sprawdź historię i ponów synchronizację." : undefined),
+      });
+    } catch {
+      if (request === syncRequest.current)
+        setSyncResult({ label, error: "Nie udało się potwierdzić wyniku. Sprawdź historię synchronizacji." });
+    }
   };
 
-  const handlePrizeSync = async () => {
-    if (!gameId) return;
-    setSyncResult(null);
-    const result = await triggerPrizeSync.mutateAsync({ game_id: gameId });
-    setSyncResult({
-      label: "wygranych",
-      status: typeof result?.status === "string" ? result.status : undefined,
-      totals:
-        typeof result?.totals === "object" && result?.totals ? (result.totals as Record<string, number>) : undefined,
-      error: typeof result?.error === "string" ? result.error : undefined,
-    });
-  };
-
-  const handleJackpotSync = async () => {
-    if (!gameId) return;
-    setSyncResult(null);
-    const result = await triggerJackpotSync.mutateAsync({ game_id: gameId });
-    setSyncResult({
-      label: "kumulacji",
-      status: typeof result?.status === "string" ? result.status : undefined,
-      totals:
-        typeof result?.totals === "object" && result?.totals ? (result.totals as Record<string, number>) : undefined,
-      error: typeof result?.error === "string" ? result.error : undefined,
-    });
-  };
-
-  const handleHighestWinsSync = async () => {
-    if (!gameId) return;
-    setSyncResult(null);
-    const result = await triggerHighestWinsSync.mutateAsync({ game_id: gameId });
-    setSyncResult({
-      label: "największych wygranych",
-      status: typeof result?.status === "string" ? result.status : undefined,
-      totals:
-        typeof result?.totals === "object" && result?.totals ? (result.totals as Record<string, number>) : undefined,
-      error: typeof result?.error === "string" ? result.error : undefined,
-    });
-  };
-
+  const [currentError, setCurrentError] = useState(false);
   const handleCurrentSync = async () => {
     setCurrentSyncResult(null);
-    const result = await triggerCurrentSync.mutateAsync({});
-    setCurrentSyncResult(result);
+    setCurrentError(false);
+    try {
+      setCurrentSyncResult(await triggerCurrentSync.mutateAsync({}));
+    } catch {
+      setCurrentError(true);
+    }
   };
 
   const handleHistorySync = async () => {
@@ -159,8 +147,8 @@ export default function DrawsSyncPage() {
     setHistoryResult(null);
     try {
       const result = await triggerCurrentSync.mutateAsync({
-        date_from: new Date(historyDateFrom).toISOString(),
-        date_to: new Date(historyDateTo + "T23:59:59").toISOString(),
+        date_from: historyDateFrom,
+        date_to: historyDateTo,
       });
       setHistoryResult(result);
     } catch (err: unknown) {
@@ -238,9 +226,13 @@ export default function DrawsSyncPage() {
           </button>
         </div>
         {historyResult && (
-          <div className="text-sm p-3 rounded-lg border mt-2">
+          <div role="status" className="text-sm p-3 rounded-lg border mt-2">
             <div className="font-medium mb-1">
-              {historyResult.status === "failed" ? "Błąd synchronizacji" : `Synchronizacja zakończona`}
+              {historyResult.status === "failed"
+                ? "Błąd synchronizacji historii"
+                : historyResult.status !== "completed" || historyResult.totals.failed
+                  ? "Synchronizacja historii zakończona z błędami"
+                  : "Synchronizacja historii zakończona"}
             </div>
             {historyResult.error && <div className="text-red-500">{historyResult.error}</div>}
             {historyResult.totals && (
@@ -321,14 +313,16 @@ export default function DrawsSyncPage() {
         </p>
       </div>
 
+      {currentError && <p role="alert">Nie udało się potwierdzić wyniku synchronizacji. Sprawdź historię zadań.</p>}
       {currentSyncResult && (
         <div
-          className={`rounded-xl border p-4 ${currentSyncResult.totals.failed > 0 ? "border-amber-200 bg-amber-50 dark:bg-amber-950 dark:border-amber-800" : "border-green-200 bg-green-50 dark:bg-green-950 dark:border-green-800"}`}
+          role="status"
+          className={`rounded-xl border p-4 ${currentSyncResult.status !== "completed" || currentSyncResult.totals.failed > 0 ? "border-amber-200 bg-amber-50 dark:bg-amber-950 dark:border-amber-800" : "border-green-200 bg-green-50 dark:bg-green-950 dark:border-green-800"}`}
         >
           <div className="flex items-center justify-between gap-3 mb-3">
             <div>
               <div className="font-medium text-sm">
-                {currentSyncResult.totals.failed > 0
+                {currentSyncResult.status !== "completed" || currentSyncResult.totals.failed > 0
                   ? "Synchronizacja zakończona z błędami"
                   : "Synchronizacja zakończona"}
               </div>
@@ -380,6 +374,7 @@ export default function DrawsSyncPage() {
             aria-pressed={gameId === g.id}
             onClick={() => {
               setGameId(g.id);
+              syncRequest.current++;
               setSyncResult(null);
             }}
             className={`px-3 py-1 rounded text-sm ${gameId === g.id ? "bg-primary text-primary-foreground" : "bg-muted"}`}
@@ -409,7 +404,7 @@ export default function DrawsSyncPage() {
 
           <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
             <button
-              onClick={handleSync}
+              onClick={() => syncGame("wyników", triggerSync.mutateAsync)}
               disabled={triggerSync.isPending}
               className="px-4 py-2 bg-primary text-primary-foreground rounded text-sm flex items-center justify-center gap-2 disabled:opacity-50"
             >
@@ -417,21 +412,21 @@ export default function DrawsSyncPage() {
               {triggerSync.isPending ? "Synchronizacja..." : "Synchronizuj wyniki"}
             </button>
             <button
-              onClick={handlePrizeSync}
+              onClick={() => syncGame("wygranych", triggerPrizeSync.mutateAsync)}
               disabled={triggerPrizeSync.isPending}
               className="px-4 py-2 rounded border text-sm hover:bg-muted disabled:opacity-50"
             >
               {triggerPrizeSync.isPending ? "Synchronizacja..." : "Synchronizuj wygrane"}
             </button>
             <button
-              onClick={handleJackpotSync}
+              onClick={() => syncGame("kumulacji", triggerJackpotSync.mutateAsync)}
               disabled={triggerJackpotSync.isPending}
               className="px-4 py-2 rounded border text-sm hover:bg-muted disabled:opacity-50"
             >
               {triggerJackpotSync.isPending ? "Synchronizacja..." : "Synchronizuj kumulacje"}
             </button>
             <button
-              onClick={handleHighestWinsSync}
+              onClick={() => syncGame("największych wygranych", triggerHighestWinsSync.mutateAsync)}
               disabled={triggerHighestWinsSync.isPending}
               className="px-4 py-2 rounded border text-sm hover:bg-muted disabled:opacity-50"
             >
@@ -441,6 +436,7 @@ export default function DrawsSyncPage() {
 
           {syncResult && (
             <div
+              role={syncResult.error ? "alert" : "status"}
               className={`rounded-xl border p-4 ${syncResult.error ? "border-red-200 bg-red-50 dark:bg-red-950 dark:border-red-800" : "border-green-200 bg-green-50 dark:bg-green-950 dark:border-green-800"}`}
             >
               <div className="flex items-center gap-2 mb-2">
@@ -455,9 +451,8 @@ export default function DrawsSyncPage() {
                     : `Synchronizacja ${syncResult.label} zakończona`}
                 </span>
               </div>
-              {syncResult.error ? (
-                <p className="text-sm text-red-600">{syncResult.error}</p>
-              ) : (
+              {syncResult.error && <p className="text-sm text-destructive">{syncResult.error}</p>}
+              {(syncResult.totals || syncResult.status) && (
                 <div className="grid gap-1 text-sm">
                   {syncResult.status && (
                     <div className="flex justify-between">
@@ -472,15 +467,14 @@ export default function DrawsSyncPage() {
                         <span className="font-mono">{value}</span>
                       </div>
                     ))}
-                  {!syncResult.totals && !syncResult.status && (
-                    <p className="text-muted-foreground">Brak nowych danych do synchronizacji.</p>
-                  )}
                 </div>
               )}
             </div>
           )}
 
-          {isLoading ? (
+          {jobsError ? (
+            <p role="alert">Nie udało się pobrać historii synchronizacji.</p>
+          ) : isLoading ? (
             <LoadingState title="Historia synchronizacji" />
           ) : !jobs?.length ? (
             <EmptyState

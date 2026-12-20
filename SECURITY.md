@@ -63,6 +63,14 @@ Reguły prawno-compliance dla Predikty są opisane w `LEGAL_COMPLIANCE.md` i są
 - backend permission checks
 - brak zaufania do samego UI
 
+#### Polityka sesji
+
+- Sprawdzaj `get_session_policy()` z tokenem użytkownika przed chronioną operacją z użyciem klienta serwerowego. Błąd, niekompletna polityka, brak poziomu AAL oraz nieaktywny lub usunięty profil wykluczają dostęp. Po zmianie konta lub tokenu pobierz decyzję ponownie.
+- Przy braku oświadczenia 18+ wymagaj daty urodzenia i jawnego potwierdzenia, także po OAuth i przerwanej rejestracji. `POST /api/auth/confirm-age` ustala właściciela z tokenu. Daty nie zapisuj w bazie ani w logach. Bramkę przed obszarem gier zachowaj osobno.
+- Gdy obowiązuje MFA, wymagaj AAL2 oraz zweryfikowanego TOTP. Pozostaw dostęp do konfiguracji i weryfikacji czynnika w Auth. `set_mfa_setting` sprawdza uprawnienia superadministratora oraz bieżącą politykę wewnątrz blokady, także przy wyłączaniu MFA. Trigger `guard_mfa_settings` chroni zarówno stary, jak i nowy klucz ustawienia.
+- PostgREST wywołuje `enforce_session_policy()` przed operacjami użytkownika. Przy nowej ścieżce poza PostgREST sprawdź politykę niezależnie. Dla Storage i prywatnych subskrypcji Realtime służy do tego `session_access_allowed()` w RLS. Powiadomienia, webhooki i ustawienia publikują przez `realtime_refresh` wyłącznie sygnał do ponownego odczytu.
+- Edycja CMS, moderacja opinii i obsługa zgłoszeń wymagają `settings.read` oraz `settings.manage`. Nie wydawaj zgłoszeń anonimowych na podstawie samej zgodności adresu e-mail z kontem. Potwierdź tożsamość zgłaszającego odrębnie.
+
 ### Secrets
 
 - sekrety przechowywane po stronie backendowej
@@ -257,6 +265,12 @@ Tabela `public.setting_history` ma RLS: tylko admin SELECT. Brak polityk INSERT/
 - backup download powinien być autoryzowany i logowany,
 - jeśli backup zawiera storage export, pliki muszą być traktowane jako dane wrażliwe.
 - backupi aplikacyjne powinny zawierać `signature.json` (HMAC-SHA256 `checksums.json`, klucz `BACKUP_SIGNING_KEY` albo `BOOTSTRAP_CONFIG_ENCRYPTION_KEY`).
+- Domyślną kopię może ustawić aktywny `super_admin` dla zgodnej pary wersji aplikacji i schematu. `set_default_backup_template` zmienia wybór i zapisuje audyt atomowo. Usunięcie domyślnej kopii jest zabronione.
+- Tylko harmonogram może utworzyć kopię `source_kind=scheduled`. Retencja lokalna wymaga potwierdzenia pochodzenia i metadanych. Zachowuje domyślne kopie oraz trzy najnowsze kwalifikujące się kopie każdego profilu. Przy usuwaniu serwer ponownie sprawdza stan rekordu.
+
+### Zadania cykliczne
+
+Zadania losowań, kopii i kursów walut używają poświadczeń `predikta-scheduler` z rolą `anon`, ważnych do 300 sekund, bez `sub`, `aal` i `session_id`. PostgREST weryfikuje podpis, a `get_scheduler_actor` sprawdza zakres operacji, czas ważności i aktywnego superadministratora wskazanego do audytu. Przy odmowie przerwij zadanie. Nie zapisuj poświadczenia w logach. Raporty z próbnego odtworzenia mają odrębne uwierzytelnienie.
 
 ### Restore safety
 
@@ -327,10 +341,11 @@ Procedura rotacji i walidacji po incydencie: [docs/ops/ADMINCORE_SECRET_ROTATION
 API keys providerów AI są przechowywane w Supabase Vault (`vault.secrets`) — nigdy jako plaintext w tabeli.
 
 - `ai_providers.secret_ref` zawiera tylko nazwę sekretu vault (`ai_provider_<uuid>`), nie wartość klucza.
-- Widok `ai_providers_safe` wyklucza `secret_ref`; eksponuje `has_secret boolean` — jedyna ścieżka dla UI.
+- UI pobiera dane przez Edge. Widok `ai_providers_safe` pomija `secret_ref`, udostępnia `has_secret boolean` i ogranicza `config` do dozwolonych pól. Bezpośredni odczyt dostawców, widoku i historii synchronizacji przez klienta jest zabroniony. Nie przyjmuj `extra_headers` ani nie odsyłaj surowych błędów połączenia.
 - `get_ai_provider_api_key_for_runtime()` — SECURITY DEFINER, dostępna tylko dla `service_role`.
 - `upsert_ai_provider_secret()` i `delete_ai_provider_secret()` — SECURITY DEFINER, `service_role` only.
-- Wszystkie zapisy i rotacje kluczy przechodzą przez Edge Function `ai-providers` (service_role client).
+- Zmiany dostawcy i rotacje kluczy przechodzą przez Edge `ai-providers` i RPC `mutate_ai_provider`. Błąd audytu wycofuje zmianę dostawcy, klucza i budżetu. Zmiana limitów, ostrzeżeń, reakcji na przekroczenie, waluty istniejącego dostawcy lub trybu rozliczeń wymaga `ai.budget.manage`.
+- Do ręcznej zmiany stawek używaj `replace_ai_model_pricing` z uprawnieniem `ai.pricing.manage`, a do zmiany kolejności modeli `reorder_ai_models` z `ai.models.manage`. Wywołuj te RPC wyłącznie po stronie serwera. Każde z nich sprawdza prawo aktora i zapisuje audyt w tej samej transakcji. Przy braku potwierdzenia odczytaj aktualny stan przed ponowieniem. Pusty cennik oznacza usunięcie wszystkich stawek danego modelu.
 - Audit log dla operacji AI redaguje pola `api_key`, `secret`, `password`, `token`.
 - Permissiony wymagane: `ai.providers.read` (odczyt), `ai.providers.manage` (create/update), `ai.providers.test` (test), `ai.providers.sync` (sync), `ai.providers.delete` (delete). Brak domyślnych grantów dla roli `admin`.
 - `user` nie ma dostępu do żadnych tabel AI (brak grant w RLS policies).
@@ -351,7 +366,8 @@ Zasady produktowe dla Predikty, wynikające bezpośrednio z `LEGAL_COMPLIANCE.md
 
 - Generator i AI explanation wymagają widocznego disclaimera.
 - AI output nie może zawierać obietnic skuteczności.
-- AI consent musi być pozyskany przed przekazaniem danych użytkownika do dostawcy modelu.
+- Zgoda na AI obejmuje jedno wysłanie danych, także w panelu administratora. Zmiana gry lub zestawu unieważnia zgodę. Po wysłaniu, również po HTTP 429, nie ponawiaj żądania u żadnego dostawcy bez nowej zgody.
+- Rezerwuj środki przed płatnym wywołaniem. Limit w PLN ma pierwszeństwo. Brak wyceny blokuje płatne wywołanie. Niepełne liczniki lub brak potwierdzenia rozliczenia pozostawiają rezerwację do końca miesiąca w `Europe/Warsaw`. Klucz idempotencji chroni przed ponownym przyjęciem żądania tego samego użytkownika przez 24 godziny.
 
 ### Compliance shell
 

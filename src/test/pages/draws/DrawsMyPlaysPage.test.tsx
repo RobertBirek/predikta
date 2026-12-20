@@ -30,7 +30,16 @@ describe("DrawsMyPlaysPage", () => {
     vi.clearAllMocks();
 
     mockUseDrawGames.mockReturnValue({
-      data: [{ id: "game-1", name: "Gra testowa", main_numbers_count: 6, main_numbers_max: 49 }],
+      data: [
+        {
+          id: "game-1",
+          name: "Gra testowa",
+          main_numbers_count: 6,
+          main_numbers_min: 1,
+          main_numbers_max: 49,
+          special_numbers_count: 0,
+        },
+      ],
     });
 
     mockUseUserJournal.mockReturnValue({
@@ -74,6 +83,20 @@ describe("DrawsMyPlaysPage", () => {
   });
 
   it.each([true, false])("wpis z kuponu zachowuje powiązanie tylko przy zgodnych liczbach (%s)", async (same) => {
+    mockUseDrawGames.mockReturnValue({
+      data: [
+        {
+          id: "game-1",
+          name: "Gra testowa",
+          main_numbers_min: 1,
+          main_numbers_max: 49,
+          main_numbers_count: 6,
+          special_numbers_min: 1,
+          special_numbers_max: 10,
+          special_numbers_count: 1,
+        },
+      ],
+    });
     const id = "00000000-0000-4000-8000-000000000001";
     const mutateAsync = vi.fn().mockResolvedValue({});
     mockUseCreateJournalEntry.mockReturnValue({ mutateAsync });
@@ -93,6 +116,21 @@ describe("DrawsMyPlaysPage", () => {
     );
   });
 
+  it("po odmowie usunięcia zachowuje wpis i pozwala ponowić", async () => {
+    const mutateAsync = vi.fn().mockRejectedValueOnce(Error("private")).mockResolvedValueOnce(undefined);
+    mockUseDeleteJournalEntry.mockReturnValue({ mutateAsync });
+    render(
+      <MemoryRouter>
+        <DrawsMyPlaysPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Usuń grę: Test" }));
+    fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/usunąć gry/i);
+    fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(mutateAsync).toHaveBeenCalledTimes(2);
+  });
   it("renders wallet summary and journal entries", () => {
     render(
       <MemoryRouter>

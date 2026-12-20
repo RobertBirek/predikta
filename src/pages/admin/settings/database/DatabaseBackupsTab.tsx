@@ -117,18 +117,16 @@ export function DatabaseBackupsTab({
                 const isDefault = defaultBackupId === b.id || b.is_default_template;
 
                 return (
-                  <TableRow
-                    key={b.id}
-                    className="cursor-pointer"
-                    onClick={() => setSelectedBackup(b)}
-                  >
+                  <TableRow key={b.id} className="cursor-pointer" onClick={() => setSelectedBackup(b)}>
                     <TableCell className="font-mono text-xs max-w-[200px] truncate">{b.name}</TableCell>
                     <TableCell className="text-sm">{created}</TableCell>
                     <TableCell className="text-sm">{sizeKb} KB</TableCell>
                     {!hideSetDefault && (
                       <TableCell>
                         {isDefault && (
-                          <Badge variant="default" className="gap-1 text-xs"><Star className="h-3 w-3" /> Domyślny</Badge>
+                          <Badge variant="default" className="gap-1 text-xs">
+                            <Star className="h-3 w-3" /> Domyślny
+                          </Badge>
                         )}
                       </TableCell>
                     )}
@@ -142,6 +140,8 @@ export function DatabaseBackupsTab({
                           size="sm"
                           className="text-destructive hover:text-destructive hover:bg-destructive/10"
                           onClick={() => setDeleteTarget(b)}
+                          disabled={isDefault}
+                          aria-label={`Usuń kopię ${b.name}`}
                           title="Usuń"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -159,7 +159,9 @@ export function DatabaseBackupsTab({
       <BackupDetailsSheet
         backup={selectedBackup}
         open={!!selectedBackup}
-        onOpenChange={(open) => { if (!open) setSelectedBackup(null); }}
+        onOpenChange={(open) => {
+          if (!open) setSelectedBackup(null);
+        }}
         onDownload={onDownload}
         onRestore={(id) => {
           const target = backups.find((item) => item.id === id) ?? null;
@@ -171,14 +173,19 @@ export function DatabaseBackupsTab({
           setSelectedBackup(null);
           setDeleteTarget(target);
         }}
-        onSetDefault={(id) => { onSetDefault?.(id); setSelectedBackup(null); }}
+        onSetDefault={(id) => {
+          onSetDefault?.(id);
+          setSelectedBackup(null);
+        }}
         defaultBackupId={defaultBackupId}
         hideSetDefault={hideSetDefault}
       />
 
       <ConfirmDialog
         open={!!deleteTarget}
-        onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
         title="Usunąć kopię zapasową?"
         description={`Plik "${deleteTarget?.name ?? ""}" zostanie trwale usunięty. Tej operacji nie można cofnąć.`}
         onConfirm={handleDelete}
@@ -188,7 +195,9 @@ export function DatabaseBackupsTab({
 
       <ConfirmDialog
         open={!!restoreTarget}
-        onOpenChange={(open) => { if (!open) setRestoreTarget(null); }}
+        onOpenChange={(open) => {
+          if (!open) setRestoreTarget(null);
+        }}
         title="Przywrócić dane z backupu?"
         description={`Backup "${restoreTarget?.name ?? ""}" nadpisze istniejące dane w bazie. Upewnij się, że posiadasz aktualną kopię zapasową obecnego stanu.`}
         onConfirm={handleRestore}

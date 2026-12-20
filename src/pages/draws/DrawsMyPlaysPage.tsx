@@ -26,7 +26,7 @@ import { Plus, Trash2, X, Wallet, TrendingUp, TrendingDown, BarChart3, Download 
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { warsawDate, warsawMidnight } from "@/features/domains/draws/calendar";
 import { journalMonths } from "@/features/domains/draws/journalMonths";
-import { exportToCSV } from "@/features/domains/draws/utils";
+import { exportToCSV } from "@/features/domains/draws/exportCsv";
 
 const STATUS_LABELS: Record<JournalEntryStatus, string> = {
   draft: "szkic",
@@ -59,8 +59,9 @@ export default function DrawsMyPlaysPage() {
   const prefillNumbers = searchParams.get("numbers");
 
   const { data: games } = useDrawGames();
-  const { data: wallet } = useWalletSummary();
-  const { data: transactions } = useUserTransactions(100);
+  const { data: wallet, isError: walletError } = useWalletSummary();
+  const [offset, setOffset] = useState(0);
+  const { data: transactions, isError: txError, isLoading: txLoading } = useUserTransactions(10, offset);
 
   const [gameId, setGameId] = useState<string | null>(prefillGameId ?? null);
   const [filterStatus, setFilterStatus] = useState<JournalEntryStatus | "">("");
@@ -80,6 +81,7 @@ export default function DrawsMyPlaysPage() {
   const transactionTrigger = useRef<HTMLButtonElement | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleteTxTarget, setDeleteTxTarget] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [title, setTitle] = useState("");
   const [numbers, setNumbers] = useState(prefillNumbers ?? "");
@@ -107,22 +109,21 @@ export default function DrawsMyPlaysPage() {
 
   const handleCreateEntry = async () => {
     if (!entryGame || !title.trim() || !numbers.trim() || !playDate || createEntry.isPending) return;
-    const extra = special.trim() ? special.split(",").map((n) => Number(n.trim())) : [];
-    const mainNumbers = numbers.split(",").map((n) => Number(n.trim()));
-    if (
-      new Set(extra).size !== extra.length ||
-      [...extra, ...mainNumbers].some((n) => !Number.isSafeInteger(n) || n < 1) ||
-      new Set(mainNumbers).size !== mainNumbers.length
-    ) {
-      toast.error("Podaj różne dodatnie liczby całkowite oddzielone przecinkami.");
+    const ticket = journalSelection(
+      games?.find((g) => g.id === entryGame),
+      numbers,
+      special,
+      cost,
+      winAmount,
+    );
+    if (!ticket) {
+      toast.error("Sprawdź zakres i liczbę typów, liczby dodatkowe i kwoty.");
       return;
     }
     try {
       await createEntry.mutateAsync({
-        game_id: entryGame,
+        ...ticket,
         title: title.trim(),
-        main_numbers: mainNumbers,
-        special_numbers: extra,
         ticket_id: linked,
         play_date: warsawMidnight(new Date(playDate)),
         cost: cost ? Number(cost) : undefined,
@@ -148,15 +149,21 @@ export default function DrawsMyPlaysPage() {
 
   const handleCreateTransaction = async () => {
     const amount = Number(txAmount);
-    if (!amount || amount <= 0) {
+    if (!validAmount(amount) || amount <= 0) {
       toast.error("Podaj poprawną kwotę");
       return;
     }
-    await createTransaction.mutateAsync({
-      amount,
-      category: txCategory,
-      title: txTitle.trim() || undefined,
-    });
+    try {
+      await createTransaction.mutateAsync({
+        amount,
+        category: txCategory,
+        title: txTitle.trim() || undefined,
+      });
+    } catch {
+      toast.error("Nie udało się zapisać transakcji.");
+      return;
+    }
+    setOffset(0);
     toast.success(txCategory === "deposit" ? "Dodano wpłatę" : "Dodano wypłatę");
     setTxAmount("");
     setTxTitle("");
@@ -176,13 +183,14 @@ export default function DrawsMyPlaysPage() {
     setNotes("");
   };
 
-  const recentTransactions = useMemo(() => (transactions ?? []).slice(0, 10), [transactions]);
+  const recentTransactions = transactions?.rows ?? [];
 
   return (
     <div className="space-y-4">
       <PageHeader title="Moje gry" description="Prywatny dziennik gier. Saldo obejmuje wszystkie gry bez szkiców." />
 
       {/* Wallet summary */}
+      {walletError && <p role="alert">Nie udało się pobrać salda.</p>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8 [overflow-wrap:anywhere]">
         <div className="rounded-xl border bg-card p-4 col-span-2">
           <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-muted-foreground mb-1">
@@ -745,10 +753,31 @@ export default function DrawsMyPlaysPage() {
       </div>
 
       {/* Transaction history */}
-      {recentTransactions.length > 0 && (
+      {txError && <p role="alert">Nie udało się pobrać historii transakcji.</p>}
+      {txLoading && <p role="status">Ładowanie transakcji…</p>}
+      {(recentTransactions.length > 0 || offset > 0) && (
         <div className="rounded-xl border">
           <div className="p-4 border-b">
-            <h3 className="font-medium text-sm">Historia wpłat i wypłat ({transactions?.length ?? 0})</h3>
+            <h3 className="font-medium text-sm">Historia wpłat i wypłat ({transactions?.total ?? "…"})</h3>
+            <nav aria-label="Strony historii transakcji" className="flex items-center gap-3 text-sm">
+              <button
+                type="button"
+                className="min-h-10 disabled:opacity-50"
+                disabled={!offset || txLoading}
+                onClick={() => setOffset(offset - 10)}
+              >
+                Poprzednia
+              </button>
+              <span aria-live="polite">Strona {offset / 10 + 1}</span>
+              <button
+                type="button"
+                className="min-h-10 disabled:opacity-50"
+                disabled={offset + 10 >= (transactions?.total ?? 0) || txLoading}
+                onClick={() => setOffset(offset + 10)}
+              >
+                Następna
+              </button>
+            </nav>
           </div>
           <div className="p-4 space-y-2">
             {recentTransactions.map((t: UserDrawTransaction) => (
@@ -787,8 +816,14 @@ export default function DrawsMyPlaysPage() {
 
       <ConfirmDialog
         open={!!deleteTarget}
+        manualClose
+        loading={deleteEntry.isPending}
+        error={deleteError}
         onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
+          if (!open && !deleteEntry.isPending) {
+            setDeleteError(null);
+            setDeleteTarget(null);
+          }
         }}
         title="Usuń grę"
         description="Czy na pewno chcesz usunąć tę grę z historii? Tej operacji nie można cofnąć."
@@ -796,7 +831,13 @@ export default function DrawsMyPlaysPage() {
         confirmVariant="destructive"
         onConfirm={async () => {
           if (!deleteTarget) return;
-          await deleteEntry.mutateAsync(deleteTarget);
+          setDeleteError(null);
+          try {
+            await deleteEntry.mutateAsync(deleteTarget);
+          } catch {
+            setDeleteError("Nie udało się usunąć gry. Spróbuj ponownie.");
+            return;
+          }
           toast.success("Gra usunięta");
           setDeleteTarget(null);
         }}
@@ -804,8 +845,14 @@ export default function DrawsMyPlaysPage() {
 
       <ConfirmDialog
         open={!!deleteTxTarget}
+        manualClose
+        loading={deleteTransaction.isPending}
+        error={deleteError}
         onOpenChange={(open) => {
-          if (!open) setDeleteTxTarget(null);
+          if (!open && !deleteTransaction.isPending) {
+            setDeleteError(null);
+            setDeleteTxTarget(null);
+          }
         }}
         title="Usuń transakcję"
         description="Czy na pewno chcesz usunąć tę transakcję?"
@@ -813,7 +860,13 @@ export default function DrawsMyPlaysPage() {
         confirmVariant="destructive"
         onConfirm={async () => {
           if (!deleteTxTarget) return;
-          await deleteTransaction.mutateAsync(deleteTxTarget);
+          setDeleteError(null);
+          try {
+            await deleteTransaction.mutateAsync(deleteTxTarget);
+          } catch {
+            setDeleteError("Nie udało się usunąć transakcji. Spróbuj ponownie.");
+            return;
+          }
           toast.success("Transakcja usunięta");
           setDeleteTxTarget(null);
         }}
@@ -821,3 +874,4 @@ export default function DrawsMyPlaysPage() {
     </div>
   );
 }
+import { journalSelection, validAmount } from "@/features/domains/draws/selection";

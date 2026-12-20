@@ -21,6 +21,24 @@ import {
 // którą stabilizujemy przez mock Math.random. Komentarze po polsku.
 
 describe("draws — chiSquareTest", () => {
+  it("nie traci małych prawdopodobieństw w prawym ogonie", () => {
+    const p = chiSquareTest([100, 0], [50, 50]).pValue;
+    expect(p / 1.5239706048321e-23).toBeCloseTo(1, 9);
+  });
+  it.each([
+    [52.5, 0.30388547353068623],
+    [69, 0.0251062118779],
+  ])("ogon χ² dla 48 stopni swobody, x=%s", (x, p) => {
+    const expected = Array(49).fill(100);
+    const observed = expected.slice();
+    const delta = Math.sqrt(50 * x);
+    observed[0] += delta;
+    observed[1] -= delta;
+    expect(chiSquareTest(observed, expected).pValue).toBeCloseTo(p, 10);
+  });
+  it("koryguje częstości losowania bez zwracania", () => {
+    expect(chiSquareTest([12, 8, 10, 10], [10, 10, 10, 10], 2).chi2).toBeCloseTo(1.2, 10);
+  });
   it("zwraca chi2 = 0 i pValue = 1 dla identycznych rozkładów", () => {
     const r = chiSquareTest([10, 10], [10, 10]);
     expect(r.chi2).toBe(0);
@@ -58,7 +76,8 @@ describe("draws — chiSquareTest", () => {
     const large = chiSquareTest([20, 5], [12.5, 12.5]);
     expect(large.chi2).toBeCloseTo(9, 10);
     expect(large.pValue).toBeLessThan(small.pValue);
-    expect(large.pValue).toBeCloseTo(0.0026591090197608525, 6);
+    // P(χ²(1) >= 9) = erfc(3 / √2).
+    expect(large.pValue).toBeCloseTo(0.0026997960632601913, 12);
   });
 });
 
@@ -69,14 +88,14 @@ describe("draws — runsTest", () => {
     expect(r.n1).toBe(2);
     expect(r.n2).toBe(2);
     expect(r.z).toBeCloseTo(1.224744871391589, 8);
-    expect(r.pValue).toBeCloseTo(0.08326444141544798, 6);
+    expect(r.pValue).toBeCloseTo(0.2206713619, 6);
   });
 
   it("sekwencja rosnąca [1,2,3,4] daje dwie serie (z ujemnym z)", () => {
     const r = runsTest([1, 2, 3, 4]);
     expect(r.runs).toBe(2);
     expect(r.z).toBeCloseTo(-1.224744871391589, 8);
-    expect(r.pValue).toBeCloseTo(0.08326444141544798, 6);
+    expect(r.pValue).toBeCloseTo(0.2206713619, 6);
   });
 
   it("stała sekwencja zwraca pValue = 1 bez serii powyżej średniej", () => {
@@ -104,9 +123,9 @@ describe("draws — autocorrelation", () => {
     // maxLag jest ograniczane do n - 2 = 2.
     expect(r).toHaveLength(2);
     expect(r[0]).toMatchObject({ lag: 1, bounds: 0.98 });
-    expect(r[0].acf).toBeCloseTo(1 / 3, 10);
+    expect(r[0].acf).toBeCloseTo(0.25, 10);
     expect(r[1]).toMatchObject({ lag: 2 });
-    expect(r[1].acf).toBeCloseTo(-0.6, 10);
+    expect(r[1].acf).toBeCloseTo(-0.3, 10);
   });
 
   it("stała sekwencja ma zerowy ACF (zerowa wariancja)", () => {
@@ -156,9 +175,9 @@ describe("draws — frequencyDistribution", () => {
       3,
     );
     expect(r).toEqual([
-      { number: 1, observed: 1, expected: 1.33, percent: 25 },
-      { number: 2, observed: 2, expected: 1.33, percent: 50 },
-      { number: 3, observed: 1, expected: 1.33, percent: 25 },
+      { number: 1, observed: 1, expected: 4 / 3, percent: 25 },
+      { number: 2, observed: 2, expected: 4 / 3, percent: 50 },
+      { number: 3, observed: 1, expected: 4 / 3, percent: 25 },
     ]);
   });
 
@@ -271,11 +290,11 @@ describe("draws — pairFrequency", () => {
 
 describe("draws — moonPhase", () => {
   it("zwraca deterministyczną fazę dla znanej daty", () => {
-    expect(moonPhase(new Date("2000-01-06T18:00:00Z"))).toBeCloseTo(0.8406672307610279, 8);
+    expect(moonPhase(new Date("2000-01-06T18:14:00Z"))).toBeCloseTo(0, 8);
   });
 
   it("zwraca deterministyczną fazę dla epoki J2000", () => {
-    expect(moonPhase(new Date("2000-01-01T12:00:00Z"))).toBeCloseTo(0.6713512708083726, 8);
+    expect(moonPhase(new Date("2000-01-01T12:00:00Z"))).toBeCloseTo(0.822, 3);
   });
 
   it("faza zawsze mieści się w przedziale [0, 1)", () => {

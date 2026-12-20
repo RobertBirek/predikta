@@ -125,9 +125,30 @@ COMPOSE_PROFILES=admin docker compose --env-file .env up -d --build
 - `scripts/backup-cron.sh` - nocny backup aplikacyjny (usługa `backup-nightly`, 02:30 CET) z retencją
 - `scripts/run-restore-drill.sh` - uruchamia jednorazowy restore drill w izolowanym scratch Supabase
 
+## Zgodność zmian z 20 grudnia 2026
+
+Zaplanuj pełne wydanie. W jednym oknie zmiany uwzględnij migracje, PostgREST, funkcje Edge, API, skrypty harmonogramów, nginx i WWW. Starsze klienty nie obsługują wymaganej polityki sesji ani nowych sygnałów Realtime. Wycofanie samego WWW może pozbawić użytkownika możliwości potwierdzenia wieku lub skonfigurowania MFA.
+
+Przed wydaniem:
+
+1. Sprawdź kopię bezpieczeństwa, dostęp do konta `super_admin` i działanie obu operacji TOTP w GoTrue (`GOTRUE_MFA_TOTP_ENROLL_ENABLED`, `GOTRUE_MFA_TOTP_VERIFY_ENABLED`). Po aktualizacji każdy użytkownik bez zapisanego oświadczenia 18+ musi je złożyć przy logowaniu, również po OAuth. Nie uzupełniaj oświadczeń za użytkowników.
+2. Przed budową WWW ustaw `VITE_PUBLIC_ADMINISTRATOR` (zatwierdzona nazwa, adres, e-mail i właściwe numery rejestrowe) oraz `VITE_PUBLIC_COOKIE_DETAILS` (nazwy plików dostawców, cele, kategorie i czas życia). W `deploy/.env` ujmij tekst ze spacjami w pojedyncze cudzysłowy i zapisz każdą wartość w jednym wierszu. Plik czytają zarówno Compose, jak i skrypty Bash. Obie wartości trafiają do publicznych plików JS. Nie używaj prywatnych ustawień rozliczeń. Zmiana wymaga ponownego zbudowania WWW.
+3. Zweryfikuj regulamin, politykę prywatności, informacje w stopce i na stronie kontaktowej oraz odnośnik do pomocy przy uzależnieniach. Sprawdź wykluczenia kategorii hazardowych u dostawcy reklam. Po scaleniu duplikatów sprawdź konfigurację przed ponownym włączeniem emisji. Starsza zgoda ogólna wymaga nowego wyboru celów przetwarzania.
+4. Sprawdź `APP_BASE_URL` oraz dostarczanie wiadomości z `email_outbox`. Stare linki do potwierdzenia newslettera wygasną. Dla reklam i analityki sprawdź w przeglądarce brak żądań przed zgodą oraz skutki jej wycofania.
+
+Po migracji, odtworzeniu bazy lub zmianie klastra sprawdź przed otwarciem ruchu, czy rola `authenticator` ma `pgrst.db_pre_request=public.enforce_session_policy` i czy PostgREST wczytał konfigurację. Zwykły `pg_dump` bazy pomija ustawienia roli. Na koncie testowym sprawdź odmowę odczytu profilu przed potwierdzeniem wieku oraz w sesji AAL1 przy wymaganym MFA. Po potwierdzeniu wieku i przejściu do AAL2 sprawdź REST, Storage i odświeżanie powiadomień przez Realtime. Jeśli test odmowy nie przejdzie, wstrzymaj otwarcie ruchu.
+
+W CMS przydziel `settings.manage` wraz z `settings.read` tylko osobom uprawnionym do zmian treści i moderacji. Samo `settings.read` daje wgląd także w prywatne zgłoszenia. Przy eksporcie anonimowych zgłoszeń potwierdź tożsamość wnioskodawcy odrębnie.
+
+Harmonogramy losowań, kopii i kursów korzystają z `scripts/lib/worker-token.py` i `get_scheduler_actor`. Wymagają Pythona 3, zgodnego czasu, wspólnej konfiguracji podpisu JWT i aktywnego superadministratora do audytu. Poświadczenie obejmuje jedną metodę i ścieżkę lub akcję `sync_fx_rates`, maksymalnie przez 300 sekund. Przy odmowie sprawdź wersje skryptów i API, zegary, uprawnienia aktora oraz stan zadań. Nie wyłączaj wymuszenia MFA. Raportowanie próbnego odtworzenia ma osobne poświadczenie.
+
+W AI sprawdź ceny wejścia i wyjścia w tej samej walucie oraz kurs do PLN na dzień wywołania. Twardy limit w PLN ma pierwszeństwo przed limitem w walucie dostawcy. Miesiąc rozliczeniowy wyznacza `Europe/Warsaw`. Przy rozbieżności między wykresem a dostępnym limitem sprawdź także rezerwacje w `ai_attempts`. Próby bez rozliczenia (`outcome IS NULL`) lub z wynikiem `usage_unknown` obciążają dostępny budżet do końca miesiąca. Dla trwających wywołań obowiązuje co najmniej dwuminutowa rezerwacja, także na przełomie miesięcy. Przed kolejnym płatnym żądaniem porównaj ewidencję z rozliczeniem dostawcy.
+
 ## Backupy nocne
 
 Usługa `backup-nightly` tworzy codziennie o 02:30 CET backup aplikacyjny przez `POST /api/backups/create` i usuwa kopie starsze niż `BACKUP_RETENTION_DAYS` (domyślnie 14). Archiwa lądują w `volumes/backups/artifacts/` (zaszyfrowane AES-256-CBC kluczem `BACKUP_ENCRYPTION_KEY`, z `checksums.json` + `signature.json` HMAC-SHA256).
+
+Retencja lokalna obejmuje wyłącznie kopie z `source_kind=scheduled`, zgodną nazwą i prawidłowymi metadanymi. Zachowuje trzy najnowsze kwalifikujące się kopie każdego profilu oraz kopie domyślne. Przed usunięciem domyślnej kopii wybierz inną jako domyślną. Starsze archiwa bez oznaczenia pochodzenia wymagają osobnego przeglądu. Uwzględnij je przy planowaniu miejsca na dysku.
 
 `BACKUP_RESTORE_PROFILE=runtime_live_v1` jest domyślnym profilem nocnego backupu i pozostaje nim po wdrożeniu restore drillu. `scratch_full_v1` tworzy odrębny artefakt przeznaczony wyłącznie do odtworzenia PostgreSQL w izolowanym drillu.
 

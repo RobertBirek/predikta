@@ -29,7 +29,10 @@ type BackupDetailsSheetProps = {
 
 const COMPAT_STYLES = {
   compatible: { label: "Zgodny", className: "bg-emerald-600 hover:bg-emerald-600 text-white border-transparent" },
-  incompatible: { label: "Niezgodny", className: "bg-destructive hover:bg-destructive text-destructive-foreground border-transparent" },
+  incompatible: {
+    label: "Niezgodny",
+    className: "bg-destructive hover:bg-destructive text-destructive-foreground border-transparent",
+  },
 };
 
 export function BackupDetailsSheet({
@@ -73,7 +76,9 @@ export function BackupDetailsSheet({
             <div>
               <p className="text-muted-foreground text-xs mb-1">Status</p>
               {isDefault ? (
-                <Badge variant="default" className="gap-1"><Star className="h-3 w-3" /> Domyślny</Badge>
+                <Badge variant="default" className="gap-1">
+                  <Star className="h-3 w-3" /> Domyślny
+                </Badge>
               ) : (
                 <Badge variant="secondary">Zwykły</Badge>
               )}
@@ -101,7 +106,8 @@ export function BackupDetailsSheet({
               <CardContent className="flex items-start gap-2 pt-3 pb-3">
                 <AlertTriangle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
                 <p className="text-xs text-destructive">
-                  Ten backup jest niezgodny z obecną wersją aplikacji. Przywrócenie może spowodować utratę danych lub błędy.
+                  Ten backup jest niezgodny z obecną wersją aplikacji. Przywrócenie może spowodować utratę danych lub
+                  błędy.
                 </p>
               </CardContent>
             </Card>
@@ -109,7 +115,12 @@ export function BackupDetailsSheet({
 
           {/* Actions */}
           <div className="border-t pt-4 space-y-2">
-            <Button variant="outline" size="sm" className="w-full justify-start gap-2" onClick={() => onDownload(backup.id)}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full justify-start gap-2"
+              onClick={() => onDownload(backup.id)}
+            >
               <Download className="h-4 w-4" /> Pobierz plik
             </Button>
             <Button
@@ -122,11 +133,22 @@ export function BackupDetailsSheet({
               <RotateCcw className="h-4 w-4" /> Przywróć z tego backupu
             </Button>
             {!isDefault && !hideSetDefault && (
-              <Button variant="outline" size="sm" className="w-full justify-start gap-2" onClick={() => onSetDefault(backup.id)}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full justify-start gap-2"
+                onClick={() => onSetDefault(backup.id)}
+              >
                 <Star className="h-4 w-4" /> Ustaw jako domyślny
               </Button>
             )}
-            <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => onDelete(backup.id)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={isDefault}
+              className="w-full justify-start gap-2 text-destructive hover:text-destructive hover:bg-destructive/10"
+              onClick={() => onDelete(backup.id)}
+            >
               <Trash2 className="h-4 w-4" /> Usuń backup
             </Button>
           </div>

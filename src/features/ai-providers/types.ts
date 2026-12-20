@@ -1,46 +1,54 @@
 // Types for the AI Providers section.
 
 export type AiProviderType =
-  | 'openai_native'
-  | 'openai_compatible'
-  | 'anthropic_native'
-  | 'google_native'
-  | 'azure_openai'
-  | 'local_runtime'
-  | 'custom';
+  | "openai_native"
+  | "openai_compatible"
+  | "anthropic_native"
+  | "google_native"
+  | "azure_openai"
+  | "local_runtime"
+  | "custom";
 
 export type AiProviderStatus =
-  | 'draft'
-  | 'connected'
-  | 'degraded'
-  | 'sync_failed'
-  | 'disabled'
-  | 'secret_missing'
-  | 'quota_warning'
-  | 'quota_exceeded'
-  | 'unsupported';
+  | "draft"
+  | "connected"
+  | "degraded"
+  | "sync_failed"
+  | "disabled"
+  | "secret_missing"
+  | "quota_warning"
+  | "quota_exceeded"
+  | "unsupported";
 
-export type SyncSchedule = 'manual' | 'hourly' | 'daily';
-export type BudgetOverflowMode = 'warn' | 'block';
-export type BillingMode = 'metered' | 'subscription' | 'credits' | 'prepaid' | 'free';
+export type SyncSchedule = "manual" | "hourly" | "daily";
+export type BudgetOverflowMode = "warn" | "block";
+export type BillingMode = "metered" | "subscription" | "credits" | "prepaid" | "free";
 
 // Functional sections a model can be registered into (ai_model_registry.category).
-export type ModelCategory =
-  | 'chat' | 'embedding' | 'search' | 'rerank'
-  | 'voice_tts' | 'voice_stt' | 'image' | 'vision';
-export type ModelLifecycleStatus = 'active' | 'legacy' | 'deprecated' | 'unavailable' | 'unknown';
-export type ModelModality = 'text' | 'image' | 'audio' | 'video' | 'embeddings';
+export type ModelCategory = "chat" | "embedding" | "search" | "rerank" | "voice_tts" | "voice_stt" | "image" | "vision";
+export type ModelLifecycleStatus = "active" | "legacy" | "deprecated" | "unavailable" | "unknown";
+export type ModelModality = "text" | "image" | "audio" | "video" | "embeddings";
 // Matches ai_model_pricing.unit_type CHECK constraint in DB.
 // Prices are stored "per 1M tokens" for token-based types, "per request/image/minute" for others.
 export type PricingUnitType =
-  | 'input_token' | 'cached_input_token' | 'output_token'
-  | 'batch_input_token' | 'batch_output_token'
-  | 'request' | 'image' | 'audio_minute' | 'video_second'
-  | 'search_query' | 'tool_call' | 'credit' | 'other';
+  | "input_token"
+  | "cached_input_token"
+  | "output_token"
+  | "batch_input_token"
+  | "batch_output_token"
+  | "request"
+  | "image"
+  | "audio_minute"
+  | "video_second"
+  | "search_query"
+  | "tool_call"
+  | "credit"
+  | "other";
 
-export type PricingSource = 'provider_api' | 'public_parser' | 'manual' | 'compatible_aggregator';
-export type SyncJobType = 'test_connection' | 'sync_models' | 'sync_pricing' | 'sync_limits' | 'sync_usage' | 'sync_fx_rates' | 'sync_all';
-export type SyncJobStatus = 'pending' | 'running' | 'success' | 'failed' | 'partial';
+export type PricingSource = "provider_api" | "public_parser" | "manual" | "compatible_aggregator";
+export type SyncJobType =
+  "test_connection" | "sync_models" | "sync_pricing" | "sync_limits" | "sync_usage" | "sync_fx_rates" | "sync_all";
+export type SyncJobStatus = "pending" | "running" | "success" | "failed" | "partial";
 
 export type ConnectionTestResult = {
   checked_at: string | null;
@@ -66,12 +74,11 @@ export type AiProvider = {
   workspace_id?: string;
   region?: string;
   deployment_name?: string;
-  extra_headers?: Record<string, string>;
   default_currency: string;
   billing_mode: BillingMode;
   budget_monthly: number;
   budget_monthly_pln: number;
-  budget_used: number;
+  budget_used: number | null;
   budget_used_pln: number;
   budget_warning_threshold: 70 | 85 | 95;
   budget_overflow_mode: BudgetOverflowMode;
@@ -187,11 +194,12 @@ export type ProviderUsageTotals = {
 };
 
 export type AiRuntimeMessage = {
-  role: 'system' | 'user' | 'assistant';
+  role: "system" | "user" | "assistant";
   content: string;
 };
 
 export type AiRuntimeInvokeInput = {
+  consent_given: boolean;
   category: ModelCategory;
   input?: string;
   messages?: AiRuntimeMessage[];

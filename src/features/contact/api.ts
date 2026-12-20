@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { requestAuthApi } from "@/lib/authApi";
 
 export async function submitContactForm(data: {
   name: string;
@@ -6,32 +7,7 @@ export async function submitContactForm(data: {
   subject: string;
   message: string;
 }): Promise<void> {
-  const { error } = await supabase.from("contact_submissions").insert(data);
-  if (error) throw error;
-
-  const { data: template } = await supabase.from("auto_reply_templates").select("*").eq("id", true).single();
-  if (template?.is_active) {
-    await supabase.functions
-      .invoke("send-email", {
-        body: {
-          to: data.email,
-          subject: template.subject,
-          html: `<p>${data.name},</p><p>${template.body}</p>`,
-        },
-      })
-      .catch(() => {});
-    await supabase.from("contact_submissions").update({ auto_reply_sent: true }).eq("email", data.email).maybeSingle();
-  }
-
-  await supabase
-    .from("admin_notifications")
-    .insert({
-      type: "info",
-      title: "Nowe zgłoszenie kontaktowe",
-      message: `Od: ${data.name} (${data.email}) - ${data.subject}`,
-      link: "/admin/contact-submissions",
-    })
-    .maybeSingle();
+  await requestAuthApi("contact", data);
 }
 
 export type ContactSubmission = {

@@ -11,10 +11,23 @@ type Message = { question: string; answer: string; external: boolean };
 const time = (s: string) => formatDrawDateTime(new Date(s));
 export function DrawReport({ gameId, ai = false, game }: { gameId: string; ai?: boolean; game?: TicketGame }) {
   const [days, setDays] = useState(30);
+  const [limit, setLimit] = useState(500);
   return (
     <section className="space-y-3 rounded-xl border bg-card p-4 text-sm">
       <div className="flex flex-wrap justify-between items-center gap-2">
         <h3 className="text-base font-semibold">Raport okresowy</h3>
+        <label>
+          Najnowsze losowania{" "}
+          <select
+            className="rounded border bg-background p-2"
+            value={limit}
+            onChange={(e) => setLimit(Number(e.target.value))}
+          >
+            {[50, 100, 200, 500].map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
         <label>
           Ostatnie dni{" "}
           <select
@@ -28,11 +41,23 @@ export function DrawReport({ gameId, ai = false, game }: { gameId: string; ai?: 
           </select>
         </label>
       </div>
-      <ReportBody key={gameId + ":" + days} days={days} gameId={gameId} ai={ai} game={game} />
+      <ReportBody key={`${gameId}:${days}:${limit}`} limit={limit} days={days} gameId={gameId} ai={ai} game={game} />
     </section>
   );
 }
-function ReportBody({ gameId, days, ai, game }: { gameId: string; days: number; ai: boolean; game?: TicketGame }) {
+function ReportBody({
+  gameId,
+  days,
+  ai,
+  game,
+  limit,
+}: {
+  gameId: string;
+  days: number;
+  ai: boolean;
+  game?: TicketGame;
+  limit: number;
+}) {
   const [report, setReport] = useState<PeriodReport>();
   const [enabled, setEnabled] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -49,7 +74,7 @@ function ReportBody({ gameId, days, ai, game }: { gameId: string; days: number; 
     setConsent(false);
     drawsRequest<{ report: PeriodReport; enabled: boolean }>(
       "report",
-      { game_id: gameId, days, check_model: ai },
+      { game_id: gameId, days, limit, check_model: ai },
       controller.signal,
     )
       .then((result) => {
@@ -63,7 +88,7 @@ function ReportBody({ gameId, days, ai, game }: { gameId: string; days: number; 
           setError("Nie udało się pobrać danych lub brakuje potwierdzonych wyników w tym okresie.");
       });
     return () => controller.abort();
-  }, [gameId, days, ai, reload]);
+  }, [gameId, days, ai, reload, limit]);
   if (!report)
     return error ? (
       <p role="alert">
@@ -77,6 +102,7 @@ function ReportBody({ gameId, days, ai, game }: { gameId: string; days: number; 
     );
   async function ask(external: boolean) {
     if (!report || busy || !question.trim() || (external && (!enabled || !consent))) return;
+    if (external) setConsent(false);
     setBusy(true);
     setError("");
     try {
@@ -84,6 +110,7 @@ function ReportBody({ gameId, days, ai, game }: { gameId: string; days: number; 
         ? await drawsRequest<{ answer: string; report: PeriodReport }>("ai/question", {
             game_id: gameId,
             days,
+            limit,
             question: question.trim(),
             previous: chat
               .filter((m) => m.external)
@@ -110,8 +137,8 @@ function ReportBody({ gameId, days, ai, game }: { gameId: string; days: number; 
         · {time(report.first)} – {time(report.last)}
       </p>
       <p className="text-muted-foreground">
-        Liczby główne. W okresie jest {report.available} wyników. Badamy maksymalnie 500 najnowszych. Pominięte w tej
-        próbie · {report.skipped}.
+        Liczby główne. W okresie zakwalifikowano {report.available} wyników. Limit próby: {limit} najnowszych. Poza
+        limitem: {Math.max(0, report.available - limit)}. Odrzucone przy walidacji próby: {report.skipped}.
       </p>
       <p className="rounded-lg bg-muted p-3">{localAnswer(report, "Podsumowanie")}</p>
       {ai && game?.id === gameId && report.trials?.length ? (
@@ -235,8 +262,8 @@ function ReportBody({ gameId, days, ai, game }: { gameId: string; days: number; 
                 onChange={(e) => setConsent(e.target.checked)}
               />
               Zgadzam się na przekazanie dostawcy AI pytania, maksymalnie trzech poprzednich pytań do AI i statystyk gry
-              w celu wyjaśnienia raportu. W razie błędu te same dane mogą trafić do zapasowego dostawcy AI. Limit wynosi
-              6 pytań na minutę. Nie wpisuj danych osobowych.
+              w celu wyjaśnienia raportu. Zgoda dotyczy jednego wysłania. Limit wynosi 6 pytań na minutę. Nie wpisuj
+              danych osobowych.
             </label>
           ))}
         <div className="flex flex-wrap gap-2">

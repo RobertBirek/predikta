@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { MessageCircle, X, Send, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { notify } from "@/features/shared/helpers/messages";
+import { submitContactForm } from "@/features/contact/api";
 
 type ChatSettings = {
   enabled: boolean;
@@ -45,17 +46,17 @@ export default function LiveChatWidget() {
     if (!message.trim()) return;
     setSending(true);
     try {
-      await supabase
-        .from("contact_submissions")
-        .insert({
-          name: name || "Live Chat",
-          email: email || "chat@example.com",
-          subject: "Wiadomość z czatu",
-          message: message.trim(),
-        });
+      await submitContactForm({
+        name: name || "Live Chat",
+        email: email.trim(),
+        subject: "Wiadomość z czatu",
+        message: message.trim(),
+      });
       notify.success("Wiadomość wysłana");
       setOpen(false);
       setMessage("");
+    } catch {
+      notify.error("Nie udało się wysłać wiadomości");
     } finally {
       setSending(false);
     }
@@ -64,8 +65,8 @@ export default function LiveChatWidget() {
   const openLink = () => {
     if (settings.mode === "whatsapp") {
       window.open(`https://wa.me/${settings.whatsapp_number}?text=${encodeURIComponent(message)}`, "_blank");
-    } else if (settings.link_url) {
-      window.open(settings.link_url, "_blank");
+    } else if (/^https:\/\//i.test(settings.link_url)) {
+      window.open(settings.link_url, "_blank", "noopener,noreferrer");
     }
   };
 

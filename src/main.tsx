@@ -4,7 +4,6 @@ import "./index.css";
 import { fetchBootstrapStatus } from "@/lib/bootstrapApi";
 import { configureSupabaseClient } from "@/integrations/supabase/client";
 import { watchAnalyticsConsent } from "@/lib/analytics";
-import { isModuleBuildDisabled } from "@/config/modules";
 
 async function bootstrapRuntimeClient() {
   try {
@@ -21,9 +20,8 @@ async function bootstrapRuntimeClient() {
 }
 
 bootstrapRuntimeClient().finally(() => {
-  if (!isModuleBuildDisabled("analytics_admin")) {
-    const unsubscribe = watchAnalyticsConsent();
-    import.meta.hot?.dispose(unsubscribe);
-  }
+  // Wycofanie zgody na reklamy działa niezależnie od konfiguracji analityki.
+  const unsubscribe = watchAnalyticsConsent();
+  import.meta.hot?.dispose(unsubscribe);
   createRoot(document.getElementById("root")!).render(<App />);
 });

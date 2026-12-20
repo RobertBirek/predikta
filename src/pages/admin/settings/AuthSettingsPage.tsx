@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { policyChanged } from "@/lib/sessionPolicy";
 import { Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Switch } from "@/components/ui/switch";
@@ -86,6 +87,7 @@ export default function AuthSettingsPage() {
 
       if (error) {
         notify.error("Nie udało się pobrać ustawień MFA", { description: error.message });
+        return;
       }
 
       const map = new Map((data || []).map((row) => [row.key, row.value]));
@@ -139,18 +141,6 @@ export default function AuthSettingsPage() {
     });
   };
 
-  const saveBooleanSetting = async (key: string, value: boolean, description: string) => {
-    try {
-      await updateMfaSetting(key, value, description);
-    } catch (error) {
-      notify.error("Nie udało się zapisać ustawienia", {
-        description: error instanceof Error ? error.message : "Nieznany błąd",
-      });
-      return false;
-    }
-    return true;
-  };
-
   const handleMfaAction = (type: "mfa" | "enforceAdmins" | "enforceAll") => {
     const next = type === "mfa" ? !mfaEnabled : type === "enforceAdmins" ? !enforceAdmins : !enforceAll;
     if ((type === "mfa" && mfaEnabled) || (type === "enforceAdmins" && next) || (type === "enforceAll" && next)) {
@@ -160,36 +150,24 @@ export default function AuthSettingsPage() {
     }
   };
 
-  const executeMfaAction = async (type: string, next: boolean) => {
-    if (type === "mfa") {
-      const ok = await saveBooleanSetting("mfa_enabled", next, "Whether MFA/2FA is available to users");
-      if (!ok) return;
-      if (!next) {
-        await saveBooleanSetting("mfa_enforced_for_admins", false, "Whether MFA is required for admins");
-        await saveBooleanSetting("mfa_enforced_for_all", false, "Whether MFA is required for all users");
-        setEnforceAdmins(false);
-        setEnforceAll(false);
-      }
-      setMfaEnabled(next);
-      notify.success(`2FA ${next ? "włączone" : "wyłączone"} dla użytkowników`);
-    } else if (type === "enforceAdmins") {
-      const ok = await saveBooleanSetting("mfa_enforced_for_admins", next, "Whether MFA is required for admins");
-      if (!ok) return;
-      setEnforceAdmins(next);
-      if (next && !mfaEnabled) {
-        const enabled = await saveBooleanSetting("mfa_enabled", true, "Whether MFA/2FA is available to users");
-        if (enabled) setMfaEnabled(true);
-      }
-      notify.success(`Wymuszenie MFA dla administratorów ${next ? "włączone" : "wyłączone"}`);
-    } else {
-      const ok = await saveBooleanSetting("mfa_enforced_for_all", next, "Whether MFA is required for all users");
-      if (!ok) return;
-      setEnforceAll(next);
-      if (next && !mfaEnabled) {
-        const enabled = await saveBooleanSetting("mfa_enabled", true, "Whether MFA/2FA is available to users");
-        if (enabled) setMfaEnabled(true);
-      }
-      notify.success(`Wymuszenie MFA dla wszystkich ${next ? "włączone" : "wyłączone"}`);
+  const executeMfaAction = async (type: "mfa" | "enforceAdmins" | "enforceAll", next: boolean) => {
+    if (mfaLoading) return;
+    setMfaLoading(true);
+    try {
+      const key = { mfa: "mfa_enabled", enforceAdmins: "mfa_enforced_for_admins", enforceAll: "mfa_enforced_for_all" }[
+        type
+      ];
+      const policy = await updateMfaSetting(key, next);
+      setEnforceAdmins(policy.admins);
+      setEnforceAll(policy.all);
+      setMfaEnabled(policy.enabled);
+      window.dispatchEvent(new Event(policyChanged));
+      notify.success("Zapisano ustawienia MFA");
+    } catch {
+      notify.error("Nie udało się zapisać ustawień MFA");
+      return;
+    } finally {
+      setMfaLoading(false);
     }
     setConfirmMfa(null);
 

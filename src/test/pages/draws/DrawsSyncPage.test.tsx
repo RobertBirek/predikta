@@ -10,6 +10,7 @@ const mockUseTriggerPrizeSync = vi.hoisted(() => vi.fn());
 const mockUseTriggerJackpotSync = vi.hoisted(() => vi.fn());
 const mockUseTriggerHighestWinsSync = vi.hoisted(() => vi.fn());
 const mockUseCheckGaps = vi.hoisted(() => vi.fn());
+vi.mock("@/components/draws/ReviewCenter", () => ({ ReviewCenter: () => null }));
 
 const triggerSyncMutateAsync = vi.hoisted(() => vi.fn());
 const triggerCurrentSyncMutateAsync = vi.hoisted(() => vi.fn());
@@ -56,6 +57,37 @@ describe("DrawsSyncPage", () => {
     });
   });
 
+  it("wysyła dni kalendarzowe i zgłasza częściową synchronizację", async () => {
+    const partial = { status: "completed_with_errors", totals: { failed: 1 }, results: [] };
+    triggerCurrentSyncMutateAsync.mockResolvedValueOnce(partial);
+    triggerPrizeSyncMutateAsync.mockResolvedValueOnce(partial);
+    render(
+      <MemoryRouter>
+        <DrawsSyncPage />
+      </MemoryRouter>,
+    );
+    for (const label of ["Data od", "Data do"])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: "2026-03-29" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Synchronizuj hist/ }));
+    });
+    expect(triggerCurrentSyncMutateAsync).toHaveBeenCalledWith({ date_from: "2026-03-29", date_to: "2026-03-29" });
+    expect(screen.getByText(/histori.*z błędami/i)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Gra testowa" }));
+    fireEvent.click(screen.getByRole("button", { name: /Synchronizuj wygrane/i }));
+    expect(await screen.findByText(/Błąd synchronizacji wygranych/)).toBeVisible();
+  });
+  it("pokazuje błąd transportu zamiast wyniku synchronizacji", async () => {
+    triggerSyncMutateAsync.mockRejectedValueOnce(new Error("network"));
+    render(
+      <MemoryRouter>
+        <DrawsSyncPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Gra testowa" }));
+    fireEvent.click(screen.getByRole("button", { name: /Synchronizuj wyniki/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Błąd synchronizacji wyników/);
+  });
   it("distinguishes missing slots from days and unassessed games", () => {
     mockUseCheckGaps.mockReturnValue({
       data: {

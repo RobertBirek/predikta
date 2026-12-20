@@ -9,7 +9,19 @@ function runCron(response: string, env: Record<string, string> = {}) {
       "-c",
       `
     psql() { echo "admin-lookup" >&2; echo mock-id; }
-    curl() { echo "$3" >&2; echo "$RESPONSE"; return "\${CURL_EXIT:-0}"; }
+    curl() {
+      if [[ "$*" == *"-H @-"* ]]; then
+        read -r header
+        python3 -c 'import json,base64,sys
+auth = sys.stdin.read().strip().split(" ")
+assert auth[0:2] == ["Authorization:", "Worker"]
+data = json.loads(base64.urlsafe_b64decode(auth[2].split(".")[1]+"=="))
+assert data["role"] == "anon" and not {"sub","aal","session_id"}.intersection(data)
+assert data["exp"] - data["iat"] <= 300
+print(data["worker_scope"],file=sys.stderr)' <<<"$header" || return 1
+      fi
+      echo "\${!#}" >&2; echo "$RESPONSE"; return "\${CURL_EXIT:-0}"
+    }
     sleep() { exit 77; }
     source deploy/scripts/sync-draws-cron.sh
   `,
@@ -32,6 +44,10 @@ function runCron(response: string, env: Record<string, string> = {}) {
 }
 
 describe("draw sync cron", () => {
+  it("przekazuje dni kalendarzowe do obu synchronizacji", () => {
+    const result = runCron('{"status":"completed"}', { DRAW_SYNC_DO_PRIZES: "1" });
+    expect(result.stderr.match(/"date_to":"\d{4}-\d{2}-\d{2}"/g)).toHaveLength(2);
+  });
   it.each([
     '{"status":"failed"}',
     '{"status":"completed_with_errors"}',
@@ -72,6 +88,9 @@ describe("draw sync cron", () => {
     });
     expect(result.status).toBe(0);
     expect(result.stderr.match(/admin-lookup/g)).toHaveLength(4);
+    for (const endpoint of ["sync-current", "sync-prizes", "sync-jackpots", "sync-highest-wins"]) {
+      expect(result.stderr).toContain("POST /api/draws/" + endpoint);
+    }
     expect(result.stdout).toContain("sync-highest-wins: completed");
   });
 

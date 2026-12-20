@@ -134,9 +134,20 @@ export type ConnectionTestResult = {
 
 // ─── Zod schemas for forms ───────────────────────────────────────────────────
 
-export const createProviderSchema = z.object({
+const providerConfig = z.object({
+  sync_models: z.boolean().optional(),
+  sync_pricing: z.boolean().optional(),
+  sync_limits: z.boolean().optional(),
+  sync_schedule: z.enum(["manual", "hourly", "daily"]).optional(),
+  budget_monthly: z.number().nonnegative().optional(),
+  budget_monthly_pln: z.number().nonnegative().optional(),
+  budget_warning_threshold: z.union([z.literal(70), z.literal(85), z.literal(95)]).optional(),
+  budget_overflow_mode: z.enum(["warn", "block"]).optional(),
+});
+
+const providerFields = z.object({
   name: z.string().trim().min(1, "Nazwa jest wymagana").max(120),
-  description: z.string().max(500).optional().default(""),
+  description: z.string().max(500),
   provider_type: z.enum(PROVIDER_TYPES, { error: "Wybierz typ providera" }),
   base_url: z.string().url("Nieprawidłowy URL").nullable().optional(),
   api_key: z.string().optional(),
@@ -145,13 +156,20 @@ export const createProviderSchema = z.object({
   workspace_id: z.string().max(200).nullable().optional(),
   region: z.string().max(100).nullable().optional(),
   azure_deployment_name: z.string().max(200).nullable().optional(),
-  config: z.record(z.string(), z.unknown()).optional().default({}),
-  default_currency: z.string().length(3, "Waluta musi być 3-literowym kodem ISO 4217").optional().default("USD"),
-  billing_mode: z.enum(BILLING_MODES).optional().default("metered"),
-  is_enabled: z.boolean().optional().default(false),
+  config: providerConfig.strict(),
+  default_currency: z.string().length(3, "Waluta musi być 3-literowym kodem ISO 4217"),
+  billing_mode: z.enum(BILLING_MODES),
+  is_enabled: z.boolean(),
 });
 
-export const updateProviderSchema = createProviderSchema.partial().omit({ provider_type: true });
+export const createProviderSchema = providerFields.extend({
+  description: providerFields.shape.description.default(""),
+  config: providerFields.shape.config.default({}),
+  default_currency: providerFields.shape.default_currency.default("USD"),
+  billing_mode: providerFields.shape.billing_mode.default("metered"),
+  is_enabled: providerFields.shape.is_enabled.default(false),
+});
+export const updateProviderSchema = providerFields.partial().omit({ provider_type: true });
 
 export type CreateProviderInput = z.infer<typeof createProviderSchema>;
 export type UpdateProviderInput = z.infer<typeof updateProviderSchema>;
@@ -219,12 +237,11 @@ export function adaptSafeToProvider(safe: AiProviderSafe, modelCount = 0): AiPro
     workspace_id: safe.workspace_id ?? undefined,
     region: safe.region ?? undefined,
     deployment_name: safe.azure_deployment_name ?? undefined,
-    extra_headers: (cfg.extra_headers as Record<string, string>) ?? undefined,
     default_currency: safe.default_currency,
     billing_mode: (safe.billing_mode ?? "metered") as BillingMode,
     budget_monthly: Number(safe.budget_monthly ?? (cfg.budget_monthly as number) ?? 0),
     budget_monthly_pln: Number(safe.budget_monthly_pln ?? (cfg.budget_monthly_pln as number) ?? 0),
-    budget_used: Number(safe.budget_used ?? 0),
+    budget_used: safe.budget_used == null ? null : Number(safe.budget_used),
     budget_used_pln: Number(safe.budget_used_pln ?? 0),
     budget_warning_threshold: (safe.budget_warning_threshold ?? (cfg.budget_warning_threshold as number) ?? 85) as
       70 | 85 | 95,
@@ -255,6 +272,7 @@ export function adaptSafeToProvider(safe: AiProviderSafe, modelCount = 0): AiPro
 // ─── Helper: ensure secret_ref is never returned ─────────────────────────────
 
 export function sanitizeAiProviderRow(row: Record<string, unknown>): AiProviderSafe {
+  const config = providerConfig.safeParse(row.config);
   const {
     secret_ref: _stripped,
     api_key: _stripped2,
@@ -262,6 +280,7 @@ export function sanitizeAiProviderRow(row: Record<string, unknown>): AiProviderS
   } = row as Record<string, unknown> & { secret_ref?: unknown; api_key?: unknown };
   return {
     ...(safe as Omit<AiProviderSafe, "has_secret">),
+    config: config.success ? config.data : {},
     has_secret: Boolean(row.has_secret),
   };
 }
@@ -388,8 +407,8 @@ export async function testAiProviderConnection(providerId: string): Promise<Conn
 }
 
 export async function syncAiProviderModels(providerId: string): Promise<Record<string, unknown>> {
-  const result=await invokeAiProviders({ action: "sync_models", provider_id: providerId });
-  if(result.success===false)throw new Error("Nie udało się pobrać modeli. Sprawdź połączenie z dostawcą.");
+  const result = await invokeAiProviders({ action: "sync_models", provider_id: providerId });
+  if (result.success === false) throw new Error("Nie udało się pobrać modeli. Sprawdź połączenie z dostawcą.");
   return result;
 }
 
@@ -458,7 +477,13 @@ export async function getUsageSummary(range?: { from?: string; to?: string }): P
   by_provider: ProviderUsageTotals[];
   by_model: ModelUsageTotals[];
   events: Array<Record<string, unknown>>;
-  history: Array<{started_at:string;feature:string;model_id:string;fallback_reason:string|null;outcome:string}>;
+  history: Array<{
+    started_at: string;
+    feature: string;
+    model_id: string;
+    fallback_reason: string | null;
+    outcome: string;
+  }>;
   ranged: boolean;
 }> {
   const result = await invokeAiProviders({ action: "get_usage_summary", ...(range ?? {}) });

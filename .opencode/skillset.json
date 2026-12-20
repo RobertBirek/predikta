@@ -5,18 +5,18 @@
   "selected": [
     "agents-md",
     "anti-sycophancy",
+    "e2e-testing-patterns",
     "frontend-design",
+    "javascript-testing-patterns",
+    "postgres-best-practices",
+    "react-component-performance",
+    "security-requirement-extraction",
     "skill-creator",
     "stop-slop",
     "vercel-react-best-practices",
     "webapp-testing"
   ],
-  "required": [
-    "brainstorming",
-    "systematic-debugging",
-    "verification-before-completion",
-    "writing-plans"
-  ],
+  "required": ["brainstorming", "systematic-debugging", "verification-before-completion", "writing-plans"],
   "blocked": [],
   "overrides": {}
 }

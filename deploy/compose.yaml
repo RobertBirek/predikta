@@ -12,6 +12,8 @@ services:
         VITE_SUPABASE_PROJECT_ID: ${VITE_SUPABASE_PROJECT_ID}
         VITE_APP_VERSION: ${VITE_APP_VERSION:-0.1.2-alpha}
         VITE_DISABLED_MODULES: ${VITE_DISABLED_MODULES:-}
+        VITE_PUBLIC_ADMINISTRATOR: ${VITE_PUBLIC_ADMINISTRATOR:-}
+        VITE_PUBLIC_COOKIE_DETAILS: ${VITE_PUBLIC_COOKIE_DETAILS:-}
     restart: unless-stopped
     cap_drop:
       - ALL
@@ -116,7 +118,12 @@ services:
     security_opt:
       - "no-new-privileges:true"
     user: "0:0"
-    command: ["bash", "-ceu", "source /app/deploy/scripts/lib/backup-health.sh && backup_health_prepare /app/ops-logs 1000:1000"]
+    command:
+      [
+        "bash",
+        "-ceu",
+        "source /app/deploy/scripts/lib/backup-health.sh && backup_health_prepare /app/ops-logs 1000:1000",
+      ]
     volumes:
       - ./scripts/lib/backup-health.sh:/app/deploy/scripts/lib/backup-health.sh:ro
       - ${DATA_ROOT:-./volumes}/backup-health:/app/ops-logs

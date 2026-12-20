@@ -32,7 +32,12 @@ vi.mock("@/features/shared/ui/ConfirmDialog", () => ({
     return (
       <div role="dialog" aria-label={title}>
         <p>{title}</p>
-        <button type="button" onClick={() => { void onConfirm(); }}>
+        <button
+          type="button"
+          onClick={() => {
+            void onConfirm();
+          }}
+        >
           {confirmLabel ?? "Potwierdź"}
         </button>
       </div>
@@ -52,6 +57,20 @@ const backup = {
 };
 
 describe("DatabaseBackupsTab", () => {
+  it("blokuje usunięcie aktywnego szablonu", () => {
+    render(
+      <DatabaseBackupsTab
+        backups={[{ ...backup, is_default_template: true }]}
+        loading={false}
+        onExport={vi.fn()}
+        exporting={false}
+        onDownload={vi.fn()}
+        onDelete={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    );
+    expect(screen.getByTitle("Usuń")).toBeDisabled();
+  });
   it("wymaga potwierdzenia przed restore z panelu szczegółów backupu", async () => {
     const onRestore = vi.fn().mockResolvedValue(undefined);
 

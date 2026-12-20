@@ -2,8 +2,7 @@ import { DrawReport } from "@/components/draws/DrawReport";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Bot, Calendar, Dices, MessageSquare, Sparkles } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
-import { useDrawAiConsent, useDrawAiExplanations, useDrawGames } from "@/features/domains/draws/hooks";
+import { useDrawAiExplanations, useDrawGames } from "@/features/domains/draws/hooks";
 import type { DrawAiExplanationWithRelations, DrawGame } from "@/features/domains/draws/types";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
@@ -76,7 +75,6 @@ function AiExplanationCard({ explanation }: { explanation: DrawAiExplanationWith
 }
 
 export default function DrawsAiPage() {
-  const { consent, setConsent } = useDrawAiConsent();
   const { allowed: canUseAi, loading: aiPermissionLoading } = useHasPermission("ai.runtime.invoke");
   const { data: games } = useDrawGames();
   const [searchParams] = useSearchParams();
@@ -123,13 +121,10 @@ export default function DrawsAiPage() {
             <MessageSquare className="h-4 w-4 text-muted-foreground" />
             <h3 className="font-medium">Zgoda AI</h3>
           </div>
-          <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
-            <Checkbox checked={consent} onCheckedChange={(checked) => setConsent(checked === true)} />
-            <span className="leading-6 text-muted-foreground">
-              Wyrażam zgodę na wysyłkę kontekstu wybranego wyniku lub zapisanego zestawu do providera AI w celu
-              wygenerowania wyjaśnienia edukacyjnego. W razie błędu dane mogą trafić także do zapasowego dostawcy AI.
-            </span>
-          </label>
+          <p className="text-sm leading-6 text-muted-foreground">
+            Przed każdym wysłaniem danych do AI potwierdzasz zgodę przy wybranej funkcji. Wyjaśnienia służą edukacji.
+            Wyniki losowań są losowe.
+          </p>
         </div>
 
         <div className="rounded-xl border p-4 space-y-3">

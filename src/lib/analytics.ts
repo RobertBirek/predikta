@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
-import { isTrackingConsentGranted, subscribeToCookieConsent } from "@/lib/cookieConsent";
+import { isModuleBuildDisabled } from "@/config/modules";
+import { hasConsent, isTrackingConsentGranted, subscribeToCookieConsent } from "@/lib/cookieConsent";
 
 export type PublicAnalyticsConfig = {
   enabled: boolean;
@@ -61,7 +62,12 @@ export function injectGoogleTagManager(containerId: string, doc: Document = docu
 }
 
 export async function initializeAnalytics() {
-  if (!isTrackingConsentGranted()) return;
+  if (
+    isModuleBuildDisabled("analytics_admin") ||
+    !isTrackingConsentGranted() ||
+    location.pathname.startsWith("/newsletter/confirm")
+  )
+    return;
 
   try {
     const config = await fetchPublicAnalyticsConfig();
@@ -74,6 +80,10 @@ export async function initializeAnalytics() {
 
 export function watchAnalyticsConsent(reload = () => window.location.reload()) {
   const sync = () => {
+    if (!hasConsent("marketing") && document.getElementById("adsbygoogle-sdk")) {
+      reload();
+      return;
+    }
     if (isTrackingConsentGranted()) {
       void initializeAnalytics();
     } else if (document.querySelector(`script[id^="${GTM_SCRIPT_ID_PREFIX}"]`)) {

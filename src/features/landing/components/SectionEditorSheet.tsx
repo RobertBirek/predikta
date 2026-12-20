@@ -56,11 +56,13 @@ export default function SectionEditorSheet({ section, open, onOpenChange, onSave
   const [animation, setAnimation] = useState("");
   const [animationDelay, setAnimationDelay] = useState(0);
   const [aiGenerating, setAiGenerating] = useState(false);
+  const [consent, setConsent] = useState(false);
   const [savingBlock, setSavingBlock] = useState(false);
 
   const revision = useRef(0);
   useEffect(() => {
     revision.current++;
+    setConsent(false);
   }, [open, section, content]);
   const sectionType = section ? getSectionType(section.section_type) : undefined;
 
@@ -102,7 +104,8 @@ export default function SectionEditorSheet({ section, open, onOpenChange, onSave
   };
 
   const handleAiGenerate = async () => {
-    if (!section || !sectionType) return;
+    if (!section || !sectionType || !canInvoke || !consent || aiGenerating) return;
+    setConsent(false);
     const start = revision.current;
     setAiGenerating(true);
     try {
@@ -112,6 +115,7 @@ export default function SectionEditorSheet({ section, open, onOpenChange, onSave
       const output = await adminChat(
         "section",
         `Napisz po polsku teksty sekcji ${sectionType.label} dla Predikty. Bez obietnic wygranej. Zwróć tylko JSON, zastąp wszystkie etykiety tekstami bez HTML, zachowaj klucze. ${JSON.stringify(fields)}`,
+        consent,
       );
       if (start !== revision.current)
         throw new Error("Sekcja zmieniła się w trakcie generowania. Zachowano bieżącą treść.");
@@ -145,7 +149,8 @@ export default function SectionEditorSheet({ section, open, onOpenChange, onSave
   };
 
   const handleGenerateTranslation = async (lang: string) => {
-    if (!section || !sectionType) return;
+    if (!section || !sectionType || !canInvoke || !consent || aiGenerating) return;
+    setConsent(false);
     const start = revision.current;
     setAiGenerating(true);
     try {
@@ -157,6 +162,7 @@ export default function SectionEditorSheet({ section, open, onOpenChange, onSave
       const output = await adminChat(
         "translation",
         `Przetłumacz wartości z polskiego na ${lang}. Zachowaj wszystkie klucze, zwróć tylko JSON bez HTML. ${JSON.stringify(fields)}`,
+        consent,
       );
       if (start !== revision.current)
         throw new Error("Sekcja zmieniła się w trakcie generowania. Zachowano bieżącą treść.");
@@ -313,13 +319,25 @@ export default function SectionEditorSheet({ section, open, onOpenChange, onSave
             />
           </div>
 
+          {canInvoke && (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={consent}
+                disabled={aiGenerating}
+                onChange={(e) => setConsent(e.target.checked)}
+              />
+              Zgadzam się na jednorazowe wysłanie dostawcy AI nazw pól do generowania treści lub tekstów sekcji do
+              tłumaczenia. Pomiń dane osobowe i poufne.
+            </label>
+          )}
           <div className="flex gap-2">
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={handleAiGenerate}
-              disabled={aiGenerating || !canInvoke}
+              disabled={aiGenerating || !canInvoke || !consent}
               className="flex-1"
             >
               <Sparkles className="mr-2 h-4 w-4" /> {aiGenerating ? "Generowanie..." : "Generuj treść AI"}
@@ -358,7 +376,7 @@ export default function SectionEditorSheet({ section, open, onOpenChange, onSave
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={aiGenerating || !canInvoke}
+                disabled={aiGenerating || !canInvoke || !consent}
                 onClick={() => handleGenerateTranslation(translateLang)}
               >
                 <Sparkles className="mr-2 h-4 w-4" /> Tłumacz AI

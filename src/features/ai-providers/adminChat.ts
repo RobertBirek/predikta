@@ -1,7 +1,16 @@
 import { invokeAiRuntime } from "@/lib/aiProvidersApi";
+import { requestId } from "@/lib/requestId";
 
-export async function adminChat(source: "seo" | "section" | "translation", input: string) {
-  const result = await invokeAiRuntime({ category: "chat", input, metadata: { source }, params: { max_tokens: 2048 } });
+export async function adminChat(source: "seo" | "section" | "translation", input: string, consent: boolean) {
+  if (!consent) throw new Error("Potwierdź zgodę na przekazanie treści do AI.");
+  const result = await invokeAiRuntime({
+    category: "chat",
+    input,
+    consent_given: consent,
+    idempotency_key: requestId(),
+    metadata: { source },
+    params: { max_tokens: 2048 },
+  });
   if (!result.success || !result.output?.trim()) throw new Error(result.error || "Model nie zwrócił treści.");
   return result.output.trim();
 }

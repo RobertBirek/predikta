@@ -39,8 +39,7 @@ run_backup() {
   payload="$(node -e 'process.stdout.write(JSON.stringify({ label: "automatyczny backup nocny", source_kind: "scheduled", restore_profile: process.argv[1] }))' "${BACKUP_RESTORE_PROFILE}")"
   log "backup: tworzenie..."
   if ! response="$(curl -fsS -X POST "$auth_url/api/backups/create" \
-    -H "Authorization: Bearer ${jwt}" \
-    -H "apikey: ${ANON_KEY}" \
+    -H @- <<<"Authorization: Worker ${jwt}" \
     -H "Content-Type: application/json" \
     -d "${payload}")"; then
     return 1
@@ -49,11 +48,10 @@ run_backup() {
 }
 
 prune_old_backups() {
-  local jwt="$1" auth_url="${BASE_API_URL:-http://admincore-api:8787}"
-  local backups
-  backups="$(curl -fsS "$auth_url/api/backups" \
-    -H "Authorization: Bearer ${jwt}" \
-    -H "apikey: ${ANON_KEY}")"
+  local actor="$1" auth_url="${BASE_API_URL:-http://admincore-api:8787}"
+  local backups jwt
+  jwt="$(python3 "$SCRIPT_DIR/lib/worker-token.py" "$actor" "GET /api/backups")" || return 1
+  backups="$(curl -fsS "$auth_url/api/backups" -H @- <<<"Authorization: Worker ${jwt}")" || return 1
 
   local ids
   if ! ids="$(printf '%s' "$backups" | python3 "$SCRIPT_DIR/lib/backup_retention.py" "$RETENTION_DAYS")"; then
@@ -67,9 +65,8 @@ prune_old_backups() {
 
   for id in $ids; do
     log "prune: usuwanie ${id}"
-    curl -fsS -X DELETE "$auth_url/api/backups/${id}" \
-      -H "Authorization: Bearer ${jwt}" \
-      -H "apikey: ${ANON_KEY}" > /dev/null || return 1
+    jwt="$(python3 "$SCRIPT_DIR/lib/worker-token.py" "$actor" "DELETE /api/backups/${id}")" || return 1
+    curl -fsS -X DELETE "$auth_url/api/backups/${id}" -H @- <<<"Authorization: Worker ${jwt}" > /dev/null || return 1
   done
 }
 
@@ -103,7 +100,7 @@ run_once() {
     log "błąd autoryzacji"
     return 1
   fi
-  if ! jwt="$(backup_auth_mint_jwt "${JWT_SECRET}" "${super_admin_id}")"; then
+  if ! jwt="$(python3 "$SCRIPT_DIR/lib/worker-token.py" "$super_admin_id" "POST /api/backups/create")"; then
     backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result failed
     backup_health_set "${BACKUP_HEALTH_FILE}" local_last_error_stage auth
     log "błąd autoryzacji"
@@ -142,7 +139,7 @@ run_once() {
       backup_health_set "${BACKUP_HEALTH_FILE}" offsite_last_result success || return 1
       ;;
   esac
-  if ! prune_old_backups "$jwt"; then
+  if ! prune_old_backups "$super_admin_id"; then
     backup_health_set "${BACKUP_HEALTH_FILE}" local_last_result failed
     backup_health_set "${BACKUP_HEALTH_FILE}" local_last_error_stage prune
     log "prune: nieudane"

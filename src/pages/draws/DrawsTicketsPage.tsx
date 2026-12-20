@@ -39,6 +39,7 @@ function toJournalUrl(set: GeneratedSetWithGame) {
 }
 
 const generationModes = new Map([
+  ["manual", "ręczny"],
   ["random", "losowy"],
   ["hot", "najczęstsze liczby"],
   ["cold", "najrzadsze liczby"],
@@ -74,6 +75,8 @@ export default function DrawsTicketsPage() {
   };
 
   const handleExplain = async (ticketId: string) => {
+    if (!consent || createExplanation.isPending) return;
+    setConsent(false);
     try {
       await createExplanation.mutateAsync({ kind: "generated_set", source_id: ticketId, consent_given: consent });
       toast.success("Dodano wyjaśnienie AI");
@@ -111,7 +114,8 @@ export default function DrawsTicketsPage() {
           <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
             <Checkbox checked={consent} onCheckedChange={(checked) => setConsent(checked === true)} />
             <span className="leading-6 text-muted-foreground">
-              Zgadzam się na wysłanie zapisanego kuponu do dostawcy AI w celu przygotowania wyjaśnienia. W razie błędu dane mogą trafić także do zapasowego dostawcy AI.
+              Zgadzam się na wysłanie zapisanego kuponu do dostawcy AI w celu przygotowania wyjaśnienia. Zgoda dotyczy
+              jednego wysłania.
             </span>
           </label>
         </div>

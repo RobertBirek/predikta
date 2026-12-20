@@ -21,11 +21,61 @@
       "source": "community",
       "computedHash": "d1e0bc30f8e08ccd93bc05f1fab4f3bdbd56b7aac1fe702c6be1f56d60bdeffd"
     },
+    "e2e-testing-patterns": {
+      "sourceType": "upstream",
+      "upstream": "francostino-opencode-skills-collection",
+      "id": "e2e-testing-patterns",
+      "path": "skills/e2e-testing-patterns",
+      "category": "test-automation",
+      "risk": "safe",
+      "source": "community",
+      "computedHash": "8e0993614c498c66c2d1e1f75133ffe8a6a3a892ea80e0bab8f9314ba2ea1b0a"
+    },
     "frontend-design": {
       "sourceType": "local",
       "sourceRoot": "/root/.agents/skills",
       "path": "frontend-design",
       "computedHash": "e5c0d43de8e73774e11bb8ddff82a8f712f77e4289c7438f3005dd4c7bc09734"
+    },
+    "javascript-testing-patterns": {
+      "sourceType": "upstream",
+      "upstream": "francostino-opencode-skills-collection",
+      "id": "javascript-testing-patterns",
+      "path": "skills/javascript-testing-patterns",
+      "category": "development",
+      "risk": "safe",
+      "source": "community",
+      "computedHash": "2d113dcdd219027c8196b4bf5e15dda55179d63cbde58085e8f3441073f6c95a"
+    },
+    "postgres-best-practices": {
+      "sourceType": "upstream",
+      "upstream": "francostino-opencode-skills-collection",
+      "id": "postgres-best-practices",
+      "path": "skills/postgres-best-practices",
+      "category": "database",
+      "risk": "safe",
+      "source": "community",
+      "computedHash": "e56df62f39fedc6f45dc64ea0cbeaf381e7215440ee34d53222d9fe07cd4f3b7"
+    },
+    "react-component-performance": {
+      "sourceType": "upstream",
+      "upstream": "francostino-opencode-skills-collection",
+      "id": "react-component-performance",
+      "path": "skills/react-component-performance",
+      "category": "web-development",
+      "risk": "safe",
+      "source": "Dimillian/Skills (MIT)",
+      "computedHash": "faf04f4d1d4f25f72f2f85f54caafa839d412914ed32a5dabd812737b1caeefe"
+    },
+    "security-requirement-extraction": {
+      "sourceType": "upstream",
+      "upstream": "francostino-opencode-skills-collection",
+      "id": "security-requirement-extraction",
+      "path": "skills/security-requirement-extraction",
+      "category": "security",
+      "risk": "safe",
+      "source": "community",
+      "computedHash": "2e920fe9d7a4104bf19d26666a5582373a8460d8503a5750324a2bb088744a28"
     },
     "skill-creator": {
       "sourceType": "local",

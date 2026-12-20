@@ -45,6 +45,10 @@ describe("useCreateDrawAiExplanation", () => {
     const { result } = renderHook(() => useCreateDrawAiExplanation(), { wrapper: createWrapper() });
 
     await result.current.mutateAsync({ kind: "result", source_id: "result-1", consent_given: true });
+    await result.current.mutateAsync({ kind: "result", source_id: "result-1", consent_given: true });
+    const keys = fetchMock.mock.calls.map(([, init]) => new Headers(init.headers).get("idempotency-key"));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(

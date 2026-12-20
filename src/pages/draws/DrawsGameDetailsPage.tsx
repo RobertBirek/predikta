@@ -36,6 +36,7 @@ import { formatDrawDateTime, formatScheduleLabel, getNextDrawDate } from "@/feat
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { EmptyState } from "@/features/shared/ui/states/EmptyState";
 import { LoadingState } from "@/features/shared/ui/states/LoadingState";
+import { ReadError } from "@/features/shared/ui/states/ErrorState";
 import { useHasPermission } from "@/hooks/useHasPermission";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 
@@ -103,18 +104,22 @@ export default function DrawsGameDetailsPage() {
   const [tab, setTab] = useState("overview");
   const { consent, setConsent } = useDrawAiConsent();
   const { allowed: canUseAi, loading: aiPermissionLoading } = useHasPermission("ai.runtime.invoke");
-  const { data: games, isLoading } = useDrawGames();
+  const catalog = useDrawGames();
+  const { data: games, isLoading } = catalog;
   const { data: gameInfos } = useDrawGameInfos();
   const createExplanation = useCreateDrawAiExplanation();
   const { data: aiExplanations } = useDrawAiExplanations(gameId, 5);
-  const { data: subscription } = useDrawSubscription(gameId ?? null);
+  const subscriptionQuery = useDrawSubscription(gameId ?? null);
+  const { data: subscription } = subscriptionQuery;
   const toggleSubscription = useToggleDrawSubscription();
 
   const game = useMemo(() => games?.find((item: DrawGame) => item.id === gameId) ?? null, [games, gameId]);
 
   const { data: schedules, isLoading: schedulesLoading } = useDrawSchedules(game?.id ?? null);
-  const { data: latestResults } = useDrawLatestResults(game?.id ?? null, 10);
-  const { data: allResults } = useDrawResults(game?.id ?? null, 50, 0);
+  const latest = useDrawLatestResults(game?.id ?? null, 6);
+  const { data: latestResults } = latest;
+  const history = useDrawResults(game?.id ?? null, 50, 0, null, null, false, { enabled: !!game });
+  const { data: allResults } = history;
   const { data: jackpots } = useDrawJackpotSnapshots(game?.id ?? null, 10);
   const { data: highestWins } = useDrawHighestWins(game?.id ?? null, 10);
 
@@ -149,6 +154,8 @@ export default function DrawsGameDetailsPage() {
   }, [allResults]);
 
   const handleExplainResult = async (resultId: string) => {
+    if (!consent || createExplanation.isPending) return;
+    setConsent(false);
     try {
       await createExplanation.mutateAsync({ kind: "result", source_id: resultId, consent_given: consent });
       toast.success("Dodano wyjaśnienie AI");
@@ -159,6 +166,7 @@ export default function DrawsGameDetailsPage() {
   };
 
   if (isLoading) return <LoadingState title="Ładowanie gry" />;
+  if (catalog.isError) return <ReadError what="listy gier" retry={catalog.refetch} />;
 
   if (!game) {
     return (
@@ -175,15 +183,22 @@ export default function DrawsGameDetailsPage() {
       <div className="flex items-start justify-between gap-3">
         <PageHeader title={game.name} description={game.rules_summary || "Szczegóły gry i analiza."} />
         <button
-          onClick={() => {
-            if (!game?.id) return;
+          type="button"
+          aria-pressed={!!subscription?.notify_new_results}
+          aria-label="Subskrybuj nowe wyniki"
+          disabled={toggleSubscription.isPending || subscriptionQuery.isLoading || subscriptionQuery.isError}
+          onClick={async () => {
             const current = !!subscription?.notify_new_results;
-            toggleSubscription.mutate({
-              game_id: game.id,
-              notify_new_results: !current,
-              notify_jackpots: subscription?.notify_jackpots ?? false,
-            });
-            toast.success(current ? "Anulowano subskrypcję" : "Subskrypcja włączona");
+            try {
+              await toggleSubscription.mutateAsync({
+                game_id: game.id,
+                notify_new_results: !current,
+                notify_jackpots: subscription?.notify_jackpots ?? false,
+              });
+              toast.success(current ? "Anulowano subskrypcję" : "Subskrypcja włączona");
+            } catch {
+              toast.error("Nie udało się zmienić subskrypcji.");
+            }
           }}
           className={`p-2 rounded border hover:bg-muted transition-colors ${subscription?.notify_new_results ? "bg-primary/10 text-primary border-primary/30" : ""}`}
           title={subscription?.notify_new_results ? "Anuluj subskrypcję" : "Subskrybuj nowe wyniki"}
@@ -192,6 +207,7 @@ export default function DrawsGameDetailsPage() {
         </button>
       </div>
 
+      {subscriptionQuery.isError && <ReadError what="subskrypcji" retry={subscriptionQuery.refetch} />}
       {/* Summary cards - always visible */}
       <div className="grid gap-3 md:grid-cols-4">
         <div className="rounded-xl border p-4">
@@ -319,24 +335,29 @@ export default function DrawsGameDetailsPage() {
             </Link>
           </div>
 
-          {latestResults && latestResults.length > 0 && (
-            <div className="rounded-xl border p-4 space-y-3">
-              <div className="flex items-center gap-2">
-                <BookOpen className="h-4 w-4 text-muted-foreground" />
-                <h3 className="font-medium">Ostatnie wyniki</h3>
+          {latest.isError ? (
+            <ReadError what="ostatnich wyników" retry={latest.refetch} />
+          ) : (
+            latestResults &&
+            latestResults.length > 0 && (
+              <div className="rounded-xl border p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <BookOpen className="h-4 w-4 text-muted-foreground" />
+                  <h3 className="font-medium">Ostatnie wyniki</h3>
+                </div>
+                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                  {latestResults.slice(0, 6).map((result) => (
+                    <ResultRow
+                      key={result.id}
+                      result={result}
+                      canExplain={canUseAi && consent}
+                      isExplaining={createExplanation.isPending}
+                      onExplain={handleExplainResult}
+                    />
+                  ))}
+                </div>
               </div>
-              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                {latestResults.slice(0, 6).map((result) => (
-                  <ResultRow
-                    key={result.id}
-                    result={result}
-                    canExplain={canUseAi && consent}
-                    isExplaining={createExplanation.isPending}
-                    onExplain={handleExplainResult}
-                  />
-                ))}
-              </div>
-            </div>
+            )
           )}
         </TabsContent>
 
@@ -348,7 +369,11 @@ export default function DrawsGameDetailsPage() {
               Pełna historia →
             </Link>
           </div>
-          {!allResults?.data?.length ? (
+          {history.isError ? (
+            <ReadError what="wyników" retry={history.refetch} />
+          ) : history.isLoading ? (
+            <LoadingState />
+          ) : !allResults?.data?.length ? (
             <EmptyState
               title="Brak wyników"
               description="Brak zapisanych wyników dla tej gry."
@@ -424,7 +449,11 @@ export default function DrawsGameDetailsPage() {
                 Pełne statystyki →
               </Link>
             </div>
-            {freqData.length === 0 ? (
+            {history.isError ? (
+              <ReadError what="wyników" retry={history.refetch} />
+            ) : history.isLoading ? (
+              <LoadingState />
+            ) : freqData.length === 0 ? (
               <EmptyState
                 title="Brak danych"
                 description="Dodaj wyniki synchronizacji aby zobaczyć statystyki."
@@ -482,7 +511,8 @@ export default function DrawsGameDetailsPage() {
                 <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
                   <Checkbox checked={consent} onCheckedChange={(checked) => setConsent(checked === true)} />
                   <span className="leading-6 text-muted-foreground">
-                    Zgadzam się na wysłanie kontekstu wybranego wyniku do providera AI w celu przygotowania wyjaśnienia. W razie błędu dane mogą trafić także do zapasowego dostawcy AI.
+                    Zgadzam się na wysłanie kontekstu wybranego wyniku do dostawcy AI w celu przygotowania wyjaśnienia.
+                    Zgoda dotyczy jednego wysłania.
                   </span>
                 </label>
               </div>

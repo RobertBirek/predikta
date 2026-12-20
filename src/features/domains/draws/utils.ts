@@ -235,22 +235,13 @@ export function generateStatisticalPick(
   count: number,
   mode: "hot" | "cold" | "balanced",
 ): number[] {
-  const sorted = [...frequencies].sort((a, b) =>
-    mode === "hot" ? b.count - a.count : mode === "cold" ? a.count - b.count : 0,
-  );
+  const sorted = [...frequencies].sort((a, b) => (mode === "cold" ? a.count - b.count : b.count - a.count));
   if (mode === "balanced") {
     const half = Math.ceil(count / 2);
-    const hot = sorted.slice(0, half * 3);
-    const cold = sorted.slice(-half * 3).reverse();
-    const mixed = [...hot, ...cold].filter((_, i, a) => i < a.length);
-    const pool = [...new Set(mixed.map((f) => f.number))];
-    const result: number[] = [];
-    while (result.length < count && pool.length > 0) {
-      const idx = Math.floor(Math.random() * pool.length);
-      result.push(pool[idx]);
-      pool.splice(idx, 1);
-    }
-    return result.sort((a, b) => a - b);
+    const width = Math.min(half * 3, Math.ceil(sorted.length / 2));
+    const high = generateStatisticalPick(sorted.slice(0, width), half, "hot");
+    const low = generateStatisticalPick(sorted.slice(Math.max(width, sorted.length - width)), count - half, "cold");
+    return [...high, ...low].sort((a, b) => a - b);
   }
   const pool = sorted.slice(0, count * 4).map((f) => f.number);
   const result: number[] = [];
@@ -263,12 +254,7 @@ export function generateStatisticalPick(
 }
 
 export function generateAntiPopularPick(mainCount: number, rangeMin: number, rangeMax: number): number[] {
-  const highNumbers = Array.from({ length: rangeMax - 31 }, (_, i) => i + 32).filter((n) => n >= 32 && n <= rangeMax);
-  if (highNumbers.length < mainCount) {
-    return generateNumbers(mainCount, rangeMin, rangeMax);
-  }
-  const shuffled = [...highNumbers].sort(() => Math.random() - 0.5);
-  return shuffled.slice(0, mainCount).sort((a, b) => a - b);
+  return generateNumbers(mainCount, Math.max(32, rangeMin), rangeMax);
 }
 
 export function generateBalancedPick(
@@ -329,18 +315,6 @@ export function csvCell(value: string): string {
   // Tytuł gry może zawierać separator, cudzysłów lub początek formuły arkusza.
   const text = /^\s*[=+@-]/.test(value) ? "'" + value : value;
   return /[;"\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
-}
-
-export function exportToCSV(filename: string, headers: string[], rows: string[][]): void {
-  const bom = "\uFEFF";
-  const csv = bom + [headers, ...rows].map((row) => row.map(csvCell).join(";")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
 export function parseCSV(text: string): { headers: string[]; rows: string[][]; invalidLines: number[] } {

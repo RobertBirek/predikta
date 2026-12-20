@@ -3,7 +3,8 @@ import { Button } from "@/components/ui/button";
 import { pairedRounds } from "@/features/domains/draws/pairedRounds";
 import type { LabData } from "@/features/domains/draws/experiment";
 import { decimal } from "@/features/domains/draws/personalReport";
-import { exportToCSV, formatDrawDateTime } from "@/features/domains/draws/utils";
+import { exportToCSV } from "@/features/domains/draws/exportCsv";
+import { formatDrawDateTime } from "@/features/domains/draws/utils";
 const time = (s: string) => formatDrawDateTime(new Date(s));
 export function RoundComparison({ data, limit }: { data: LabData; limit: number }) {
   const { rows, checked, matched } = useMemo(() => pairedRounds(data, limit), [data, limit]);

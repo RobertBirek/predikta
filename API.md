@@ -4,6 +4,34 @@
 
 Zdefiniować kontrakty backendowe dla Predikty: Platform API (bootstrap, auth, backups, admin) oraz Domain API (domena `draws`).
 
+## Formularze publiczne i rejestracja
+
+Wysyłaj JSON metodą `POST`. Dla formularza kontaktowego i newslettera odpowiedź `200 {"ok":true}` potwierdza przyjęcie zgłoszenia. Błędy: `400 invalid_form`, `429` po przekroczeniu limitu, `503 submission_failed` przy niedostępnej usłudze.
+
+| Ścieżka                        | Dane i skutki                                                                                                                                                                                                                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/api/auth/contact`            | `name` (1–120 znaków), `email` (adres lub pusty ciąg dla czatu), `subject` (opcjonalnie, do 200 znaków), `message` (1–10 000). Zgłoszenie i ewentualna odpowiedź trafiają do bazy w jednej transakcji.                                                                                           |
+| `/api/auth/newsletter`         | `email`. Odpowiedź nie ujawnia stanu subskrypcji. Sprawdź `APP_BASE_URL` i dostarczanie poczty z `email_outbox`. Ponowne zgłoszenie w ciągu 24 godzin nie unieważnia wysłanego linku.                                                                                                            |
+| `/api/auth/newsletter/confirm` | `token` (UUID z fragmentu `#` linku). Potwierdzenie jest jednorazowe i wygasa po 24 godzinach.                                                                                                                                                                                                   |
+| `/api/auth/register`           | Oprócz danych logowania i aktualnych zgód podaj `ageConfirmed: true` i `birthDate` w formacie `YYYY-MM-DD`. Wiek liczony jest na dzień rejestracji w Polsce. Przy braku potwierdzenia lub wieku poniżej 18 lat: `400 age_confirmation_required`. W bazie pozostaje oświadczenie o pełnoletności. |
+
+## Dostęp do konta i MFA
+
+Po zalogowaniu i po zmianie tokenu wywołaj `supabase.rpc("get_session_policy")` w kontekście użytkownika. Odpowiedź zawiera cztery pola logiczne: `age_required`, `enabled` (MFA), `required` (wymóg dla tego konta) i `verified` (AAL2 ze zweryfikowanym TOTP). Brak danych, błąd lub niepełna odpowiedź blokują dostęp. Sprawdź politykę ponownie po każdej z poniższych czynności.
+
+1. Przy `age_required: true`, również po OAuth lub przerwanym zapisie oświadczenia, wyślij `POST /api/auth/confirm-age` z tokenem Bearer oraz JSON `{ "birthDate": "YYYY-MM-DD", "ageConfirmed": true }`. API ustala właściciela z sesji i stosuje zasady wieku z rejestracji. Sukces lub ponowienie: `200 { "ok": true }`. Nieprawidłowa data, wiek poniżej 18 lat lub brak oświadczenia: `400 age_confirmation_required`. Data urodzenia nie jest zapisywana.
+2. Przy `required: true` i `verified: false` skonfiguruj TOTP w Supabase Auth, jeśli brakuje zweryfikowanego czynnika, i zweryfikuj sesję kodem. Chronione operacje Node zwracają `403 age_confirmation_required` lub `403 mfa_required`. Niedostępna polityka: `503 policy_unavailable`. Bezpośrednie odczyty i zapisy PostgREST również podlegają kontroli sesji.
+
+`POST /api/security/mfa` wymaga aktywnego superadministratora spełniającego bieżącą politykę, również przy wyłączaniu wymogu. Podaj `key` (`mfa_enabled`, `mfa_enforced_for_admins` albo `mfa_enforced_for_all`) i logiczne `value`. Włączenie wymogu włącza MFA. Wyłączenie MFA usuwa oba wymogi. Zmiany trzech ustawień i audyt zachodzą w jednej transakcji.
+
+### Powiadomienia i konfiguracja w Realtime
+
+Dla `notifications`, `webhooks` i `app_settings` subskrybuj zdarzenia `INSERT` i `UPDATE` tabeli `realtime_refresh`. Pole `topic` wskazuje źródło, a `revision` zmienia się przy kolejnej aktualizacji. Po sygnale i po ponownym połączeniu pobierz aktualne dane z kontrolą dostępu. Sygnał nie zawiera treści wiadomości ani ustawień. Użytkownik widzi sygnały własnych powiadomień, administrator także wspólne sygnały konfiguracji.
+
+### Treści i moderacja
+
+`settings.read` umożliwia odczyt danych administracyjnych CMS, formularzy i statystyk. Edycja treści, obsługa zgłoszeń i moderacja opinii wymagają również `settings.manage`. Autor może odczytać własną nieopublikowaną opinię. Publiczne formularze korzystają z `public_forms`. Eksport anonimowych zgłoszeń wymaga osobnego potwierdzenia tożsamości nadawcy.
+
 ## Prywatność konta
 
 Przy wymuszeniu MFA dla administratorów lub wszystkich kont `POST /api/auth/erase-account` wymaga zweryfikowanego TOTP i sesji `aal2`. Odpowiedzi `403 mfa_required` i `503 mfa_unavailable` poprzedzają przygotowanie wniosku i usuwanie plików.
@@ -14,13 +42,31 @@ Przy wymuszeniu MFA dla administratorów lub wszystkich kont `POST /api/auth/era
 
 ## Synchronizacja wyników
 
+Podaj `date_from` i `date_to` jako dni `YYYY-MM-DD`. Oba końce wchodzą do zakresu. Dla znacznika czasu ze strefą API wyznacza dzień w `Europe/Warsaw`. Domyślny limit to 31 dni (`DRAW_SYNC_MAX_RANGE_DAYS`). Klient API wyników ponawia odczyt przy HTTP 429, 502, 503 i 504.
+
 Chronione operacje `/api/draws` wymagają aktywnego profilu bez `deleted_at` (`403 account_inactive`). `GET /api/draws/sync-health` wymaga `draws.sync`, tak jak lista zadań.
 
 `GET /api/draws/check-gaps` wymaga `draws.manage`. W `games[]` pole `total_draws` liczy wyniki, `schedule_count` oczekiwane terminy, `missing_draws` brakujące terminy, a `gap_days` dni z brakami. `last_expected` i `last_missing` podają lokalny czas `Europe/Warsaw`. `missing_draws: null` oznacza brak podstaw do porównania. Raport od pierwszego dnia historii do teraz stosuje aktualny harmonogram; jego historyczne zmiany i opóźnienie synchronizacji mogą zawyżać liczbę braków.
 
-`POST /api/draws/trigger-sync` zwraca wynik pojedynczej gry (`completed` albo `failed`). `POST /api/draws/sync-current` może zwrócić `completed_with_errors` z licznikiem `totals.failed`. Klienci muszą sprawdzać treść odpowiedzi także dla HTTP 200. Błąd aktualizacji statystyk nie wycofuje zapisanych wyników. Import CSV zgłasza błąd, gdy nie udało się potwierdzić przeliczenia.
+`POST /api/draws/trigger-sync` zwraca wynik pojedynczej gry (`completed` albo `failed`). `POST /api/draws/sync-current` i `POST /api/draws/sync-jackpots` mogą zwrócić `completed_with_errors` z licznikiem `totals.failed`. Przy niepełnym odczycie informacji o grze lub kumulacji pozostaje poprzedni komplet danych tej gry. Klienci muszą sprawdzać treść odpowiedzi także dla HTTP 200. Błąd aktualizacji statystyk nie wycofuje zapisanych wyników. Import CSV zgłasza błąd, gdy nie udało się potwierdzić przeliczenia.
+
+`POST /api/draws/import`: sprawdź `status`, `created`, `skipped`, `errors` i `statistics_failed`, także przy odpowiedzi 500. Zachowaj raport o zapisanych wierszach. Po błędzie przeliczenia sprawdź datę najnowszego snapshotu.
+
+## Generowanie zestawów i AI
+
+`POST /api/draws/generate`: podaj `game_id` i `mode` (`random`, `hot`, `cold`, `balanced`, `anti-popular`, `pro`). Dla trybów opartych na częstości API pobiera do 200 zakwalifikowanych wyników i zapisuje rozmiar próby. Brak historii: `503`. Nieobsługiwane filtry, tryb lub nieaktywna gra: `400`. Sukces: `201` z polem `set`. Zestawy służą rozrywce. Wyniki historyczne nie pozwalają przewidzieć kolejnego losowania.
+
+Do `POST /api/draws/ai/{explanations,question,strategies,dream-numbers}` dołącz token użytkownika i `consent_given: true` po uzyskaniu zgody na konkretne wysłanie danych. Wymagane są aktywny profil i `ai.runtime.invoke`. W wywołaniu Edge `ai-runtime` z `action: "invoke"` obowiązuje ta sama zgoda, także w panelu administracji.
+
+Przy ponowieniu tego samego żądania zachowaj nagłówek `Idempotency-Key` (w Edge: `idempotency_key`, do 200 znaków). Bez klucza nie ma ochrony przed duplikatem. Przez 24 godziny ponowne użycie klucza przez to samo konto zwraca `409 duplicate_request` po przyjęciu pierwszego żądania. Mechanizm nie przechowuje treści odpowiedzi. Kolejne świadome zapytanie z nowym kluczem może kosztować dodatkowo.
+
+Brak budżetu i limit zapytań dają `429`. Przed wysłaniem runtime może pominąć niedostępny model. Zgoda użytkownika lub administratora obejmuje jedno wysłanie do dostawcy. Po odmowie (`502 provider_rejected`), nieznanym koszcie (`502 usage_unknown`), blokadzie treści lub braku potwierdzenia rozliczenia zakończ próbę. Ponowne wysłanie wymaga nowej zgody i nowego klucza. Wyjaśnienia mają charakter edukacyjny.
 
 ## Zasady dostępu
+
+### Harmonogramy
+
+Zadania synchronizacji losowań i kopii wysyłają `Authorization: Worker <token>` do Node. Zakres obejmuje dokładną metodę i ścieżkę, w tym identyfikator usuwanej kopii. Zadanie FX wysyła `Authorization: Bearer <token>` oraz `X-Predikta-Worker: fx` do `ai-providers` wyłącznie dla `sync_fx_rates`. Poświadczenie wystawia `deploy/scripts/lib/worker-token.py` na maksymalnie 300 s. `get_scheduler_actor` weryfikuje zakres i aktywnego superadministratora. Nie używaj poświadczenia zadania jako sesji użytkownika. Raportowanie próby odtworzenia ma osobny mechanizm autoryzacji.
 
 ### Backend Node API
 
@@ -382,15 +428,21 @@ Output:
 
 ### POST /api/backups/create
 
+`source_kind=scheduled` jest zarezerwowane dla harmonogramu. Kopia utworzona ręcznie ma `source_kind=runtime`. Próba oznaczenia ręcznej kopii jako automatycznej zwraca `403`.
+
 ### GET /api/backups
 
 ### GET /api/backups/:id
 
 ### DELETE /api/backups/:id
 
+Odpowiedź `409 backup_protected` oznacza kopię domyślną, zmianę stanu w trakcie usuwania albo próbę zastosowania automatycznej retencji do kopii innego pochodzenia. Odśwież katalog i sprawdź stan kopii przed ponowieniem.
+
 ### POST /api/backups/:id/restore
 
 ### POST /api/backups/:id/set-default
+
+Wymaga `super_admin` oraz zgodności `app_version` i `db_schema_version` z bieżącą instancją. Zmiana szablonu i audyt są atomowe dla pary wersji. Sukces: `200 { "backup": … }`. Brak wersji schematu lub niezgodność wersji: `409`.
 
 ### GET /api/backups/:id/download
 
@@ -589,26 +641,31 @@ Zasady:
 
 Endpoint: `supabase.functions.invoke('ai-providers', { body: { action, ... } })`
 
-Wszystkie akcje wymagają uwierzytelnienia. Uprawnienia sprawdzane przez `has_permission()` per akcja.
+Wszystkie akcje wymagają uwierzytelnienia. `has_permission()` sprawdza uprawnienie do danej akcji. Zmiana limitów, progu ostrzeżenia, reakcji na przekroczenie, waluty istniejącego dostawcy lub trybu rozliczeń wymaga dodatkowo `ai.budget.manage`.
 
-| Akcja             | Uprawnienie           | Audit event                                      |
-| ----------------- | --------------------- | ------------------------------------------------ |
-| `list_providers`  | `ai.providers.read`   | —                                                |
-| `get_provider`    | `ai.providers.read`   | —                                                |
-| `create_provider` | `ai.providers.manage` | `ai_provider.created`                            |
-| `update_provider` | `ai.providers.manage` | `ai_provider.updated` / `.enabled` / `.disabled` |
-| `rotate_secret`   | `ai.providers.manage` | `ai_provider.secret_rotated`                     |
-| `delete_provider` | `ai.providers.delete` | `ai_provider.deleted`                            |
-| `test_connection` | `ai.providers.test`   | `ai_provider.connection_tested`                  |
-| `sync_models`     | `ai.providers.sync`   | `ai_provider.models_synced`                      |
-| `sync_pricing`    | `ai.providers.sync`   | `ai_provider.pricing_synced`                     |
-| `sync_fx_rates`   | `ai.providers.sync`   | `fx_rates.synced`                                |
+| Akcja                       | Uprawnienie           | Audit event                                      |
+| --------------------------- | --------------------- | ------------------------------------------------ |
+| `list_providers`            | `ai.providers.read`   | —                                                |
+| `get_provider`              | `ai.providers.read`   | —                                                |
+| `create_provider`           | `ai.providers.manage` | `ai_provider.created`                            |
+| `update_provider`           | `ai.providers.manage` | `ai_provider.updated` / `.enabled` / `.disabled` |
+| `rotate_secret`             | `ai.providers.manage` | `ai_provider.secret_rotated`                     |
+| `delete_provider`           | `ai.providers.delete` | `ai_provider.deleted`                            |
+| `test_connection`           | `ai.providers.test`   | `ai_provider.connection_tested`                  |
+| `sync_models`               | `ai.providers.sync`   | `ai_provider.models_synced`                      |
+| `sync_pricing`              | `ai.providers.sync`   | `ai_provider.pricing_synced`                     |
+| `sync_fx_rates`             | `ai.providers.sync`   | `fx_rates.synced`                                |
+| `upsert_model_pricing`      | `ai.pricing.manage`   | `ai_model_pricing.updated`                       |
+| `reorder_registered_models` | `ai.models.manage`    | `ai_model.reordered`                             |
 
 ### Zasady
 
 - API key nigdy nie wraca do klienta — przechowywany w Vault, zwracany tylko przez `get_ai_provider_api_key_for_runtime()` (service_role)
-- Wszystkie zapisy (`create`, `rotate_secret`, `delete`) idą przez Edge Function (service_role client)
-- Odczyty listy i szczegółów używają widoku `ai_providers_safe` (brak `secret_ref`, jest `has_secret boolean`)
+- `create_provider`, `update_provider`, `rotate_secret` i `delete_provider` wywołują `mutate_ai_provider` przez klienta serwerowego. Zapis dostawcy, budżetu, klucza i audytu jest atomowy. Pominięte pola budżetu zachowują wartość. Sukces: `{id, success: true}`. Odmowa: `403`, brak dostawcy: `404`, niepotwierdzony zapis: `500`.
+- `config` przyjmuje wyłącznie `sync_models`, `sync_pricing`, `sync_limits`, `sync_schedule`, `budget_monthly`, `budget_monthly_pln`, `budget_warning_threshold` i `budget_overflow_mode`. `extra_headers` jest niedozwolone. Klucz przekazuj osobno jako `api_key`.
+- Lista i szczegóły są dostępne przez Edge. Widok `ai_providers_safe` zwraca `has_secret` oraz oczyszczoną konfigurację i diagnostykę. Klient nie ma bezpośredniego dostępu do tego widoku ani do `ai_provider_sync_jobs`.
+- `upsert_model_pricing` zastępuje cennik dla `provider_id` i `model_id`. Wyślij pełną tablicę `pricing` stawek `{unit_type, price, currency}`. Pusta tablica usuwa wszystkie stawki. Sukces zwraca `total`, również zero. Brak modelu: `404`. Błędne stawki lub powtórzona jednostka: `400`.
+- `reorder_registered_models` wymaga `category` i pełnej listy `ordered_ids` bez powtórzeń. Nieaktualna lub niespójna lista: `409`, odśwież kategorię. Każda z tych dwóch operacji zatwierdza wszystkie wiersze wraz z audytem w jednej transakcji.
 - Szczegóły auditowe redagują klucze `api_key`, `secret`, `password`, `token`
 - Sync job failure nie zmienia statusu providera na `sync_failed` dla nieobsługiwanych operacji (np. brak pricing API)
 - `sync_fx_rates` używa NBP API; na błąd zewnętrzny zwraca `{success: false, error_code: 'nbp_unavailable'}` — nie rzuca wyjątku

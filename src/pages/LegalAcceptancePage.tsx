@@ -1,26 +1,36 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { CheckCircle2, Loader2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Label } from '@/components/ui/label';
-import { useAuth } from '@/contexts/AuthContext';
-import { acceptLegalDocuments, getRequiredLegalAcceptanceState, legalDocumentLabel, legalDocumentPath, type LegalDocument } from '@/lib/legalDocumentsApi';
-import { notify, MSG } from '@/features/shared/helpers/messages';
+import { useEffect, useMemo, useState } from "react";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { CheckCircle2, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { useAuth } from "@/contexts/AuthContext";
+import {
+  acceptLegalDocuments,
+  getRequiredLegalAcceptanceState,
+  legalDocumentLabel,
+  legalDocumentPath,
+  type LegalDocument,
+} from "@/lib/legalDocumentsApi";
+import { notify, MSG } from "@/features/shared/helpers/messages";
+import { ReadError } from "@/features/shared/ui/states/ErrorState";
+import SiteLinks from "@/components/SiteLinks";
 
 export default function LegalAcceptancePage() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const [checkedUser, setCheckedUser] = useState<string>();
+  const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [missingDocuments, setMissingDocuments] = useState<LegalDocument[]>([]);
   const [acceptedKeys, setAcceptedKeys] = useState<Set<string>>(new Set());
 
   const returnTo = useMemo(() => {
     const state = location.state as { from?: string } | null;
-    return state?.from && state.from !== '/legal/accept' ? state.from : '/dashboard';
+    return state?.from && state.from !== "/legal/accept" ? state.from : "/dashboard";
   }, [location.state]);
 
   useEffect(() => {
@@ -33,17 +43,19 @@ export default function LegalAcceptancePage() {
           setMissingDocuments(state.missingDocuments);
           setAcceptedKeys(new Set());
         }
-      } catch (error) {
-        notify.error(MSG.LOAD_ERROR, error instanceof Error ? error.message : undefined);
+      } catch {
+        if (!cancelled) setLoadError(true);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setCheckedUser(user.id);
       }
     };
+    setCheckedUser(undefined);
+    setLoadError(false);
     fetchState();
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [user, attempt]);
 
   if (authLoading) {
     return (
@@ -70,7 +82,7 @@ export default function LegalAcceptancePage() {
     setSaving(true);
     try {
       await acceptLegalDocuments(user.id, missingDocuments);
-      notify.success('Zgody zostały zapisane');
+      notify.success("Zgody zostały zapisane");
       navigate(returnTo, { replace: true });
     } catch (error) {
       notify.error(MSG.SAVE_ERROR, error instanceof Error ? error.message : undefined);
@@ -84,13 +96,17 @@ export default function LegalAcceptancePage() {
       <Card className="w-full max-w-xl">
         <CardHeader>
           <CardTitle>Akceptacja dokumentów</CardTitle>
-          <CardDescription>Przed dalszym korzystaniem z aplikacji zaakceptuj aktualne wersje wymaganych dokumentów.</CardDescription>
+          <CardDescription>
+            Przed dalszym korzystaniem z aplikacji zaakceptuj aktualne wersje wymaganych dokumentów.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
-          {loading ? (
+          {checkedUser !== user.id ? (
             <div className="flex justify-center py-8">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
+          ) : loadError ? (
+            <ReadError what="stanu akceptacji dokumentów" retry={() => setAttempt((n) => n + 1)} />
           ) : missingDocuments.length === 0 ? (
             <div className="space-y-4">
               <div className="flex items-center gap-2 text-sm">
@@ -110,10 +126,14 @@ export default function LegalAcceptancePage() {
                       onCheckedChange={(checked) => toggle(doc.id, checked === true)}
                     />
                     <Label htmlFor={`accept-${doc.id}`} className="text-sm leading-6">
-                      Akceptuję dokument{' '}
-                      <Link to={legalDocumentPath(doc.document_key)} target="_blank" className="text-primary underline underline-offset-4">
+                      Akceptuję dokument{" "}
+                      <Link
+                        to={legalDocumentPath(doc.document_key)}
+                        target="_blank"
+                        className="text-primary underline underline-offset-4"
+                      >
                         {legalDocumentLabel(doc.document_key)}
-                      </Link>{' '}
+                      </Link>{" "}
                       w wersji {doc.version}.
                     </Label>
                   </div>
@@ -125,6 +145,7 @@ export default function LegalAcceptancePage() {
               </Button>
             </>
           )}
+          <SiteLinks />
         </CardContent>
       </Card>
     </div>

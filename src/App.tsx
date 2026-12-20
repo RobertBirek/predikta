@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Route, Routes, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate, Outlet, useLocation } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -8,6 +8,9 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 import { BrandingProvider } from "@/contexts/BrandingContext";
 import { SeoProvider } from "@/features/seo/SeoProvider";
 import DrawsRouteGuard from "@/components/draws/DrawsRouteGuard";
+import CookieConsent from "@/components/CookieConsent";
+import SiteLinks from "@/components/SiteLinks";
+import { CookiesInfo, ResponsibleUse } from "@/pages/PrivacyInfo";
 import PublicMaintenanceGuard from "@/components/PublicMaintenanceGuard";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import SetupGuard from "@/components/SetupGuard";
@@ -151,6 +154,7 @@ const App = () => (
             <BrowserRouter>
               <SetupGuard>
                 <ErrorBoundary>
+                  <CookieConsent />
                   <Suspense fallback={<LoadingState title="Ładowanie widoku" />}>
                     <Routes>
                       <Route element={<PublicMaintenanceGuard />}>
@@ -160,22 +164,37 @@ const App = () => (
                           <Route path="funkcje" element={<FeaturesPage />} />
                           <Route path="cennik" element={<PricingPage />} />
                           <Route path="kontakt" element={<ContactPage />} />
+                          <Route path="cookies" element={<CookiesInfo />} />
+                          <Route path="odpowiedzialna-gra" element={<ResponsibleUse />} />
                           <Route path="blog" element={<BlogListPage />} />
                           <Route path="blog/:slug" element={<BlogPostPage />} />
                         </Route>
                         <Route path="/sitemap.xml" element={<SitemapPage />} />
-                        <Route path="/newsletter/confirm/:token" element={<NewsletterConfirmPage />} />
-
                         <Route path="/podglad/:page" element={<PreviewPage />} />
 
-                        {/* Auth routes */}
-                        <Route path="/login" element={<LoginPage />} />
-                        <Route path="/register" element={<RegisterPage />} />
-                        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-                        <Route path="/reset-password" element={<ResetPasswordPage />} />
-                        <Route path="/terms" element={<LegalDocumentPage documentKey="terms" />} />
-                        <Route path="/security-policy" element={<LegalDocumentPage documentKey="security_policy" />} />
-                        <Route path="/privacy-policy" element={<LegalDocumentPage documentKey="privacy_policy" />} />
+                        {/* Wspólna stopka bez śledzenia odsłon na stronach konta i potwierdzania adresu. */}
+                        <Route
+                          element={
+                            <>
+                              <Outlet />
+                              <footer>
+                                <SiteLinks />
+                              </footer>
+                            </>
+                          }
+                        >
+                          <Route path="/newsletter/confirm/:token?" element={<NewsletterConfirmPage />} />
+                          <Route path="/login" element={<LoginPage />} />
+                          <Route path="/register" element={<RegisterPage />} />
+                          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                          <Route path="/reset-password" element={<ResetPasswordPage />} />
+                          <Route path="/terms" element={<LegalDocumentPage documentKey="terms" />} />
+                          <Route
+                            path="/security-policy"
+                            element={<LegalDocumentPage documentKey="security_policy" />}
+                          />
+                          <Route path="/privacy-policy" element={<LegalDocumentPage documentKey="privacy_policy" />} />
+                        </Route>
                       </Route>
                       <Route path="/setup" element={<SetupWizardPage />} />
 
@@ -188,7 +207,14 @@ const App = () => (
                           </ProtectedRoute>
                         }
                       />
-                      <Route path="/legal/accept" element={<LegalAcceptancePage />} />
+                      <Route
+                        path="/legal/accept"
+                        element={
+                          <ProtectedRoute>
+                            <LegalAcceptancePage />
+                          </ProtectedRoute>
+                        }
+                      />
 
                       {/* User area */}
                       <Route
@@ -254,11 +280,13 @@ const App = () => (
                         <Route path="/admin/roles" element={<AdminRolesPage />} />
                         <Route path="/admin/modules" element={<AdminModulesPage />} />
                         <Route path="/admin/audit-log" element={<AdminAuditLogPage />} />
-                        <Route path="/admin/draws" element={<DrawsDashboard />} />
-                        <Route path="/admin/draws/import" element={<DrawsImport />} />
-                        <Route path="/admin/draws/sync" element={<DrawsSync />} />
-                        <Route path="/admin/draws/statistics" element={<DrawsStatistics />} />
-                        <Route path="/admin/draws/settings" element={<DrawsSettings />} />
+                        <Route element={<DrawsRouteGuard />}>
+                          <Route path="/admin/draws" element={<DrawsDashboard />} />
+                          <Route path="/admin/draws/import" element={<DrawsImport />} />
+                          <Route path="/admin/draws/sync" element={<DrawsSync />} />
+                          <Route path="/admin/draws/statistics" element={<DrawsStatistics />} />
+                          <Route path="/admin/draws/settings" element={<DrawsSettings />} />
+                        </Route>
                         <Route path="/admin/landing" element={<LandingBuilderPage />} />
                         <Route path="/admin/blog" element={<BlogAdminListPage />} />
                         <Route path="/admin/blog/categories" element={<BlogCategoriesPage />} />

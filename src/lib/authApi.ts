@@ -9,11 +9,16 @@ type AuthApiResponse<T> = T & {
   session?: AuthSession | null;
 };
 
-async function requestAuthApi<T>(path: string, body: Record<string, unknown>): Promise<AuthApiResponse<T>> {
+export async function requestAuthApi<T>(
+  path: string,
+  body: Record<string, unknown>,
+  token?: string,
+): Promise<AuthApiResponse<T>> {
   const response = await fetch(`/api/auth/${path}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify(body),
   });
@@ -53,6 +58,7 @@ export async function registerViaApi(input: {
   email: string;
   password: string;
   ageConfirmed: boolean;
+  birthDate: string;
   origin?: string;
   acceptedLegalDocuments?: Array<{ document_key: string; version: string; accepted_at?: string }>;
 }) {
@@ -62,6 +68,7 @@ export async function registerViaApi(input: {
     email: input.email,
     password: input.password,
     ageConfirmed: input.ageConfirmed,
+    birthDate: input.birthDate,
     origin: input.origin,
     acceptedLegalDocuments: input.acceptedLegalDocuments ?? [],
   });

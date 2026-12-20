@@ -24,6 +24,7 @@ async function workspace(page: Page, origin: string) {
   );
   const responses: Record<string, unknown> = {
     get_setup_status: true,
+    get_session_policy: { enabled: false, required: false, verified: false, age_required: false },
     user,
     user_roles: [{ role: "super_admin" }],
     consent_types: ["Zapis", "Analityka"].map((name, index) => ({

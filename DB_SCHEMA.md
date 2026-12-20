@@ -3,6 +3,36 @@
 > **Stan dokumentu:** 2026-06-24 — opisuje **rzeczywisty stan bazy** po migracjach P0, Phase 2, AI Providers, legal docs, analytics, payments, API keys oraz **planowany słownik encji domeny `draws`** (sekcja Domain Schema poniżej).
 > Sekcja "Backlog zmian schematu" na końcu pliku zbiera różnice między tym stanem a docelowym modelem domeny z `DOMAIN_MODEL.md`.
 
+## Zmiany z 20 grudnia 2026
+
+Poniższe uzupełnienie dotyczy migracji z prefiksem `20261220`. Kontrakty klientów opisuje [API.md](API.md).
+
+| Migracja                               | Zmiana i zgodność                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `private_forms`                        | Formularze publiczne udostępniają tylko pola widoku `public_forms`. Kontakt i newsletter wymagają backendu. W tabeli subskrybentów pozostaje skrót tokenu i termin jego ważności. Dotychczasowe niepotwierdzone linki tracą ważność. Klient nie ma dostępu do tokenów.                                                                                                                                         |
+| `atomic_mfa`, `session_policy`         | `set_mfa_setting` sprawdza rolę `super_admin` i bieżącą politykę sesji w blokadzie transakcyjnej. Zapisuje trzy spójne flagi z audytem. Trigger `guard_mfa_settings` blokuje bezpośrednie dodanie, podmianę klucza, edycję i usunięcie flag przez klienta. Zestaw polityk RLS `app_settings` pozostaje zgodny z weryfikatorem odtwarzania.                                                                     |
+| `ads_and_counts`                       | Jedna konfiguracja reklam. Przy duplikatach pozostaje ostatnio zmieniona, z wyłączoną emisją do weryfikacji. `page_counts()` i `section_counts()` działają z prawami wywołującego. Wiersz `page IS NULL` zawiera sumy i liczbę różnych sesji we wszystkich ścieżkach.                                                                                                                                          |
+| `qualified_draws`                      | Widok `qualified_draw_results` korzysta z RLS wywołującego. Wyłącza wyniki oczekujące na weryfikację liczb. Dla `reason='tiers'` liczby pozostają w analizie, a aplikacja pomija kwoty. `draw_frequency_state` nadal obejmuje pełną historię. `compute_draw_statistics` odejmuje wykluczone losowania. Zmiana weryfikacji uruchamia przeliczenie.                                                              |
+| `journal_validation`                   | Walidacja liczb, kwot i powiązań `ticket:` obejmuje właściciela, grę i zestaw. Dla transakcji obowiązuje RLS właściciela. Ograniczenia `NOT VALID` chronią nowe zapisy i aktualizacje bez przepisywania starych wpisów. Datę zapisu zestawu nadaje baza.                                                                                                                                                       |
+| `ai_accounting`, `ai_monthly_currency` | Tylko `service_role` może zarezerwować środki i rozliczyć próbę. `ai_request_keys` zawiera skrót identyfikujący żądanie użytkownika i termin ważności. Przy kolejnych żądaniach funkcja usuwa wygasłe wpisy. `ai_attempts.price_quote` utrwala ceny i kurs na czas rozliczenia. `ai_monthly_provider_cost` pokazuje rozliczony koszt w PLN i jego przeliczenie według bieżącego kursu. Brak kursu daje `NULL`. |
+
+### Sesja i dostęp do danych
+
+- `get_session_policy()` zwraca `age_required`, `enabled`, `required` i `verified` dla aktywnego profilu z `aal1` lub `aal2`. Oświadczenie w `registration_age_attestations` obowiązuje niezależnie od dostawcy logowania. Baza nie przechowuje daty urodzenia. `verified` wymaga `aal2` i zweryfikowanego TOTP.
+- Dla roli `authenticator` parametr `pgrst.db_pre_request` wskazuje `public.enforce_session_policy`. PostgREST sprawdza żądania `authenticated` przed wykonaniem zapytania. Poza kontrolą pozostają cztery RPC: `get_session_policy`, `get_setup_status`, `mark_profile_last_login` i `log_audit_event`. Nadal obowiązują ich własne uprawnienia.
+- Storage i Realtime korzystają z `session_access_allowed()` w RLS. W Storage ten warunek uzupełnia polityki `storage.objects` i `storage.buckets`. W Realtime obejmuje `webhook_logs`, `branding_themes` i `realtime_refresh`. Publiczny wygląd strony pochodzi z `branding_settings`.
+- Zamiast wierszy `notifications`, `webhooks` i `app_settings` publikacja `supabase_realtime` zawiera sygnały `realtime_refresh`. Trigger aktualizuje `revision` jednego wiersza na parę `(topic, user_id)`. Powiadomienia trafiają do właściciela, sygnały bez odbiorcy do administratorów. Klient pobiera treść ponownie ze źródła z kontrolą dostępu.
+- `settings_access` rozdziela `settings.read` od zapisu wymagającego także `settings.manage`. Autor widzi własny wpis w `reviews` przed moderacją. `draw_sync_access` wymaga `draws.sync` do odczytu `draw_sync_jobs`. Zapis zadań i `compute_all_draw_statistics()` pozostają po stronie serwera.
+
+### Operacje serwerowe
+
+- `set_default_backup_template` blokuje parę wersji aplikacji i schematu oraz docelową kopię. Sprawdza aktywnego superadministratora, ustawia domyślną kopię i zapisuje `backup.default_set` w jednej transakcji. `protect_default_backup` blokuje usunięcie domyślnej kopii. Klient nie może zmieniać `backup_catalog`.
+- `mutate_ai_provider` korzysta z tej samej blokady dostawcy co rezerwacje kosztu. W jednej transakcji zmienia dostawcę, miesięczny budżet, sekret Vault i audyt. Pominięte pola budżetu zachowują poprzednie wartości. `log_audit_event_as` przyjmuje adres IP jako tekst i zapisuje go w kolumnie `inet`.
+- `replace_ai_model_pricing` zastępuje komplet stawek jednego modelu. Po ręcznej zmianie czyści poprzednie przeliczenie na PLN. `reorder_ai_models` sprawdza listę modeli kategorii pod blokadą i ustawia priorytety według kolejności identyfikatorów. Każde RPC wymaga `service_role`, sprawdza uprawnienie aktora i zwraca liczbę zapisanych wierszy. Błąd audytu wycofuje całą operację.
+- `get_scheduler_actor(p_scope)` dla roli `anon` wymaga podpisanego poświadczenia zadania, zgodnego zakresu i aktywnego `super_admin`. Funkcja zwraca wyłącznie identyfikator aktora. Zakresy opisuje [API.md](API.md#harmonogramy).
+
+Weryfikacja lokalna: `PREDIKTA_TEST_REST=1 bash scripts/test-supabase-migrations.sh`. Skrypt zakłada odrębną sieć i jednorazową bazę, uruchamia migracje, `scripts/checks/*.sql` oraz testy REST. Opcja `PREDIKTA_GENERATE_TYPES=1` nadpisuje `src/integrations/supabase/types.ts` przed testami REST. Zabezpiecz lokalne zmiany, porównaj wynik i uruchom `npm run typecheck`.
+
 ## Prywatność konta po migracji `20261216150000_account_privacy.sql`
 
 Test integracyjny `bash scripts/test-supabase-migrations.sh` odtwarza wszystkie migracje na świeżym PostgreSQL z GoTrue i Storage. Wymaga lokalnych obrazów z wersjami wskazanymi w skrypcie, używa sieci wewnętrznej bez publikowania portów i syntetycznych danych. Sprawdza zachowanie SQL i RLS, nie przesyła plików przez HTTP.
@@ -955,7 +985,7 @@ Migracje: `20260519130000` – `20260519134000`.
 
 #### `ai_providers`
 
-Główna tabela konfiguracji providerów AI. Kolumna `secret_ref` przechowuje nazwę sekretu w Vault (format `ai_provider_<id>`), **nigdy** plaintext API key. RLS: SELECT wymaga `ai.providers.read`; wszystkie zapisy przez Edge Function (service_role).
+Główna tabela konfiguracji dostawców AI. Kolumna `secret_ref` przechowuje nazwę sekretu w Vault (format `ai_provider_<id>`). Od migracji `ai_provider_changes` klient pobiera ustawienia przez Edge z `ai.providers.read`. Bezpośredni odczyt tabeli jest niedostępny dla `anon` i `authenticated`.
 
 Kluczowe pola: `provider_type` (CHECK), `status` (CHECK), `is_enabled`, `last_connection_status`, `last_models_sync_at`, `last_pricing_sync_at`, `secret_ref`.
 
@@ -969,7 +999,7 @@ Modele przypisane do providera (synk z API lub ręcznie). UNIQUE `(provider_id, 
 
 #### `ai_model_pricing`
 
-Cenniki per model/unit_type. Pole `price_pln = price * fx_rate`. Pole `source` oznacza pochodzenie (manual/api/nbp). RLS: SELECT wymaga `ai.pricing.read`.
+Cenniki według modelu i `unit_type`. Przy synchronizacji ze znanym kursem `price_pln = price * fx_rate`. Ręczne stawki mają `source='manual'` i nie przechowują przeliczenia. Przy rezerwacji `ai_price_quote` dobiera kurs na dzień wywołania. RLS: SELECT wymaga `ai.pricing.read`.
 
 #### `ai_provider_budgets`
 
@@ -981,7 +1011,7 @@ Snapshoty użycia. Tylko INSERT przez Edge Function (service_role). RLS: SELECT 
 
 #### `ai_provider_sync_jobs`
 
-Audit trail operacji sync. Job types: `test_connection`, `sync_models`, `sync_pricing`, `sync_limits`, `sync_usage`, `sync_fx_rates`, `sync_all`. Statusy: `pending`, `running`, `success`, `failed`, `partial`. RLS: SELECT wymaga `ai.providers.read`.
+Historia synchronizacji. Typy zadań: `test_connection`, `sync_models`, `sync_pricing`, `sync_limits`, `sync_usage`, `sync_fx_rates`, `sync_all`. Statusy: `pending`, `running`, `success`, `failed`, `partial`. Po migracji `ai_diagnostics` odczyt przez Edge pomija surowe komunikaty błędów.
 
 #### `fx_rates`
 
@@ -989,7 +1019,7 @@ Kursy walut do PLN. Źródło: NBP API. UNIQUE `(base_currency, quote_currency, 
 
 ### Widok: `ai_providers_safe`
 
-`security_invoker = on` — wyklucza `secret_ref`, dodaje `has_secret boolean`. Jedyna ścieżka dla frontendu.
+`security_invoker = on`. Widok dla Edge pomija `secret_ref`, zwraca `has_secret boolean`, filtruje `config` przez `safe_ai_config` i zastępuje komunikaty połączenia bezpiecznym opisem.
 
 ### Vault helper functions (service_role only)
 

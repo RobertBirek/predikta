@@ -129,6 +129,19 @@ describe("lotto-openapi helpers", () => {
     expect(supportsLottoGenericPrizes("EuroJackpot")).toBe(false);
   });
 
+  it("ponawia krótkie błędy 503 bez ujawniania treści odpowiedzi dostawcy", async () => {
+    const api = vi.fn().mockImplementation(async () => new Response("private response", { status: 503 }));
+    vi.stubGlobal("fetch", api);
+    const result = fetchLottoDrawResultsForDate({
+      baseUrl: "https://example.invalid",
+      apiKey: "test",
+      gameType: "Lotto",
+      drawDateIso: "2026-06-01T12:00:00Z",
+    }).catch((e: Error) => e.message);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await result).toBe("LOTTO API 503");
+    expect(api).toHaveBeenCalledTimes(3);
+  });
   it("retries draw result fetch after a 429 response", async () => {
     const fetchMock = vi
       .fn()

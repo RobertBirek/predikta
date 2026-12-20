@@ -1,26 +1,49 @@
-import { ArrowLeft, Save } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { PageHeader } from '@/features/shared/ui/PageHeader';
-import { ConfirmDialog } from '@/features/shared/ui/ConfirmDialog';
-import { LoadingState } from '@/features/shared/ui/states/LoadingState';
-import { ErrorState } from '@/features/shared/ui/states/ErrorState';
-import { TabErrorBadge } from '@/components/ai-providers/utils';
-import { BasicInfoTab } from '@/components/ai-providers/BasicInfoTab';
-import { ConnectionTab } from '@/components/ai-providers/ConnectionTab';
-import { SyncTab } from '@/components/ai-providers/SyncTab';
-import { BudgetTab } from '@/components/ai-providers/BudgetTab';
-import { useAiProviderForm } from '@/hooks/useAiProviderForm';
+import { ArrowLeft, Save } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageHeader } from "@/features/shared/ui/PageHeader";
+import { ConfirmDialog } from "@/features/shared/ui/ConfirmDialog";
+import { LoadingState } from "@/features/shared/ui/states/LoadingState";
+import { ErrorState } from "@/features/shared/ui/states/ErrorState";
+import { TabErrorBadge } from "@/components/ai-providers/utils";
+import { BasicInfoTab } from "@/components/ai-providers/BasicInfoTab";
+import { ConnectionTab } from "@/components/ai-providers/ConnectionTab";
+import { SyncTab } from "@/components/ai-providers/SyncTab";
+import { BudgetTab } from "@/components/ai-providers/BudgetTab";
+import { useAiProviderForm } from "@/hooks/useAiProviderForm";
 
 export default function AiProviderFormPage() {
   const {
-    navigate, loading, managePermissionLoading, canManageProvider,
-    isEdit, original, form, errors, activeTab, advancedOpen,
-    confirmBaseUrl, confirmDiscard, pendingSave,
-    testingConn, syncingModels, canTest, canSync,
-    isAzure, helpText, currencyOptions, errorCountByTab,
-    set, setActiveTab, setAdvancedOpen, setConfirmBaseUrl, setConfirmDiscard,
-    handleSave, handleBack, handleTest, handleSync, doSave,
+    navigate,
+    loading,
+    managePermissionLoading,
+    canManageProvider,
+    isEdit,
+    original,
+    form,
+    errors,
+    activeTab,
+    canManageBudget,
+    confirmBaseUrl,
+    confirmDiscard,
+    pendingSave,
+    testingConn,
+    syncingModels,
+    canTest,
+    canSync,
+    isAzure,
+    helpText,
+    currencyOptions,
+    errorCountByTab,
+    set,
+    setActiveTab,
+    setConfirmBaseUrl,
+    setConfirmDiscard,
+    handleSave,
+    handleBack,
+    handleTest,
+    handleSync,
+    doSave,
   } = useAiProviderForm();
 
   if (loading || managePermissionLoading) {
@@ -44,7 +67,7 @@ export default function AiProviderFormPage() {
   return (
     <div>
       <PageHeader
-        title={isEdit ? `Edycja: ${original?.name ?? ''}` : 'Nowy provider AI'}
+        title={isEdit ? `Edycja: ${original?.name ?? ""}` : "Nowy provider AI"}
         description="Konfiguracja providera AI używanego w systemie. Sekret jest zapisywany w bezpiecznym magazynie i nie będzie widoczny po zapisie."
         showBreadcrumbs={false}
         actions={
@@ -53,7 +76,7 @@ export default function AiProviderFormPage() {
               <ArrowLeft className="mr-2 h-4 w-4" /> Wróć
             </Button>
             <Button onClick={handleSave} disabled={pendingSave}>
-              <Save className="mr-2 h-4 w-4" /> {pendingSave ? 'Zapisywanie…' : 'Zapisz'}
+              <Save className="mr-2 h-4 w-4" /> {pendingSave ? "Zapisywanie…" : "Zapisz"}
             </Button>
           </div>
         }
@@ -61,10 +84,21 @@ export default function AiProviderFormPage() {
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList className="flex-wrap">
-          <TabsTrigger value="basic">Dane podstawowe<TabErrorBadge count={errorCountByTab.basic} /></TabsTrigger>
-          <TabsTrigger value="connection">Połączenie<TabErrorBadge count={errorCountByTab.connection} /></TabsTrigger>
+          <TabsTrigger value="basic">
+            Dane podstawowe
+            <TabErrorBadge count={errorCountByTab.basic} />
+          </TabsTrigger>
+          <TabsTrigger value="connection">
+            Połączenie
+            <TabErrorBadge count={errorCountByTab.connection} />
+          </TabsTrigger>
           <TabsTrigger value="sync">Synchronizacja</TabsTrigger>
-          <TabsTrigger value="budget">Budżet<TabErrorBadge count={errorCountByTab.budget} /></TabsTrigger>
+          {canManageBudget && (
+            <TabsTrigger value="budget">
+              Budżet
+              <TabErrorBadge count={errorCountByTab.budget} />
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="basic">
@@ -73,17 +107,26 @@ export default function AiProviderFormPage() {
 
         <TabsContent value="connection">
           <ConnectionTab
-            form={form} errors={errors} isEdit={isEdit} original={original}
-            isAzure={isAzure} advancedOpen={advancedOpen}
-            onAdvancedOpenChange={setAdvancedOpen} onSet={set}
+            form={form}
+            errors={errors}
+            isEdit={isEdit}
+            original={original}
+            isAzure={isAzure}
+            onSet={set}
           />
         </TabsContent>
 
         <TabsContent value="sync">
           <SyncTab
-            form={form} isEdit={isEdit} canTest={canTest} canSync={canSync}
-            testingConn={testingConn} syncingModels={syncingModels}
-            onSet={set} onTest={handleTest} onSync={handleSync}
+            form={form}
+            isEdit={isEdit}
+            canTest={canTest}
+            canSync={canSync}
+            testingConn={testingConn}
+            syncingModels={syncingModels}
+            onSet={set}
+            onTest={handleTest}
+            onSync={handleSync}
           />
         </TabsContent>
 
@@ -97,28 +140,38 @@ export default function AiProviderFormPage() {
           <ArrowLeft className="mr-2 h-4 w-4" /> Wróć
         </Button>
         <Button onClick={handleSave} disabled={pendingSave}>
-          <Save className="mr-2 h-4 w-4" /> {pendingSave ? 'Zapisywanie…' : 'Zapisz'}
+          <Save className="mr-2 h-4 w-4" /> {pendingSave ? "Zapisywanie…" : "Zapisz"}
         </Button>
       </div>
 
       <ConfirmDialog
         open={confirmDiscard}
-        onOpenChange={(open) => { if (!open) setConfirmDiscard(false); }}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDiscard(false);
+        }}
         title="Porzucić niezapisane zmiany?"
         description="W formularzu są niezapisane zmiany. Jeśli wyjdziesz, zostaną utracone."
         confirmLabel="Porzuć zmiany"
         confirmVariant="destructive"
-        onConfirm={() => { setConfirmDiscard(false); navigate(-1); }}
+        onConfirm={() => {
+          setConfirmDiscard(false);
+          navigate(-1);
+        }}
       />
 
       <ConfirmDialog
         open={!!confirmBaseUrl}
-        onOpenChange={(open) => { if (!open) setConfirmBaseUrl(null); }}
+        onOpenChange={(open) => {
+          if (!open) setConfirmBaseUrl(null);
+        }}
         title="Zmienić Base URL providera?"
         description={`Zmieniasz endpoint z „${confirmBaseUrl?.from}" na „${confirmBaseUrl?.to}". Wszystkie zapytania będą trafiać pod nowy adres. Zalecane jest ponowne wykonanie synchronizacji.`}
         confirmLabel="Zmień Base URL"
         confirmVariant="destructive"
-        onConfirm={() => { setConfirmBaseUrl(null); doSave(); }}
+        onConfirm={() => {
+          setConfirmBaseUrl(null);
+          doSave();
+        }}
       />
     </div>
   );

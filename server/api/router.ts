@@ -6,7 +6,7 @@ import { toApiError } from "../backups/errors";
 import { handleBackupsApiRequest } from "../backups/router";
 import { applyCorsHeaders } from "../bootstrap/cors";
 import { handleBootstrapApiRequest } from "../bootstrap/router";
-import { handleAuthApiRequest } from "../auth/router";
+import { handleAuthApiRequest, requireSessionPolicy } from "../auth/router";
 import { handleDrawsApiRequest } from "../domains/draws/router";
 import { handleHealthApiRequest } from "../health/router";
 import { handleMigrationsApiRequest } from "../migrations/router";
@@ -19,6 +19,17 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     return true;
   }
   if (await handleHealthApiRequest(req, res)) {
+    return true;
+  }
+
+  try {
+    await requireSessionPolicy(req);
+  } catch (error) {
+    const apiError = toApiError(error);
+    res.statusCode = apiError.status;
+    applyCorsHeaders(req, res);
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ error: apiError.message, code: apiError.code }));
     return true;
   }
 

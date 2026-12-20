@@ -40,7 +40,7 @@ async function getAccessToken(): Promise<string> {
   return token;
 }
 
-async function requestSecurity(path: string, options: RequestInit = {}): Promise<void> {
+async function requestSecurity(path: string, options: RequestInit = {}) {
   const token = await getAccessToken();
   const response = await fetch(path, {
     ...options,
@@ -52,10 +52,11 @@ async function requestSecurity(path: string, options: RequestInit = {}): Promise
   });
 
   const text = await response.text();
-  const payload = text ? (JSON.parse(text) as { error?: unknown }) : {};
+  const payload: Record<string, unknown> = text ? JSON.parse(text) : {};
   if (!response.ok) {
     throw new Error(typeof payload.error === "string" ? payload.error : `Błąd API (${response.status})`);
   }
+  return payload;
 }
 
 function normalizeWebhookEvents(events: unknown): string[] {
@@ -188,11 +189,20 @@ export async function toggleAuthProvider(providerId: string, isEnabled: boolean)
   });
 }
 
-export async function updateMfaSetting(key: string, value: boolean, description: string): Promise<void> {
-  await requestSecurity("/api/security/mfa", {
+export async function updateMfaSetting(key: string, value: boolean) {
+  const { enabled, admins, all } = await requestSecurity("/api/security/mfa", {
     method: "POST",
-    body: JSON.stringify({ key, value, description }),
+    body: JSON.stringify({ key, value }),
   });
+  if (
+    typeof enabled !== "boolean" ||
+    typeof admins !== "boolean" ||
+    typeof all !== "boolean" ||
+    (!enabled && (admins || all))
+  ) {
+    throw new Error("Nieprawidłowa odpowiedź serwera MFA.");
+  }
+  return { enabled, admins, all };
 }
 
 export async function updateMaintenanceMode(enabled: boolean, message?: string): Promise<void> {

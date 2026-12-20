@@ -36,7 +36,7 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
-    const { data: roles } = await supabaseAdmin.from("user_roles").select("role").eq("user_id", user.id);
+    const { data: roles } = await callerClient.from("user_roles").select("role").eq("user_id", user.id);
     const isAdmin = roles?.some(
       (roleRow: { role: string }) => roleRow.role === "admin" || roleRow.role === "super_admin",
     );

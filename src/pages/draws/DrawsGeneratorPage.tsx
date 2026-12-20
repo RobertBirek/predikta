@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback } from "react";
+import { useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -11,15 +11,9 @@ import {
   useDrawResults,
   useGenerateSet,
 } from "@/features/domains/draws/hooks";
-import {
-  generateNumbers,
-  generateStatisticalPick,
-  generateWheel,
-  ticketLimits,
-  generateAntiPopularPick,
-  generateBalancedPick,
-} from "@/features/domains/draws/utils";
-import { frequencyDistribution } from "@/features/domains/draws/stats";
+import { generateWheel, ticketLimits } from "@/features/domains/draws/utils";
+import { generateTicket, needsHistory, type GeneratorMode } from "@/features/domains/draws/selection";
+import { validTicketNumbers } from "@/features/domains/draws/ticketChecks";
 import type { DrawGame } from "@/features/domains/draws/types";
 import { PageHeader } from "@/features/shared/ui/PageHeader";
 import { GameChoice } from "@/components/draws/DrawScope";
@@ -72,7 +66,10 @@ export default function DrawsGeneratorPage() {
   const createExplanation = useCreateDrawAiExplanation();
   const [gameId, setGameId] = useState<string | null>(searchParams.get("game_id"));
   const [tab, setTab] = useState("pick");
-  const [genMode, setGenMode] = useState<"random" | "hot" | "cold" | "balanced" | "anti-popular" | "pro">("random");
+  const [genMode, setGenMode] = useState<GeneratorMode>("random");
+  const [origin, setOrigin] = useState<GeneratorMode | "manual">("manual");
+  const [sampleSize, setSampleSize] = useState<number>();
+  const revision = useRef(0);
   const [wheelLimit, setWheelLimit] = useState(5);
   const [selected, setSelected] = useState<number[]>(() =>
     (searchParams.get("numbers") ?? "")
@@ -89,24 +86,22 @@ export default function DrawsGeneratorPage() {
   const game = games?.find((g: DrawGame) => g.id === gameId);
   const { min: minCount, max: pickCount } = game ? ticketLimits(game) : { min: 0, max: 0 };
   const complete =
-    !!game &&
-    selected.length >= minCount &&
-    selected.length <= pickCount &&
-    selected.every((n) => n >= game.main_numbers_min && n <= game.main_numbers_max) &&
-    special.length === game.special_numbers_count;
-  const { data: results } = useDrawResults(gameId, 200, 0);
-
-  const freqData = useMemo(() => {
-    if (!game || !results?.data?.length) return [];
-    const allResults = (results.data as Array<{ main_numbers: number[] }>).map((r) => r.main_numbers);
-    return frequencyDistribution(allResults, game.main_numbers_min, game.main_numbers_max);
-  }, [game, results]);
+    !!game && validTicketNumbers({ game_id: game.id, main_numbers: selected, special_numbers: special }, game);
+  const {
+    data: results,
+    isLoading,
+    isError,
+  } = useDrawResults(gameId, 200, 0, null, null, false, { enabled: !!gameId && needsHistory(genMode) });
 
   const resetSaved = useCallback(() => {
+    revision.current++;
+    setConsent(false);
+    setSampleSize(undefined);
+    setOrigin("manual");
     setSaved(false);
     setFavorited(false);
     setSavedSetId(null);
-  }, []);
+  }, [setConsent]);
 
   const toggleNumber = useCallback(
     (n: number) => {
@@ -132,76 +127,76 @@ export default function DrawsGeneratorPage() {
     [resetSaved, game],
   );
 
-  const doGenerate = useCallback(() => {
+  const doGenerate = () => {
     if (!game) return;
-    resetSaved();
-    if (genMode === "random") {
-      setSelected(generateNumbers(pickCount, game.main_numbers_min, game.main_numbers_max));
-      if (game.special_numbers_count > 0 && game.special_numbers_min != null && game.special_numbers_max != null) {
-        setSpecial(generateNumbers(game.special_numbers_count, game.special_numbers_min, game.special_numbers_max));
-      } else setSpecial([]);
-    } else if (genMode === "pro") {
-      setSelected(generateBalancedPick(pickCount, game.main_numbers_min, game.main_numbers_max));
-      if (game.special_numbers_count > 0 && game.special_numbers_min != null && game.special_numbers_max != null) {
-        setSpecial(generateNumbers(game.special_numbers_count, game.special_numbers_min, game.special_numbers_max));
-      } else setSpecial([]);
-    } else if (genMode === "anti-popular") {
-      setSelected(generateAntiPopularPick(pickCount, game.main_numbers_min, game.main_numbers_max));
-      if (game.special_numbers_count > 0 && game.special_numbers_min != null && game.special_numbers_max != null) {
-        setSpecial(generateNumbers(game.special_numbers_count, game.special_numbers_min, game.special_numbers_max));
-      } else setSpecial([]);
-    } else {
-      if (!freqData.length) {
-        toast.error("Brak danych statystycznych. Uruchom synchronizację.");
-        return;
-      }
-      const range = game.main_numbers_max - game.main_numbers_min + 1;
-      const fullFreq = Array.from({ length: range }, (_, i) => ({
-        number: i + game.main_numbers_min,
-        count: freqData.find((f) => f.number === i + game.main_numbers_min)?.observed ?? 0,
-      }));
-      setSelected(generateStatisticalPick(fullFreq, pickCount, genMode));
-      if (game.special_numbers_count > 0 && game.special_numbers_min != null && game.special_numbers_max != null) {
-        setSpecial(generateNumbers(game.special_numbers_count, game.special_numbers_min, game.special_numbers_max));
-      } else setSpecial([]);
+    const pick = generateTicket(game, genMode, results?.data.map((r) => r.main_numbers) ?? []);
+    if (!pick) {
+      toast.error("Brak danych lub tryb niedostępny dla tej gry.");
+      return;
     }
-  }, [game, genMode, freqData, resetSaved, pickCount]);
+    resetSaved();
+    setOrigin(genMode);
+    if (needsHistory(genMode)) setSampleSize(results?.data.length);
+    setSelected(pick.main);
+    setSpecial(pick.special);
+  };
 
   const handleWheel = async () => {
     if (!game || game.special_numbers_count || game.main_numbers_min !== 1) return;
     const wheel = generateWheel(game.main_numbers_max, pickCount, wheelLimit);
-    for (const nums of wheel) {
-      await generateSet.mutateAsync({ game_id: game.id, mode: "wheel", numbers: { main: nums, special: [] } });
+    let written = 0;
+    try {
+      for (const nums of wheel) {
+        await generateSet.mutateAsync({ game_id: game.id, mode: "wheel", numbers: { main: nums, special: [] } });
+        written++;
+      }
+    } catch {
+      toast.error(`Zapisano ${written} z ${wheel.length} zestawów. Sprawdź listę przed ponowieniem.`);
+      return;
     }
     toast.success(`Zapisano zestawy (${wheel.length})`);
   };
 
   const handleAddFavorite = async () => {
     if (!game || !complete) return;
-    await addFavorite.mutateAsync({
-      game_id: game.id,
-      main_numbers: selected,
-      special_numbers: special,
-      label: `Zestaw ${selected.length} z ${game.main_numbers_max}${special.length ? ` + ${special.length}` : ""}`,
-    });
+    const current = revision.current;
+    try {
+      await addFavorite.mutateAsync({
+        game_id: game.id,
+        main_numbers: selected,
+        special_numbers: special,
+        label: `Zestaw ${selected.length} z ${game.main_numbers_max}${special.length ? ` + ${special.length}` : ""}`,
+      });
+    } catch {
+      toast.error("Nie udało się dodać do ulubionych.");
+      return;
+    }
     toast.success("Dodano do ulubionych");
-    setFavorited(true);
+    if (revision.current === current) setFavorited(true);
   };
 
   const handleSave = async () => {
     if (!game || !complete) return;
-    const savedSet = await generateSet.mutateAsync({
-      game_id: game.id,
-      mode: genMode,
-      numbers: { main: selected, special },
-    });
-    setSavedSetId(savedSet.id);
-    toast.success("Zestaw zapisany");
-    setSaved(true);
+    const current = revision.current;
+    try {
+      const savedSet = await generateSet.mutateAsync({
+        game_id: game.id,
+        mode: origin,
+        sample_size: sampleSize,
+        numbers: { main: selected, special },
+      });
+      if (revision.current !== current) return;
+      setSavedSetId(savedSet.id);
+      toast.success("Zestaw zapisany");
+      setSaved(true);
+    } catch {
+      toast.error("Nie udało się zapisać zestawu.");
+    }
   };
 
   const handleExplain = async () => {
-    if (!savedSetId || !game) return;
+    if (!savedSetId || !game || !consent || createExplanation.isPending) return;
+    setConsent(false);
     try {
       await createExplanation.mutateAsync({ kind: "generated_set", source_id: savedSetId, consent_given: consent });
       toast.success("Dodano wyjaśnienie AI");
@@ -322,15 +317,27 @@ export default function DrawsGeneratorPage() {
                     <option value="cold">Najrzadsze liczby</option>
                     <option value="balanced">Zrównoważony (hot + cold)</option>
                     <option value="pro">Pro (parzystość, suma, bez sekwencji)</option>
-                    <option value="anti-popular">Anti-popular (32–49)</option>
+                    <option value="anti-popular" disabled={game.main_numbers_max - 31 < pickCount}>
+                      Tylko liczby powyżej 31
+                    </option>
                   </select>
                   <button
                     onClick={doGenerate}
+                    disabled={needsHistory(genMode) && (isLoading || isError)}
                     className="px-4 py-2 bg-primary text-primary-foreground rounded text-sm flex items-center gap-2"
                   >
                     <Shuffle className="h-4 w-4" /> Generuj
                   </button>
                 </div>
+                {needsHistory(genMode) && (
+                  <p className="text-sm" role="status">
+                    {isError
+                      ? "Nie udało się pobrać wyników."
+                      : isLoading
+                        ? "Ładowanie wyników…"
+                        : `Próba: ${results?.data.length ?? 0} ostatnich losowań.`}
+                  </p>
+                )}
                 {selected.length > 0 && (
                   <div className="flex flex-wrap gap-2 mt-3">
                     <span className="font-mono text-lg">{selected.join(", ")}</span>
@@ -385,7 +392,7 @@ export default function DrawsGeneratorPage() {
             <div className="flex gap-2 flex-wrap">
               <button
                 onClick={handleSave}
-                disabled={!complete || generateSet.isPending}
+                disabled={!complete || saved || generateSet.isPending}
                 className="px-4 py-2 bg-primary text-primary-foreground rounded text-sm disabled:opacity-50"
               >
                 {generateSet.isPending ? "Zapisywanie..." : "Zapisz zestaw"}
@@ -400,6 +407,7 @@ export default function DrawsGeneratorPage() {
               {saved && savedSetId && canUseAi && (
                 <button
                   onClick={handleExplain}
+                  disabled={!consent || createExplanation.isPending}
                   className="px-4 py-2 rounded border text-sm flex items-center gap-2 hover:bg-muted"
                 >
                   <Sparkles className="h-4 w-4" /> Wyjaśnij AI
@@ -417,7 +425,8 @@ export default function DrawsGeneratorPage() {
               <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
                 <Checkbox checked={consent} onCheckedChange={(checked) => setConsent(checked === true)} />
                 <span className="leading-6 text-muted-foreground">
-                  Zgadzam się na wysłanie zapisanej kombinacji liczb do providera AI w celu przygotowania wyjaśnienia. W razie błędu dane mogą trafić także do zapasowego dostawcy AI.
+                  Zgadzam się na wysłanie zapisanej kombinacji liczb do dostawcy AI w celu przygotowania wyjaśnienia.
+                  Zgoda dotyczy jednego wysłania.
                 </span>
               </label>
             </div>

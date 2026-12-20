@@ -250,18 +250,19 @@ async function requestJson<T>(url: string, apiKey: string, signal?: AbortSignal)
       "User-Agent":
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
     },
-    signal,
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
+    redirect: "error",
   });
 
+  if (!response.ok) await response.body?.cancel().catch(() => {});
   if (response.status === 404) {
     return null;
   }
 
   if (!response.ok) {
-    const body = await response.text().catch(() => "");
     throw new LottoApiError(
       response.status,
-      `LOTTO API ${response.status}: ${body || response.statusText}`,
+      `LOTTO API ${response.status}`,
       parseRetryAfterMs(response.headers.get("retry-after")),
     );
   }
@@ -279,7 +280,13 @@ async function requestJsonWithRetry<T>(
     try {
       return await requestJson<T>(url, apiKey, signal);
     } catch (error) {
-      if (!(error instanceof LottoApiError) || error.status !== 429 || attempt === attempts - 1) {
+      signal?.throwIfAborted();
+      if (
+        attempt === attempts - 1 ||
+        !(error instanceof LottoApiError) ||
+        ![429, 502, 503, 504].includes(error.status) ||
+        (error.retryAfterMs ?? 0) > 30000
+      ) {
         throw error;
       }
 

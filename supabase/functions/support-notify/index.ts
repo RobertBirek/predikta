@@ -57,6 +57,11 @@ Deno.serve(async (req) => {
     const kind: Kind = body?.kind === "status" ? "status" : body?.kind === "new_ticket" ? "new_ticket" : "reply";
     if (!ticketId) return jsonResponse({ error: "ticket_id wymagane" }, 400);
 
+    const { data: canManage, error: permissionError } = await caller.rpc("has_permission", {
+      _user_id: user.id,
+      _permission: "support.manage",
+    });
+    if (permissionError) return jsonResponse({ error: "Forbidden" }, 403);
     const admin = createServiceClient();
 
     const { data: ticket, error: ticketError } = await admin
@@ -69,10 +74,6 @@ Deno.serve(async (req) => {
 
     // Uprawnienia: reply/status wymagają support.manage; new_ticket może wywołać
     // właściciel zgłoszenia (zwykły użytkownik nie ma support.manage) lub obsługa.
-    const { data: canManage } = await caller.rpc("has_permission", {
-      _user_id: user.id,
-      _permission: "support.manage",
-    });
     if (kind === "new_ticket") {
       if (canManage !== true && user.id !== ticket.user_id) return jsonResponse({ error: "Forbidden" }, 403);
     } else if (canManage !== true) {

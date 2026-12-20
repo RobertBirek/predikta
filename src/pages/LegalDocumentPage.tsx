@@ -4,6 +4,7 @@ import { ArrowLeft, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MarkdownContent } from "@/components/MarkdownContent";
+import { ReadError } from "@/features/shared/ui/states/ErrorState";
 import { useBrandingLogo } from "@/hooks/useBrandingLogo";
 import { PrediktaLogo } from "@/components/brand/PrediktaLogo";
 import { getPublishedLegalDocument, type LegalDocument, type LegalDocumentKey } from "@/lib/legalDocumentsApi";
@@ -15,14 +16,21 @@ type LegalDocumentPageProps = {
 export default function LegalDocumentPage({ documentKey }: LegalDocumentPageProps) {
   const [document, setDocument] = useState<LegalDocument | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const { horizontalLogo, squareLogo, appName } = useBrandingLogo();
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setDocument(null);
+    setError(false);
     const fetchDocument = async () => {
       try {
         const data = await getPublishedLegalDocument(documentKey);
         if (!cancelled) setDocument(data);
+      } catch {
+        if (!cancelled) setError(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -31,7 +39,7 @@ export default function LegalDocumentPage({ documentKey }: LegalDocumentPageProp
     return () => {
       cancelled = true;
     };
-  }, [documentKey]);
+  }, [documentKey, attempt]);
 
   return (
     <div className="min-h-screen bg-background">
@@ -72,6 +80,8 @@ export default function LegalDocumentPage({ documentKey }: LegalDocumentPageProp
               <div className="flex justify-center py-12">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
+            ) : error ? (
+              <ReadError what="treści dokumentu" retry={() => setAttempt((n) => n + 1)} />
             ) : document ? (
               <MarkdownContent content={document.content_markdown} />
             ) : (

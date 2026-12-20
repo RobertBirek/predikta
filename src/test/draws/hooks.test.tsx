@@ -52,6 +52,28 @@ function useSharedData() {
 }
 
 describe("Dane współdzielone losowań", () => {
+  it("zapisuje sample_size po wygenerowaniu statystycznym", async () => {
+    const request = vi.fn(async (_url: unknown, _options?: RequestInit) => Response.json({ id: "set-1" }));
+    vi.stubGlobal("fetch", request);
+    const { wrapper } = setup();
+    const { result } = renderHook(draws.useGenerateSet, { wrapper });
+    await result.current.mutateAsync({
+      game_id: "game",
+      mode: "hot",
+      sample_size: 73,
+      numbers: { main: [1, 2], special: [] },
+    });
+    expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({ filters_json: { sample_size: 73 } });
+  });
+  it.each([draws.useDeleteJournalEntry, draws.useDeleteUserTransaction])(
+    "odrzuca usunięcie bez potwierdzenia rekordu: %s",
+    async (hook) => {
+      vi.stubGlobal("fetch", async () => Response.json([]));
+      const { wrapper } = setup();
+      const { result } = renderHook(hook, { wrapper });
+      await expect(result.current.mutateAsync("missing")).rejects.toBeTruthy();
+    },
+  );
   it("nie ponawia świeżych zapytań przy powrocie na stronę", async () => {
     const request = vi.fn(async () => Response.json([]));
     vi.stubGlobal("fetch", request);
@@ -85,7 +107,8 @@ describe("Dane współdzielone losowań", () => {
       wrapper,
     });
     await waitFor(() => expect(result.current.every((q) => q.isSuccess)).toBe(true));
-    const results = urls.filter((url) => url.pathname.endsWith("/draw_results"));
+    const results = urls.filter((url) => /\/(qualified_draw_results|draw_results)$/.test(url.pathname));
+    expect(results.every((url) => url.pathname.endsWith("/qualified_draw_results"))).toBe(true);
     expect(results).toHaveLength(2);
     for (const url of urls) {
       if (/\/(draw_games|draw_game_schedules)$/.test(url.pathname)) continue;
@@ -97,6 +120,30 @@ describe("Dane współdzielone losowań", () => {
       }
     }
   });
+
+  it("nie pobiera nieużywanego zestawu ostatnich wyników przed wybraniem gry", async () => {
+    const request = vi.fn(async () => Response.json([]));
+    vi.stubGlobal("fetch", request);
+    const { wrapper } = setup();
+    const { result } = renderHook(() => draws.useDrawLatestResults(null), { wrapper });
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(request).not.toHaveBeenCalled();
+  });
+});
+
+it("zapisuje subskrypcję atomowo, weryfikuje zapisany wiersz i nie potwierdza pustej odpowiedzi", async () => {
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+    const url = new URL(input);
+    requests.push(`${init.method}:${url.searchParams.get("on_conflict")}`);
+    return Response.json(null);
+  });
+  const { wrapper } = setup();
+  const { result } = renderHook(() => draws.useToggleDrawSubscription(), { wrapper });
+  await act(async () => {
+    await expect(result.current.mutateAsync({ game_id: "game", notify_new_results: true })).rejects.toBeTruthy();
+  });
+  expect(requests).toEqual(["POST:user_id,game_id"]);
 });
 
 const resultKeys = ["results", "latest_results", "statistics", "gaps"];
@@ -182,6 +229,18 @@ it("pobiera pełny dziennik nawet przy limicie odpowiedzi mniejszym od strony", 
   expect(urls).toHaveLength(2);
   expect(urls[1].searchParams.get("status")).toBe("eq.checked");
   expect(urls[1].searchParams.get("game_id")).toBe("eq.game");
+});
+
+it("pobiera dalszą stronę transakcji przy limicie PostgREST poniżej rozmiaru strony", async () => {
+  vi.stubGlobal("fetch", async (url: string) => {
+    const u = new URL(url);
+    const i = Number(u.searchParams.get("offset"));
+    return Response.json([{ id: i }], { headers: { "Content-Range": `${i}-${i}/103` } });
+  });
+  const { wrapper } = setup();
+  const { result } = renderHook(() => draws.useUserTransactions(10, 100), { wrapper });
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(result.current.data).toEqual({ rows: [{ id: 100 }, { id: 101 }, { id: 102 }], total: 103 });
 });
 
 it("zachowuje jawne zera kwot w zapytaniu zapisu gry", async () => {

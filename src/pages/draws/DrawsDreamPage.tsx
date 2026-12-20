@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { requestId } from "@/lib/requestId";
 import { Sparkles, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { useDrawAiConsent } from "@/features/domains/draws/hooks";
@@ -12,7 +13,8 @@ export default function DrawsDreamPage() {
   const [result, setResult] = useState<{ numbers: number[]; narrative: string } | null>(null);
 
   const handleGenerate = async () => {
-    if (!keywords.trim() || !consent) return;
+    if (!keywords.trim() || !consent || loading) return;
+    setConsent(false);
     setLoading(true);
     setResult(null);
     try {
@@ -21,7 +23,11 @@ export default function DrawsDreamPage() {
       if (!token) throw new Error("Brak sesji");
       const resp = await fetch("/api/draws/ai/dream-numbers", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          "Idempotency-Key": requestId(),
+        },
         body: JSON.stringify({ keywords: keywords.trim(), consent_given: consent }),
       });
       const json = await resp.json();
@@ -46,6 +52,7 @@ export default function DrawsDreamPage() {
           <span className="text-sm font-medium">Opisz swój sen</span>
           <textarea
             value={keywords}
+            maxLength={500}
             onChange={(e) => setKeywords(e.target.value)}
             placeholder="np. woda, kot, samolot, las..."
             className="mt-1 w-full rounded border px-3 py-2 text-sm bg-background h-24 resize-none"
@@ -55,7 +62,7 @@ export default function DrawsDreamPage() {
         <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
           <Checkbox checked={consent} onCheckedChange={(checked) => setConsent(checked === true)} />
           <span className="leading-6 text-muted-foreground">
-            Zgadzam się na wysłanie słów kluczowych do providera AI w celu interpretacji. W razie błędu dane mogą trafić także do zapasowego dostawcy AI.
+            Zgadzam się na wysłanie słów kluczowych do dostawcy AI w celu interpretacji. Zgoda dotyczy jednego wysłania.
           </span>
         </label>
 

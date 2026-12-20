@@ -5,9 +5,12 @@ COPY package*.json ./
 RUN npm ci --legacy-peer-deps
 
 COPY server ./server
+COPY supabase/functions/_shared/drawContent.ts ./supabase/functions/_shared/drawContent.ts
+COPY src/lib/adult.ts ./src/lib/adult.ts
 COPY src/features/domains/draws/calendar.ts ./src/features/domains/draws/calendar.ts
 COPY src/features/domains/draws/halves.ts ./src/features/domains/draws/halves.ts
 COPY src/features/domains/draws/experiment.ts ./src/features/domains/draws/experiment.ts
+COPY src/features/domains/draws/selection.ts src/features/domains/draws/stats.ts src/features/domains/draws/utils.ts ./src/features/domains/draws/
 COPY src/features/domains/draws/wallet.ts src/features/domains/draws/ticketPrizes.ts src/features/domains/draws/ticketChecks.ts src/features/domains/draws/ticketLimits.ts ./src/features/domains/draws/
 COPY supabase/migrations ./supabase/migrations
 COPY tsconfig*.json ./

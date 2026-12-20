@@ -1,30 +1,10 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type Database = {
-  graphql_public: {
-    Tables: {
-      [_ in never]: never;
-    };
-    Views: {
-      [_ in never]: never;
-    };
-    Functions: {
-      graphql: {
-        Args: {
-          extensions?: Json;
-          operationName?: string;
-          query?: string;
-          variables?: Json;
-        };
-        Returns: Json;
-      };
-    };
-    Enums: {
-      [_ in never]: never;
-    };
-    CompositeTypes: {
-      [_ in never]: never;
-    };
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "14.8";
   };
   public: {
     Tables: {
@@ -120,6 +100,67 @@ export type Database = {
           type?: string;
         };
         Relationships: [];
+      };
+      ai_attempts: {
+        Row: {
+          fallback_reason: string | null;
+          feature: string;
+          id: string;
+          model_id: string;
+          outcome: string | null;
+          price_quote: Json | null;
+          provider_id: string;
+          reserved: number;
+          started_at: string;
+          usage_id: string | null;
+        };
+        Insert: {
+          fallback_reason?: string | null;
+          feature: string;
+          id?: string;
+          model_id: string;
+          outcome?: string | null;
+          price_quote?: Json | null;
+          provider_id: string;
+          reserved?: number;
+          started_at?: string;
+          usage_id?: string | null;
+        };
+        Update: {
+          fallback_reason?: string | null;
+          feature?: string;
+          id?: string;
+          model_id?: string;
+          outcome?: string | null;
+          price_quote?: Json | null;
+          provider_id?: string;
+          reserved?: number;
+          started_at?: string;
+          usage_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "ai_attempts_provider_id_fkey";
+            columns: ["provider_id"];
+            isOneToOne: false;
+            referencedRelation: "ai_providers";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "ai_attempts_provider_id_fkey";
+            columns: ["provider_id"];
+            isOneToOne: false;
+            referencedRelation: "ai_providers_safe";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "ai_attempts_usage_id_fkey";
+            columns: ["usage_id"];
+            isOneToOne: false;
+            referencedRelation: "ai_model_usage";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       ai_model_pricing: {
         Row: {
@@ -714,6 +755,21 @@ export type Database = {
           status?: string;
           updated_at?: string;
           workspace_id?: string | null;
+        };
+        Relationships: [];
+      };
+      ai_request_keys: {
+        Row: {
+          expires_at: string;
+          fingerprint: string;
+        };
+        Insert: {
+          expires_at: string;
+          fingerprint: string;
+        };
+        Update: {
+          expires_at?: string;
+          fingerprint?: string;
         };
         Relationships: [];
       };
@@ -1663,6 +1719,13 @@ export type Database = {
             referencedRelation: "custom_forms";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "custom_form_submissions_form_id_fkey";
+            columns: ["form_id"];
+            isOneToOne: false;
+            referencedRelation: "public_forms";
+            referencedColumns: ["id"];
+          },
         ];
       };
       custom_forms: {
@@ -1798,6 +1861,13 @@ export type Database = {
             referencedColumns: ["id"];
           },
           {
+            foreignKeyName: "draw_ai_explanations_draw_result_id_fkey";
+            columns: ["draw_result_id"];
+            isOneToOne: false;
+            referencedRelation: "qualified_draw_results";
+            referencedColumns: ["id"];
+          },
+          {
             foreignKeyName: "draw_ai_explanations_game_id_fkey";
             columns: ["game_id"];
             isOneToOne: false;
@@ -1812,6 +1882,27 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      draw_calendar_exceptions: {
+        Row: {
+          day: string;
+          expected: boolean;
+          game_key: string;
+          slot: string;
+        };
+        Insert: {
+          day: string;
+          expected: boolean;
+          game_key: string;
+          slot: string;
+        };
+        Update: {
+          day?: string;
+          expected?: boolean;
+          game_key?: string;
+          slot?: string;
+        };
+        Relationships: [];
       };
       draw_catalog_items: {
         Row: {
@@ -1866,6 +1957,32 @@ export type Database = {
           updated_at?: string;
         };
         Relationships: [];
+      };
+      draw_frequency_state: {
+        Row: {
+          counts: Json;
+          game_id: string;
+          total_draws: number | null;
+        };
+        Insert: {
+          counts?: Json;
+          game_id: string;
+          total_draws?: number | null;
+        };
+        Update: {
+          counts?: Json;
+          game_id?: string;
+          total_draws?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "draw_frequency_state_game_id_fkey";
+            columns: ["game_id"];
+            isOneToOne: true;
+            referencedRelation: "draw_games";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       draw_game_infos: {
         Row: {
@@ -1959,20 +2076,6 @@ export type Database = {
             foreignKeyName: "draw_game_schedules_game_id_fkey";
             columns: ["game_id"];
             isOneToOne: false;
-            referencedRelation: "draw_games";
-            referencedColumns: ["id"];
-          },
-        ];
-      };
-      draw_frequency_state: {
-        Row: { game_id: string; total_draws: number | null; counts: Json };
-        Insert: { game_id: string; total_draws?: number | null; counts?: Json };
-        Update: { game_id?: string; total_draws?: number | null; counts?: Json };
-        Relationships: [
-          {
-            foreignKeyName: "draw_frequency_state_game_id_fkey";
-            columns: ["game_id"];
-            isOneToOne: true;
             referencedRelation: "draw_games";
             referencedColumns: ["id"];
           },
@@ -2191,6 +2294,103 @@ export type Database = {
           },
         ];
       };
+      draw_lab_analysis: {
+        Row: {
+          commentary: string | null;
+          model: string | null;
+          report_day: string;
+          started_at: string;
+          status: string;
+        };
+        Insert: {
+          commentary?: string | null;
+          model?: string | null;
+          report_day: string;
+          started_at?: string;
+          status?: string;
+        };
+        Update: {
+          commentary?: string | null;
+          model?: string | null;
+          report_day?: string;
+          started_at?: string;
+          status?: string;
+        };
+        Relationships: [];
+      };
+      draw_lab_reports: {
+        Row: {
+          ends: string;
+          games: Json;
+          generated_at: string;
+          period: string;
+          starts: string;
+        };
+        Insert: {
+          ends: string;
+          games: Json;
+          generated_at?: string;
+          period: string;
+          starts: string;
+        };
+        Update: {
+          ends?: string;
+          games?: Json;
+          generated_at?: string;
+          period?: string;
+          starts?: string;
+        };
+        Relationships: [];
+      };
+      draw_lab_rounds: {
+        Row: {
+          game_id: string;
+          id: string;
+          picks: Json;
+          result_id: string | null;
+          saved_at: string;
+          trained_until: string;
+        };
+        Insert: {
+          game_id: string;
+          id?: string;
+          picks: Json;
+          result_id?: string | null;
+          saved_at?: string;
+          trained_until: string;
+        };
+        Update: {
+          game_id?: string;
+          id?: string;
+          picks?: Json;
+          result_id?: string | null;
+          saved_at?: string;
+          trained_until?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "draw_lab_rounds_game_id_fkey";
+            columns: ["game_id"];
+            isOneToOne: false;
+            referencedRelation: "draw_games";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "draw_lab_rounds_result_id_fkey";
+            columns: ["result_id"];
+            isOneToOne: false;
+            referencedRelation: "draw_results";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "draw_lab_rounds_result_id_fkey";
+            columns: ["result_id"];
+            isOneToOne: false;
+            referencedRelation: "qualified_draw_results";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       draw_locations: {
         Row: {
           address: string | null;
@@ -2245,6 +2445,60 @@ export type Database = {
         };
         Relationships: [];
       };
+      draw_result_calendar: {
+        Row: {
+          game_key: string;
+          slot: string;
+          valid_from: string;
+          valid_until: string | null;
+          weekday: number;
+        };
+        Insert: {
+          game_key: string;
+          slot: string;
+          valid_from: string;
+          valid_until?: string | null;
+          weekday: number;
+        };
+        Update: {
+          game_key?: string;
+          slot?: string;
+          valid_from?: string;
+          valid_until?: string | null;
+          weekday?: number;
+        };
+        Relationships: [];
+      };
+      draw_result_reviews: {
+        Row: {
+          reason: string;
+          result_id: string;
+        };
+        Insert: {
+          reason: string;
+          result_id: string;
+        };
+        Update: {
+          reason?: string;
+          result_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "draw_result_reviews_result_id_fkey";
+            columns: ["result_id"];
+            isOneToOne: true;
+            referencedRelation: "draw_results";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "draw_result_reviews_result_id_fkey";
+            columns: ["result_id"];
+            isOneToOne: true;
+            referencedRelation: "qualified_draw_results";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       draw_result_tiers: {
         Row: {
           created_at: string;
@@ -2285,6 +2539,13 @@ export type Database = {
             columns: ["draw_result_id"];
             isOneToOne: false;
             referencedRelation: "draw_results";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "draw_result_tiers_draw_result_id_fkey";
+            columns: ["draw_result_id"];
+            isOneToOne: false;
+            referencedRelation: "qualified_draw_results";
             referencedColumns: ["id"];
           },
         ];
@@ -2410,6 +2671,7 @@ export type Database = {
           error_message: string | null;
           finished_at: string | null;
           game_id: string | null;
+          heartbeat_at: string | null;
           id: string;
           job_type: string;
           logs_json: Json;
@@ -2428,6 +2690,7 @@ export type Database = {
           error_message?: string | null;
           finished_at?: string | null;
           game_id?: string | null;
+          heartbeat_at?: string | null;
           id?: string;
           job_type: string;
           logs_json?: Json;
@@ -2446,6 +2709,7 @@ export type Database = {
           error_message?: string | null;
           finished_at?: string | null;
           game_id?: string | null;
+          heartbeat_at?: string | null;
           id?: string;
           job_type?: string;
           logs_json?: Json;
@@ -2704,6 +2968,8 @@ export type Database = {
           generation_mode: string;
           id: string;
           main_numbers: number[];
+          notify_from: string | null;
+          notify_min_hits: number | null;
           special_numbers: number[];
           updated_at: string;
           user_id: string;
@@ -2718,6 +2984,8 @@ export type Database = {
           generation_mode: string;
           id?: string;
           main_numbers: number[];
+          notify_from?: string | null;
+          notify_min_hits?: number | null;
           special_numbers?: number[];
           updated_at?: string;
           user_id: string;
@@ -2732,6 +3000,8 @@ export type Database = {
           generation_mode?: string;
           id?: string;
           main_numbers?: number[];
+          notify_from?: string | null;
+          notify_min_hits?: number | null;
           special_numbers?: number[];
           updated_at?: string;
           user_id?: string;
@@ -3207,6 +3477,7 @@ export type Database = {
       };
       newsletter_subscribers: {
         Row: {
+          confirmation_expires_at: string | null;
           confirmation_token: string | null;
           created_at: string;
           email: string;
@@ -3215,6 +3486,7 @@ export type Database = {
           is_confirmed: boolean;
         };
         Insert: {
+          confirmation_expires_at?: string | null;
           confirmation_token?: string | null;
           created_at?: string;
           email: string;
@@ -3223,6 +3495,7 @@ export type Database = {
           is_confirmed?: boolean;
         };
         Update: {
+          confirmation_expires_at?: string | null;
           confirmation_token?: string | null;
           created_at?: string;
           email?: string;
@@ -3784,6 +4057,27 @@ export type Database = {
         };
         Relationships: [];
       };
+      realtime_refresh: {
+        Row: {
+          id: string;
+          revision: string;
+          topic: string;
+          user_id: string | null;
+        };
+        Insert: {
+          id?: string;
+          revision?: string;
+          topic: string;
+          user_id?: string | null;
+        };
+        Update: {
+          id?: string;
+          revision?: string;
+          topic?: string;
+          user_id?: string | null;
+        };
+        Relationships: [];
+      };
       redirect_rules: {
         Row: {
           created_at: string;
@@ -3808,6 +4102,27 @@ export type Database = {
           source_path?: string;
           status_code?: number;
           target_url?: string;
+        };
+        Relationships: [];
+      };
+      registration_age_attestations: {
+        Row: {
+          attested_at: string;
+          attested_ip: unknown;
+          user_agent: string | null;
+          user_id: string;
+        };
+        Insert: {
+          attested_at?: string;
+          attested_ip?: unknown;
+          user_agent?: string | null;
+          user_id: string;
+        };
+        Update: {
+          attested_at?: string;
+          attested_ip?: unknown;
+          user_agent?: string | null;
+          user_id?: string;
         };
         Relationships: [];
       };
@@ -5133,6 +5448,29 @@ export type Database = {
           },
         ];
       };
+      ai_monthly_provider_cost: {
+        Row: {
+          cost_base: number | null;
+          cost_pln: number | null;
+          provider_id: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "ai_model_usage_provider_id_fkey";
+            columns: ["provider_id"];
+            isOneToOne: false;
+            referencedRelation: "ai_providers";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "ai_model_usage_provider_id_fkey";
+            columns: ["provider_id"];
+            isOneToOne: false;
+            referencedRelation: "ai_providers_safe";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       ai_provider_usage_totals: {
         Row: {
           cached_input_tokens: number | null;
@@ -5193,9 +5531,9 @@ export type Database = {
         };
         Insert: {
           azure_deployment_name?: string | null;
-          base_url?: string | null;
+          base_url?: never;
           billing_mode?: string | null;
-          config?: Json | null;
+          config?: never;
           created_at?: string | null;
           created_by?: string | null;
           default_currency?: string | null;
@@ -5204,7 +5542,7 @@ export type Database = {
           id?: string | null;
           is_enabled?: boolean | null;
           last_connection_checked_at?: string | null;
-          last_connection_error?: string | null;
+          last_connection_error?: never;
           last_connection_status?: string | null;
           last_failure_at?: string | null;
           last_models_sync_at?: string | null;
@@ -5221,9 +5559,9 @@ export type Database = {
         };
         Update: {
           azure_deployment_name?: string | null;
-          base_url?: string | null;
+          base_url?: never;
           billing_mode?: string | null;
-          config?: Json | null;
+          config?: never;
           created_at?: string | null;
           created_by?: string | null;
           default_currency?: string | null;
@@ -5232,7 +5570,7 @@ export type Database = {
           id?: string | null;
           is_enabled?: boolean | null;
           last_connection_checked_at?: string | null;
-          last_connection_error?: string | null;
+          last_connection_error?: never;
           last_connection_status?: string | null;
           last_failure_at?: string | null;
           last_models_sync_at?: string | null;
@@ -5276,6 +5614,83 @@ export type Database = {
         };
         Relationships: [];
       };
+      public_forms: {
+        Row: {
+          fields: Json | null;
+          id: string | null;
+          is_active: boolean | null;
+          name: string | null;
+          slug: string | null;
+          submit_button_text: string | null;
+          success_message: string | null;
+        };
+        Insert: {
+          fields?: Json | null;
+          id?: string | null;
+          is_active?: boolean | null;
+          name?: string | null;
+          slug?: string | null;
+          submit_button_text?: string | null;
+          success_message?: string | null;
+        };
+        Update: {
+          fields?: Json | null;
+          id?: string | null;
+          is_active?: boolean | null;
+          name?: string | null;
+          slug?: string | null;
+          submit_button_text?: string | null;
+          success_message?: string | null;
+        };
+        Relationships: [];
+      };
+      qualified_draw_results: {
+        Row: {
+          draw_date: string | null;
+          draw_system_id: number | null;
+          game_id: string | null;
+          id: string | null;
+          main_numbers: number[] | null;
+          source_ref: string | null;
+          source_type: string | null;
+          special_numbers: number[] | null;
+          synced_at: string | null;
+          updated_at: string | null;
+        };
+        Insert: {
+          draw_date?: string | null;
+          draw_system_id?: number | null;
+          game_id?: string | null;
+          id?: string | null;
+          main_numbers?: number[] | null;
+          source_ref?: string | null;
+          source_type?: string | null;
+          special_numbers?: number[] | null;
+          synced_at?: string | null;
+          updated_at?: string | null;
+        };
+        Update: {
+          draw_date?: string | null;
+          draw_system_id?: number | null;
+          game_id?: string | null;
+          id?: string | null;
+          main_numbers?: number[] | null;
+          source_ref?: string | null;
+          source_type?: string | null;
+          special_numbers?: number[] | null;
+          synced_at?: string | null;
+          updated_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "draw_results_game_id_fkey";
+            columns: ["game_id"];
+            isOneToOne: false;
+            referencedRelation: "draw_games";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       smtp_settings_safe: {
         Row: {
           created_at: string | null;
@@ -5317,8 +5732,29 @@ export type Database = {
       };
     };
     Functions: {
+      advance_draw_lab: {
+        Args: { p_game: string; p_last: string; p_picks: Json };
+        Returns: string;
+      };
+      ai_activity: { Args: { p_from: string; p_to: string }; Returns: Json };
+      ai_fx_pln: { Args: { p_at: string; p_currency: string }; Returns: number };
+      ai_price_quote: {
+        Args: { p_at: string; p_model: string; p_provider: string };
+        Returns: Json;
+      };
       anonymize_user: { Args: { _user_id: string }; Returns: undefined };
+      check_draw_schedule_gaps: { Args: { p_as_of?: string }; Returns: Json };
+      check_draw_set: {
+        Args: { p_favorite: boolean; p_id: string };
+        Returns: Json;
+      };
+      check_draw_workers: { Args: { p_active: string[] }; Returns: number };
       check_user_active: { Args: { _user_id: string }; Returns: boolean };
+      claim_ai_request: {
+        Args: { p_key: string; p_user: string };
+        Returns: boolean;
+      };
+      claim_draw_analysis: { Args: never; Returns: Json };
       claim_email_batch: {
         Args: { _limit?: number };
         Returns: {
@@ -5365,6 +5801,7 @@ export type Database = {
         Args: { p_game_id: string; p_snapshot_type?: string };
         Returns: string;
       };
+      confirm_newsletter: { Args: { _token: string }; Returns: boolean };
       create_support_ticket: {
         Args: { _body: string; _subject: string };
         Returns: string;
@@ -5388,6 +5825,14 @@ export type Database = {
         Args: { p_provider_id: string };
         Returns: undefined;
       };
+      draw_review_count: {
+        Args: {
+          snapshot: Database["public"]["Tables"]["draw_stats_snapshots"]["Row"];
+        };
+        Returns: number;
+      };
+      draw_sync_health: { Args: never; Returns: Json };
+      draw_wallet_summary: { Args: never; Returns: Json };
       email_outbox_stats: {
         Args: never;
         Returns: {
@@ -5395,11 +5840,20 @@ export type Database = {
           status: string;
         }[];
       };
+      enforce_session_policy: { Args: never; Returns: undefined };
       export_my_data: { Args: never; Returns: Json };
-      check_draw_schedule_gaps: { Args: { p_as_of?: string }; Returns: Json };
-      request_account_erasure: { Args: never; Returns: string };
-      process_account_erasure: { Args: { actor: string; rid: string; finalize: boolean }; Returns: Json };
       export_survey_csv: { Args: { _survey_id: string }; Returns: string };
+      finish_ai_attempt: {
+        Args: {
+          p_cached: number;
+          p_category: string;
+          p_id: string;
+          p_input: number;
+          p_outcome: string;
+          p_output: number;
+        };
+        Returns: string;
+      };
       get_active_entitlement_keys: {
         Args: { _user_id: string };
         Returns: string[];
@@ -5433,6 +5887,8 @@ export type Database = {
           table_name: string;
         }[];
       };
+      get_scheduler_actor: { Args: { p_scope: string }; Returns: string };
+      get_session_policy: { Args: never; Returns: Json };
       get_setup_status: { Args: never; Returns: boolean };
       get_smtp_password_for_runtime: { Args: never; Returns: string };
       get_survey_results: {
@@ -5591,6 +6047,30 @@ export type Database = {
         Returns: string;
       };
       mark_profile_last_login: { Args: never; Returns: undefined };
+      mutate_ai_provider: {
+        Args: {
+          p_action: string;
+          p_actor: string;
+          p_id: string;
+          p_secret: string;
+          p_values: Json;
+        };
+        Returns: string;
+      };
+      page_counts: {
+        Args: never;
+        Returns: {
+          clicks: number;
+          page: string;
+          sessions: number;
+          views: number;
+        }[];
+      };
+      process_account_erasure: {
+        Args: { actor: string; finalize: boolean; rid: string };
+        Returns: Json;
+      };
+      read_mfa_settings: { Args: never; Returns: Record<string, unknown> };
       record_ai_model_usage: {
         Args: {
           p_cached_input_tokens?: number;
@@ -5620,8 +6100,59 @@ export type Database = {
         };
         Returns: undefined;
       };
+      refresh_draw_lab_reports: { Args: never; Returns: undefined };
+      reorder_ai_models: {
+        Args: { p_actor: string; p_category: string; p_ordered_ids: string[] };
+        Returns: number;
+      };
+      replace_ai_model_pricing: {
+        Args: {
+          p_actor: string;
+          p_model: string;
+          p_prices: Json;
+          p_provider: string;
+        };
+        Returns: number;
+      };
+      request_account_erasure: { Args: never; Returns: string };
+      request_newsletter: {
+        Args: { _email: string; _origin: string; _token: string };
+        Returns: undefined;
+      };
+      reserve_ai_attempt: {
+        Args: {
+          p_bytes: number;
+          p_feature: string;
+          p_max: number;
+          p_model: string;
+          p_provider: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
+      reserve_lab_attempt: {
+        Args: {
+          p_bytes: number;
+          p_feature: string;
+          p_max: number;
+          p_model: string;
+          p_provider: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
       retry_failed_emails: { Args: { _id?: string }; Returns: number };
       revoke_user_plan: { Args: { _id: string }; Returns: undefined };
+      safe_ai_config: { Args: { cfg: Json }; Returns: Json };
+      section_counts: {
+        Args: never;
+        Returns: {
+          clicks: number;
+          section_id: string;
+          views: number;
+        }[];
+      };
+      session_access_allowed: { Args: never; Returns: boolean };
       set_data_request_status: {
         Args: {
           _id: string;
@@ -5629,6 +6160,21 @@ export type Database = {
           _status: Database["public"]["Enums"]["data_request_status"];
         };
         Returns: undefined;
+      };
+      set_default_backup_template: {
+        Args: {
+          p_actor: string;
+          p_app_version: string;
+          p_backup_id: string;
+          p_db_schema_version: string;
+          p_ip: unknown;
+          p_user_agent: string;
+        };
+        Returns: Json;
+      };
+      set_mfa_setting: {
+        Args: { _key: string; _value: boolean };
+        Returns: Json;
       };
       submit_survey: {
         Args: { _answers: Json; _survey_id: string };
@@ -5676,13 +6222,14 @@ type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
 
 export type Tables<
   DefaultSchemaTableNameOrOptions extends
-    keyof (DefaultSchema["Tables"] & DefaultSchema["Views"]) | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals;
 }
@@ -5702,11 +6249,11 @@ export type Tables<
 
 export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"] | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
+  TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals;
 }
@@ -5725,11 +6272,11 @@ export type TablesInsert<
 
 export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"] | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
+  TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals;
 }
@@ -5748,11 +6295,11 @@ export type TablesUpdate<
 
 export type Enums<
   DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"] | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals;
 }
@@ -5763,12 +6310,13 @@ export type Enums<
 
 export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
-    keyof DefaultSchema["CompositeTypes"] | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never) = never,
+    : never = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals;
 }
@@ -5778,9 +6326,6 @@ export type CompositeTypes<
     : never;
 
 export const Constants = {
-  graphql_public: {
-    Enums: {},
-  },
   public: {
     Enums: {
       announcement_audience: ["all", "role", "group"],

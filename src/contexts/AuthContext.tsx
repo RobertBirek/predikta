@@ -21,6 +21,19 @@ const AuthContext = createContext<AuthContextType>({
 
 export const useAuth = () => useContext(AuthContext);
 
+// Wyłącznie opis zdarzenia. Uprawnienia weryfikuje serwer.
+function loginMethod(token: string) {
+  try {
+    const { amr } = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    const method = amr.find((entry: { method: string }) =>
+      ["password", "oauth", "otp", "sso/saml", "magiclink"].includes(entry.method),
+    )?.method;
+    return method ?? "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
 function SessionQueries({ children }: React.PropsWithChildren) {
   const [client] = useState(() => new QueryClient());
   useEffect(() => () => client.clear(), [client]);
@@ -52,7 +65,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               action: "user.login",
               entityType: "user",
               entityId: session.user.id,
-              details: { method: "password" },
+              details: { method: loginMethod(session.access_token) },
             });
           } catch {
             // Audit failure must not block auth state flow.

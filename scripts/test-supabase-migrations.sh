@@ -106,9 +106,24 @@ sql -c 'select count(*) as applied from supabase_migrations.schema_migrations'
 BASH
 docker exec -i "$db" psql -Xq -U postgres -d postgres -v ON_ERROR_STOP=1 -f - \
   < scripts/test-supabase-migrations.sql
+for check in scripts/checks/*.sql; do
+  echo "Test: $check"
+  docker exec -i "$db" psql -Xq -U postgres -d postgres -v ON_ERROR_STOP=1 -f - < "$check"
+done
 
 if [[ -n ${DRAW_REPAIR_FIXTURE:-} ]]; then
   source scripts/draw-repair/test.sh "$DRAW_REPAIR_FIXTURE"
+fi
+
+if [[ ${PREDIKTA_GENERATE_TYPES:-0} == 1 ]]; then
+  # Wygeneruj kontrakt z tej samej efemerycznej bazy, bez portów hosta.
+  types=$(docker run --rm --pull=never --network "$network" \
+    -e PG_META_DB_HOST=db -e PG_META_DB_PASSWORD="$password" \
+    -e PG_META_GENERATE_TYPES=typescript -e PG_META_GENERATE_TYPES_INCLUDED_SCHEMAS=public \
+    -e PG_META_GENERATE_TYPES_DETECT_ONE_TO_ONE_RELATIONSHIPS=true -e PG_META_POSTGREST_VERSION=14.8 \
+    --entrypoint node supabase/postgres-meta:v0.96.3 dist/server/server.js)
+  [[ $types == 'export type Json ='* && $types == *'qualified_draw_results:'* && $types == *'} as const'* ]]
+  printf '%s\n' "$types" | node_modules/.bin/prettier --parser typescript >src/integrations/supabase/types.ts
 fi
 
 if [[ ${PREDIKTA_TEST_REST:-0} == 1 ]]; then
@@ -123,12 +138,13 @@ if [[ ${PREDIKTA_TEST_REST:-0} == 1 ]]; then
   make_token() {
     node -e 'const crypto=require("node:crypto");
       const encode=v=>Buffer.from(JSON.stringify(v)).toString("base64url");
-      const message=encode({alg:"HS256",typ:"JWT"})+"."+encode({role:process.argv[2],exp:Math.floor(Date.now()/1000)+600});
-      console.log(message+"."+crypto.createHmac("sha256",process.argv[1]).update(message).digest("base64url"))' "$jwt" "$1"
+      const message=encode({alg:"HS256",typ:"JWT"})+"."+encode({role:process.argv[2],sub:process.argv[3],aal:process.argv[4],exp:Math.floor(Date.now()/1000)+600});
+      console.log(message+"."+crypto.createHmac("sha256",process.argv[1]).update(message).digest("base64url"))' "$jwt" "$@"
   }
   export VITE_SUPABASE_URL="http://$ip:3000" PREDIKTA_TEST_DIRECT_REST=1
   VITE_SUPABASE_PUBLISHABLE_KEY=$(make_token anon)
   SUPABASE_SERVICE_ROLE_KEY=$(make_token service_role)
   export VITE_SUPABASE_PUBLISHABLE_KEY SUPABASE_SERVICE_ROLE_KEY
+  source scripts/checks/access-rest.sh
   npm run test -- src/test/integration --maxWorkers=1
 fi

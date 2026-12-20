@@ -13,9 +13,6 @@ const mockUseMaintenanceMode = vi.fn();
 const mockUseSystemModules = vi.fn();
 const mockUsePermissions = vi.fn();
 
-const mockFrom = vi.fn();
-const mockMfaListFactors = vi.fn();
-const mockGetAuthenticatorAssuranceLevel = vi.fn();
 const mockGetRequiredLegalAcceptanceState = vi.fn();
 
 let currentPath = '/admin';
@@ -54,13 +51,7 @@ vi.mock('@/lib/legalDocumentsApi', () => ({
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
-    from: (...args: unknown[]) => mockFrom(...args),
-    auth: {
-      mfa: {
-        listFactors: (...args: unknown[]) => mockMfaListFactors(...args),
-        getAuthenticatorAssuranceLevel: (...args: unknown[]) => mockGetAuthenticatorAssuranceLevel(...args),
-      },
-    },
+    rpc: async () => ({ data: { enabled: false, required: false, verified: false, age_required: false }, error: null }),
   },
 }));
 
@@ -74,19 +65,10 @@ vi.mock('react-router-dom', async () => {
   };
 });
 
-function setupMfaMocks() {
-  mockFrom.mockReturnValue({
-    select: () => ({
-      in: vi.fn().mockResolvedValue({ data: [], error: null }),
-    }),
-  });
-  mockMfaListFactors.mockResolvedValue({ data: { totp: [] }, error: null });
-  mockGetAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: 'aal1', nextLevel: 'aal1' }, error: null });
-}
-
 function setDefaultHookMocks() {
   mockUseAuth.mockReturnValue({
     user: { id: 'user-1' },
+    session: { access_token: 'test-session' },
     loading: false,
     signOut: vi.fn(),
   });
@@ -222,7 +204,6 @@ describe('APP_ROUTES moduleKey coverage', () => {
 describe('ProtectedRoute — disabled module child route gating', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    setupMfaMocks();
     setDefaultHookMocks();
   });
 

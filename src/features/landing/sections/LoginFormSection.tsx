@@ -4,7 +4,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { useBrandingLogo } from "@/hooks/useBrandingLogo";
 import { PrediktaMark } from "@/components/brand/PrediktaLogo";
 import { PasswordInput } from "@/components/PasswordInput";
-import { isProfileAllowedToLogin } from "@/lib/authLoginGuards";
 import { getOAuthProviderMeta, type OAuthProviderMeta } from "@/lib/oauthProviders";
 import { getOAuthIcon } from "@/components/auth/OAuthIcons";
 import { Loader2 } from "lucide-react";
@@ -68,24 +67,10 @@ export default function LoginFormSection({
     setError("");
 
     try {
-      const { user } = await loginViaApi({
+      await loginViaApi({
         email: email.trim(),
         password,
       });
-
-      if (user) {
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("account_status, deleted_at")
-          .eq("user_id", user.id)
-          .single();
-
-        if (!isProfileAllowedToLogin(profile)) {
-          await supabase.auth.signOut();
-          setError("Twoje konto zostało dezaktywowane. Skontaktuj się z administratorem.");
-          return;
-        }
-      }
 
       navigate(redirectPath);
     } catch {

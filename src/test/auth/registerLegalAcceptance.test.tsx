@@ -43,6 +43,7 @@ function renderRegisterPage() {
 }
 
 function fillRegisterForm() {
+  fireEvent.change(screen.getByLabelText("Data urodzenia"), { target: { value: "2000-02-29" } });
   fireEvent.change(screen.getByLabelText("Imię"), { target: { value: "Jan" } });
   fireEvent.change(screen.getByLabelText("Nazwisko"), { target: { value: "Kowalski" } });
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "jan@example.com" } });
@@ -82,6 +83,21 @@ describe("RegisterPage legal acceptance", () => {
       },
     ]);
     mockRegisterViaApi.mockResolvedValue({ user: null, session: null });
+  });
+
+  it("blokuje rejestrację przy błędzie pobierania dokumentów i pozwala ponowić odczyt", async () => {
+    mockGetPublishedLegalDocuments.mockRejectedValue(new Error("diagnostics"));
+    renderRegisterPage();
+    expect(await screen.findByRole("alert")).not.toHaveTextContent("diagnostics");
+    const submit = screen.getByRole("button", { name: /zarejestruj się/i });
+    expect(submit).toBeDisabled();
+    mockGetPublishedLegalDocuments.mockResolvedValue([
+      { id: "terms-1", document_key: "terms", title: "Regulamin", version: "2", is_required: true },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /ponów/i }));
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("blokuje rejestrację bez akceptacji dokumentów", async () => {
@@ -140,6 +156,7 @@ describe("RegisterPage legal acceptance", () => {
       lastName: "Kowalski",
       email: "jan@example.com",
       ageConfirmed: true,
+      birthDate: "2000-02-29",
       acceptedLegalDocuments: [
         { document_key: "terms", version: "1.0.0" },
         { document_key: "security_policy", version: "1.0.0" },

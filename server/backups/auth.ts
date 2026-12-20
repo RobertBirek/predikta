@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
+import { requireSchedulerActor } from "../auth/scheduler";
 import { RuntimeConfigStore } from "../bootstrap/runtime-config-store";
 import { SCHEMA_VERSION_SETTING_KEY } from "../bootstrap/constants";
 import { serverSupabaseUrl } from "../bootstrap/supabase-url";
@@ -13,6 +14,7 @@ import { getAppVersion } from "./version";
 
 type AuthContext = {
   userId: string;
+  scheduled?: boolean;
   runtimeConfig: BootstrapRuntimeConfig;
   serviceClient: SupabaseClient;
   appVersion: string;
@@ -88,7 +90,8 @@ export async function requireRestoreDrillWorkerContext(
 
 export async function requireAdminContext(req: IncomingMessage): Promise<AuthContext> {
   const token = parseBearerToken(req.headers.authorization);
-  if (!token) {
+  const scheduled = req.headers.authorization?.startsWith("Worker ");
+  if (!token && !scheduled) {
     throw new ApiError(401, "unauthorized", "Brak tokenu autoryzacji.");
   }
 
@@ -97,6 +100,18 @@ export async function requireAdminContext(req: IncomingMessage): Promise<AuthCon
     throw new ApiError(503, "missing_runtime_config", "Brak aktywnej konfiguracji runtime dla managera backupów.");
   }
 
+  if (scheduled) {
+    const userId = await requireSchedulerActor(req, runtimeConfig);
+    const serviceClient = createServiceClient(runtimeConfig);
+    return {
+      userId,
+      scheduled: true,
+      runtimeConfig,
+      serviceClient,
+      appVersion: getAppVersion(),
+      currentSchemaVersion: await getCurrentSchemaVersion(serviceClient),
+    };
+  }
   const authClient = createClient(serverSupabaseUrl(runtimeConfig), runtimeConfig.anon_key, {
     auth: {
       persistSession: false,

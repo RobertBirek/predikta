@@ -120,6 +120,10 @@ function createSupabaseMocks() {
   };
 
   const authClient = {
+    rpc: vi.fn().mockResolvedValue({
+      data: { enabled: true, required: true, verified: false, age_required: true },
+      error: null,
+    }),
     auth: {
       signUp: mockSignUp,
       resetPasswordForEmail: mockResetPasswordForEmail,
@@ -142,20 +146,94 @@ function createSupabaseMocks() {
 }
 
 describe("handleAuthApiRequest security", () => {
+  it.each([
+    ["2020-01-02", true, 400],
+    ["2000-02-29", false, 400],
+    ["2001-02-29", true, 400],
+    ["2000-02-29", true, 200],
+  ] as const)("OAuth: data %s, oświadczenie %s → %s", async (birthDate, ageConfirmed, status) => {
+    const { authClient, ageAttestationsQuery } = createSupabaseMocks();
+    authClient.auth.getUser.mockResolvedValue({ data: { user: { id: "session-owner" } }, error: null });
+    mockReadLimitedJsonBody.mockResolvedValue({ userId: "other", birthDate, ageConfirmed });
+    const req = createReq("/api/auth/confirm-age");
+    req.headers.authorization = "Bearer oauth-token";
+    const { res, getBody } = createRes();
+    await handleAuthApiRequest(req, res);
+    expect(res.statusCode).toBe(status);
+    expect(getBody()).not.toContain(birthDate);
+    if (status === 200) {
+      expect(authClient.auth.getUser).toHaveBeenCalledWith("oauth-token");
+      expect(ageAttestationsQuery.upsert).toHaveBeenCalledWith(
+        { user_id: "session-owner" },
+        { onConflict: "user_id", ignoreDuplicates: true },
+      );
+    } else expect(ageAttestationsQuery.upsert).not.toHaveBeenCalled();
+  });
+
+  it("odmawia oświadczenia bez zalogowanego użytkownika", async () => {
+    const { ageAttestationsQuery } = createSupabaseMocks();
+    const { res } = createRes();
+    await handleAuthApiRequest(createReq("/api/auth/confirm-age"), res);
+    expect(res.statusCode).toBe(401);
+    expect(ageAttestationsQuery.upsert).not.toHaveBeenCalled();
+  });
+  it.each([
+    [{ status: 403, error: { code: "42501" } }, 403],
+    [{ data: null, error: null }, 503],
+    [{ data: { enabled: false, required: false, verified: false, age_required: false }, error: null }, 200],
+  ] as const)("OAuth: brak wymogu lub niedostępna polityka nie tworzy zbędnego wpisu: %j", async (result, status) => {
+    const { authClient, ageAttestationsQuery } = createSupabaseMocks();
+    authClient.auth.getUser.mockResolvedValue({ data: { user: { id: "session-owner" } }, error: null });
+    authClient.rpc.mockResolvedValueOnce(result);
+    mockReadLimitedJsonBody.mockResolvedValue({ birthDate: "2000-02-29", ageConfirmed: true });
+    const req = createReq("/api/auth/confirm-age");
+    req.headers.authorization = "Bearer oauth-token";
+    const { res } = createRes();
+    await handleAuthApiRequest(req, res);
+    expect(res.statusCode).toBe(status);
+    expect(ageAttestationsQuery.upsert).not.toHaveBeenCalled();
+  });
+  it("nie potwierdza nieznanego tokenu newslettera", async () => {
+    const { serviceClient } = createSupabaseMocks();
+    serviceClient.rpc.mockResolvedValue({ data: false, error: null });
+    mockReadLimitedJsonBody.mockResolvedValue({ token: crypto.randomUUID() });
+    const { res } = createRes();
+    await handleAuthApiRequest(createReq("/api/auth/newsletter/confirm"), res);
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("wysyła do kolejki tylko serwerowy token i nie zwraca go klientowi", async () => {
+    const { serviceClient } = createSupabaseMocks();
+    serviceClient.rpc.mockResolvedValue({ data: null, error: null });
+    mockReadLimitedJsonBody.mockResolvedValue({ email: "Test@example.org", token: "client" });
+    vi.stubEnv("APP_BASE_URL", "https://app.example.org");
+    const { res, getBody } = createRes();
+    await handleAuthApiRequest(createReq("/api/auth/newsletter"), res);
+    vi.unstubAllEnvs();
+    expect(res.statusCode).toBe(200);
+    expect(serviceClient.rpc).toHaveBeenCalledWith("request_newsletter", {
+      _token: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      _email: "test@example.org",
+      _origin: "https://app.example.org",
+    });
+    expect(JSON.parse(getBody())).toEqual({ ok: true });
+  });
   const totp = { factor_type: "totp", status: "verified" };
   const admins = { key: "mfa_enforced_for_admins", value: "true" };
   const all = { key: "mfa_enforced_for_all", value: true };
 
   it.each([
-    { settings: [admins], level: "aal1", factors: [totp], status: 403 },
-    { settings: [all], level: "aal1", factors: [totp], status: 403 },
-    { settings: [all], level: "aal2", factors: [{ ...totp, status: "unverified" }], status: 403 },
-    { settings: [admins], level: "aal2", factors: [{ ...totp, factor_type: "phone" }], status: 403 },
-    { settings: [admins], level: null, factors: [totp], status: 403 },
-    { settings: [all], level: "error", factors: [totp], status: 503 },
+    { settings: [admins, { ...all, value: false }], level: "aal1", factors: [totp], status: 403 },
+    { settings: [all, { ...admins, value: false }], level: "aal1", factors: [totp], status: 403 },
+    { settings: [all, admins], level: "aal2", factors: [{ ...totp, status: "unverified" }], status: 403 },
+    { settings: [admins, all], level: "aal2", factors: [{ ...totp, factor_type: "phone" }], status: 403 },
+    { settings: [admins, all], level: null, factors: [totp], status: 403 },
+    { settings: [all, admins], level: "error", factors: [totp], status: 503 },
     { settings: null, level: "aal2", factors: [totp], status: 503 },
     { settings: [{ ...all, value: "invalid" }], level: "aal1", factors: [], status: 503 },
-    { settings: [admins], level: "aal2", factors: [totp], status: 200 },
+    { settings: [], level: "aal1", factors: [], status: 503 },
+    { settings: [{ ...admins, value: false }], level: "aal1", factors: [], status: 503 },
+    { settings: [admins, all], level: "aal2", factors: [totp], status: 200 },
     {
       settings: [
         { ...admins, value: "false" },
@@ -225,7 +303,17 @@ describe("handleAuthApiRequest security", () => {
       const remove = vi.fn().mockResolvedValue({ error: scenario === "storage" ? new Error("failed") : null });
       mockCreateClient.mockReturnValue({
         auth: { getUser: async () => ({ data: { user: { id: "actor" } } }) },
-        from: () => ({ select: () => ({ in: async () => ({ data: [], error: null }) }) }),
+        from: () => ({
+          select: () => ({
+            in: async () => ({
+              data: [
+                { ...admins, value: false },
+                { ...all, value: false },
+              ],
+              error: null,
+            }),
+          }),
+        }),
         rpc,
         storage: { from: () => ({ remove }) },
       });
@@ -297,6 +385,30 @@ describe("handleAuthApiRequest security", () => {
     expect(mockSignUp).not.toHaveBeenCalled();
   });
 
+  it.each([undefined, "2020-01-01", "2001-02-29"])(
+    "odrzuca nieprawidłową datę lub niepełnoletność: %s",
+    async (birthDate) => {
+      mockSignUp.mockResolvedValue({ data: { user: null }, error: null });
+      createSupabaseMocks();
+      mockReadLimitedJsonBody.mockResolvedValue({
+        email: "jan@example.org",
+        firstName: "Jan",
+        lastName: "Test",
+        password: "unused",
+        ageConfirmed: true,
+        birthDate,
+        acceptedLegalDocuments: [
+          { document_key: "terms", version: "1.0.0" },
+          { document_key: "security_policy", version: "2.0.0" },
+        ],
+      });
+      const { res } = createRes();
+      await handleAuthApiRequest(createReq("/api/auth/register"), res);
+      expect(res.statusCode).toBe(400);
+      expect(mockSignUp).not.toHaveBeenCalled();
+    },
+  );
+
   it("stores legal acceptances and uses the server base url on register", async () => {
     const { legalAcceptancesQuery, ageAttestationsQuery } = createSupabaseMocks();
     mockSignUp.mockResolvedValue({
@@ -312,6 +424,7 @@ describe("handleAuthApiRequest security", () => {
       firstName: "Jan",
       lastName: "Kowalski",
       ageConfirmed: true,
+      birthDate: "2000-02-29",
       origin: "https://malicious.example/register",
       acceptedLegalDocuments: [
         { document_key: "terms", version: "1.0.0", accepted_at: "2026-06-20T00:00:00.000Z" },

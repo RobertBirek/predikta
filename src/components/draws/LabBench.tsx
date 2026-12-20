@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { analyzeTrials, readRule, type Trial } from "@/features/domains/draws/lab";
-import { exportToCSV, formatDrawDateTime } from "@/features/domains/draws/utils";
+import { exportToCSV } from "@/features/domains/draws/exportCsv";
+import { formatDrawDateTime } from "@/features/domains/draws/utils";
 import { Button } from "@/components/ui/button";
 
 type Snapshot = { label: string; summary: string };

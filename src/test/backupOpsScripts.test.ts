@@ -538,7 +538,7 @@ function createBackupCronStubs(directory: string): { binDirectory: string; curlL
   mkdirSync(binDirectory, { recursive: true });
   writeFileSync(
     join(binDirectory, "curl"),
-    '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$CURL_LOG"\nif [[ "$*" == *"/api/backups/create"* ]]; then printf "{}"; else printf \'{"backups":[]}\'; fi\n',
+    '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$CURL_LOG"\nif [[ "$*" == *"-H @-"* ]]; then cat >> "$CURL_LOG"; fi\nif [[ "$*" == *"/api/backups/create"* ]]; then printf "{}"; else printf \'{"backups":[]}\'; fi\n',
     { encoding: "utf8", mode: 0o755 },
   );
   writeFileSync(
@@ -828,6 +828,16 @@ describe("backup health script helpers", () => {
       const payload = JSON.parse(args[args.indexOf("-d") + 1]);
 
       expect(result.status).toBe(0);
+      const claims = args
+        .filter((line) => line.startsWith("Authorization: Worker "))
+        .map((line) => JSON.parse(Buffer.from(line.split(".")[1], "base64url").toString()));
+      expect(claims.map((claim) => claim.worker_scope)).toEqual(["POST /api/backups/create", "GET /api/backups"]);
+      for (const claim of claims) {
+        expect(claim.role).toBe("anon");
+        expect(claim).not.toHaveProperty("sub");
+        expect(claim).not.toHaveProperty("aal");
+        expect(claim.exp - claim.iat).toBeLessThanOrEqual(300);
+      }
       expect(payload).toEqual({
         label: "automatyczny backup nocny",
         source_kind: "scheduled",

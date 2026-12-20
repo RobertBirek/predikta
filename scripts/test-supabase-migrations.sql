@@ -50,7 +50,7 @@ set local request.jwt.claim.role='authenticated';
 set local request.jwt.claim.sub='00000000-0000-0000-0000-000000000002';
 insert into public.user_draw_journal(user_id,game_id,title,main_numbers)
 select case when i=0 then '00000000-0000-0000-0000-000000000003'::uuid else auth.uid() end,
-  (select id from public.draw_games limit 1),case when i=0 then 'other-owner' else 'mine' end,'{1,2,3}'
+  (select id from public.draw_games where key='lotto'),case when i=0 then 'other-owner' else 'mine' end,'{1,2,3,4,5,6}'
 from generate_series(0,1001) i;
 savepoint check_wallet;
 update public.user_draw_journal set status='played',cost=3;

@@ -7,7 +7,7 @@ type Source = {
   draw_date: string;
   main_numbers: number[];
   special_numbers: number[];
-  draw_result_reviews: { reason: string } | null;
+  draw_result_reviews?: { reason: string } | null;
 };
 const fields = "draw_date,main_numbers,special_numbers,draw_result_reviews(reason)";
 const unavailable = () => new ApiError(503, "report_unavailable", "Nie można odczytać danych laboratorium.");
@@ -26,20 +26,27 @@ async function sample(client: SupabaseClient, id: string, amount: number) {
     size: ["multi_multi", "keno"].includes(game.key) ? 10 : (game.main_numbers_count as number),
   };
   const now = new Date().toISOString();
-  const results = await client
-    .from("draw_results")
-    .select(fields)
-    .eq("game_id", id)
-    .lte("draw_date", now)
-    .order("draw_date", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(amount);
-  if (results.error || !results.data) throw unavailable();
   const allowed = (r: Source) =>
     (!r.draw_result_reviews || r.draw_result_reviews.reason === "tiers") &&
     validResult(type, r.main_numbers, r.special_numbers);
   const convert = (r: Source) => ({ date: r.draw_date, numbers: r.main_numbers });
-  const history = (results.data as unknown as Source[]).filter(allowed).map(convert);
+  const history: LabData["history"] = [];
+  for (let offset = 0; history.length < amount; offset += amount) {
+    const results = await client
+      .from("qualified_draw_results")
+      .select("draw_date,main_numbers,special_numbers")
+      .eq("game_id", id)
+      .lte("draw_date", now)
+      .order("draw_date", { ascending: false })
+      .order("id", { ascending: false })
+      .range(offset, offset + amount - 1);
+    if (results.error || !results.data) throw unavailable();
+    for (const row of results.data) {
+      if (allowed(row)) history.push(convert(row));
+      if (history.length === amount) break;
+    }
+    if (results.data.length < amount) break;
+  }
   return { config, history, allowed, convert };
 }
 export async function advanceLab(client: SupabaseClient, id: string) {

@@ -1,7 +1,21 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { csvCell, generateNumbers, getNextDrawDate, parseCSV } from "@/features/domains/draws/utils";
+import {
+  csvCell,
+  generateNumbers,
+  getNextDrawDate,
+  parseCSV,
+  generateStatisticalPick,
+} from "@/features/domains/draws/utils";
+
+it("łączy po dwie liczby z grup najczęstszych i najrzadszych niezależnie od kolejności", () => {
+  const frequencies = Array.from({ length: 24 }, (_, i) => ({ number: i + 1, count: (i + 6) % 24 }));
+  const result = generateStatisticalPick(frequencies, 4, "balanced");
+  const counts = result.map((n) => frequencies[n - 1].count);
+  expect(counts.filter((n) => n < 6)).toHaveLength(2);
+  expect(counts.filter((n) => n >= 18)).toHaveLength(2);
+});
 
 describe("draws — generateNumbers", () => {
   it("returns empty array for count = 0", () => expect(generateNumbers(0, 1, 10)).toEqual([]));

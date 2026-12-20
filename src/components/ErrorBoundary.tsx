@@ -60,9 +60,9 @@ export default class ErrorBoundary extends React.Component<ErrorBoundaryProps, E
 
       return (
         <ErrorState
-          title="Wystapil nieoczekiwany blad"
-          description="Sprobuj odswiezyc strone. Jesli problem sie powtarza, skontaktuj sie z administratorem."
-          action={<Button onClick={this.handleReload}>Odswiez strone</Button>}
+          title="Wystąpił nieoczekiwany błąd"
+          description="Spróbuj odświeżyć stronę. Jeśli problem się powtarza, skontaktuj się z administratorem."
+          action={<Button onClick={this.handleReload}>Odśwież stronę</Button>}
         />
       );
     }

@@ -29,6 +29,16 @@ export async function requireAuthenticatedUser(callerClient: CallerClient): Prom
   if (error || !user) {
     throw new AuthError("Unauthorized", 401);
   }
+  const { data, error: policyError } = await callerClient.rpc("get_session_policy");
+  if (
+    policyError ||
+    data?.age_required !== false ||
+    typeof data.enabled !== "boolean" ||
+    typeof data.verified !== "boolean" ||
+    (data.required !== false && !(data.required === true && data.enabled && data.verified))
+  ) {
+    throw new AuthError("Forbidden", 403);
+  }
   return { id: user.id };
 }
 

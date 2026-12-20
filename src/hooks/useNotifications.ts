@@ -54,7 +54,7 @@ export function useNotifications() {
         {
           event: '*',
           schema: 'public',
-          table: 'notifications',
+          table: 'realtime_refresh',
           filter: `user_id=eq.${user.id}`,
         },
         () => {

@@ -58,6 +58,7 @@ import {
   readJsonFile,
   resolveWithinRoot,
   sha256File,
+  slugifyLabel,
 } from "./utils";
 
 type CreateBackupInput = {
@@ -103,6 +104,7 @@ type BackupDetailsInput = {
 
 type DeleteBackupInput = {
   backupId: string;
+  scheduledOnly?: boolean;
   actorUserId: string;
   serviceClient: SupabaseClient;
 };
@@ -492,7 +494,10 @@ async function exportStorageObjects(serviceClient: SupabaseClient, outputRoot: s
 async function createBackupArtifact(input: CreateBackupInput & { backupsRoot: string }): Promise<BackupArtifact> {
   const restoreProfile = input.restoreProfile ?? LIVE_RESTORE_PROFILE;
   const isScratchFullBackup = restoreProfile === SCRATCH_FULL_RESTORE_PROFILE;
-  const backupKey = generateBackupKey(isScratchFullBackup ? "scratch-full" : input.label);
+  // S3 rozpoznaje kopie automatyczne po prefiksie, bez dostępu do katalogu.
+  const label = isScratchFullBackup ? "scratch-full" : input.label;
+  const reserved = label && ["automatyczny-backup-nocny", "scratch-full"].includes(slugifyLabel(label));
+  const backupKey = generateBackupKey(reserved && input.sourceKind !== "scheduled" ? `manual-${label}` : label);
   const root = resolve(input.backupsRoot);
   const artifactsRoot = getArtifactsRoot(root);
   await ensureDir(artifactsRoot);
@@ -1054,6 +1059,7 @@ export class BackupsService {
       entityId: backup.id,
       details: {
         backup_key: backup.backup_key,
+        source_kind: backup.source_kind,
         app_version: backup.app_version,
         db_schema_version: backup.db_schema_version,
       },
@@ -1078,6 +1084,7 @@ export class BackupsService {
       return {
         id: mapped.id,
         backup_key: mapped.backup_key,
+        source_kind: mapped.source_kind,
         label: mapped.label,
         created_at: mapped.created_at,
         size_bytes: mapped.size_bytes,
@@ -1116,9 +1123,21 @@ export class BackupsService {
 
   async deleteBackup(input: DeleteBackupInput, req?: IncomingMessage): Promise<void> {
     const backup = await fetchCatalogRow(input.serviceClient, input.backupId);
+    if (input.scheduledOnly && backup.source_kind !== "scheduled")
+      throw new ApiError(409, "backup_protected", "Retencja dotyczy tylko kopii automatycznych.");
+    if (backup.is_default_template)
+      throw new ApiError(409, "backup_protected", "Przed usunięciem wybierz inny szablon domyślny.");
     const archivePath = resolveWithinRoot(this.backupsRoot, backup.storage_path);
 
-    const { error } = await input.serviceClient.from("backup_catalog").delete().eq("id", backup.id);
+    const { data: removed, error } = await input.serviceClient
+      .from("backup_catalog")
+      .delete()
+      .eq("id", backup.id)
+      .eq("is_default_template", false)
+      .eq("source_kind", backup.source_kind)
+      .eq("storage_path", backup.storage_path)
+      .select("id")
+      .maybeSingle();
 
     if (error) {
       throw new ApiError(
@@ -1128,6 +1147,7 @@ export class BackupsService {
       );
     }
 
+    if (!removed) throw new ApiError(409, "backup_protected", "Stan kopii zmienił się. Odśwież katalog.");
     await safeRm(archivePath);
 
     await writeAuditLog({
@@ -1136,7 +1156,7 @@ export class BackupsService {
       action: "backup.deleted",
       entityType: "backup",
       entityId: backup.id,
-      details: { backup_key: backup.backup_key },
+      details: { backup_key: backup.backup_key, scheduled: Boolean(input.scheduledOnly) },
       req,
     });
   }
@@ -1206,52 +1226,20 @@ export class BackupsService {
       );
     }
 
-    const { error: clearError } = await input.serviceClient
-      .from("backup_catalog")
-      .update({ is_default_template: false })
-      .eq("app_version", backup.app_version)
-      .eq("db_schema_version", backup.db_schema_version);
-
-    if (clearError) {
-      throw new ApiError(
-        500,
-        "backup_default_clear_failed",
-        `Nie udało się wyczyścić domyślnych template: ${clearError.message}`,
-      );
-    }
-
-    const { data, error } = await input.serviceClient
-      .from("backup_catalog")
-      .update({ is_default_template: true })
-      .eq("id", backup.id)
-      .select("*")
-      .single();
-
-    if (error) {
-      throw new ApiError(
-        500,
-        "backup_default_set_failed",
-        `Nie udało się ustawić domyślnego template: ${error.message}`,
-      );
-    }
-
-    const updated = mapCatalogRow(data as Record<string, unknown>);
-
-    await writeAuditLog({
-      serviceClient: input.serviceClient,
-      actorUserId: input.actorUserId,
-      action: "backup.default_set",
-      entityType: "backup",
-      entityId: updated.id,
-      details: {
-        backup_key: updated.backup_key,
-        app_version: updated.app_version,
-        db_schema_version: updated.db_schema_version,
-      },
-      req,
+    const { data, error } = await input.serviceClient.rpc("set_default_backup_template", {
+      p_backup_id: backup.id,
+      p_app_version: input.appVersion,
+      p_db_schema_version: input.currentSchemaVersion,
+      p_actor: input.actorUserId,
+      p_ip: req?.socket?.remoteAddress ?? null,
+      p_user_agent: req?.headers["user-agent"] ?? null,
     });
-
-    return { backup: updated };
+    if (error?.code === "P0002") throw new ApiError(409, "backup_changed", "Stan kopii zmienił się. Odśwież katalog.");
+    if (error?.code === "42501") throw new ApiError(403, "forbidden", "Brak uprawnień do zmiany kopii domyślnej.");
+    if (error || data?.id !== backup.id || data.is_default_template !== true) {
+      throw new ApiError(500, "backup_default_set_failed", "Nie udało się ustawić domyślnej kopii.");
+    }
+    return { backup: mapCatalogRow(data) };
   }
 
   async requestRestore(

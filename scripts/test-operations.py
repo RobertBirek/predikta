@@ -67,7 +67,7 @@ class DrawWatch(unittest.TestCase):
 class Retention(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 12, 17, tzinfo=timezone.utc)
-        self.items = [dict(id=str(UUID(int=i)), is_default_template=False, size_bytes=1,
+        self.items = [dict(id=str(UUID(int=i)), is_default_template=False, size_bytes=1, source_kind="scheduled",
                            created_at=f"2026-10-0{i}T02:00:00+02:00",
                            backup_key=f"scratch-full_2026-10-0{i}T00-00-00-000Z_12345678") for i in range(1, 6)]
 
@@ -84,8 +84,22 @@ class Retention(unittest.TestCase):
             with self.assertRaises(ValueError):
                 candidates([*self.items, dict(self.items[-1], **{"id": str(UUID(int=6)), key: value})], 14, self.now)
 
+    def test_scheduled_name_cannot_replace_provenance(self):
+        self.items[0]["source_kind"] = "runtime"
+        self.items[1].pop("source_kind")
+        self.assertEqual(candidates(self.items, 14, self.now), [])
+
 
 class WebRelease(unittest.TestCase):
+    def test_all_browser_sources_bundled_by_api_need_both_images(self):
+        shared = [p for line in Path("Dockerfile.api").read_text().splitlines() if line.startswith("COPY ")
+                  for p in line.split()[1:-1] if p.startswith("src/")]
+        self.assertIn("src/features/domains/draws/ticketChecks.ts", shared)
+        for path in shared:
+            with self.subTest(path=path):
+                self.assertEqual(web.scope([path]), "app")
+                self.assertEqual(web.scope([path], True), "full")
+
     def test_scope_and_mixed_changes(self):
         ops = ["src/test/a.ts", "e2e/example.spec.ts", "deploy/scripts/lib/web_release.py"]
         self.assertEqual(web.scope(ops), "ops")

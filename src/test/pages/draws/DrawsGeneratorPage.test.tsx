@@ -24,7 +24,10 @@ vi.mock("@/features/domains/draws/hooks", () => ({
   useAddFavorite: () => mockUseAddFavorite(),
   useDrawAiConsent: () => mockUseDrawAiConsent(),
   useCreateDrawAiExplanation: () => mockUseCreateDrawAiExplanation(),
-  useDrawResults: (..._args: unknown[]) => ({ data: { data: [] }, isLoading: false }),
+  useDrawResults: () => ({
+    data: { data: [{ main_numbers: [1, 2, 3, 4, 5, 6] }, { main_numbers: [1, 2, 4, 7, 9, 10] }] },
+    isLoading: false,
+  }),
 }));
 
 vi.mock("@/hooks/useHasPermission", () => ({
@@ -66,6 +69,23 @@ describe("DrawsGeneratorPage", () => {
     mockUseHasPermission.mockReturnValue({ allowed: true, loading: false });
   });
 
+  it("zmiana liczb unieważnia zgodę, a zapis używa próby z chwili generowania", async () => {
+    render(
+      <MemoryRouter initialEntries={["/draws/generator?game_id=game-1"]}>
+        <DrawsGeneratorPage />
+      </MemoryRouter>,
+    );
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Generuj" }), { button: 0, ctrlKey: false });
+    fireEvent.change(await screen.findByLabelText(/Tryb generowania/), { target: { value: "hot" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generuj" }));
+    fireEvent.change(screen.getByLabelText(/Tryb generowania/), { target: { value: "random" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz zestaw" }));
+    await screen.findByRole("button", { name: "Wyjaśnij AI" });
+    expect(mockUseDrawAiConsent.mock.results[0].value.setConsent).toHaveBeenCalledWith(false);
+    expect(mockUseGenerateSet.mock.results[0].value.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: "hot", sample_size: 2 }),
+    );
+  });
   it("saves a set and creates an AI explanation for it", async () => {
     const generateSetMutate = vi.fn(async () => ({ id: "set-1" }));
     const explainMutate = vi.fn(async () => undefined);
@@ -88,12 +108,13 @@ describe("DrawsGeneratorPage", () => {
     // dopiero po zakończeniu async `handleSave` (setSavedSetId). Inaczej test
     // ma race condition i potrafi wisieć/timeout pod obciążeniem.
     const explainButton = await screen.findByRole("button", { name: "Wyjaśnij AI" });
-    expect(generateSetMutate).toHaveBeenCalled();
+    expect(generateSetMutate).toHaveBeenCalledWith(expect.objectContaining({ mode: "manual" }));
 
     fireEvent.click(explainButton);
 
     await waitFor(() => {
       expect(explainMutate).toHaveBeenCalledWith({ kind: "generated_set", source_id: "set-1", consent_given: true });
+      expect(mockUseDrawAiConsent.mock.results[0].value.setConsent).toHaveBeenCalledWith(false);
       expect(mockNavigate).toHaveBeenCalledWith("/draws/ai?game_id=game-1");
     });
   });

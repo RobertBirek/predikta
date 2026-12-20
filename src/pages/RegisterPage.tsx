@@ -16,6 +16,7 @@ import { PasswordStrengthMeter } from "@/components/PasswordStrengthMeter";
 import { PasswordInput } from "@/components/PasswordInput";
 import { emailSchema, strongPasswordSchema, requiredString } from "@/features/shared/forms/schemas";
 import { notify } from "@/features/shared/helpers/messages";
+import { ReadError } from "@/features/shared/ui/states/ErrorState";
 import {
   acceptLegalDocuments,
   getPublishedLegalDocuments,
@@ -24,6 +25,7 @@ import {
 } from "@/lib/legalDocumentsApi";
 import AuthCardLayout from "@/components/auth/AuthCardLayout";
 import { registerViaApi } from "@/lib/authApi";
+import { isAdult } from "@/lib/adult";
 
 const registerSchema = z.object({
   firstName: requiredString("Imię"),
@@ -32,6 +34,9 @@ const registerSchema = z.object({
   password: strongPasswordSchema,
   acceptLegal: z.boolean(),
   ageConfirmed: z.boolean(),
+  birthDate: z
+    .string()
+    .refine((value) => isAdult(value), "Rejestracja wymaga ukończonych 18 lat. Sprawdź datę urodzenia."),
 });
 type RegisterForm = z.infer<typeof registerSchema>;
 
@@ -40,11 +45,21 @@ export default function RegisterPage() {
   const [sentEmail, setSentEmail] = useState("");
   const [requiredDocuments, setRequiredDocuments] = useState<LegalDocument[]>([]);
   const [legalLoading, setLegalLoading] = useState(true);
+  const [legalError, setLegalError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const { horizontalLogo, squareLogo, appName } = useBrandingLogo();
 
   const form = useForm<RegisterForm>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { firstName: "", lastName: "", email: "", password: "", acceptLegal: false, ageConfirmed: false },
+    defaultValues: {
+      firstName: "",
+      lastName: "",
+      email: "",
+      password: "",
+      acceptLegal: false,
+      ageConfirmed: false,
+      birthDate: "",
+    },
   });
   const passwordValue = form.watch("password");
 
@@ -55,7 +70,7 @@ export default function RegisterPage() {
         const documents = (await getPublishedLegalDocuments()).filter((doc) => doc.is_required);
         if (!cancelled) setRequiredDocuments(documents);
       } catch {
-        if (!cancelled) setRequiredDocuments([]);
+        if (!cancelled) setLegalError(true);
       } finally {
         if (!cancelled) setLegalLoading(false);
       }
@@ -64,9 +79,10 @@ export default function RegisterPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   const handleRegister = async (values: RegisterForm) => {
+    if (legalLoading || legalError) return;
     if (requiredDocuments.length > 0 && !values.acceptLegal) {
       form.setError("acceptLegal", { message: "Akceptacja wymaganych dokumentów jest obowiązkowa" });
       return;
@@ -89,6 +105,7 @@ export default function RegisterPage() {
         email: values.email,
         password: values.password,
         ageConfirmed: values.ageConfirmed,
+        birthDate: values.birthDate,
         origin: window.location.origin,
         acceptedLegalDocuments,
       });
@@ -200,6 +217,16 @@ export default function RegisterPage() {
                 </FormItem>
               )}
             />
+            {legalError && (
+              <ReadError
+                what="wymaganych dokumentów"
+                retry={() => {
+                  setLegalError(false);
+                  setLegalLoading(true);
+                  setAttempt((n) => n + 1);
+                }}
+              />
+            )}
             {requiredDocuments.length > 0 && (
               <FormField
                 control={form.control}
@@ -239,6 +266,22 @@ export default function RegisterPage() {
             )}
             <FormField
               control={form.control}
+              name="birthDate"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Data urodzenia</FormLabel>
+                  <FormControl>
+                    <Input type="date" {...field} />
+                  </FormControl>
+                  <p className="text-xs text-muted-foreground">
+                    Data służy wyłącznie do sprawdzenia wieku. Nie zapisujemy jej.
+                  </p>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
               name="ageConfirmed"
               render={({ field }) => (
                 <FormItem>
@@ -257,7 +300,11 @@ export default function RegisterPage() {
               )}
             />
             <PublicLegalLinks placement="auth" />
-            <Button type="submit" className="w-full" disabled={form.formState.isSubmitting || legalLoading}>
+            <Button
+              type="submit"
+              className="w-full"
+              disabled={form.formState.isSubmitting || legalLoading || legalError}
+            >
               {(form.formState.isSubmitting || legalLoading) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Zarejestruj się
             </Button>

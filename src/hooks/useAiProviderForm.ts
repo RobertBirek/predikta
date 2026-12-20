@@ -7,7 +7,6 @@ import {
   getAiProvider,
   createAiProvider,
   updateAiProvider,
-  rotateAiProviderSecret,
   testAiProviderConnection,
   syncAiProviderModels,
   adaptSafeToProvider,
@@ -25,7 +24,6 @@ export function useAiProviderForm() {
   const [loading, setLoading] = useState(isEdit);
   const [original, setOriginal] = useState<AiProvider | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("basic");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirmBaseUrl, setConfirmBaseUrl] = useState<{ from: string; to: string } | null>(null);
@@ -35,6 +33,7 @@ export function useAiProviderForm() {
   const [syncingModels, setSyncingModels] = useState(false);
   const { allowed: canManageProvider, loading: managePermissionLoading } = useHasPermission("ai.providers.manage");
   const { allowed: canTest } = useHasPermission("ai.providers.test");
+  const { allowed: canManageBudget } = useHasPermission("ai.budget.manage");
   const { allowed: canSync } = useHasPermission("ai.providers.sync");
   const baselineRef = useRef<FormState>(EMPTY_FORM);
 
@@ -90,48 +89,50 @@ export function useAiProviderForm() {
   const validate = (): Record<string, string> => {
     const next: Record<string, string> = {};
     if (!form.name.trim()) next.name = "Nazwa wewnętrzna jest wymagana";
-    if(!form.base_url.trim()&&["azure_openai","local_runtime","custom","openai_compatible"].includes(form.provider_type))next.base_url="Podaj adres HTTPS dostawcy.";
+    if (
+      !form.base_url.trim() &&
+      ["azure_openai", "local_runtime", "custom", "openai_compatible"].includes(form.provider_type)
+    )
+      next.base_url = "Podaj adres HTTPS dostawcy.";
     if (form.base_url.trim()) {
-      if (!isSafeOutboundHttpUrl(form.base_url)||!form.base_url.startsWith("https://"))
+      if (!isSafeOutboundHttpUrl(form.base_url) || !form.base_url.startsWith("https://"))
         next.base_url = "Base URL musi być publicznym adresem HTTPS, bez hostów lokalnych/prywatnych";
     }
     if (isAzure && !form.deployment_name.trim())
       next.deployment_name = "Dla Azure OpenAI wymagana jest nazwa deploymentu";
     if (isAzure && !form.region.trim()) next.region = "Dla Azure OpenAI wymagany jest region";
-    if (form.extra_headers.trim()) {
-      try {
-        const parsed = JSON.parse(form.extra_headers);
-        if (typeof parsed !== "object" || Array.isArray(parsed) || parsed === null) {
-          next.extra_headers = "Nagłówki muszą być obiektem JSON";
-        }
-      } catch {
-        next.extra_headers = "Nieprawidłowy JSON";
-      }
+    for (const field of ["budget_monthly", "budget_monthly_pln"] as const) {
+      if (!Number.isFinite(Number(form[field])) || Number(form[field]) < 0)
+        next[field] = "Podaj kwotę równą zero lub większą.";
     }
-    if (form.budget_monthly && Number(form.budget_monthly) < 0) next.budget_monthly = "Budżet nie może być ujemny";
     setErrors(next);
     return next;
   };
 
   const buildConfig = () => {
-    const cfg: Record<string, unknown> = {
+    const cfg = {
       sync_models: form.sync_models,
       sync_pricing: form.sync_pricing,
       sync_limits: form.sync_limits,
       sync_schedule: form.sync_schedule,
-      budget_monthly: Number(form.budget_monthly) || 0,
-      budget_monthly_pln: Number(form.budget_monthly_pln) || 0,
-      budget_warning_threshold: form.budget_warning_threshold,
-      budget_overflow_mode: form.budget_overflow_mode,
     };
-    if (form.extra_headers.trim()) {
-      try {
-        cfg.extra_headers = JSON.parse(form.extra_headers);
-      } catch {
-        /* validated above */
-      }
-    }
-    return cfg;
+    if (!canManageBudget) return cfg;
+    const baseline = baselineRef.current;
+    return {
+      ...cfg,
+      ...(!isEdit || baseline.budget_monthly !== form.budget_monthly
+        ? { budget_monthly: Number(form.budget_monthly) }
+        : {}),
+      ...(!isEdit || baseline.budget_monthly_pln !== form.budget_monthly_pln
+        ? { budget_monthly_pln: Number(form.budget_monthly_pln) }
+        : {}),
+      ...(!isEdit || baseline.budget_warning_threshold !== form.budget_warning_threshold
+        ? { budget_warning_threshold: form.budget_warning_threshold }
+        : {}),
+      ...(!isEdit || baseline.budget_overflow_mode !== form.budget_overflow_mode
+        ? { budget_overflow_mode: form.budget_overflow_mode }
+        : {}),
+    };
   };
 
   const doSave = async () => {
@@ -149,24 +150,15 @@ export function useAiProviderForm() {
           workspace_id: form.workspace_id || null,
           region: form.region || null,
           azure_deployment_name: form.deployment_name || null,
-          default_currency: form.default_currency,
+          ...(canManageBudget && baselineRef.current.default_currency !== form.default_currency
+            ? { default_currency: form.default_currency }
+            : {}),
+          api_key: form.rotate_secret && form.api_key_new ? form.api_key_new : undefined,
           config,
         });
-        if (form.rotate_secret && form.api_key_new) {
-          try {
-            await rotateAiProviderSecret(providerId, form.api_key_new);
-            notify.success("Zapisano zmiany providera.");
-          } catch (rotateErr: unknown) {
-            const rotateMsg = rotateErr instanceof Error ? rotateErr.message : "nieznany błąd";
-            notify.error("Dane providera zapisane, ale rotacja klucza API nie powiodła się", rotateMsg);
-            navigate("/admin/settings/ai");
-            return;
-          }
-        } else {
-          notify.success("Zapisano zmiany providera.");
-        }
+        notify.success("Zapisano zmiany dostawcy.");
       } else {
-        const created=await createAiProvider({
+        const created = await createAiProvider({
           name: form.name,
           description: form.description,
           provider_type: form.provider_type,
@@ -183,13 +175,15 @@ export function useAiProviderForm() {
           config,
         });
         notify.success("Dodano dostawcę.");
-        if(form.is_enabled&&form.provider_type!=="custom"&&form.sync_models&&canSync){
-          try{
-            if(canTest&&!(await testAiProviderConnection(created.id)).success)throw Error();
-            const result=await syncAiProviderModels(created.id);
-            if(result.success===false)throw Error();
+        if (form.is_enabled && form.provider_type !== "custom" && form.sync_models && canSync) {
+          try {
+            if (canTest && !(await testAiProviderConnection(created.id)).success) throw Error();
+            const result = await syncAiProviderModels(created.id);
+            if (result.success === false) throw Error();
             notify.success("Pobrano modele. Przypisz je w zakładce Modele AI.");
-          }catch{notify.error("Dostawca zapisany. Sprawdź połączenie i ponów synchronizację w jego ustawieniach.");}
+          } catch {
+            notify.error("Dostawca zapisany. Sprawdź połączenie i ponów synchronizację w jego ustawieniach.");
+          }
         }
       }
       navigate("/admin/settings/ai");
@@ -271,7 +265,7 @@ export function useAiProviderForm() {
     loading,
     original,
     form,
-    advancedOpen,
+    canManageBudget,
     activeTab,
     errors,
     confirmBaseUrl,
@@ -289,7 +283,6 @@ export function useAiProviderForm() {
     currencyOptions,
     errorCountByTab,
     set,
-    setAdvancedOpen,
     setActiveTab,
     setConfirmBaseUrl,
     setConfirmDiscard,

@@ -235,18 +235,16 @@ export async function handleSecuritySettingsApiRequest(req: IncomingMessage, res
       }
       const body = await readLimitedJsonBody(req);
       const key = requiredString(body.key, "key");
-      if (!["mfa_enabled", "mfa_enforced_for_admins", "mfa_enforced_for_all"].includes(key)) {
+      if (
+        typeof body.value !== "boolean" ||
+        !["mfa_enabled", "mfa_enforced_for_admins", "mfa_enforced_for_all"].includes(key)
+      ) {
         throw new ApiError(400, "validation_error", "Nieobsługiwane ustawienie MFA.");
       }
 
-      const { error } = await callerClient
-        .from("app_settings")
-        .upsert(
-          { key, value: body.value === true, description: String(body.description ?? "") },
-          { onConflict: "key" },
-        );
-      if (error) throw new ApiError(400, "mfa_setting_update_failed", error.message);
-      writeJson(req, res, 200, { success: true });
+      const { error, data } = await callerClient.rpc("set_mfa_setting", { _key: key, _value: body.value });
+      if (error || !data) throw new ApiError(400, "mfa_setting_update_failed", "Nie udało się zmienić polityki MFA.");
+      writeJson(req, res, 200, data);
       return true;
     }
 

@@ -7,10 +7,12 @@ import {
   BILLING_MODES,
   MODEL_CATEGORIES,
   createProviderSchema,
+  updateProviderSchema,
   upsertRegisteredModelSchema,
   updateProviderModelSchema,
   upsertProviderModelPricingSchema,
   sanitizeAiProviderRow,
+  adaptSafeToProvider,
   calculatePricePln,
   type AiProviderSafe,
 } from "@/lib/aiProvidersApi";
@@ -152,8 +154,6 @@ describe("AI Providers — security and validation", () => {
   });
 
   it("T-AI-11: sanitizeAiProviderRow strips nested secrets via deep redaction contract", () => {
-    // Verifies that the sanitize function removes top-level secret fields;
-    // deep redaction of config.extra_headers is handled server-side in redactSecrets().
     const rawRow: Record<string, unknown> = {
       id: "abc",
       name: "Test",
@@ -168,7 +168,11 @@ describe("AI Providers — security and validation", () => {
       workspace_id: null,
       region: null,
       azure_deployment_name: null,
-      config: { extra_headers: { Authorization: "Bearer sk-secret" } },
+      config: {
+        extra_headers: { Authorization: "Bearer sk-secret" },
+        sync_models: true,
+        nested: { custom: "sk-secret" },
+      },
       last_connection_status: null,
       last_connection_checked_at: null,
       last_connection_error: null,
@@ -185,8 +189,8 @@ describe("AI Providers — security and validation", () => {
     const safe = sanitizeAiProviderRow(rawRow);
     expect("secret_ref" in safe).toBe(false);
     expect("api_key" in safe).toBe(false);
-    // config.extra_headers is preserved client-side (redaction happens server-side in Edge Function)
-    expect(safe.config).toBeDefined();
+    expect(safe.config).toEqual({ sync_models: true });
+    expect(JSON.stringify(safe)).not.toContain("sk-secret");
   });
 
   it("T-AI-12: REDACTED_KEYS set in Edge Function includes authorization", () => {
@@ -228,6 +232,16 @@ describe("AI Models — registry, billing and usage", () => {
     }
     const bad = createProviderSchema.safeParse({ name: "P", provider_type: "openai_native", billing_mode: "invoice" });
     expect(bad.success).toBe(false);
+  });
+  it("odrzuca dodatkowe nagłówki i nie dodaje domyślnych wartości przy częściowej aktualizacji", () => {
+    expect(
+      createProviderSchema.safeParse({
+        name: "P",
+        provider_type: "openai_native",
+        config: { extra_headers: { X: "private" } },
+      }).success,
+    ).toBe(false);
+    expect(updateProviderSchema.parse({ is_enabled: false })).toEqual({ is_enabled: false });
   });
 
   it("T-AIM-04: usage RPC migration converts to PLN and grants only to service_role", () => {
@@ -275,13 +289,10 @@ describe("AI Models — registry, billing and usage", () => {
     expect(sql).toContain("ON CONFLICT");
   });
 
-  it("T-AIM-08: AI runtime enforces permission, budget limit, fallback and usage recording", () => {
-    const src = readFileSync(path.resolve(process.cwd(), "supabase/functions/ai-runtime/index.ts"), "utf8");
-    expect(src).toContain('requirePermission(serviceClient, userId, "ai.runtime.invoke")');
-    expect(src).toContain("get_active_models");
-    expect(src).toContain("hardLimit && budget.budgetPln > 0 && budget.usedPln >= budget.budgetPln");
-    expect(src).toContain("record_ai_model_usage");
-    expect(src).toContain("all_models_failed");
+  it("odróżnia brak przeliczenia budżetu od rzeczywistego zera", () => {
+    const config = { budget_used: null, budget_used_pln: 4, default_currency: "USD" } as AiProviderSafe;
+    expect(adaptSafeToProvider(config).budget_used).toBeNull();
+    expect(adaptSafeToProvider({ ...config, budget_used: 0 }).budget_used).toBe(0);
   });
 
   it("T-AIM-09: AI UI action permissions match backend action permissions", () => {

@@ -145,7 +145,7 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
-    const { data: roles } = await admin.from("user_roles").select("role").eq("user_id", user.id);
+    const { data: roles } = await caller.from("user_roles").select("role").eq("user_id", user.id);
     const isSuperAdmin = roles?.some((entry) => entry.role === "super_admin");
     if (!isSuperAdmin) {
       return jsonResponse({ error: "Forbidden" }, 403);

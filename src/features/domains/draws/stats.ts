@@ -4,29 +4,35 @@
 export function chiSquareTest(
   observed: number[],
   expected: number[],
+  sampleSize = 1,
 ): { chi2: number; pValue: number; degreesOfFreedom: number } {
   const degreesOfFreedom = observed.length - 1;
+  if (
+    observed.length !== expected.length ||
+    !Number.isInteger(sampleSize) ||
+    sampleSize < 1 ||
+    (sampleSize > 1 && sampleSize >= observed.length)
+  )
+    throw new RangeError("Nieprawidłowa próba χ²");
   let chi2 = 0;
   for (let i = 0; i < observed.length; i++) {
     if (expected[i] > 0) {
       chi2 += (observed[i] - expected[i]) ** 2 / expected[i];
     }
   }
-  // Approximate p-value using chi-square distribution
+  // Dla jednakowo prawdopodobnych k-elementowych podzbiorów wariancja
+  // kontrastów względem modelu ze zwracaniem jest mnożona przez (N-k)/(N-1).
+  if (sampleSize > 1) chi2 *= degreesOfFreedom / (observed.length - sampleSize);
   const pValue = chiSquarePValue(chi2, degreesOfFreedom);
   return { chi2, pValue, degreesOfFreedom };
 }
 
-// Regularized Gamma function (Lanczos approximation) for chi-square p-value
 function chiSquarePValue(chi2: number, df: number): number {
   if (chi2 <= 0 || df <= 0) return 1;
-  return 1 - regularizedGamma(df / 2, chi2 / 2);
-}
-
-function regularizedGamma(a: number, x: number): number {
-  if (x < 0 || a <= 0) return 0;
-  if (x < a + 1) return gammaSeries(a, x);
-  return 1 - gammaCF(a, x); // continued fraction for large x
+  const a = df / 2,
+    x = chi2 / 2;
+  const tail = x < a + 1 ? 1 - gammaSeries(a, x) : gammaCF(a, x);
+  return Math.min(1, Math.max(0, tail));
 }
 
 function gammaSeries(a: number, x: number): number {
@@ -42,18 +48,18 @@ function gammaSeries(a: number, x: number): number {
 }
 
 function gammaCF(a: number, x: number): number {
-  const FLOAT_MAX = 1e30;
+  const tiny = 1e-300;
   let b = x + 1 - a;
-  let c = 1 / FLOAT_MAX;
+  let c = 1 / tiny;
   let d = 1 / b;
   let h = d;
   for (let i = 1; i <= 200; i++) {
     const an = -i * (i - a);
     b += 2;
     d = an * d + b;
-    if (Math.abs(d) < FLOAT_MAX) d = FLOAT_MAX;
+    if (Math.abs(d) < tiny) d = tiny;
     c = b + an / c;
-    if (Math.abs(c) < FLOAT_MAX) c = FLOAT_MAX;
+    if (Math.abs(c) < tiny) c = tiny;
     d = 1 / d;
     const delta = d * c;
     h *= delta;
@@ -63,16 +69,10 @@ function gammaCF(a: number, x: number): number {
 }
 
 function logGamma(x: number): number {
-  const coeff = [76.18009173, -86.50532033, 24.01409824, -1.23173957, 0.00121, -5.4e-6];
-  let y = x;
-  let tmp = x + 5.5;
-  tmp -= (x + 0.5) * Math.log(tmp);
-  let ser = 1.000000000190015;
-  for (let j = 0; j < 6; j++) {
-    y += 1;
-    ser += coeff[j] / y;
-  }
-  return -tmp + Math.log((2.506628274631 * ser) / x);
+  // Tutaj x = df/2, zatem wystarczą Γ(1) i Γ(1/2).
+  let sum = 0;
+  while (x > 1) sum += Math.log(--x);
+  return sum + (x === 0.5 ? Math.log(Math.PI) / 2 : 0);
 }
 
 export function runsTest(data: number[]): { z: number; pValue: number; runs: number; n1: number; n2: number } {
@@ -93,28 +93,15 @@ export function runsTest(data: number[]): { z: number; pValue: number; runs: num
   if (variance <= 0) return { z: 0, pValue: 1, runs, n1, n2 };
 
   const z = (runs - expectedRuns) / Math.sqrt(variance);
-  const pValue = 2 * (1 - standardNormalCDF(Math.abs(z)));
+  // Kwadrat standardowej zmiennej normalnej ma rozkład χ²(1).
+  const pValue = chiSquarePValue(z * z, 1);
   return { z, pValue, runs, n1, n2 };
-}
-
-function standardNormalCDF(x: number): number {
-  const a1 = 0.254829592;
-  const a2 = -0.284496736;
-  const a3 = 1.421413741;
-  const a4 = -1.453152027;
-  const a5 = 1.061405429;
-  const p = 0.3275911;
-  const sign = x < 0 ? -1 : 1;
-  x = Math.abs(x);
-  const t = 1 / (1 + p * x);
-  const y = 1 - ((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t * Math.exp(-x * x);
-  return 0.5 * (1 + sign * y);
 }
 
 export function autocorrelation(data: number[], maxLag: number): { lag: number; acf: number; bounds: number }[] {
   const n = data.length;
   const mean = data.reduce((s, v) => s + v, 0) / n;
-  const variance = data.reduce((s, v) => s + (v - mean) ** 2, 0) / n;
+  const sumSquares = data.reduce((s, v) => s + (v - mean) ** 2, 0);
   const bounds = 1.96 / Math.sqrt(n);
   const results: { lag: number; acf: number; bounds: number }[] = [];
 
@@ -125,7 +112,7 @@ export function autocorrelation(data: number[], maxLag: number): { lag: number; 
     }
     results.push({
       lag,
-      acf: variance > 0 ? cov / (variance * (n - lag)) : 0,
+      acf: sumSquares > 0 ? cov / sumSquares : 0,
       bounds,
     });
   }
@@ -172,7 +159,7 @@ export function frequencyDistribution(
   return counts.map((count, i) => ({
     number: i + min,
     observed: count,
-    expected: Math.round(expected * 100) / 100,
+    expected,
     percent: total > 0 ? Math.round((count / total) * 10000) / 100 : 0,
   }));
 }
@@ -276,16 +263,8 @@ export function pairFrequency(
 // -- Szalone hipotezy --
 
 export function moonPhase(date: Date): number {
-  const year = date.getFullYear();
-  const month = date.getMonth() + 1;
-  const day = date.getDate();
-  const julian =
-    367 * year -
-    Math.floor((7 * (year + Math.floor((month + 9) / 12))) / 4) +
-    Math.floor((275 * month) / 9) +
-    day -
-    730531.5;
-  const phase = ((julian - 2451550.1) / 29.530588853) % 1;
+  const referenceNewMoon = Date.UTC(2000, 0, 6, 18, 14);
+  const phase = ((date.getTime() - referenceNewMoon) / 86400000 / 29.530588853) % 1;
   return phase < 0 ? phase + 1 : phase;
 }
 
@@ -295,7 +274,7 @@ export function spearmanCorrelation(x: number[], y: number[]) {
   const rank = (arr: number[]) => {
     const sorted = arr.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
     const ranks = new Array<number>(n);
-    for (let i = 0; i < n; ) {
+    for (let i = 0; i < n;) {
       let end = i + 1;
       while (end < n && sorted[end].v === sorted[i].v) end++;
       const centered = (i + end - n) / 2;
@@ -310,7 +289,7 @@ export function spearmanCorrelation(x: number[], y: number[]) {
   if (!denominator) return null;
   const r = dot(rx, ry) / denominator;
   // Przybliżenie normalne rozkładu permutacyjnego tylko dla dużych prób.
-  return { r, pValue: n < 30 ? null : 2 * (1 - standardNormalCDF(Math.abs(r) * Math.sqrt(n - 1))) };
+  return { r, pValue: n < 30 ? null : chiSquarePValue(r * r * (n - 1), 1) };
 }
 
 export function memoryOfBallsTest(draws: number[][], pool: number) {

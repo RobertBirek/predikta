@@ -35,7 +35,7 @@ export async function fetchForms() {
 }
 
 export async function fetchFormBySlug(slug: string) {
-  const { data, error } = await supabase.from("custom_forms").select("*").eq("slug", slug).single();
+  const { data, error } = await supabase.from("public_forms").select("*").eq("slug", slug).single();
   if (error) throw error;
   return data;
 }

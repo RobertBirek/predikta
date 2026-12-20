@@ -118,7 +118,8 @@ export default function WebhooksSettingsPage() {
         {
           event: '*',
           schema: 'public',
-          table: 'webhooks',
+          table: 'realtime_refresh',
+          filter: 'topic=eq.webhooks',
         },
         () => {
           void fetchWebhooks();

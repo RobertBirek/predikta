@@ -17,6 +17,7 @@ import { User, LogOut, Shield } from "lucide-react";
 import NotificationBell from "@/components/NotificationBell";
 import AnnouncementBanner from "@/components/AnnouncementBanner";
 import AdBanner from "@/components/AdBanner";
+import SiteLinks from "@/components/SiteLinks";
 import { PermissionGate } from "@/features/shared/auth/PermissionGate";
 import { useThemeSync } from "@/hooks/useThemeSync";
 import { getTransformedStorageUrlFromPublicUrl } from "@/lib/storageImageUrl";
@@ -89,6 +90,7 @@ export default function UserLayout() {
           <AnnouncementBanner />
           <Outlet />
           <AdBanner code="user_bottom" />
+          <SiteLinks />
         </main>
         <GlobalSearch />
       </div>

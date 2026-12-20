@@ -7,7 +7,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+} from "@/components/ui/alert-dialog";
 
 type ConfirmDialogProps = {
   open: boolean;
@@ -16,8 +16,10 @@ type ConfirmDialogProps = {
   description: string;
   confirmLabel?: string;
   cancelLabel?: string;
-  confirmVariant?: 'default' | 'destructive';
+  confirmVariant?: "default" | "destructive";
   loading?: boolean;
+  manualClose?: boolean;
+  error?: string | null;
   onConfirm: () => void | Promise<void>;
 };
 
@@ -26,10 +28,12 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = 'Potwierdź',
-  cancelLabel = 'Anuluj',
-  confirmVariant = 'destructive',
+  confirmLabel = "Potwierdź",
+  cancelLabel = "Anuluj",
+  confirmVariant = "destructive",
   loading = false,
+  manualClose = false,
+  error,
   onConfirm,
 }: ConfirmDialogProps) {
   return (
@@ -39,14 +43,22 @@ export function ConfirmDialog({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
         <AlertDialogFooter>
-          <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
+          <AlertDialogCancel disabled={manualClose && loading}>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
-            onClick={onConfirm}
+            onClick={(event) => {
+              if (manualClose) event.preventDefault();
+              void onConfirm();
+            }}
             disabled={loading}
-            className={confirmVariant === 'destructive' ? 'bg-destructive hover:bg-destructive/90' : ''}
+            className={confirmVariant === "destructive" ? "bg-destructive hover:bg-destructive/90" : ""}
           >
-            {loading ? 'Trwa zapisywanie...' : confirmLabel}
+            {loading ? "Trwa zapisywanie..." : confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

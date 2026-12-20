@@ -11,6 +11,7 @@ require_cmd python3
 require_cmd date
 
 LOG_PREFIX="${DRAW_SYNC_LOG_PREFIX:-draws-sync-cron}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 log() {
   printf '%s %s: %s\n' "$(date -Is)" "$LOG_PREFIX" "$*"
@@ -22,21 +23,6 @@ get_dsn() {
     "${POSTGRES_HOST:-db}" \
     "${POSTGRES_PORT:-5432}" \
     "${POSTGRES_DB:-postgres}"
-}
-
-mint_jwt() {
-  local jwt_secret="$1" super_admin_id="$2"
-  JWT_SECRET_FOR_SIGN="$jwt_secret" SUPER_ADMIN_ID_FOR_SIGN="$super_admin_id" python3 - <<'PY'
-import base64, hashlib, hmac, json, os, sys, time
-secret = os.environ.get("JWT_SECRET_FOR_SIGN", "")
-sub = os.environ.get("SUPER_ADMIN_ID_FOR_SIGN", "")
-if not secret or not sub: raise SystemExit(1)
-def b64(d): return base64.urlsafe_b64encode(d).rstrip(b"=")
-h = json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode()
-p = json.dumps({"sub": sub, "role": "authenticated", "aud": "authenticated", "iss": "supabase", "iat": int(time.time()), "exp": int(time.time()) + 3600}, separators=(",", ":")).encode()
-si = b".".join([b64(h), b64(p)])
-print((si + b"." + b64(hmac.new(secret.encode(), si, hashlib.sha256).digest())).decode())
-PY
 }
 
 get_super_admin_id() {
@@ -62,26 +48,22 @@ authenticate() {
     log "LOTTO_API_KEY nie jest ustawiony, pomijam sync" >&2
     return 1
   fi
-  local super_admin_id jwt
+  local super_admin_id
   super_admin_id="$(get_super_admin_id)"
   if [ -z "$super_admin_id" ]; then
     log "Nie znaleziono aktywnego użytkownika super_admin" >&2
     return 1
   fi
-  jwt="$(mint_jwt "${JWT_SECRET}" "$super_admin_id")" || return 1
-  printf '%s' "$jwt"
+  python3 "$SCRIPT_DIR/lib/worker-token.py" "$super_admin_id" "POST /api/draws/$1"
 }
 
 post_sync() {
   local endpoint="$1" body="$2" jwt response
-  # Synchronizacja wygranych może trwać dłużej niż godzinna sesja.
-  jwt="$(authenticate)" || return 1
+  jwt="$(authenticate "$endpoint")" || return 1
   if ! response="$(curl -fsS -X POST "${BASE_API_URL:-http://admincore-api:8787}/api/draws/$endpoint" \
-    -H "Authorization: Bearer ${jwt}" \
-    -H "X-Draw-Trigger: cron" \
-    -H "apikey: ${ANON_KEY}" \
+    -H @- \
     -H "Content-Type: application/json" \
-    -d "$body")"; then
+    -d "$body" <<<"Authorization: Worker ${jwt}")"; then
     log "$endpoint: niepowodzenie żądania HTTP" >&2
     return 1
   fi
@@ -106,7 +88,7 @@ run_sync_current() {
   read -r date_from date_to <<EOF
 $(build_lookback_window)
 EOF
-  local body="{\"date_from\":\"${date_from}T00:00:00.000Z\",\"date_to\":\"${date_to}T23:59:59.999Z\"}"
+  local body="{\"date_from\":\"${date_from}\",\"date_to\":\"${date_to}\"}"
   log "sync-current: date_from=${date_from} date_to=${date_to}"
   post_sync sync-current "$body"
 }
@@ -128,7 +110,7 @@ run_trigger_sync() {
   else
     read -r date_from date_to <<<"$(build_lookback_window)"
   fi
-  local body="{\"game_id\":\"${game_id}\",\"date_from\":\"${date_from}T00:00:00.000Z\",\"date_to\":\"${date_to}T23:59:59.999Z\"}"
+  local body="{\"game_id\":\"${game_id}\",\"date_from\":\"${date_from}\",\"date_to\":\"${date_to}\"}"
   log "trigger-sync: game=${game_key} date_from=${date_from} date_to=${date_to}"
   post_sync trigger-sync "$body"
 }
@@ -152,7 +134,7 @@ EOF
       fi
       game_param=",\"game_id\":\"${game_id}\""
     fi
-    body="{\"date_from\":\"${date_from}T00:00:00.000Z\",\"date_to\":\"${date_to}T23:59:59.999Z\"${game_param}}"
+    body="{\"date_from\":\"${date_from}\",\"date_to\":\"${date_to}\"${game_param}}"
     log "sync-prizes: game=${game_key:-all} date_from=$date_from date_to=$date_to"
     post_sync sync-prizes "$body" || failed=1
   done
