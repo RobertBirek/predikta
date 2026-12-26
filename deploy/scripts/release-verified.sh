@@ -10,6 +10,7 @@ changes=$(git status --porcelain --untracked-files=all -- . ':(exclude)docs/**' 
 lock=$(git rev-parse --git-path predikta-release.lock)
 if [[ ! /dev/fd/9 -ef "$lock" ]]; then exec 9>"$lock"; fi
 flock -n 9
+python3 -IBS deploy/scripts/lib/compose_release_guard.py
 compose=(docker compose --env-file "$PWD/deploy/.env" -f "$PWD/deploy/compose.yaml")
 if [[ -f deploy/compose.override.yaml ]]; then
   compose+=(-f "$PWD/deploy/compose.override.yaml")

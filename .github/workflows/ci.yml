@@ -1,6 +1,12 @@
 name: CI
 
 on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: 'Pełny SHA zatwierdzony do wdrożenia'
+        type: string
+        required: true
   pull_request:
   push:
     branches:
@@ -96,6 +102,7 @@ jobs:
       - name: Test operational safeguards
         run: |
           for file in deploy/scripts/{check-stack-health,release-verified,sync-draws-cron,backup-cron}.sh; do bash -n "$file"; done
+          python3 -IBS scripts/test-release-preflight.py
           python3 -B scripts/test-operations.py
 
       - name: Test root-owned restore files in an isolated container
@@ -177,7 +184,7 @@ jobs:
     # Playwright 1.59 nie ma zależności Chromium dla Ubuntu 26.04.
     runs-on: ubuntu-24.04
     needs: deploy
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    if: github.event_name == 'workflow_dispatch' && inputs.release_sha == github.sha && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     environment: production
     env:
       E2E_BASE_URL: ${{ vars.E2E_PRODUCTION_URL }}
@@ -226,12 +233,15 @@ jobs:
     environment: production
     runs-on: self-hosted
     needs: verify
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    if: github.event_name == 'workflow_dispatch' && inputs.release_sha == github.sha && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     steps:
       - name: Verify production checkout and select tested revision
         working-directory: /opt/predikta
+        env:
+          REQUESTED_SHA: ${{ inputs.release_sha }}
         run: |
           set -euo pipefail
+          [[ "$REQUESTED_SHA" == "$GITHUB_SHA" ]]
           test "$(git branch --show-current)" = "$GITHUB_REF_NAME"
           exec 9>"$(git rev-parse --git-path predikta-release.lock)"
           flock -n 9
@@ -239,6 +249,7 @@ jobs:
           [[ -z "$changes" ]]
           git fetch origin "$GITHUB_REF_NAME"
           test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git show "$GITHUB_SHA:deploy/scripts/lib/compose_release_guard.py" | python3 -IBS - "$GITHUB_SHA"
           git merge --ff-only --no-overwrite-ignore "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           bash deploy/scripts/release-verified.sh "$GITHUB_SHA"

@@ -1,8 +1,14 @@
-FROM node:22-bookworm-slim AS builder
+FROM scratch AS buildinputs
+
+FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS builder
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci --legacy-peer-deps
+ARG OFFLINE_BUILD=0
+RUN --mount=type=bind,from=buildinputs,target=/inputs,rw \
+    if [ "$OFFLINE_BUILD" = 1 ]; then \
+      npm ci --legacy-peer-deps --offline --cache=/inputs/npm --no-audit --no-fund; \
+    else npm ci --legacy-peer-deps; fi
 
 COPY server ./server
 COPY supabase/functions/_shared/drawContent.ts ./supabase/functions/_shared/drawContent.ts
@@ -15,15 +21,32 @@ COPY src/features/domains/draws/wallet.ts src/features/domains/draws/ticketPrize
 COPY supabase/migrations ./supabase/migrations
 COPY tsconfig*.json ./
 
-RUN npx --yes esbuild@0.25.5 server/api-server.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/server.js \
-  && npx --yes esbuild@0.25.5 server/backups/archive-crypto-cli.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/backup-archive-crypto.js
+RUN --mount=type=bind,from=buildinputs,target=/inputs \
+  set -eu; \
+  if [ "$OFFLINE_BUILD" = 1 ]; then \
+    echo '3331e0b23c99d93d9a39e436a4838de40ca1c95ac3bcbd9874ba169d8545b634  /inputs/esbuild' | sha256sum -c -; \
+    esbuild() { /inputs/esbuild "$@"; }; \
+  else esbuild() { npx --yes esbuild@0.25.5 "$@"; }; fi; \
+  esbuild server/api-server.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/server.js \
+  && esbuild server/backups/archive-crypto-cli.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/backup-archive-crypto.js
 
-FROM node:22-bookworm-slim AS runtime
+FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS runtime
 WORKDIR /app
 
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends bash curl postgresql-client python3 wget ca-certificates tar \
-  && rm -rf /var/lib/apt/lists/*
+ARG OFFLINE_BUILD=0
+RUN --mount=type=bind,from=buildinputs,target=/inputs \
+    set -eu; \
+    if [ "$OFFLINE_BUILD" = 1 ]; then \
+      cd /inputs/apt; \
+      echo '48ca39522ea3987f8e4acb848036644b7fece399adc63eea0109fe44dd3af116  SHA256SUMS' | sha256sum -c -; \
+      sha256sum -c SHA256SUMS; \
+      apt-get install -y --no-install-recommends $(awk '{print "/inputs/apt/" $2}' SHA256SUMS); \
+    else \
+      apt-get update; \
+      apt-get install -y --no-install-recommends bash curl postgresql-client python3 wget ca-certificates tar; \
+      rm -rf /var/lib/apt/lists/*; \
+    fi; \
+    for cmd in bash curl psql python3 wget tar; do command -v "$cmd"; done
 
 COPY --from=builder /app/dist/server.js ./server.js
 COPY --from=builder /app/dist/backup-archive-crypto.js ./backup-archive-crypto.js

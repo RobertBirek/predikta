@@ -101,13 +101,20 @@ describe('CI split E2E jobs', () => {
     expect(ci).toMatch(/E2E_STAGING_URL/);
   });
 
-  it('has e2e-smoke-production job for push to main with production environment', () => {
+  it('requires manual approval of an exact SHA for production and smoke tests', () => {
     const ci = readRel('.github/workflows/ci.yml');
 
     expect(ci).toContain('e2e-smoke-production:');
     expect(ci).toMatch(/environment:\s*production/);
     expect(ci).toMatch(/E2E_PRODUCTION_URL/);
-    expect(ci).toMatch(/push.*main/);
+    for (const job of ['deploy', 'e2e-smoke-production']) {
+      const block = ci.split(`  ${job}:\n`)[1].split(/\n {2}[a-z-]+:/)[0];
+      expect(block).toContain("github.event_name == 'workflow_dispatch' && inputs.release_sha == github.sha");
+      expect(block).not.toContain("github.event_name == 'push'");
+    }
+    expect(ci).toContain('[[ "$REQUESTED_SHA" == "$GITHUB_SHA" ]]');
+    expect(ci.indexOf('git show "$GITHUB_SHA:deploy/scripts/lib/compose_release_guard.py"')).toBeGreaterThan(0);
+    expect(ci.indexOf('compose_release_guard.py"')).toBeLessThan(ci.indexOf('git merge --ff-only'));
   });
 
   it('verify job is unchanged and still exists', () => {

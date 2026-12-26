@@ -15,7 +15,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(port, () => {
-  startDrawMaintenance();
+  if (process.env.PREDIKTA_DISABLE_DRAW_MAINTENANCE !== "1") startDrawMaintenance();
   console.log(`Bootstrap API listening on port ${port}`);
 });
 

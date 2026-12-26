@@ -126,28 +126,13 @@ services:
         paths:
           - /graphql/v1
     plugins:
-      - name: cors
-      - name: key-auth
+      - name: request-termination
         config:
-          hide_credentials: true
-      - name: request-transformer
-        config:
-          add:
-            headers:
-              - "Content-Profile: graphql_public"
-              - "Authorization: $LUA_AUTH_EXPR"
-          replace:
-            headers:
-              - "Authorization: $LUA_AUTH_EXPR"
-      - name: acl
-        config:
-          hide_groups_header: true
-          allow:
-            - admin
-            - anon
+          status_code: 404
+          message: Not found
 
   - name: realtime-v1-ws
-    url: http://realtime:4000/socket
+    url: http://realtime-ws/socket
     protocol: ws
     routes:
       - name: realtime-v1-ws
@@ -159,14 +144,27 @@ services:
       - name: key-auth
         config:
           hide_credentials: true
-      - name: request-transformer
+      - name: post-function
         config:
-          add:
-            headers:
-              - "x-api-key:$LUA_RT_WS_EXPR"
-          replace:
-            querystring:
-              - "apikey:$LUA_RT_WS_EXPR"
+          access:
+            - |
+              local credential = kong.client.get_credential()
+              if not credential or not credential.key then
+                return kong.response.exit(401)
+              end
+              local key = credential.key
+              if key:sub(1, 3) == "sb_" then
+                local consumer = kong.client.get_consumer()
+                if consumer.username == "anon" then
+                  key = "$ANON_KEY_ASYMMETRIC"
+                elseif consumer.username == "service_role" then
+                  key = "$SERVICE_ROLE_KEY_ASYMMETRIC"
+                else
+                  return kong.response.exit(403)
+                end
+                if key == "" then return kong.response.exit(401) end
+              end
+              kong.service.request.set_header("x-api-key", key)
       - name: acl
         config:
           hide_groups_header: true
@@ -248,3 +246,9 @@ services:
           - /.well-known/oauth-authorization-server
     plugins:
       - name: cors
+
+upstreams:
+  - name: realtime-ws
+    host_header: realtime-dev.localhost
+    targets:
+      - target: realtime:4000
